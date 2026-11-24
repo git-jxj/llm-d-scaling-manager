@@ -393,9 +393,9 @@ Pod in `exported_namespace` and `exported_pod`. The capture selects them by
 set to select by `exported_pod` instead. That holds when Prometheus does not
 honor the exporter's labels (`honorLabels: false`, the default of the
 exporter's and the GPU Operator's ServiceMonitor). With `honorLabels: true`
-the GPU's Pod namespace stays in `namespace`: the capture then reads the
-DCGM series as absent, and the manual export needs
-`DCGM_SELECTOR="namespace='<NAMESPACE>'"`.
+the GPU's Pod namespace stays in `namespace` and there is no
+`exported_namespace`: the capture selects such a series by `namespace`, and
+the manual export needs `DCGM_SELECTOR="namespace='<NAMESPACE>'"`.
 
 Every DCGM series needs the exporter's Kubernetes Pod mapping, which puts
 the Pod's labels on it. The exporter renamed its fields in 4.9.0, with

@@ -181,8 +181,10 @@ func TestOptionalQuery(t *testing.T) {
 	assert.Equal(t, `sum by (handler) (http_request_duration_seconds_sum{namespace="llm"})`,
 		OptionalQuery(optionalByName(t, "http_request_duration_seconds_sum"), "llm"))
 	// A DCGM series is selected by the GPU's Pod namespace, not the
-	// exporter's.
-	assert.Equal(t, `count(DCGM_FI_PROF_SM_ACTIVE{exported_namespace="llm"})`,
+	// exporter's: exported_namespace, or namespace where Prometheus honored
+	// the exporter's labels and wrote no exported_namespace.
+	assert.Equal(t, `count(DCGM_FI_PROF_SM_ACTIVE{exported_namespace="llm"} or `+
+		`DCGM_FI_PROF_SM_ACTIVE{namespace="llm",exported_namespace=""})`,
 		OptionalQuery(optionalByName(t, "DCGM_FI_PROF_SM_ACTIVE"), "llm"))
 	// A prefix checks every series of its family, as one.
 	assert.Equal(t, `count({__name__=~"vllm:hisparse_.+",namespace="llm"})`,

@@ -50,7 +50,9 @@ const (
 	// SourceDCGM is the NVIDIA DCGM exporter. Its series carry the
 	// exporter's own namespace in namespace, and the GPU's Pod in
 	// exported_namespace and exported_pod: they are selected by
-	// exported_namespace.
+	// exported_namespace. A Prometheus that honors the exporter's labels
+	// keeps the GPU's Pod namespace in namespace and writes no
+	// exported_namespace; such a series is selected by namespace.
 	SourceDCGM = "dcgm"
 )
 
@@ -321,13 +323,21 @@ func optionalFor(engine inferenceengine.Engine) []OptionalSeries {
 // series' count, and a prefix's count of every series it starts. All are
 // instant vectors, answered at every step of the window like the capture's
 // own queries. A DCGM series is selected by the namespace of the GPU's Pod,
-// not the exporter's.
+// not the exporter's: exported_namespace, or namespace on a series with no
+// exported_namespace (honorLabels: true).
 func OptionalQuery(s OptionalSeries, namespace string) string {
 	match := s.namespaceLabel() + `="` + source.EscapePromQLValue(namespace) + `"`
 	if s.Match != "" {
 		match += "," + s.Match
 	}
 	sel := s.Name + "{" + match + "}"
+	if s.Source == SourceDCGM {
+		honored := `namespace="` + source.EscapePromQLValue(namespace) + `",exported_namespace=""`
+		if s.Match != "" {
+			honored += "," + s.Match
+		}
+		sel += " or " + s.Name + "{" + honored + "}"
+	}
 	if s.Prefix {
 		sel = `{__name__=~"` + source.EscapePromQLValue(regexp.QuoteMeta(s.Name)) + `.+",` + match + "}"
 	}
