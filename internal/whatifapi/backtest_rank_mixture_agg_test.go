@@ -156,3 +156,26 @@ func TestBacktest_RankMixtureAggRefusesPastTheKnee(t *testing.T) {
 	none := btRun(t, fit, test, BacktestRequest{})
 	assert.Nil(t, none.RankMixture, "the default carries no trace of the model")
 }
+
+// An aggregated source has no prefill variant. The aggregated model
+// backtests it; every other backtest of it is refused, in the words it
+// always was.
+func TestBacktest_RankMixtureAggTakesASourceWithNoPrefillVariant(t *testing.T) {
+	r := &stubResolver{}
+	under := func(k int) (float64, float64) { x := 280 * 0.6 * (0.25 + 0.75*float64(k%11)/10); return x, x }
+	fs, fl, fc := aggCycles(t, 720, btT0.Add(-24*time.Hour), under)
+	fit := btEntry(t, r, "fit", fs, fl, btConfig("H100"))
+	fit.mixture, fit.doc.Source.Cycle = fc, 0
+	ts, tl, tc := aggCycles(t, 240, btT0, under)
+	test := btEntry(t, r, "test", ts, tl, btConfig("H100"))
+	test.mixture = tc
+	fit.doc.Fleet.Prefill, test.doc.Fleet.Prefill = nil, nil
+
+	out := btRun(t, fit, test, BacktestRequest{TTFTModel: string(whatif.QueueRankMixtureAgg), RankMixtureMinFitWindow: "2h"})
+	require.NotNil(t, out.RankMixture)
+	assert.Empty(t, out.RankMixture.Abstained)
+
+	_, err := backtestQuestionOf(fit, test, BacktestRequest{}, time.Time{}, "")
+	require.Error(t, err)
+	assert.Equal(t, "the inputs have no prefill variant: a backtest prices a P/D fleet", err.Error())
+}
