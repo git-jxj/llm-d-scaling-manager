@@ -39,6 +39,11 @@ type MixtureCycle struct {
 	// row of several ranks split evenly between them (its share profile is
 	// flatter than the fleet's).
 	EvenWithinRows int
+	// Aggregated says Ranks are aggregated pods ("both" role), each
+	// serving prefill and decode on one engine, read where the model has no
+	// prefill role (MixtureCycleOf); their decode side is in each rank's
+	// ITL, KVFill, GenRate, SpecPerStep and Output.
+	Aggregated bool
 }
 
 // MixtureRankReading is one rank's reading at one cycle: Key names the rank
@@ -62,12 +67,15 @@ func MixtureStepOf(cycles []MixtureCycle, at time.Time) MixtureStep {
 	if n == 0 {
 		return out
 	}
+	out.Aggregated = cycles[len(cycles)-1].Aggregated
 	type acc struct {
 		rate, pf, q, ttft, x, l float64
 		wpf, wq, wttft, wx, wl  float64
 		// The API server's: the frontend weighted by rate, the render mean
 		// by the render rate, and the render rate summed.
 		fe, wfe, ren, rr float64
+		// An aggregated rank's decode side, each weighted by rate where read.
+		itl, witl, kv, wkv, gen, spec, wspec, ol, wol float64
 	}
 	byKey := map[string]*acc{}
 	var keys []string
@@ -113,6 +121,25 @@ func MixtureStepOf(cycles []MixtureCycle, at time.Time) MixtureStep {
 			if r.Prompt > 0 {
 				a.l += w * r.Prompt
 				a.wl += w
+			}
+			if r.ITL > 0 && Finite(r.ITL) {
+				a.itl += w * r.ITL
+				a.witl += w
+			}
+			if r.KVFill >= 0 && Finite(r.KVFill) && r.ITL > 0 {
+				a.kv += w * r.KVFill
+				a.wkv += w
+			}
+			if r.SpecPerStep >= 0 && Finite(r.SpecPerStep) && r.ITL > 0 {
+				a.spec += w * r.SpecPerStep
+				a.wspec += w
+			}
+			if r.Output > 0 && Finite(r.Output) {
+				a.ol += w * r.Output
+				a.wol += w
+			}
+			if Finite(r.GenRate) {
+				a.gen += max(r.GenRate, 0)
 			}
 		}
 		for b, v := range c.Computed {
@@ -161,6 +188,16 @@ func MixtureStepOf(cycles []MixtureCycle, at time.Time) MixtureStep {
 		r := MixtureRank{Rate: a.rate / n, PrefillTime: div(a.pf, a.wpf), QueueTime: q, TTFT: div(a.ttft, a.wttft),
 			Computed: div(a.x, a.wx), Prompt: div(a.l, a.wl), Frontend: div(a.fe, a.wfe), Render: div(a.ren, a.rr),
 			RenderRate: a.rr / n}
+		if out.Aggregated {
+			r.ITL, r.GenRate, r.Output = div(a.itl, a.witl), a.gen/n, div(a.ol, a.wol)
+			r.KVFill, r.SpecPerStep = -1, -1
+			if a.wkv > 0 {
+				r.KVFill = a.kv / a.wkv
+			}
+			if a.wspec > 0 {
+				r.SpecPerStep = a.spec / a.wspec
+			}
+		}
 		out.Ranks = append(out.Ranks, r)
 		out.Rate += r.Rate
 		if r.Prompt > 0 {

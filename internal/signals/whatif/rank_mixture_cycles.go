@@ -88,6 +88,9 @@ type RankMixtureReport struct {
 	// router (identifiedNL).
 	ZParts  *RankMixtureZParts `json:"zParts,omitempty"`
 	FitMean float64            `json:"fitMean,omitempty"`
+	// Aggregated is the aggregated model's step cost and the model classes
+	// it detected (QueueRankMixtureAgg only).
+	Aggregated *RankMixtureAgg `json:"aggregated,omitempty"`
 	// Stratified says each rank's mean service and cs^2 were read from the
 	// computed-token histogram itself, not from the rank's own draws
 	// (RankMixtureSwitches.Stratified; the planner's
@@ -238,6 +241,11 @@ type RankMixtureSwitches struct {
 	// MinSpreadFitWindow, the default. A model priced from a window under
 	// the default is flagged RankMixtureShortFitWindow.
 	MinFitWindow time.Duration
+	// Agg fits the aggregated model QueueRankMixtureAgg
+	// (FitRankMixtureAgg) in place of v2, on the aggregated pods' engine
+	// flags Engine as read.
+	Agg    bool
+	Engine AggEngine
 }
 
 // FitWindow is the shortest fit window sw prices from.
@@ -252,14 +260,22 @@ func (sw RankMixtureSwitches) FitWindow() time.Duration {
 // max-num-seqs: the backtest's fit, the main view's and the slo analyzer's
 // read the same.
 func (sw RankMixtureSwitches) Options(slots int) RankMixtureOptions {
-	return RankMixtureOptions{Slots: slots, MinSpreadSpan: sw.FitWindow(),
+	o := RankMixtureOptions{Slots: slots, MinSpreadSpan: sw.FitWindow(),
 		SpreadFloor: MinSpread, CleanFitSteps: sw.FitSteps, SharesAtLoad: sw.FitSteps,
 		StratifiedMoments: sw.Stratified, KVHold: sw.KVHold, RemainderSpread: sw.RemainderSpread,
 		RemainderServer: sw.RemainderServer}
+	if sw.Agg {
+		e := sw.Engine
+		o.Agg = &e
+	}
+	return o
 }
 
 // Model is the model sw fits.
 func (sw RankMixtureSwitches) Model() QueueModel {
+	if sw.Agg {
+		return QueueRankMixtureAgg
+	}
 	if sw.NLLine {
 		return QueueRankMixtureNLLine
 	}
@@ -283,7 +299,7 @@ func FitRankMixtureCycles(cycles []FitCycle, step time.Duration, slots int, sw R
 	cycles = sortedByTime(cycles)
 	order, anchors := stepAnchors(cycles, step)
 	var steps []MixtureStep
-	even, noRouter, noRanks, backlog := 0, 0, 0, 0
+	even, noRouter, noRanks, backlog, mismatch := 0, 0, 0, 0, 0
 	for _, k := range order {
 		a := anchors[k]
 		if !cycles[a].Latency {
@@ -300,6 +316,7 @@ func FitRankMixtureCycles(cycles []FitCycle, step time.Duration, slots int, sw R
 			continue
 		}
 		st := MixtureStepOf(window, at)
+		st.Arrival, st.ArrivalKnown = ArrivalIn(cycles, from, at)
 		mean, p90, ok := RouterTTFTOf(cycles[a].Router)
 		switch {
 		case !ok:
@@ -308,10 +325,21 @@ func FitRankMixtureCycles(cycles []FitCycle, step time.Duration, slots int, sw R
 		case !(st.Rate > 0):
 			noRanks++
 			continue
+		case st.Aggregated != sw.Agg:
+			mismatch++
+			continue
 		}
 		st.RouterMean, st.RouterP90 = mean, p90
 		steps = append(steps, st)
 		even = max(even, window[len(window)-1].EvenWithinRows)
+	}
+	if len(steps) == 0 && mismatch > 0 {
+		if sw.Agg {
+			return nil, nil, fmt.Errorf("the experimental TTFT model %s prices an aggregated fleet: the fit window's %d steps are "+
+				"a prefill pool's", sw.Model(), mismatch)
+		}
+		return nil, nil, fmt.Errorf("the experimental TTFT model %s prices a prefill pool: the fit window's %d steps are an "+
+			"aggregated fleet's (ttftModel %s prices it)", sw.Model(), mismatch, QueueRankMixtureAgg)
 	}
 	if len(steps) == 0 {
 		return nil, nil, fmt.Errorf("the experimental TTFT model %s fits against the router's measured TTFT mean and p90 and the prefill "+
@@ -319,7 +347,10 @@ func FitRankMixtureCycles(cycles []FitCycle, step time.Duration, slots int, sw R
 			"and %d were not stationary", sw.Model(), len(order), noRouter, noRanks, backlog)
 	}
 	fitter := FitRankMixture
-	if sw.NLLine {
+	switch {
+	case sw.Agg:
+		fitter = FitRankMixtureAgg
+	case sw.NLLine:
 		fitter = FitRankMixtureNL
 	}
 	m, diag, err := fitter(steps, sw.Options(slots))
@@ -331,7 +362,12 @@ func FitRankMixtureCycles(cycles []FitCycle, step time.Duration, slots int, sw R
 		Beta: m.Beta, BetaOverhead: m.BetaOverhead, BetaDecode: m.BetaDecode, BetaRemainder: m.BetaRemainder,
 		BetaUnidentified: m.BetaUnidentified, Spread: m.Spread, FoldSpread: diag.FoldSpread, SpreadAtBound: diag.SpreadAtBound,
 		SpreadDefaulted: diag.SpreadDefaulted, SpreadFloored: diag.SpreadFloored, FitP90: diag.FitP90, FitSteps: diag.Steps,
-		Slots: slots, FitStepsBacklogged: backlog, Queue: string(QueueLimitedProcessorSharing), Stratified: sw.Stratified}
+		Slots: slots, FitStepsBacklogged: backlog, Queue: string(QueueLimitedProcessorSharing), Stratified: sw.Stratified,
+		Aggregated: m.aggReport()}
+	if sw.Agg {
+		// K is the flags' where read, else selected on the fit window.
+		r.Slots, slots = m.Slots, m.Slots
+	}
 	if sw.MinFitWindow > 0 {
 		r.fitWindow, r.MinFitWindow = sw.MinFitWindow, sw.MinFitWindow.String()
 		r.ShortFitWindow = !diag.SpreadDefaulted && diag.Span < MinSpreadFitWindow
@@ -373,8 +409,11 @@ func AbstainedRankMixture(why string) *RankMixtureFitted {
 // much as it moves the mean of Z up. A0 is Z at a prompt of no tokens, a
 // time: a negative A0 is that counterweight, not a location.
 func (rq *RankMixtureFitted) Identified() *RankMixtureFitted {
-	if rq.Report.Model == string(QueueRankMixtureNLLine) {
+	switch rq.Report.Model {
+	case string(QueueRankMixtureNLLine):
 		return rq.identifiedNL()
+	case string(QueueRankMixtureAgg):
+		return rq.identifiedAgg()
 	}
 	r := rq.Report
 	var why []string
@@ -494,9 +533,12 @@ func FitMixtureWindow(cycles []FitCycle, step time.Duration, slots int, toleranc
 	first, last := sorted[0].At, sorted[len(sorted)-1].At
 	w.Pooled = MixtureStepOf(MixtureCyclesIn(cycles, first.Add(-time.Nanosecond), last), last)
 	o := sw.Options(rq.M.Slots)
-	if sw.NLLine {
+	switch {
+	case sw.Agg:
+		w.HeldOut = RankMixtureAggHeldOut(steps, o, tolerance)
+	case sw.NLLine:
 		w.HeldOut = RankMixtureNLHeldOut(steps, o, tolerance)
-	} else {
+	default:
 		w.HeldOut = RankMixtureHeldOut(steps, o, rq.M.Spread, tolerance)
 	}
 	return w
@@ -511,7 +553,7 @@ func (w MixtureWindowFit) Price(rate, scale float64, qs ...float64) (mean float6
 	if w.Abstained() != "" {
 		return 0, nil, false
 	}
-	m := w.Fitted.M
+	m := w.Fitted.M.atStep(w.Pooled)
 	d, u := m.Draws(rate*scale, w.Pooled.Computed, w.Pooled.Prompt, DefaultMixtureDraws)
 	if u != nil {
 		return 0, nil, false
