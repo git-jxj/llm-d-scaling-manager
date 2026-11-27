@@ -85,6 +85,9 @@ type Resolved struct {
 // decoding).
 type EngineSlots struct {
 	PrefillSlots, DecodeSlots, SpecTokens int
+	// Aggregated is the aggregated pods' engine flags as read, for
+	// whatif.QueueRankMixtureAgg; nil where none are read.
+	Aggregated *whatif.AggEngine
 }
 
 // Pricer builds the fleet a scenario prices. It must be safe to call from

@@ -445,6 +445,53 @@ every TTFT it prices is flagged `RankMixtureShortFitWindow`.
 and price the variant exactly as `backtest` does, abstentions included
 ([serve with the experimental models](page-and-commands.md#serve-with-the-experimental-v2-models)).
 
+### The aggregated model (`--experimental-ttft=v2agg`)
+
+The planner does not price TTFT on an aggregated fleet: pods in the `both` role
+serve prefill and decode on one engine. By default it refuses: "aggregated TTFT
+is not built". `--experimental-ttft=v2agg` (`ttftModel` `rank-mixture-agg`)
+prices it with an experimental model. It is off by default, and every TTFT it
+prices is flagged `RankMixtureTTFT` and reads `OUTSIDE VALIDATED REGION`.
+`backtest` takes it, and so do `serve`, `at-replicas` and `day-plan`, where it
+prices the report's tables only: the plan's limits stay the planner's.
+
+**How it prices:**
+
+- **Steps.** A prompt is served inside the pods' decode steps. A step takes
+  `t = B + A k + c x`: `k` is the KV fill and `x` the prefill tokens a step
+  computes. `B`, `A` and `c` are fitted on the pods' own ITL, KV fill and
+  prefill tokens a step.
+- **Load.** The step is solved at the router's arrival rate, not at what the
+  pods completed: past the knee, a pod completes no more than it can.
+- **The knee.** A rate at which the step equation has no root, or at which the
+  prompts fill the steps, is refused as `Saturated`.
+- **Queue and Z.** The queue in front of the service is v2's, and Z is
+  v2nl-line's, with no decode part.
+
+**What it reads from your fleet.** Every choice the model makes comes from the
+pods' roles, the engine's flags or the recorded metrics, never from a model's
+name:
+
+- **K:** `--max-num-seqs` with chunked prefill; without the flags, it is
+  selected on the fit window between first come and processor sharing.
+- **Step budget:** `--max-num-batched-tokens`; without the flags, it is assumed
+  never to bind. The service alone cannot tell a budget from the cost a token.
+- **Speculative decoding:** from the spec-decode metrics.
+- **The KV term:** from the KV fill.
+- **MoE data-parallel lockstep:** from the flags. It is named, not modelled.
+
+The backtest's `rankMixture.aggregated.classes` lists what was detected.
+
+**When it abstains** (as v2nl-line does):
+
+- the prefill-token cost `c` or the KV term `A` is not identified;
+- the fit window does not price its own mean and p90;
+- the fit window is under 12 h.
+
+**What it does not price.** Most of an aggregated fleet's TTFT can lie outside
+the engine: router TTFT less engine TTFT, which no recorded series measures.
+Its p90 and p95 at peak are bounded by that.
+
 ## Experimental: the per-request TPOT distribution
 
 `capacity-planner backtest --experimental-tpot=v2` prices the TPOT percentiles

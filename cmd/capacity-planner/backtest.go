@@ -77,6 +77,9 @@ type backtestFlags struct {
 	// mixture's variant with Z measured part by part
 	// (whatif.QueueRankMixtureNLLine).
 	rankMixtureNLLine bool
+	// rankMixtureAgg is --experimental-ttft=v2agg: the rank mixture's
+	// aggregated model (whatif.QueueRankMixtureAgg).
+	rankMixtureAgg bool
 	// rankMixtureKVHold and rankMixtureRemainderSpread are
 	// --rank-mixture-kv-hold and --rank-mixture-remainder-spread, the
 	// variant's modes (whatifapi.BacktestRequest RankMixtureKVHold and
@@ -112,8 +115,8 @@ func (f *backtestFlags) registerAssume(fs *flag.FlagSet) {
 	fs.BoolVar(&f.hitAtCount, hitAtCountFlag, false, hitAtCountUsage)
 	fs.BoolVar(&f.vpServiceLine, vpServiceLineFlag, false, vpServiceLineUsage)
 	fs.BoolVar(&f.fLoadCurve, fLoadCurveFlag, false, fLoadCurveUsage)
-	fs.Var(experimentalTTFTValue{switches: &f.experimentalTTFT, v2: &f.rankMixtureTTFT, nlLine: &f.rankMixtureNLLine}, experimentalTTFTFlag,
-		experimentalTTFTV2Usage+"; "+experimentalTTFTNLLineUsage)
+	fs.Var(experimentalTTFTValue{switches: &f.experimentalTTFT, v2: &f.rankMixtureTTFT, nlLine: &f.rankMixtureNLLine, agg: &f.rankMixtureAgg}, experimentalTTFTFlag,
+		experimentalTTFTV2Usage+"; "+experimentalTTFTNLLineUsage+"; "+experimentalTTFTAggUsage)
 	fs.Var(optionalBool{&f.rankMixtureStratified, whatif.DefaultRankMixtureStratified}, rankMixtureStratifiedFlag, rankMixtureStratifiedUsage)
 }
 
@@ -309,7 +312,10 @@ func (f *backtestFlags) rankMixture(req *whatifapi.BacktestRequest, testPath str
 	if !f.rankMixtureTTFT {
 		return nil
 	}
-	req.TTFTModel, req.PrefillSlots = rankMixtureModel(f.rankMixtureNLLine), prefillSlotsOf(fit)
+	req.TTFTModel, req.PrefillSlots = rankMixtureModel(f.rankMixtureNLLine, f.rankMixtureAgg), prefillSlotsOf(fit)
+	if f.rankMixtureAgg {
+		req.AggregatedEngine = aggEngineOf(fit)
+	}
 	req.RankMixtureFitSteps = f.rankMixtureFitSteps
 	req.RankMixtureStratified = f.rankMixtureStratified
 	req.RankMixtureKVHold, req.RankMixtureRemainderSpread = f.rankMixtureKVHold, f.rankMixtureRemainderSpread

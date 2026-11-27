@@ -368,6 +368,11 @@ type BacktestRequest struct {
 	// PrefillSlots is the prefill engine's max-num-seqs, read by
 	// TTFTModel's limited-PS check; 0 not known.
 	PrefillSlots int `json:"prefillSlots,omitempty"`
+	// AggregatedEngine is the aggregated pods' engine flags as read, for
+	// TTFTModel whatif.QueueRankMixtureAgg: K, chunked prefill, the step
+	// budget and data/expert parallelism; absent, none read (K and the
+	// budget are then fitted).
+	AggregatedEngine *whatif.AggEngine `json:"aggregatedEngine,omitempty"`
 	// TPOTModel prices the TPOT percentiles with an experimental
 	// per-request distribution in place of the planner's ratio: "" is the
 	// planner's, and whatif.TPOTRenewalLognormal the only other
@@ -774,6 +779,9 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 	if req.TTFTModel != "" && req.PrefillSlots == 0 {
 		req.PrefillSlots = fit.engine.PrefillSlots
 	}
+	if req.TTFTModel == string(whatif.QueueRankMixtureAgg) && req.AggregatedEngine == nil {
+		req.AggregatedEngine = fit.engine.Aggregated
+	}
 	if req.TPOTModel != "" {
 		if req.DecodeSlots == 0 {
 			req.DecodeSlots = fit.engine.DecodeSlots
@@ -1144,7 +1152,7 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 		if req.RankMixtureFitSteps {
 			return nil, InputErrorf("rankMixtureFitSteps changes the fit of ttftModel %q: give it with that model", whatif.QueueRankMixture)
 		}
-	case string(whatif.QueueRankMixture), string(whatif.QueueRankMixtureNLLine):
+	case string(whatif.QueueRankMixture), string(whatif.QueueRankMixtureNLLine), string(whatif.QueueRankMixtureAgg):
 		// The model prices only where its identifiability checks pass;
 		// otherwise it abstains, and every TTFT is the planner's own.
 		sw := rankMixtureSwitchesOf(req)
@@ -1162,7 +1170,8 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 		q.mixture.report.Model = string(sw.model())
 		q.assumed = append(q.assumed, q.mixture.assumedLines()...)
 	default:
-		return nil, InputErrorf("ttftModel %q, want %q, %q or none", req.TTFTModel, whatif.QueueRankMixture, whatif.QueueRankMixtureNLLine)
+		return nil, InputErrorf("ttftModel %q, want %q, %q, %q or none", req.TTFTModel, whatif.QueueRankMixture, whatif.QueueRankMixtureNLLine,
+			whatif.QueueRankMixtureAgg)
 	}
 	switch req.TPOTModel {
 	case "":
@@ -1622,6 +1631,11 @@ func (q *backtestQuestion) stepOf(p *predictor, st stepOf, changes []time.Time, 
 		out.Excluded, out.Detail = ExcludedScaling, fmt.Sprintf("the replicas changed in its measurement window or within %s before it", q.settle)
 	case in.otherPods:
 		out.Excluded, out.Detail = ExcludedOtherVariants, "variants other than the priced ones also served: the rate and the latency are the whole model's"
+	case q.aggregatedStep(st):
+		// An aggregated fleet: the planner prices no TTFT or TPOT of its
+		// own (aggregatedRefusal), and the aggregated model prices the
+		// step's TTFT alone.
+		return q.aggregatedOnly(out, st)
 	case in.prefill == 0 || in.decode == 0:
 		out.Excluded, out.Detail = ExcludedNotPriced, fmt.Sprintf("%d prefill and %d decode pods served: a P/D fleet is priced with both", in.prefill, in.decode)
 	}
