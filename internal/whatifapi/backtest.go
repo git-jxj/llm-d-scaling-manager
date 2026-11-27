@@ -1037,7 +1037,9 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 	if fit.id == test.id && cutoff.IsZero() {
 		return nil, InputErrorf("the test is the fit's own source: a backtest scores a period the planner did not see; split it, or test another recording")
 	}
-	if fit.doc.Fleet.Prefill == nil || test.doc.Fleet.Prefill == nil {
+	if (fit.doc.Fleet.Prefill == nil || test.doc.Fleet.Prefill == nil) && req.TTFTModel != string(whatif.QueueRankMixtureAgg) {
+		// The aggregated model prices an aggregated fleet's TTFT alone
+		// (aggregatedOnly); the default's words are unchanged.
 		return nil, InputErrorf("the inputs have no prefill variant: a backtest prices a P/D fleet")
 	}
 	if fit.doc.Model != test.doc.Model {
