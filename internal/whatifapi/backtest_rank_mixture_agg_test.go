@@ -26,10 +26,12 @@ func aggTrue() whatif.RankMixture {
 	return m
 }
 
-// aggExp is a cumulative histogram of an exponential of mean x at rate r.
+// aggExp is a cumulative histogram of an exponential of mean x at rate r,
+// on fixed bucket edges as an engine's are, so that cycles of other means
+// pool into one histogram.
 func aggExp(x, r float64) map[float64]float64 {
 	h := map[float64]float64{}
-	for b := x / 64; b < 40*x; b *= 1.08 {
+	for b := 1.0; b < 1e6; b *= 1.08 {
 		h[b] = r * (1 - math.Exp(-b/x))
 	}
 	h[math.Inf(1)] = r
@@ -178,4 +180,29 @@ func TestBacktest_RankMixtureAggTakesASourceWithNoPrefillVariant(t *testing.T) {
 	_, err := backtestQuestionOf(fit, test, BacktestRequest{}, time.Time{}, "")
 	require.Error(t, err)
 	assert.Equal(t, "the inputs have no prefill variant: a backtest prices a P/D fleet", err.Error())
+}
+
+// at-replicas with the aggregated model prices an aggregated report's
+// load shape (it has no measured one): its row is priced at the recorded
+// pods and refused as saturated at a fleet too small for the load.
+func TestApplyAggregated_PricesTheLoadShape(t *testing.T) {
+	_, _, c := aggCycles(t, 40, btT0, func(int) (float64, float64) { return 100, 100 })
+	mm := &mainMixture{rq: &rankMixtureQ{m: aggTrue()}, prefill: 4, pooled: whatif.MixtureStepOf(c, btT0),
+		info: TTFTModelInfo{Model: string(whatif.QueueRankMixtureAgg)}}
+	report := func(pods int) *ReportResponse {
+		return &ReportResponse{Fleet: ReportFleet{Decode: pods}, Shapes: []ReportShape{{Label: ShapeLoad,
+			Table: []ReportRow{{Rate: 100, TTFT: []ReportStat{{Statistic: "p90", Figure: refusedFigure(&Refusal{Reason: "NoPrefillReplicas"})}}}}}}}
+	}
+	at := report(4)
+	mm.applyToReport(at, ReportQuery{})
+	f := at.Shapes[0].Table[0].TTFT[0].Figure
+	require.NotNil(t, f.Value, "priced at the recorded pods: %+v", f.Refused)
+	assert.Positive(t, *f.Value)
+
+	small := report(1)
+	mm.applyToReport(small, ReportQuery{})
+	f = small.Shapes[0].Table[0].TTFT[0].Figure
+	require.NotNil(t, f.Refused, "a quarter of the pods takes 4 x the load: past the knee")
+	assert.Equal(t, string(whatif.Saturated), f.Refused.Reason)
+	assert.Contains(t, f.Refused.Detail, "aggregated knee")
 }

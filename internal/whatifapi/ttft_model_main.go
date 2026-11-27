@@ -667,8 +667,8 @@ func (mm *mainMixture) applyToReport(out *ReportResponse, q ReportQuery) {
 
 // applyAggregated prices the report's TTFT tables with the aggregated
 // model (whatif.QueueRankMixtureAgg) on the report's aggregated pods (its
-// decode-role replicas): every rate of the measured shape at the source's
-// pooled load. A rate past the aggregated knee is refused as saturated, in
+// decode-role replicas): every rate of the measured shape, or the load's
+// where the report has no measured one, at the source's pooled load. A rate past the aggregated knee is refused as saturated, in
 // place of the planner's refusal of aggregated TTFT; the verdict and the
 // summary cells are the planner's own.
 func (mm *mainMixture) applyAggregated(out *ReportResponse) {
@@ -683,7 +683,9 @@ func (mm *mainMixture) applyAggregated(out *ReportResponse) {
 	}
 	for i := range out.Shapes {
 		sh := &out.Shapes[i]
-		if sh.Label != shapeMeasured {
+		// The source's own traffic: the measured shape, or the load's (an
+		// aggregated report carries only the load's).
+		if sh.Label != shapeMeasured && sh.Label != ShapeLoad {
 			continue
 		}
 		moved := false
