@@ -215,8 +215,8 @@ func DecodeCycleAcceptedAtMost(in domain.AnalyzerInput, at time.Time, decodeVari
 		if rm.AvgITLKnown && Finite(rm.AvgITL) && rm.AvgITL > 0 && rm.RequestRateKnown && Finite(rm.RequestRate) && rm.RequestRate > 0 {
 			g := DecodeGroup{Rate: rm.RequestRate, TokenTime: rm.AvgITL}
 			kept := true
-			if rm.SpecAcceptedPerStepKnown && Finite(rm.SpecAcceptedPerStep) && rm.SpecAcceptedPerStep >= 0 {
-				alpha := rm.SpecAcceptedPerStep
+			if accepted, ok := rm.AcceptedPerStep(0); ok {
+				alpha := accepted
 				if maxAccepted != nil {
 					alpha, kept = AcceptedAtMost(alpha, maxAccepted(rm.VariantName))
 				}

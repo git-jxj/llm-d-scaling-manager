@@ -282,9 +282,9 @@ func rowSequences(rm domain.ReplicaMetrics, k int) float64 {
 	if rm.ITLState() == domain.ITLFinite && rm.AvgITL > 0 && !math.IsInf(rm.AvgITL, 0) && rm.GenerationTokenRate > 0 {
 		n := rm.GenerationTokenRate * rm.AvgITL
 		ok := true
-		if rm.SpecAcceptedPerStepKnown && rm.SpecAcceptedPerStep > 0 {
+		if accepted, known := rm.AcceptedPerStep(0); known && accepted > 0 {
 			var alpha float64
-			alpha, ok = whatif.AcceptedAtMost(rm.SpecAcceptedPerStep, k)
+			alpha, ok = whatif.AcceptedAtMost(accepted, k)
 			n /= 1 + alpha
 		}
 		if ok {
