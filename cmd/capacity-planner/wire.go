@@ -384,9 +384,9 @@ type wireResult struct {
 
 // wireAnswer is whatif.Answer on the wire.
 type wireAnswer struct {
-	Value float64       `json:"value"`
-	Unit  string        `json:"unit"`
-	Band  *wireInterval `json:"band,omitempty"`
+	Value float64   `json:"value"`
+	Unit  string    `json:"unit"`
+	Band  *wireBand `json:"band,omitempty"`
 	// Kappa is the decode loop's condition number at the figure's rate,
 	// g/(1-g) with g the loop gain (whatif.Kappa): a relative error in the
 	// ITL line's slope moves the fill about kappa times as much, and the
@@ -537,6 +537,14 @@ type wireInterval struct {
 	Hi float64 `json:"hi"`
 }
 
+// wireBand is a result's bootstrap band, Lo to Hi, with Blocks, its
+// effective sample size (whatif.Interval).
+type wireBand struct {
+	Lo     float64 `json:"lo"`
+	Hi     float64 `json:"hi"`
+	Blocks int     `json:"blocks,omitempty"`
+}
+
 // The units a result's value is in.
 const (
 	unitRate    = "r/s"
@@ -552,7 +560,7 @@ func toWire(r whatif.Result, unit string) *wireResult {
 			BoundBy: []string{}, Tier: v.Basis.Tier,
 		}}
 		if v.Band != nil {
-			a.Band = &wireInterval{Lo: v.Band.Lo, Hi: v.Band.Hi}
+			a.Band = &wireBand{Lo: v.Band.Lo, Hi: v.Band.Hi, Blocks: v.Band.Blocks}
 		}
 		if k := v.Basis.Kappa; k != nil {
 			a.Kappa = ptrTo(*k)
