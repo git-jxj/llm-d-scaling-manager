@@ -30,11 +30,25 @@ func TestOutputPool(t *testing.T) {
 		"none":           nil,
 		"no weight":      {{Weight: 0, Mean: 100, Squared: 1e4}},
 		"NaN squared":    {{Weight: 1, Mean: 100, Squared: math.NaN()}},
-		"no mean":        {{Weight: 1, Mean: 0, Squared: 1e4}},
 		"negative bound": {{Weight: 1, Mean: 100, Squared: -1}},
 	} {
 		if _, ok := (OutputPool{}).Dispersion(c); ok {
 			t.Errorf("%s: read a D", name)
+		}
+	}
+	// A cycle with a bound and no usable length: the zero pool reads it, as
+	// the planner's shapeOf always has, and its D is 1 (shape.Dispersion of a
+	// mean that is not positive); the step's pool reads no D.
+	for name, c := range map[string][]OutputCycle{
+		"no mean":             {{Weight: 1, Mean: 0, Squared: 1e4}},
+		"NaN mean":            {{Weight: 1, Mean: math.NaN(), Squared: 1e4}},
+		"NaN mean beside one": {{Weight: 1, Mean: 100, Squared: 4e4}, {Weight: 1, Mean: math.NaN(), Squared: 1e4}},
+	} {
+		if d, ok := (OutputPool{}).Dispersion(c); !ok || d != 1 {
+			t.Errorf("%s, zero pool: %v %v, want 1 true", name, d, ok)
+		}
+		if _, ok := (OutputPool{EveryCycleRead: true}).Dispersion(c); ok {
+			t.Errorf("%s, EveryCycleRead: read a D", name)
 		}
 	}
 }

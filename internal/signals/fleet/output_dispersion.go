@@ -62,9 +62,17 @@ func OutputDispersion(replicas []domain.ReplicaMetrics, include func(domain.Repl
 
 // OutputCycle is one cycle's output moments as a pool of cycles reads them:
 // Weight is the cycle's weight in the pool, Mean its E[O] and Squared its
-// bound on E[O^2]. A cycle is read when both moments are positive.
+// bound on E[O^2]. Which cycles are read is the pool's (OutputPool).
 type OutputCycle struct {
 	Weight, Mean, Squared float64
+}
+
+// read reports whether a pool reads c: its E[O^2] is positive, and, under
+// EveryCycleRead, its E[O] is too. The zero pool asks nothing of E[O], as the
+// planner's shapeOf never has: a cycle with a bound and no positive length is
+// in its pool, and gives D 1 alone (shape.Dispersion).
+func (c OutputCycle) read(everyCycleRead bool) bool {
+	return c.Squared > 0 && (!everyCycleRead || c.Mean > 0)
 }
 
 // OutputPool is how cycles' moments are pooled into one D: the planner's
@@ -77,9 +85,10 @@ type OutputCycle struct {
 // The zero pool is the planner's shape: a cycle not read is left out. The
 // field is the backtest step's difference, kept as an option.
 type OutputPool struct {
-	// EveryCycleRead says one cycle not read leaves the pool unread: the
-	// backtest step's, where a cycle that read an output length and no
-	// E[O^2] means the two are not one reading of the same rows.
+	// EveryCycleRead says one cycle not read leaves the pool unread, and a
+	// cycle is read only with both moments positive: the backtest step's,
+	// where a cycle that read an output length and no E[O^2] means the two
+	// are not one reading of the same rows.
 	EveryCycleRead bool
 }
 
@@ -89,7 +98,7 @@ type OutputPool struct {
 func (p OutputPool) Dispersion(cycles []OutputCycle) (float64, bool) {
 	var w, mean, squared float64
 	for _, c := range cycles {
-		if !(c.Squared > 0) || !(c.Mean > 0) {
+		if !c.read(p.EveryCycleRead) {
 			if p.EveryCycleRead {
 				return 0, false
 			}
