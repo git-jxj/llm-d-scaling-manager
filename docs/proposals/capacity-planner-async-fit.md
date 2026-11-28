@@ -68,8 +68,9 @@ Where the time goes, from the profiles (shares of the stage's CPU; they overlap)
   line a second time in `canonicalEnvelope` (`learnrec/read.go`). The profiles were not split by caller, so the
   decode share is at least `Unmarshal`'s 30 to 38% and at most the two added, 51 to 64%; the sum counts the
   nested part twice, so it is an upper bound, not the share. Validating each line once is a cheap win of its
-  own, in phase C. The file is decoded once per pass, and there are four passes by default (the check, the model's resolve, the replay, the series) and six with the v2 models (their
-  own series passes, 11 to 18% each). The analyzers' own replay work is 10 to 19%. On the production recording:
+  own, in phase C. The file is decoded once per pass, and there are four passes by default (the check, the
+  model's resolve, the replay, the series) and six with the v2 models (their own series passes, 11 to 18%
+  each). The analyzers' own replay work is 10 to 19%. On the production recording:
   decode 38%, replay 34%, `json.Valid` 26%, the v2 TPOT series 18%, the v2 TTFT fit 16% (69 s, of which its
   held-out folds 2%), the v2 TTFT series 11%, the series 10%, the check 3%, the self-check under 1%. The
   planner's own figures need about 47% of it; the rest is the v2 models' passes and fits.
@@ -115,11 +116,15 @@ when.
   model, fit options). Only the server-default options are fitted ahead of time. A request with other options
   is a key of its own: it takes the 202 path below for that key, and that key's snapshot counts against the
   same memory bound and ages out the same way.
-- **When a fit runs.** The fitter builds the default key's snapshot at server start for each recording in
-  `--recordings` (in the order of the listing, newest first), when a recording appears or changes (size,
-  modification time or file identity, as `recordingSource.unchanged` reads them), and as an upload lands. A
-  Prometheus source is fitted when opened; which Prometheus sources refit on their own is bounded (see
-  Memory and CPU).
+- **When a fit runs.** A key is fitted when it is first opened. Once fitted, a recording's default key is
+  refitted when the recording changes (size, modification time or file identity, as
+  `recordingSource.unchanged` reads them), and an upload is fitted as it lands. With `--fit-at-start` the
+  fitter also builds the default key's snapshot at server start for each recording in `--recordings` (in the
+  order of the listing, newest first), under the start-up guard in Memory and CPU. Phase D ships
+  `--fit-at-start` off; it is turned on by default only after a release with it measured in cluster. Which
+  Prometheus sources refit on their own is bounded (see Memory and CPU). Every kind of background work has an
+  off value (see "Flags"), so an operator can return to today's behaviour, with the lookup, without a
+  rollback.
 - **A recording still being written.** A file that grows changes size every cycle, so "rewritten" cannot
   mean "cancel and restart": a 7-minute fit would never finish. A fit reads the prefix that existed when it
   started (the size it read at start) and publishes it with its `to`. A change during a fit does not cancel
@@ -133,9 +138,14 @@ when.
   A plan priced on stage 1 says the experimental models are still fitting; it does not price them as
   abstained. A later stage shares its predecessor's replayed state, series and pricer by pointer, and adds
   only what it fitted; nothing is copied. The planner's own caches (curves, limits, plans for the v1 models)
-  carry over from one stage to the next of the same fit, since the v1 inputs do not change between stages; a
-  cache entry that reads a v2 model is keyed by the stage and does not.
-- **Versioned.** A snapshot's id is the `inputsId` it would have today, plus its stage. Each carries
+  carry over from one stage to the next of the same fit, since the v1 inputs do not change between stages and
+  their keys hold the `inputsId`, which does not change either (below). A cache entry that reads a v2 model
+  does not carry over: the stage enters the plan cache's key and the curves' key as one more field, set only
+  when the entry was priced with a v2 TTFT or TPOT model, so those entries miss on the next stage and the v1
+  entries hit.
+- **Versioned.** A snapshot's id is the `inputsId` it would have today, plus its stage. The `inputsId` is the
+  same for every stage of one fit, because it is the content id of the resolved source and the request's
+  options (`server.go`), not of the fitted results; the stage tells the stages apart. Each carries
   `fittedAt`, the window it read (`from`, `to`, the last cycle) and the planner version. The source's
   *latest* is a pointer swapped atomically when a newer snapshot is complete; a snapshot is never edited.
 - **One decode.** The fitter reads the file once, gunzipping and decoding each line once, and hands each
@@ -144,27 +154,46 @@ when.
   finer), done four to six times; decoding once instead of four times saves three quarters of it, so this
   alone should cut the replayed stage by a quarter to a half on the lab recordings. The memory rule stays: one
   line held at a time, never the file.
-- **Opening is a lookup.** `POST /v1/inputs` looks the source up first. With a snapshot it answers from it in
-  milliseconds, whatever the stage; a second open never replays.
+- **Yield points inside the read.** After phase C a stage is one pass, about 3.5 minutes on the production
+  day, so a pass boundary is no place to yield. The single read checks the scheduler every 1,000 events or
+  every 100 ms of the read, whichever comes first, and that is where a background fit pauses for a person's
+  work (see Memory and CPU). Before phase C the passes are separate and the same check runs inside each.
+- **Opening is a lookup, behind the same namespace check.** `POST /v1/inputs` looks the key up first. With a
+  snapshot it answers from it in milliseconds (subject to the stage rule below); a second open never
+  replays. Today the namespace check for a Prometheus source runs inside the resolve (`serve_price.go`,
+  `src.namespaceAllowed`, wired in `serve.go`), and a lookup skips the resolve. So with `--auth=kubernetes`
+  the SubjectAccessReview on the source's namespace runs on every lookup, every poll of a fit and every stage
+  0 answer, before a snapshot or an error is answered. A background fit runs with the server's credentials
+  and no request user; what it fits is only ever answered to a user who passes that check.
 
 ### What the API returns while the first fit runs
 
 - **The 202 is opt-in.** Scripts and remote clients call `POST /v1/inputs` today and expect the inputs
-  document in a 200. That stays the default: without the opt-in, a request on a key with no snapshot waits for
-  the fit, as it does today, and gets 200 or the error. A client opts in with `Prefer: respond-async` (RFC
-  7240); the page sends it. The answer then says `Preference-Applied: respond-async`, so a client can tell. A
-  blocking request still benefits: it joins the fit already running and gets the person-first priority below.
-- With the opt-in, `POST /v1/inputs` on a key with no snapshot yet starts its fit (or joins it) and answers
-  **202 Accepted** with `{"state": "fitting", "fitId": ..., "stage": "replay", "startedAt": ...,
-  "expectedSeconds": ...}` and a `Location: /v1/fits/<fitId>` to poll. `GET /v1/fits/<fitId>` answers 202
-  with the same body while the fit runs, and 303 to the inputs once a snapshot is published, or the error once
-  it failed. A poller never re-POSTs the body. `expectedSeconds` is the last fit's time for this key, or the
-  file's size times the server's measured rate; it is absent when neither is known. `Retry-After` says when
-  to ask again. The page polls on it, shows the stage and the seconds, and keeps its cancel button. Phase D's
-  release note lists the new header, status and endpoint; the inputs document itself does not change, so
-  `SchemaVersion` does not move.
-- With a snapshot at any stage, it answers 200 with the snapshot and its `stage`, `fittedAt` and age. A newer
-  fit in progress is named (`refitting: true`), so the page can say so.
+  document in a 200. That stays the default. A client opts in with `Prefer: respond-async` (RFC 7240); the
+  page sends it. The answer then says `Preference-Applied: respond-async`, so a client can tell.
+- **Without the opt-in, a request waits for the stage that completes it.** Today's document carries the fitted
+  models (`doc.TTFTModel`, `doc.TPOTModel`) and the self-check (`doc.SelfCheck`), and a stage-1 snapshot has
+  neither. So a blocking request is answered only from the stage its options complete: stage 3 with the
+  self-check on, stage 2 with it off and a v2 model asked for, stage 1 with neither. On an earlier stage it
+  waits, as it does today, and gets 200 with today's bytes or the error; it never gets a partial 200. It
+  still benefits: it joins the fit already running and gets the person-first priority below. If its key is
+  dropped while it waits (see Cancellation), it gets the error that dropped it.
+- **With the opt-in,** `POST /v1/inputs` on a key with no snapshot yet starts its fit (or joins it) and
+  answers **202 Accepted** with `{"state": "fitting", "fitId": ..., "stage": "replay", "startedAt": ...,
+  "expectedSeconds": ...}` and a `Location: /v1/fits/<fitId>` to poll. A poller never re-POSTs the body.
+  - `GET /v1/fits/<fitId>` answers 200 with the same `state: fitting` body while the fit runs (200, not 202:
+    it reads the same to the page and to proxies), 200 with the inputs document, exactly as the POST would
+    answer it, once a stage is published, and the fit's error, with its status, once it failed.
+  - A `fitId` is 128 random bits, so it cannot be guessed, and a poll runs the same namespace check as an
+    open: a user denied the namespace gets 403 on the poll of a fit someone else started.
+  - `expectedSeconds` is the last fit's time for this key, or the file's size times the server's measured
+    rate; it is absent when neither is known. `Retry-After` on a 202 or a `fitting` poll is
+    `expectedSeconds` less the time already spent, between 1 and 30 s, else 2 s. The page polls on it, shows
+    the stage and the seconds, and keeps its cancel button.
+  - Phase D's release note lists the new header, the 202, `GET /v1/fits/<fitId>`, `GET /v1/fits` and the
+    new flags. The inputs document itself does not change, so `SchemaVersion` does not move.
+- With the opt-in and a snapshot at any stage, it answers 200 with the snapshot and its `stage`, `fittedAt`
+  and age. A newer fit in progress is named (`refitting: true`), so the page can say so.
 - `POST /v1/plan` with an `inputsId` that names an older snapshot of the same key still prices against that
   snapshot while it is held (see Memory and CPU for how many are), and its answer says a newer one exists
   (`newerInputsId`). The page re-prices the knobs on screen against the newer one and says the model moved;
@@ -172,12 +201,19 @@ when.
 - **Consistency.** A plan, a size and a report always name the snapshot they priced (`inputsId`, `stage`,
   `fittedAt`). A response is never priced on one snapshot and labelled with another, and a plan mixes no two:
   the snapshot is read once, at the start, by pointer.
-- **A failed fit is kept.** A fit that fails publishes no snapshot, and the previous snapshot stays the
-  latest. The failure is kept per key, with its error, until the source changes (or the key ages out): a
-  poller of that fit, and a later open of the same key, get the error, as a blocking open does today, rather
-  than starting the fit again. An automatic refit of a failed key backs off, doubling from `--refit-interval`
-  up to a day; a change to the source clears the failure and the backoff. So a broken 7-minute recording is
-  fitted once per change, not once per `Retry-After`.
+- **A failed fit is kept.** A fit that fails publishes no snapshot.
+  - On a key with a snapshot (a refit failed), an open answers the previous snapshot with 200 and names the
+    failure in the body (`refitFailed`, with its error and time). The error alone answers only a key with no
+    snapshot.
+  - The failure is kept per key, with its error, until the source changes (or the key ages out): a poller of
+    that fit, and a later open of a key with no snapshot, get the error, as a blocking open does today, rather
+    than starting the fit again.
+  - An automatic refit of a failed key backs off, doubling from `--refit-interval` up to a day; a change to
+    the source clears the failure and the backoff. So a broken 7-minute recording is fitted once per change,
+    not once per `Retry-After`.
+  - A refusal for memory is not a failure of the source and is not kept that way: it is the server's
+    condition. It is answered 503 with `Retry-After`, kept only until an eviction makes room, and a person's
+    later open retries it; an automatic refit refused for memory backs off as above.
 
 ### 2. Request-path pricing against the snapshot, the point first
 
@@ -192,9 +228,13 @@ Nothing on the request path fits or replays. Pricing is what is left, and most o
   already holds TTFT at 65 rates, so the page can be answered at once with the rate interpolated off the
   curve, marked provisional, and the bisection's answer replaces it. Point B stays the bisection's.
 - **The corners in parallel.** The five corners and the 65 curve points are independent prices, run one after
-  another today. The plan slots (`MaxPlans`, the CPU count) are one per plan. A plan that runs alone may spread
-  its corners and points over idle slots: on this machine, five corners over five cores is the band at the
-  point's cost.
+  another today. The plan slots (`MaxPlans`) are one per plan. A plan that runs alone may spread its corners
+  and points over idle CPU slots: on the 22-core lab machine, five corners over five cores is the band at
+  the point's cost. In the shipped pod it is not: the StatefulSet requests one CPU and sets no CPU limit, and
+  today `MaxPlans` defaults to `runtime.GOMAXPROCS(0)` (`server.go`), which is then the node's core count.
+  So phase D sizes the CPU slots from the pod, not the node: the container's CPU limit, else its CPU request,
+  passed in by the downward API (`resourceFieldRef`) as `--cpus` and rounded up, with `GOMAXPROCS` only when
+  neither is given. On the shipped one-CPU pod there is one CPU slot, and a plan does not spread.
 - **Precomputed resample lines for the ITL bands.** `BootstrapLines` is computed per price today. The
   snapshot keeps the resampled lines (they depend on the readings, not the knobs), and a band reads them.
 
@@ -211,12 +251,16 @@ and the headroom, plans by scenario. A pre-evaluator fills them before the page 
 - **Driven by the page.** Each plan the page asks for re-centres the queue on its knobs: a new fleet queues
   its neighbours, and stale entries are dropped. The size search prices its probes through the same limit cache,
   so a size near a fleet already explored finds most of its probes priced.
-- **Lower priority than a person.** Pre-evaluation runs on at most `--prefetch-slots` (default half the plan
-  slots), and a request from a person that finds no slot cancels the oldest pre-evaluation (its context) rather
-  than waiting or answering 503. A pre-evaluation that is cancelled caches nothing, as a plan whose client left.
-- **One scheduler for idle slots.** A person's plan spreading its corners (§2) and the pre-evaluator both
-  draw on idle plan slots, through one scheduler. A person's plan wins: it takes idle slots first, and may
-  cancel pre-evaluation to get them; pre-evaluation takes only what is left, up to `--prefetch-slots`.
+- **Lower priority than a person.** Pre-evaluation runs on at most `--prefetch-slots` (default half the CPU
+  slots of §2, rounded down: 0 on the shipped one-CPU pod, so pre-evaluation is off there until the
+  operator gives the pod more CPU). A request from a person that finds no slot cancels the oldest
+  pre-evaluation (its context) rather than waiting or answering 503. A pre-evaluation that is cancelled caches
+  nothing, as a plan whose client left. `--prefetch-slots=0` turns it off.
+- **One scheduler, by priority, not by slot count.** A person's plan spreading its corners (§2), the
+  pre-evaluator and the fitter all draw CPU through one scheduler, a priority queue: a person's work is
+  always scheduled first, and fits and pre-evaluation run only when no person's work is runnable. It does
+  not wait for "every slot taken", which on a pod whose slots outnumber its CPU would never happen.
+  Pre-evaluation takes only what is left, up to `--prefetch-slots`, and the fitter below it.
 - **Bounded.** The queue is per snapshot and at most 32 fleets. A new fit's snapshot cancels the old
   snapshot's queue and starts the new one's from the knobs last asked. A new stage of the same fit does not:
   its v1 entries carry over (§1, "Staged"), so the queue keeps them and adds only what reads a v2 model.
@@ -226,11 +270,16 @@ and the headroom, plans by scenario. A pre-evaluator fills them before the page 
 In cluster the source is a Prometheus window, captured and replayed on each open today. Two things make the
 first open warm:
 
-- **The fitter runs from start-up** for the namespaces in `--allowed-namespaces`, on the last hour (or
-  `--refit-window`), and keeps refitting every `--refit-interval`. The first person to open the page finds a
-  snapshot.
+- **The fitter runs from start-up** for the namespaces in `--allowed-namespaces`, on the default live window
+  (`--refit-window`, a duration back from now, default 1 h), and keeps refitting it every `--refit-interval`.
+  This default window per allowed namespace is exempt from `--fit-idle-expiry`, so a namespace nobody opened
+  overnight is still warm in the morning; it is bounded by the namespace count. The first person to open the
+  page finds a snapshot. It runs only with `--fit-at-start` and `--refit-interval` above 0.
 - **Shared evidence (#540), off by default.** #540 splits what the controller keeps across a restart over two
-  ConfigMaps, and the planner's start-up stage 0 reads both, in each allowed namespace:
+  ConfigMaps. Both live in the controller's namespace (`learned_state_store.go`: "one ConfigMap in the
+  controller's namespace"), not in the workloads' namespaces that `--allowed-namespaces` names, so the
+  planner needs that namespace as a new input: `--controller-namespace`, with no default; without it there is
+  no stage 0. The planner's start-up stage 0 reads both there:
   - `scaling-manager-learned-evidence`: the ITL readings, the below-band readings, the unsaturated exposure
     and the prefill minutes;
   - `scaling-manager-learned-state` (`v1`): the k2 readings (`K2`, `K2Args`, `K2Stash`) and the start samples
@@ -242,6 +291,10 @@ first open warm:
   default there is no evidence ConfigMap and no stage 0: the planner starts at stage 1, as in a lab. When
   either ConfigMap is absent or Forbidden, stage 0 is skipped and the reason logged once, not taken as empty
   evidence.
+- **Filtered to what may be shown.** One document holds every variant the controller manages, across
+  namespaces. Stage 0 keeps only the variants in `--allowed-namespaces` and drops the rest before it prices
+  anything, and a stage 0 answer runs the caller's namespace check (§1, "Opening is a lookup"), so learned
+  state from a namespace the server or the caller may not read never reaches the page.
 - **What stage 0 can price.** Neither ConfigMap holds the workload's rates or request shape, so stage 0
   cannot price a plan at the recorded load. It answers "the line and k2 are known, the load is not": the
   capacity at the recorded fleet and the ITL line, with the rate and the token shape left for the person to
@@ -250,9 +303,17 @@ first open warm:
   arrive with stage 2.
 - **Version rule.** #540 step 2 has the planner refit from evidence carried in a recording's restore event; a
   live reader of the ConfigMaps is new, and the controller and the planner can run different image versions.
-  Stage 0 reads a document only at a format version it knows, and skips stage 0 on any other, logged; it never
-  reads a newer document partly. This is added as an open question to #540, which owns the document's version.
-- **RBAC.** The planner only reads: `get` on the two ConfigMaps by name, added to the capacity planner's Role.
+  For `v1` the rule exists already: `learnedStateVersion` "is part of its data key", and "a document of
+  another version is left where it is" (`learned_state_store.go`). Stage 0 reads the data key of the version
+  it knows and nothing else; a controller that writes another version leaves no key stage 0 reads, and stage
+  0 is skipped, logged. For the evidence document the rule is #540's to set; open question 4 asks #540 to key
+  it the same way.
+- **RBAC: a new Role in the controller's namespace.** The planner has no Role of its own today:
+  `config/capacity-planner/` holds its ServiceAccount and the `capacity-planner-viewer` Role for people.
+  Stage 0 needs `get` on the two ConfigMaps by name in the controller's namespace, granted to the planner's
+  ServiceAccount from another namespace: a Role and a RoleBinding in a new overlay,
+  `config/capacity-planner/learned-state/` (`capacity-planner-learned-state-role.yaml`,
+  `capacity-planner-learned-state-rolebinding.yaml`), not in the base, so a lab install grants nothing.
 
 ### Memory and CPU
 
@@ -264,32 +325,101 @@ first open warm:
   - **The building one is counted before it starts,** by an estimate: the last fit's `Resolved.Bytes` for this
     key, else the file's size times a bytes-per-file-byte ratio the server measures over the fits it has done
     (a fixed starting ratio, from phase A's benchmark, until it has one). A fit whose estimate does not fit
-    after eviction is refused before it reads, and the refusal is the key's answer (kept as a failure, above).
-  - **Eviction** drops the least recently opened key's previous snapshot first, then whole keys. A plan
-    holding an evicted snapshot keeps it alive past the bound until the plan ends; the bound is what new fits
-    are admitted against, not a hard ceiling on the heap.
+    after eviction is refused before it reads. That is a memory refusal, which is not kept as a failure (see
+    "A failed fit is kept").
+  - **A suspended fit keeps its reservation.** A background fit paused for a person's fit (below) holds its
+    partial replay, and its estimate stays counted against `--inputs-cache-size` while it waits. Only a
+    background fit is ever suspended, and only by a person's fit taking its worker, so at most one fit per
+    worker, `--fit-workers` in all, is suspended at once.
+  - **Eviction** drops the least recently opened key's previous snapshot first, then whole keys; the default
+    window per allowed namespace goes last. A plan holding an evicted snapshot keeps it alive past the bound
+    until the plan ends; the bound is what new fits are admitted against, not a hard ceiling on the heap.
+  - **The transient peak.** The estimate covers what a fit keeps, not its replay's peak while it runs.
+    That peak is bounded as today's resolves are: a fit takes one of the `--max-inputs` slots ("each holds its
+    replay's memory while it runs", `serve.go`) for as long as it runs or is suspended, shared with the
+    request-path resolves, and `--fit-workers` is at most `--max-inputs`.
   - Recordings in `--recordings` past the bound are fitted on first open, not at start-up.
+- **No start-up crash loop.** Today a recording that runs the pod out of memory fails one open, and the pod
+  restarts once. A start-up fit of the same recording would kill the pod at every start, a CrashLoopBackOff
+  nobody's open caused. So, with `--fit-at-start`:
+  - a start-up fit writes a marker naming its key on the recordings volume before it reads, and removes it
+    when the fit ends, however it ends short of the process dying;
+  - at the next start, a recording whose marker is still there is not start-up fitted: it is fitted only when
+    a person opens it, and the server logs that it skipped it and why;
+  - only recordings under `--fit-at-start-max-bytes` (default 256Mi of file) are start-up fitted at all.
 - **CPU, and a person first.** Fitting runs on `--fit-workers` (default 1) goroutines, at most one fit per key
-  at a time, below plan requests in priority: a fit yields between passes when every plan slot is taken.
-  Pending fits are a queue, bounded (default 64 keys; past it a new key is answered 503 with `Retry-After`).
-  A fit a person is waiting on (an open, blocking or 202) goes ahead of start-up fits and refits: it is put
-  first, and a running start-up fit or refit yields to it at its next pass boundary and resumes later. So a
-  person's open of another source starts within one pass of the fit running, not behind a lab directory's
-  start-up queue. The production day's open is about 7.5 CPU-minutes on one core (about 9 with #526); at one
-  worker that is the refit interval's floor for such a source, and the server says so in a warning at start-up
-  when the last fit took longer than `--refit-interval`.
+  at a time. The one scheduler (§3) orders the work: a person's plan, size or report first; then a fit a
+  person is waiting on (an open, blocking or 202); then pre-evaluation; then start-up fits and refits. A
+  lower class runs only when nothing above it is runnable, whatever the slot count. A fit a person is waiting
+  on is put first in the pending queue, and a running background fit pauses at its next yield point (§1,
+  every 1,000 events or 100 ms) and resumes when the person's fit is done. So a person's open of another
+  source starts within about 100 ms of asking, not behind a lab directory's start-up queue or a 3.5-minute
+  pass.
+  - Pending fits are a queue, bounded by `--fit-queue` (default 64 keys); past it a new key is answered 503
+    with `Retry-After` set to the queue's expected wait (the `expectedSeconds` ahead of it, divided by
+    `--fit-workers`), between 5 and 300 s.
+  - The production day's open is about 7.5 CPU-minutes on one core (about 9 with #526); at one worker that
+    is the refit interval's floor for such a source. The server warns on the first fit whose time exceeds
+    `--refit-interval`, naming the key and both times; snapshots are in memory, so there is no last fit to
+    compare at start-up.
 - **What refits on its own, bounded.** A fit outlives its request (a page leaving does not cancel it: another
   page will want the snapshot), so the work nobody cancels is capped:
-  - only the server-default live window per allowed namespace (the last hour, or `--refit-window`) refits
-    every `--refit-interval`; a window opened at other offsets, or an absolute window, is fitted once, and
-    refitted only when opened again after its snapshot is older than the interval;
+  - only the server-default live window per allowed namespace (`--refit-window`) refits every
+    `--refit-interval`; a window opened at other offsets, or an absolute window, is fitted once, and refitted
+    only when opened again after its snapshot is older than the interval;
   - a key nobody has opened for `--fit-idle-expiry` (default 1 hour) is dropped, with its snapshots and its
-    failure, and no longer refits;
-  - a caller may start at most `--fits-per-caller` (default 4) fits of keys not held yet in a running
-    `--refit-interval`; past it, its opens of new keys are answered 429 with `Retry-After`. The caller is the
-    authenticated identity, else the client address.
+    failure, and no longer refits; the default window per allowed namespace is exempt (§4);
+  - with `--auth=kubernetes`, a caller may start at most `--fits-per-caller` (default 4) fits of keys not
+    held yet per hour, counted over its own window, not over `--refit-interval`; past it, its opens of new
+    keys are answered 429 with `Retry-After` set to the seconds until its oldest counted fit leaves the hour.
+    The caller is the authenticated user. Under `--auth=none` there is no request user: the listener is
+    loopback, and the OpenShift overlay's oauth-proxy and a `kubectl port-forward` both reach it from
+    127.0.0.1, so a per-address cap would be one cap for every user of the install. There is no per-caller
+    cap under `--auth=none`; the queue bound protects the server. With `--trust-forwarded-user` (off by
+    default; only for a server reachable through a proxy alone) the caller is the proxy's `X-Forwarded-User`,
+    which oauth-proxy sends with `--pass-user-headers`, and the cap applies per user again.
 - **Cancellation.** A fit is cancelled when its source is deleted or replaced (a new file identity), when its
-  key is dropped, and at shutdown. A growing file is not cancelled (§1).
+  key is dropped, and at shutdown. A request blocked on a cancelled fit gets the error that cancelled it. A
+  growing file is not cancelled (§1).
+- **What an operator sees.** The planner logs to stderr today and serves no metrics. Phase D adds:
+  - a log line per fit (key, stage, duration, bytes, outcome) and per eviction, refusal and skipped start-up
+    fit;
+  - the fitter's state per source on `GET /v1/sources` (stage, `fittedAt`, `refitting`, `refitFailed` and its
+    backoff), and `GET /v1/fits`, the running, suspended, pending and failed fits, so the page and the
+    operator read the same thing; both behind the same namespace check;
+  - `GET /metrics`, in the Prometheus format, with the fits by state (pending, running, suspended, failed),
+    the fit duration by stage, the last fit's duration per default window against `--refit-interval`, the
+    snapshot bytes against `--inputs-cache-size`, and counters of evictions and of refusals by reason. The
+    names follow the controller's `llmsm_` prefix (`llmsm_planner_fits`, `llmsm_planner_fit_duration_seconds`,
+    and so on) and are listed in phase D's PR.
+- **A restart starts cold.** Snapshots live in memory, so every rollout or eviction of the StatefulSet's one
+  pod loses them: a production-size window costs minutes before stage 1, and with `--fit-at-start` the
+  start-up queue refits every recording on one CPU. Stage 0 helps only with #540's switches on. Phase D's
+  PR adds this to the in-cluster guide's upgrade notes, with what the page shows meanwhile (the 202 and its
+  `expectedSeconds`). Persisting snapshots across a restart is open question 5.
+
+### Flags
+
+Every new flag of `capacity-planner serve`, as its help text will word it. Each kind of background work has
+an off value, and phase D ships with every off value available from its first release.
+
+| Flag | Default | Unit | Off value and what it does |
+| --- | --- | --- | --- |
+| `--fit-workers` | 1 | goroutines, at most `--max-inputs` | `0`: no background fitter; an open resolves on the request path as today, then is kept and looked up |
+| `--fit-at-start` | false in phase D | | `false`: recordings are fitted on first open, not at start |
+| `--fit-at-start-max-bytes` | 256Mi | a quantity, of file | `0`: no recording is start-up fitted |
+| `--fit-queue` | 64 | keys | none; past it a new key is 503 |
+| `--refit-interval` | 10m | a duration | `0`: nothing refits on its own; a changed recording is refitted when next opened |
+| `--refit-window` | 1h | a duration back from now | none; only with `--refit-interval` above 0 |
+| `--fit-idle-expiry` | 1h | a duration | `0`: keys are not dropped for idleness, only evicted for memory |
+| `--fits-per-caller` | 4 | new keys per caller per hour | `0`: no per-caller cap; applies only with a request user (above) |
+| `--trust-forwarded-user` | false | | `false`: `X-Forwarded-User` is ignored |
+| `--prefetch-slots` | half the CPU slots, rounded down | slots | `0`: no pre-evaluation |
+| `--cpus` | the container's CPU limit, else request (downward API), else `GOMAXPROCS` | CPUs, rounded up | none; it sizes the CPU slots and `--prefetch-slots` |
+| `--controller-namespace` | none | a namespace | unset: no stage 0 |
+
+`--fit-workers` bounds background fits; `--max-inputs` bounds every resolve and fit that holds replay memory
+at once, request-path or background, so a fit takes one of its slots while it runs.
 
 ## Expected latency per interaction
 
@@ -316,18 +446,20 @@ change. It changes when the cost is paid and who waits for it.
 Each phase ships alone and none changes a figure, only when it is priced. The parity and golden tests
 (`TestServeParity`, `TestSizeAnswerIsThePlan`, the CLI goldens) must pass unchanged on every one. No phase
 changes the API for an existing client either: the 202 is behind `Prefer: respond-async` (phase D), the point
-behind `detail: "point"` (phase E), and stage 0 behind #540's switches (phase H).
+behind `detail: "point"` (phase E), and stage 0 behind #540's switches and `--controller-namespace` (phase
+H). The background work ships with its off values (see "Flags") from its first release, and every test of
+the scheduler (phases D, E and F) runs with `GOMAXPROCS=1` and `--cpus=1`, the shipped pod.
 
 | Phase | Ships | Tests |
 | --- | --- | --- |
 | A | Timing: a `Server-Timing` header on every response (resolve passes, fits, curves, limits, corners, search), and `BenchmarkPageSession` in `cmd/capacity-planner` driving the page's request order on the goldens | The header names each stage and its sum is within 5% of the handler's time; the benchmark's counts of curves and limits priced match `TestCaching`'s hooks |
 | B | Reopen is a lookup: `POST /v1/inputs` keys a recording by name, size, modification time and file identity before resolving, and answers a source already held without replaying | A second open replays nothing (a pass hook counts 0) and returns the same bytes; a file rewritten in place is resolved again (`TestServeResolvesALargeRecordingWithoutHoldingIt`'s swap) |
 | C | One decode: the resolve's passes fed from one read | Every golden's inputs and plans byte-identical; one pass counted per open; memory held to one line, as today's test holds it |
-| D | The snapshot and the fitter: keys by source and fit options, start-up and on-change fits for recordings, staged publication, the opt-in 202 with `Location` and `GET /v1/fits/<id>`, `stage`, `fittedAt`, `newerInputsId`, person-first priority, kept failures with backoff, the caps on refits and fits per caller, idle expiry. Release note: the new header, status and endpoint | Without `Prefer`, an open blocks and answers 200 with today's bytes; with it, a source opened during its fit answers 202 then 200; a request with non-default fit options gets its own key and does not reuse the default snapshot; with a start-up fit running, a person's open of another source starts within one pass; a fit that fails leaves the previous snapshot, and its poller and a reopen get the error without a second fit; a file appended during its fit publishes the prefix with its `to` and is refitted once, after the debounce, not cancelled; a plan on an older snapshot prices on it and names the newer; a swap during a plan changes nothing in that plan; the memory bound refuses a fit before it reads, by the estimate; a caller past `--fits-per-caller` gets 429; an idle key is dropped and stops refitting |
+| D | The snapshot and the fitter: keys by source and fit options, on-open and on-change fits for recordings, `--fit-at-start` (off) with its marker and size bound, staged publication, yield points inside the read, the opt-in 202 with `Location`, `GET /v1/fits/<id>` and `GET /v1/fits`, `stage`, `fittedAt`, `newerInputsId`, `refitFailed`, the priority scheduler, CPU slots from `--cpus`, kept failures with backoff, the caps on refits and fits per caller, idle expiry, the fitter's log lines and `GET /metrics`. Release note: the new header, status, endpoints and flags | Without `Prefer`, an open blocks and answers 200 with today's bytes, also when the key's snapshot is at stage 1 or 2 (it waits for the stage its options complete); with it, a source opened during its fit answers 202, its poll answers `fitting` and then the document; a request with non-default fit options gets its own key and does not reuse the default snapshot; with a background fit running on the largest golden under `GOMAXPROCS=1`, a person's open of another source starts within 1 s; at most `--fit-workers` fits are suspended, and each stays counted against the memory bound; with `--auth=kubernetes`, a user denied the namespace gets 403 on the lookup of a held snapshot and on the poll of a fit someone else started; a fit that fails leaves the previous snapshot, a reopen gets it with `refitFailed`, and a poller and a reopen of a key with no snapshot get the error without a second fit; a memory refusal is retried by the next open once an eviction made room; a file appended during its fit publishes the prefix with its `to` and is refitted once, after the debounce, not cancelled; a blocking request on a key that is dropped gets the error; a plan on an older snapshot prices on it and names the newer; a swap during a plan changes nothing in that plan; the memory bound refuses a fit before it reads, by the estimate; a start-up fit whose marker survives a restart is not start-up fitted again; a caller past `--fits-per-caller` gets 429, and under `--auth=none` there is no such cap; an idle key is dropped and stops refitting; each off value (`--fit-workers=0`, `--fit-at-start=false`, `--refit-interval=0`) leaves no background fit running |
 | E | The point first (`detail: "point"`), the target off the curve, the corners and points in parallel on idle slots | A point plan equals the full plan's point figures byte for byte; the full plan is unchanged; with one slot a plan does not spread; a provisional target is replaced by the bisection's |
-| F | The pre-evaluator: the queue around the knobs, lower priority, cancelled by a person's request | After the first plan, the neighbours' plans are cache hits; a person's request with every slot taken by pre-evaluation is served, not 503; a cancelled pre-evaluation caches nothing |
-| G | Live sources: the default window per allowed namespace refits on an interval, other windows fit once, the page re-pricing on a newer snapshot | With a stub Prometheus whose window moves, a newer `inputsId` appears and the page's link carries the one priced; a window opened at another offset is fitted once and does not refit unopened |
-| H | In cluster: fit from start-up, then stage 0 from the shared evidence once #540's step 1 ships | Stage 0 on the goldens' evidence and `v1` prices the line and k2 as the planner's estimators do on the same evidence; a variant tombstoned in `v1` is not priced; with either ConfigMap absent, or Forbidden, there is no stage 0 and the page starts at stage 1; a document at an unknown version is skipped; RBAC renders `get` on the two ConfigMaps by name alone |
+| F | The pre-evaluator: the queue around the knobs, lower priority, cancelled by a person's request | After the first plan, the neighbours' plans are cache hits; a person's request with every slot taken by pre-evaluation is served, not 503; a cancelled pre-evaluation caches nothing; with `--cpus=1` the default `--prefetch-slots` is 0 and nothing is pre-evaluated; `--prefetch-slots=0` runs none |
+| G | Live sources: the default window per allowed namespace refits on an interval, other windows fit once, the page re-pricing on a newer snapshot | With a stub Prometheus whose window moves, a newer `inputsId` appears and the page's link carries the one priced; a window opened at another offset is fitted once and does not refit unopened; the default window is not dropped by `--fit-idle-expiry` |
+| H | In cluster: fit from start-up, then stage 0 from the shared evidence once #540's step 1 ships | Stage 0 on the goldens' evidence and `v1` prices the line and k2 as the planner's estimators do on the same evidence; a variant tombstoned in `v1` is not priced; with either ConfigMap absent, or Forbidden, there is no stage 0 and the page starts at stage 1; a document at an unknown version is skipped; a variant in a namespace outside `--allowed-namespaces` is never priced, and a caller denied a namespace gets no stage 0 answer for it; without `--controller-namespace` there is no stage 0; the `learned-state` overlay renders a Role and a RoleBinding in the controller's namespace with `get` on the two ConfigMaps by name alone, and the base grants nothing |
 
 ## Not in scope
 
@@ -343,10 +475,13 @@ behind `detail: "point"` (phase E), and stage 0 behind #540's switches (phase H)
    (`retryDelay`). Server-sent events would show the stage as it moves. The proposal takes the 202.
 2. **Stage 1 without the v2 models, on a server serving v2:** is a planner figure for a few minutes better
    than none? The proposal says yes, labelled; the alternative is to hold the page at 202 until stage 2.
-3. **The refit interval for a Prometheus source.** Ten minutes is a guess; it should follow the fit's own time
-   and the window's step.
-4. **A live reader of #540's documents.** #540 defines the evidence for a recording's restore event, read by
-   the same build that wrote it. Stage 0 reads the ConfigMaps live, across controller and planner versions,
-   and skips a version it does not know (§4). Whether #540's document carries a version field a reader can
-   check before it decodes, and how a newer controller announces a change, belongs in #540's open questions;
-   phase H waits for that answer.
+3. **The refit interval for a Prometheus source.** The default, 10 minutes, is a starting value, not a
+   measured one; it should follow the fit's own time and the window's step.
+4. **A live reader of #540's evidence document.** For `v1` the version is already in the data key
+   (`learned_state_store.go`), so a reader gets the key it knows (§4). #540 defines the evidence document for a
+   recording's restore event, read by the same build that wrote it. Stage 0 reads it live, across controller
+   and planner versions. The ask to #540: key the evidence document by its format version the same way, so a
+   reader of one version never decodes another. Phase H waits for that answer.
+5. **Persist snapshots across a restart?** Every rollout starts cold (Memory and CPU). Writing snapshots to
+   the recordings volume would make a restart warm, at the cost of a format to version and disk to bound.
+   Worth it only if cold restarts are seen to matter once phase D is in use.
