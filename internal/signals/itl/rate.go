@@ -33,6 +33,18 @@ func Sequences(k, kvMaxTokens, kvPerRequest float64) float64 {
 	return k * kvMaxTokens / kvPerRequest
 }
 
+// CappedSequences is Sequences capped at maxNumSeqs, the most the replica's
+// engines admit; a maxNumSeqs of 0 or below caps nothing. It is the one cap
+// every capped price reads: the line rule's rate (LineRule.TokenRate) and the
+// planner's prices (whatif.CappedSequences).
+func CappedSequences(k, kvMaxTokens, kvPerRequest, maxNumSeqs float64) float64 {
+	seqs := Sequences(k, kvMaxTokens, kvPerRequest)
+	if maxNumSeqs > 0 {
+		seqs = min(seqs, maxNumSeqs)
+	}
+	return seqs
+}
+
 // TokenRate returns the generation tokens per second one replica sustains at
 // utilization k: the sequences resident there, each advancing a token every
 // ITL(k) seconds. Returns 0 when the model has no reading at k or any input is
@@ -94,37 +106,38 @@ func GPSErrorPct(m Model, k, kvMaxTokens, kvPerRequest, observedGPS float64) (fl
 }
 
 // LineRule is the line-against-token-rate check one replica's reading is put
-// to, for both of its readers: the saturation analyzer's per-replica check
-// (noteLineMismatch) and the planner's window of rows (whatif.CheckLine).
+// to, for both of its readers: the analyzers' per-replica check (the
+// saturation analyzer's noteLineMismatch, and the throughput analyzer's
+// through GPSErrorPct) and the planner's window of rows (whatif.CheckLine).
 // What the two share is the rule itself: a reading at a fill below
 // DefaultGPSMinKForVerification, or with no reported rate, or on which the
 // line prices nothing, is no comparison, and a comparison is past the line
 // when its error is more than DefaultGPSMismatchThresholdPct.
 //
-// The zero rule is the saturation analyzer's, except that a rate that
-// overflows to +Inf is no comparison, where TokenRate returns +Inf. The
-// fields are where the
-// planner's differs, each kept as an option so that neither side's figures
-// move (issue llm-d-incubation/llm-d-scaling-manager#169):
+// The zero rule is the analyzers' rule, except that a rate that overflows to
+// +Inf is no comparison, where TokenRate returns +Inf. The fields are where
+// the planner's rule differs, each kept as an option so that neither side's
+// figures move (issue llm-d-incubation/llm-d-scaling-manager#169).
 type LineRule struct {
 	// MaxNumSeqs caps the sequences the line prices at the replica's batch
 	// cap (one engine's max_num_seqs times its data-parallel ranks), as every
 	// planner price caps them: a replica at its cap would otherwise read as
-	// a mismatch. 0 caps nothing, the analyzer's check.
+	// a mismatch. 0 caps nothing, the analyzers' check.
 	MaxNumSeqs float64
 	// Signed keeps the error's sign, 100 x (predicted - observed) /
 	// observed, above 0 when the line over-promises: the planner's window
 	// takes a signed median. Unsigned is |predicted - observed| / observed x
-	// 100, the analyzer's. The two orders round differently in the last
+	// 100, the analyzers'. The two orders round differently in the last
 	// place, which is why the sign is an option and not a math.Abs taken
 	// afterwards.
 	Signed bool
 }
 
 // TokenRate is the generation tokens per second the line prices one replica
-// at k: the sequences resident there (Sequences), capped at MaxNumSeqs, each
-// advancing a token every ITLAt(k) seconds. 0 where any input is unusable or
-// the rate is not finite.
+// at k: the sequences resident there, capped at MaxNumSeqs (CappedSequences),
+// each advancing a token every ITLAt(k) seconds. 0 where any input is
+// unusable or the rate is not finite: an infinite k with no cap gives
+// +Inf/+Inf, NaN, and an ITL or KVreq near 0 gives +Inf.
 //
 // The zero rule's rate is the package's TokenRate wherever that is finite.
 // Where TokenRate overflows to +Inf (an ITL near 0, or a KVreq near 0, which
@@ -133,10 +146,7 @@ type LineRule struct {
 // callers (the throughput analyzer's muDecModel, the aggregated-shape fit),
 // whose output this rule does not move.
 func (r LineRule) TokenRate(m Model, k, kvMaxTokens, kvPerRequest float64) float64 {
-	seqs := Sequences(k, kvMaxTokens, kvPerRequest)
-	if r.MaxNumSeqs > 0 {
-		seqs = min(seqs, r.MaxNumSeqs)
-	}
+	seqs := CappedSequences(k, kvMaxTokens, kvPerRequest, r.MaxNumSeqs)
 	if !(seqs > 0) {
 		return 0
 	}
@@ -171,7 +181,7 @@ func (r LineRule) ErrorPct(m Model, k, kvMaxTokens, kvPerRequest, observed float
 
 // LinePast reports an error (ErrorPct) past DefaultGPSMismatchThresholdPct,
 // by its size. A NaN error, which an infinite observed rate gives, is past:
-// that is the analyzer's reading, and the planner's window never compares
+// that is the analyzers' reading, and the planner's window never compares
 // such a row.
 func LinePast(errPct float64) bool {
 	return !(math.Abs(errPct) <= DefaultGPSMismatchThresholdPct)

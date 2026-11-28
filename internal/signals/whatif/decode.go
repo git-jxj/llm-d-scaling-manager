@@ -110,12 +110,11 @@ func PriceTPOT(band FillBand, line itl.Model, targetSeconds float64) Pricing {
 // data-parallel ranks the replica runs, since capacityTokens is the whole
 // replica's KV. Capping a pod of eight ranks at one rank's 256 priced it at
 // an eighth of what it serves (issue ev-shindin/llm-scaling-manager#150).
+//
+// It is itl.CappedSequences, the cap the line rule's rate (itl.LineRule)
+// reads too.
 func CappedSequences(k, capacityTokens, kvPerRequest, replicaCap float64) float64 {
-	seqs := itl.Sequences(k, capacityTokens, kvPerRequest)
-	if replicaCap > 0 {
-		seqs = min(seqs, replicaCap)
-	}
-	return seqs
+	return itl.CappedSequences(k, capacityTokens, kvPerRequest, replicaCap)
 }
 
 // ReplicaTokenRate is the generation tokens per second one replica sustains at

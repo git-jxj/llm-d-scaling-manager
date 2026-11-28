@@ -20,9 +20,10 @@ const (
 
 // The line check (docs/proposals/slo-capacity-planner.md, "Uncertainty"): does
 // the line an answer rests on predict the token rate the recording's replicas
-// reported? It is the analyzers' GPS check (itl.GPSErrorPct) over a window of
-// rows in place of one row, so that one noisy minute decides nothing, with the
-// sequences capped as every price caps them (CappedSequences): GPSErrorPct
+// reported? It reads each row by the analyzers' line rule (itl.LineRule) with
+// the planner's options (PlannerLineRule), over a window of rows in place of
+// one row, so that one noisy minute decides nothing. The planner's rule caps
+// the sequences as every price caps them (itl.CappedSequences): the zero rule
 // prices a cache, and a replica at its batch cap would read as a mismatch.
 
 // LineRow is one replica's reading at one cycle.

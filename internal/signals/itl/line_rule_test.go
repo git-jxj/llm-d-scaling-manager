@@ -55,6 +55,25 @@ var _ = Describe("LineRule", func() {
 		}
 	})
 
+	// An infinite k with no cap is +Inf sequences over a +Inf ITL: TokenRate
+	// is NaN there, and the rule's NaN arm makes it 0. A cap keeps the
+	// sequences finite, so the capped rule's rate is 0 by the +Inf ITL.
+	It("compares nothing at an infinite fill, where TokenRate is NaN", func() {
+		Expect(math.IsNaN(TokenRate(m, math.Inf(1), c, 4000))).To(BeTrue())
+		Expect(LineRule{}.TokenRate(m, math.Inf(1), c, 4000)).To(Equal(0.0))
+		Expect(LineRule{MaxNumSeqs: 256}.TokenRate(m, math.Inf(1), c, 4000)).To(Equal(0.0))
+	})
+
+	It("caps by CappedSequences, the one cap: Sequences under the cap, the cap above it, 0 or below caps nothing", func() {
+		for _, kv := range []float64{200, 4000} {
+			s := Sequences(k, c, kv)
+			Expect(CappedSequences(k, c, kv, 0)).To(Equal(s))
+			Expect(CappedSequences(k, c, kv, -1)).To(Equal(s))
+			Expect(CappedSequences(k, c, kv, 256)).To(Equal(min(s, 256)))
+			Expect(LineRule{MaxNumSeqs: 256}.TokenRate(m, k, c, kv)).To(Equal(CappedSequences(k, c, kv, 256) / m.ITLAt(k)))
+		}
+	})
+
 	It("caps the sequences at MaxNumSeqs, and 0 caps nothing", func() {
 		Expect(LineRule{MaxNumSeqs: 256}.TokenRate(m, k, c, 200)).To(Equal(256 / m.ITLAt(k)))
 		Expect(LineRule{}.TokenRate(m, k, c, 200)).To(Equal(TokenRate(m, k, c, 200)))
