@@ -920,6 +920,9 @@ budget holds it. Over `num_speculative_tokens` by more than the allowance,
 the row gives no token time, and its sequence count falls back to the running
 gauge. The switch is on in the planner (`learnreplay.PlannerSwitches`) and off
 from the slo analyzer's constructor, where such a row is still read as it is.
+These two and the ITL line are the readers of the rule. The planner's TTFT
+decode term reads a speculating row's count on its own
+(`prefill/decode_term.go`), outside it.
 
 A withheld reading counts as `noITL` in `itl-window`, which an idle replica
 reads too, so `noteITLWithheld` logs `itl-withheld` with the reason once when

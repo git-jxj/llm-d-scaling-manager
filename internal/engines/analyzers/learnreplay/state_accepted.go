@@ -9,7 +9,7 @@ import (
 // maxAccepted is each variant of in's model's k, the draft tokens a step
 // proposes at most, as store's engine params read it
 // (capacity.EngineParams.SpeculativeTokens), where on
-// (slo.SwitchSpecAcceptedAtMostK); nil, which holds nothing, where off.
+// (slo.SwitchSpecAcceptedAtMostK); nil, which withholds nothing, where off.
 func maxAccepted(store *capacity.Store, in domain.AnalyzerInput, on bool) whatif.MaxAccepted {
 	if !on || store == nil {
 		return nil

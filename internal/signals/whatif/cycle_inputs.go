@@ -200,7 +200,8 @@ func DecodeCycleAcceptedAtMost(in domain.AnalyzerInput, at time.Time, decodeVari
 			g := DecodeGroup{Rate: rm.RequestRate, TokenTime: rm.AvgITL}
 			// As read (domain.ReplicaMetrics.AcceptedPerStep at 0), not held
 			// at k as the saturation analyzer's step budget holds it; over k
-			// by more than a rounding error, withheld.
+			// by more than a rounding error, withheld. No count: kept, read as
+			// one token a step.
 			kept := true
 			if accepted, ok := rm.AcceptedPerStep(0); ok {
 				kept = maxAccepted == nil || !domain.AcceptedOverMax(accepted, maxAccepted(rm.VariantName))

@@ -1933,8 +1933,10 @@ var heldBy = map[string][]heldTest{
 	// The first two hold it off from the constructor and read k from the
 	// store; the third holds the bound to the ITL line's; the others withhold
 	// a reading over k in the decode cycle and in a line row's sequences,
-	// read the switch from the decode series' options, and hold it on in the
-	// planner.
+	// read the switch from the decode series' options, reach the line rows
+	// through StatesFrom and note, hold every reader to the ITL line's bound
+	// at k above 0 (the parity loop), reach the slo v2 learner's cycle, and
+	// hold it on in the planner.
 	slo.SwitchSpecAcceptedAtMostK: {
 		{"../slo", "TestSpecAcceptedAtMostK_OffFromTheConstructor"},
 		{"../slo", "TestSpecAcceptedAtMostK_ReadsKFromTheStore"},
@@ -1943,6 +1945,10 @@ var heldBy = map[string][]heldTest{
 		{".", "TestRowSequences_WithholdsTheDraftsOverK"},
 		{".", "TestDecodeSeries_ReadsTheDraftsAgainstTheFiledK"},
 		{".", "TestDecodeSeriesFrom_ReadsTheSwitchFromTheOptions"},
+		{".", "TestStatesFrom_LineRowsReadTheStoresK"},
+		{".", "TestLineSamplesNote_ReadsKForBothRows"},
+		{".", "TestParity_TheAcceptedPerStepIsOneRule"},
+		{"../slo", "TestSpecAcceptedAtMostK_TheV2LearnerReadsK"},
 		{".", "TestPlannerSwitches_TheSpecAcceptedAtMostKIsOn"},
 	},
 	// The first holds it off from the constructor; the window tests run it

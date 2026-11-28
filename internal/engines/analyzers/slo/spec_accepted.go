@@ -24,8 +24,8 @@ const SwitchSpecAcceptedAtMostK = "spec-accepted-at-most-k"
 
 // maxAcceptedFor is each variant's k of model namespace/modelID, as the
 // capacity store's engine params read it (EngineParams.SpeculativeTokens),
-// where SwitchSpecAcceptedAtMostK is on; nil, which holds nothing, where it
-// is off.
+// where SwitchSpecAcceptedAtMostK is on; nil, which withholds nothing, where
+// it is off.
 func (a *Analyzer) maxAcceptedFor(namespace, modelID string) whatif.MaxAccepted {
 	if !a.specAcceptedAtMostK {
 		return nil

@@ -15,6 +15,7 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/inferenceengine"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/capacity"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/learnrec"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
 // A row's sequences divide its step time by the tokens a step emits. A
@@ -34,6 +35,13 @@ func TestRowSequences_WithholdsTheDraftsOverK(t *testing.T) {
 	assert.InDelta(t, 210/5.5, rowSequences(rm, 5), 1e-9, "under k: as read")
 	rm.SpecAcceptedPerStep = 3.000001
 	assert.InDelta(t, 210/4.000001, rowSequences(rm, 3), 1e-12, "over k by rounding: as read")
+	// The edges at run time, as AcceptedOverMax computes the bound: a
+	// constant expression is rounded once and can land a ulp over it.
+	k := 3
+	rm.SpecAcceptedPerStep = float64(k) * (1 + domain.AcceptedRoundingAllowance)
+	assert.InDelta(t, 210/(1+rm.SpecAcceptedPerStep), rowSequences(rm, k), 1e-12, "at the allowance's edge: as read")
+	rm.SpecAcceptedPerStep = float64(k) * (1 + 2*domain.AcceptedRoundingAllowance)
+	assert.InDelta(t, 40, rowSequences(rm, k), 1e-9, "just past the allowance: the gauge")
 	rm.SpecAcceptedPerStep = math.Inf(1)
 	assert.InDelta(t, 210, rowSequences(rm, 3), 1e-9, "an infinite count: no reading, one token a step")
 	assert.InDelta(t, 210, rowSequences(rm, 0), 1e-9, "an infinite count with no k: the same")
@@ -41,13 +49,17 @@ func TestRowSequences_WithholdsTheDraftsOverK(t *testing.T) {
 
 // specRecording is a recording of one Analyze whose decode row of variant v
 // accepted 3.5 drafts a step, where v was filed with num_speculative_tokens
-// 2.
+// 2. The row is a line row: 100 tokens/s at a 10 ms step and half the cache,
+// with 40 running.
 func specRecording(t *testing.T) []byte {
 	t.Helper()
 	in := ttftInput()
 	row := &in.ReplicaMetrics[0]
 	row.RequestRate, row.RequestRateKnown = 2, true
 	row.SpecAcceptedPerStep, row.SpecAcceptedPerStepKnown = 3.5, true
+	row.GenerationTokenRate, row.GenerationTokenRateKnown = 100, true
+	row.KvUsageMean, row.KvUsageMeanKnown = 0.5, true
+	row.RunningRequests, row.RunningRequestsKnown = 40, true
 	f := newFixture(replayAt)
 	f.buf.Reset()
 	rec := learnrec.New(f.buf, 0)
@@ -117,6 +129,73 @@ func TestDecodeSeries_ReadsTheDraftsAgainstTheFiledK(t *testing.T) {
 	c = decodeCycleOf(in, at, SeriesVariants{Decode: "d1"}, nil)
 	require.Len(t, c.Groups, 1)
 	assert.InDelta(t, 3.5, c.Groups[0].Accepted, 1e-12, "switch off: as read")
+}
+
+// The planner's line rows read the store's k through StatesFrom: switch
+// unset (the planner's, on), the row's 3.5 drafts over the filed k 2 read the
+// running gauge, 40; set off, Little over the step's tokens, 100 x 0.01 /
+// 4.5. Unset and off must differ, or the wiring from the store to
+// rowSequences is not reached.
+func TestStatesFrom_LineRowsReadTheStoresK(t *testing.T) {
+	raw := specRecording(t)
+	rowsOf := func(opts Options) []whatif.LineRow {
+		t.Helper()
+		st, err := StateFrom(context.Background(), BytesSource(raw), opts, StateQuery{})
+		require.NoError(t, err)
+		for _, v := range st.Variants {
+			if v.Variant == "v" {
+				return v.LineRows
+			}
+		}
+		t.Fatalf("no variant v in the state")
+		return nil
+	}
+	on := rowsOf(Options{})
+	require.Len(t, on, 1, "precondition: the row is a line row")
+	assert.InDelta(t, 40, on[0].Sequences, 1e-9, "on: over the filed k, the gauge")
+
+	off := rowsOf(Options{Switches: map[string]map[string]bool{PackageSLO: {slo.SwitchSpecAcceptedAtMostK: false}}})
+	require.Len(t, off, 1)
+	assert.InDelta(t, 100*0.01/4.5, off[0].Sequences, 1e-12, "off: read as it is")
+}
+
+// lines.note hands each variant's k to both of its rowSequences reads: the
+// line row's and the below-band row's. Twelve cycles a fill take each pod off
+// its ramp, where a below-band row is read.
+func TestLineSamplesNote_ReadsKForBothRows(t *testing.T) {
+	spec := func(fill float64) domain.AnalyzerInput {
+		in := fitRowInput(fill, 210)
+		rm := &in.ReplicaMetrics[0]
+		rm.SpecAcceptedPerStep, rm.SpecAcceptedPerStepKnown = 4.5, true
+		rm.RunningRequests, rm.RunningRequestsKnown = 40, true
+		return in
+	}
+	read := func(kOf whatif.MaxAccepted) (line, below []float64) {
+		in := append(repeated(12, spec(0.5)), repeated(12, spec(0.05))...)
+		l := newLineSamples()
+		for i, c := range in {
+			l.note(c, i+1, lineT0.Add(time.Duration(i)*15*time.Second), nil, kOf)
+		}
+		for _, r := range l.rows("v") {
+			line = append(line, r.Sequences)
+		}
+		return line, l.belowSequences["v"]
+	}
+	line, below := read(func(string) int { return 3 })
+	require.NotEmpty(t, line, "precondition: line rows")
+	require.NotEmpty(t, below, "precondition: below-band rows")
+	for _, n := range line {
+		assert.InDelta(t, 40, n, 1e-9, "the line row: over k 3, the gauge")
+	}
+	for _, n := range below {
+		assert.InDelta(t, 40, n, 1e-9, "the below-band row: over k 3, the gauge")
+	}
+
+	line, below = read(nil)
+	require.NotEmpty(t, line)
+	require.NotEmpty(t, below)
+	assert.InDelta(t, 210/5.5, line[0], 1e-9, "no k: as read")
+	assert.InDelta(t, 210/5.5, below[0], 1e-9, "no k: as read")
 }
 
 // The planner reads the drafts against k; the controller's constructor does

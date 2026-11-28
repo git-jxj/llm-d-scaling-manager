@@ -980,8 +980,9 @@ func (m ReplicaMetrics) ITLPerToken(step ITLStep) (ReplicaMetrics, ITLWithheld) 
 // A positive maxAccepted (num_speculative_tokens) holds it there, as a step
 // accepts no more than it proposes: the saturation analyzer's step budget
 // reads it so. Zero is the reading as read, which the ITL line
-// (ITLPerToken) and the capacity planner's decode readers take, and then
-// withhold a reading over k (AcceptedOverMax) rather than hold it there:
+// (ITLPerToken), the v2 TPOT model's decode cycle and the planner's line-row
+// sequence count take, and then withhold a reading over k (AcceptedOverMax)
+// rather than hold it there:
 // read at k, an over-read count still over-states the token rate. Each
 // caller picks an option of the one rule, not a second reading, so a change
 // here moves every caller.
@@ -1005,8 +1006,10 @@ const AcceptedRoundingAllowance = 1e-6
 // AcceptedPerStep(0) reads them, is over maxAccepted (num_speculative_tokens)
 // by more than AcceptedRoundingAllowance. No step accepts more than it
 // proposes, so such a count is not one a step produced, and its reader
-// withholds the row: the ITL line (ITLPerToken, ITLOverMax) and the
-// capacity planner's decode readers. A reading within the allowance is kept
+// withholds the row: the ITL line (ITLPerToken, ITLOverMax), the v2 TPOT
+// model's decode cycle and the planner's line-row sequence count. The TTFT
+// decode term's speculating rows (prefill.DecodeTermWindow) read the count
+// on their own, outside this rule. A reading within the allowance is kept
 // as read, not held at maxAccepted. With maxAccepted not stated (0 or
 // less), nothing is over.
 func AcceptedOverMax(accepted float64, maxAccepted int) bool {

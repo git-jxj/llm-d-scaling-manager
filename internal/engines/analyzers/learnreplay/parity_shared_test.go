@@ -1,8 +1,10 @@
 package learnreplay
 
 import (
+	"fmt"
 	"math"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -10,6 +12,7 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/config"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/fleet"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
 // The quantities the planner's replay reads that the controller reads too,
@@ -102,6 +105,37 @@ func TestParity_TheAcceptedPerStepIsOneRule(t *testing.T) {
 
 	rm.SpecAcceptedPerStep, rm.SpecAcceptedPerStepKnown = math.Inf(1), true
 	assert.InDelta(t, 18.0, rowSequences(rm, 0), 1e-12, "an infinite reading is no reading: one token a step, not zero sequences")
+
+	// At a k above 0, the line row and the decode cycle withhold exactly the
+	// readings the ITL line withholds (domain.ReplicaMetrics.ITLPerToken,
+	// ITLOverMax), and read the rest as the ITL line reads them.
+	for _, c := range []struct {
+		v float64
+		k int
+	}{
+		{1.5, 3}, {3, 3}, {3 * (1 + domain.AcceptedRoundingAllowance/2), 3}, {3 * (1 + domain.AcceptedRoundingAllowance), 3},
+		{3 * (1 + 2*domain.AcceptedRoundingAllowance), 3}, {3.5, 3}, {4.5, 3}, {1.5, 1}, {7, 0},
+	} {
+		row := domain.ReplicaMetrics{PodName: "d-0", VariantName: "d", Ready: true, AvgITL: 0.02, AvgITLKnown: true,
+			GenerationTokenRate: 900, GenerationTokenRateKnown: true, RequestRate: 2, RequestRateKnown: true,
+			RunningRequests: 40, RunningRequestsKnown: true, SpecAcceptedPerStep: c.v, SpecAcceptedPerStepKnown: true}
+		perToken, why := row.ITLPerToken(domain.ITLStep{Speculates: true, MaxAccepted: c.k})
+		over := why == domain.ITLOverMax
+		name := fmt.Sprintf("%v drafts at k %d", c.v, c.k)
+		if over {
+			assert.Equal(t, 40.0, rowSequences(row, c.k), name+": the ITL line withholds it, the line row reads the gauge")
+		} else {
+			assert.InDelta(t, 900*perToken.AvgITL, rowSequences(row, c.k), 1e-12, name+": as the ITL line reads it")
+		}
+		in := domain.AnalyzerInput{Namespace: "ns", ModelID: "m", ReplicaMetrics: []domain.ReplicaMetrics{row},
+			VariantStates: []domain.VariantReplicaState{{VariantName: "d", Role: domain.RoleDecode}}}
+		groups := whatif.DecodeCycleAcceptedAtMost(in, time.Time{}, "d", func(string) int { return c.k }).Groups
+		if over {
+			assert.Empty(t, groups, name+": the ITL line withholds it, the decode cycle gives no group")
+		} else if assert.Len(t, groups, 1, name) {
+			assert.InDelta(t, perToken.AvgITL, groups[0].TokenTime, 1e-15, name+": the ITL line's token time")
+		}
+	}
 }
 
 // The planner's resident KV reads each row by the saturation analyzer's rule

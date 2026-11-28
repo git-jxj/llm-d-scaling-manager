@@ -181,11 +181,10 @@ func (l *lineSamples) rows(variant string) []whatif.LineRow {
 // be counted, and is not compared: no answer reads the line there
 // (whatif.ReachableFill, and the band's clamp). busiest names the variants
 // whose line is read at the busiest rank (fillForITL): their rows are read
-// there too, and their busiest/mean ratios kept. maxAccepted is each
-// variant's k a row's accepted drafts are read against (rowSequences), nil
-// for none.
+// there too, and their busiest/mean ratios kept. kOf is each variant's k a
+// row's accepted drafts are read against (rowSequences), nil for none.
 func (l *lineSamples) note(in domain.AnalyzerInput, cycle int, at time.Time, busiest func(variant string) bool,
-	maxAccepted whatif.MaxAccepted) {
+	kOf whatif.MaxAccepted) {
 	policy, _ := in.Config.(*config.ScalingPolicy)
 	steady := policy.ITLSteadiness()
 	bottom, top := policy.ITLBand()
@@ -196,8 +195,8 @@ func (l *lineSamples) note(in domain.AnalyzerInput, cycle int, at time.Time, bus
 		}
 		k := fillForITL(rm, busiest)
 		drafts := 0
-		if maxAccepted != nil {
-			drafts = maxAccepted(rm.VariantName)
+		if kOf != nil {
+			drafts = kOf(rm.VariantName)
 		}
 		// The ratio's filter reads the busiest rank's peak, not fillForITL's
 		// k, on purpose: it asks whether the pod was loaded as the band's

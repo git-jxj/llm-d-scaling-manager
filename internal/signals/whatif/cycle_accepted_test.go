@@ -61,13 +61,15 @@ func TestDecodeCycleAcceptedAtMost_WithholdsTheDraftsOverK(t *testing.T) {
 	}
 }
 
-// DecodeCycleOf and FitCycleOf read every row as it is: they are the nil
-// MaxAccepted.
+// DecodeCycleOf and FitCycleOf read every row as it is, an alpha over any k
+// included; FitCycleAcceptedAtMost hands k through to its decode cycle.
 func TestDecodeCycleOf_ReadsTheDraftsAsTheyAre(t *testing.T) {
 	at := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
 	in := acceptedInput(4.5)
-	assert.Equal(t, DecodeCycleAcceptedAtMost(in, at, "d", nil), DecodeCycleOf(in, at, "d"))
-	assert.Equal(t, FitCycleAcceptedAtMost(in, nil, at, "", "d", nil), FitCycleOf(in, nil, at, "", "d"))
+	c := DecodeCycleOf(in, at, "d")
+	require.Len(t, c.Groups, 2, "no k: the row at 4.5 is read")
+	assert.InDelta(t, 4.5, c.Groups[0].Accepted, 1e-12)
+	assert.Len(t, FitCycleOf(in, nil, at, "", "d").Decode.Groups, 2, "no k: the row at 4.5 is read")
 	read := FitCycleAcceptedAtMost(in, nil, at, "", "d", func(string) int { return 3 })
 	assert.Len(t, read.Decode.Groups, 1, "the row over k gives no group")
 }

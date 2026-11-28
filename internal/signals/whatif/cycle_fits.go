@@ -55,8 +55,9 @@ func FitCycleOf(in domain.AnalyzerInput, router *domain.RouterLatency, at time.T
 }
 
 // FitCycleAcceptedAtMost is FitCycleOf with its decode cycle's accepted
-// drafts per step held at each variant's maxAccepted
-// (DecodeCycleAcceptedAtMost); a nil maxAccepted is FitCycleOf.
+// drafts per step read against each variant's maxAccepted by
+// domain.AcceptedOverMax (DecodeCycleAcceptedAtMost): a row over it is
+// withheld, and no count is held at it. A nil maxAccepted is FitCycleOf.
 func FitCycleAcceptedAtMost(in domain.AnalyzerInput, router *domain.RouterLatency, at time.Time, prefillVariant, decodeVariant string,
 	maxAccepted MaxAccepted) FitCycle {
 	rate, known, engine := ArrivalOf(in)
