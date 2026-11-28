@@ -125,20 +125,11 @@ func CappedSequences(k, capacityTokens, kvPerRequest, replicaCap float64) float6
 //
 // maxNumSeqs is the REPLICA's cap: the engine's max_num_seqs times the
 // data-parallel ranks the replica runs. A maxNumSeqs of 0 caps nothing.
+//
+// It is itl.LineRule's TokenRate at that cap: the rate the line check
+// (CheckLine) holds a row against is the rate every answer prices.
 func ReplicaTokenRate(line itl.Model, k, capacityTokens, kvPerRequest float64, maxNumSeqs int64) float64 {
-	seqs := CappedSequences(k, capacityTokens, kvPerRequest, float64(max(maxNumSeqs, 0)))
-	if !(seqs > 0) {
-		return 0
-	}
-	itlSec := line.ITLAt(k)
-	if !(itlSec > 0) {
-		return 0
-	}
-	rate := seqs / itlSec
-	if !Finite(rate) {
-		return 0
-	}
-	return rate
+	return itl.LineRule{MaxNumSeqs: float64(max(maxNumSeqs, 0))}.TokenRate(line, k, capacityTokens, kvPerRequest)
 }
 
 // ReachableFill is the fill a replica can actually reach at k: k itself, unless

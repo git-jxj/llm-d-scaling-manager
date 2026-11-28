@@ -85,13 +85,83 @@ const (
 // That is NOT a mismatch. It is the absence of evidence in either direction,
 // and a caller that folds the two together either treats an unmeasured fleet
 // as a wrong one or a wrong line as a right one.
+//
+// It is the zero LineRule's ErrorPct, the analyzers' rule.
 func GPSErrorPct(m Model, k, kvMaxTokens, kvPerRequest, observedGPS float64) (float64, bool) {
-	if !(observedGPS > 0) || k < DefaultGPSMinKForVerification {
+	return LineRule{}.ErrorPct(m, k, kvMaxTokens, kvPerRequest, observedGPS)
+}
+
+// LineRule is the line-against-token-rate check one replica's reading is put
+// to, for both of its readers: the saturation analyzer's per-replica check
+// (noteLineMismatch) and the planner's window of rows (whatif.CheckLine).
+// What the two share is the rule itself: a reading at a fill below
+// DefaultGPSMinKForVerification, or with no reported rate, or on which the
+// line prices nothing, is no comparison, and a comparison is past the line
+// when its error is more than DefaultGPSMismatchThresholdPct.
+//
+// The zero rule is the saturation analyzer's. The fields are where the
+// planner's differs, each kept as an option so that neither side's figures
+// move (issue llm-d-incubation/llm-d-scaling-manager#169):
+type LineRule struct {
+	// MaxNumSeqs caps the sequences the line prices at the replica's batch
+	// cap (one engine's max_num_seqs times its data-parallel ranks), as every
+	// planner price caps them: a replica at its cap would otherwise read as
+	// a mismatch. 0 caps nothing, the analyzer's check.
+	MaxNumSeqs float64
+	// Signed keeps the error's sign, 100 x (predicted - observed) /
+	// observed, above 0 when the line over-promises: the planner's window
+	// takes a signed median. Unsigned is |predicted - observed| / observed x
+	// 100, the analyzer's. The two orders round differently in the last
+	// place, which is why the sign is an option and not a math.Abs taken
+	// afterwards.
+	Signed bool
+}
+
+// TokenRate is the generation tokens per second the line prices one replica
+// at k: the sequences resident there (Sequences), capped at MaxNumSeqs, each
+// advancing a token every ITLAt(k) seconds. 0 where any input is unusable or
+// the rate is not finite.
+func (r LineRule) TokenRate(m Model, k, kvMaxTokens, kvPerRequest float64) float64 {
+	seqs := Sequences(k, kvMaxTokens, kvPerRequest)
+	if r.MaxNumSeqs > 0 {
+		seqs = min(seqs, r.MaxNumSeqs)
+	}
+	if !(seqs > 0) {
+		return 0
+	}
+	itlSec := m.ITLAt(k)
+	if !(itlSec > 0) {
+		return 0
+	}
+	rate := seqs / itlSec
+	if math.IsNaN(rate) || math.IsInf(rate, 0) {
+		return 0
+	}
+	return rate
+}
+
+// ErrorPct is the percentage error between the token rate the line prices at
+// k (TokenRate) and the observed rate a replica reported there, and whether
+// a comparison was made at all. As GPSErrorPct, false is NOT a mismatch: it
+// is no evidence either way.
+func (r LineRule) ErrorPct(m Model, k, kvMaxTokens, kvPerRequest, observed float64) (float64, bool) {
+	if !(observed > 0) || !(k >= DefaultGPSMinKForVerification) {
 		return 0, false
 	}
-	predicted := TokenRate(m, k, kvMaxTokens, kvPerRequest)
+	predicted := r.TokenRate(m, k, kvMaxTokens, kvPerRequest)
 	if !(predicted > 0) {
 		return 0, false
 	}
-	return math.Abs(predicted-observedGPS) / observedGPS * 100, true
+	if r.Signed {
+		return 100 * (predicted - observed) / observed, true
+	}
+	return math.Abs(predicted-observed) / observed * 100, true
+}
+
+// LinePast reports an error (ErrorPct) past DefaultGPSMismatchThresholdPct,
+// by its size. A NaN error, which an infinite observed rate gives, is past:
+// that is the analyzer's reading, and the planner's window never compares
+// such a row.
+func LinePast(errPct float64) bool {
+	return !(math.Abs(errPct) <= DefaultGPSMismatchThresholdPct)
 }
