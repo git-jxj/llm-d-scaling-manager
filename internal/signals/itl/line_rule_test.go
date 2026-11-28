@@ -33,6 +33,28 @@ var _ = Describe("LineRule", func() {
 		Expect(math.IsNaN(got)).To(BeTrue())
 	})
 
+	// The one place the zero rule is not TokenRate: a rate that overflows to
+	// +Inf. TokenRate returns +Inf; the rule's rate is 0, so the line
+	// compares nothing, for GPSErrorPct too. A denormal KVreq overflows the
+	// sequences, and a denormal ITL the rate.
+	It("compares nothing where TokenRate overflows to +Inf, which TokenRate keeps", func() {
+		for name, in := range map[string]struct {
+			m     Model
+			kvReq float64
+		}{
+			"KVreq near 0": {m, 5e-324},
+			"ITL near 0":   {Model{A: 1e-310}, 4000},
+		} {
+			Expect(math.IsInf(TokenRate(in.m, k, c, in.kvReq), 1)).To(BeTrue(), name)
+			Expect(LineRule{}.TokenRate(in.m, k, c, in.kvReq)).To(Equal(0.0), name)
+			Expect(LineRule{Signed: true}.TokenRate(in.m, k, c, in.kvReq)).To(Equal(0.0), name)
+			_, ok := LineRule{}.ErrorPct(in.m, k, c, in.kvReq, 100)
+			Expect(ok).To(BeFalse(), name)
+			_, ok = GPSErrorPct(in.m, k, c, in.kvReq, 100)
+			Expect(ok).To(BeFalse(), name)
+		}
+	})
+
 	It("caps the sequences at MaxNumSeqs, and 0 caps nothing", func() {
 		Expect(LineRule{MaxNumSeqs: 256}.TokenRate(m, k, c, 200)).To(Equal(256 / m.ITLAt(k)))
 		Expect(LineRule{}.TokenRate(m, k, c, 200)).To(Equal(TokenRate(m, k, c, 200)))

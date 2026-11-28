@@ -88,7 +88,8 @@ func (c LineCheck) Mismatch() bool {
 
 // PlannerLineRule is the line rule a planner's line check reads a row by: the
 // analyzers' rule (itl.LineRule) with the sequences capped at the replica's
-// cap, replicaCap, as every price caps them, and the error signed.
+// cap, replicaCap, as every price caps them, and the error signed. A cap of 0
+// or below caps nothing, as the analyzers' rule.
 func PlannerLineRule(replicaCap int64) itl.LineRule {
 	return itl.LineRule{MaxNumSeqs: float64(max(replicaCap, 0)), Signed: true}
 }

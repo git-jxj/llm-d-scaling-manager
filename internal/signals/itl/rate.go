@@ -86,7 +86,9 @@ const (
 // and a caller that folds the two together either treats an unmeasured fleet
 // as a wrong one or a wrong line as a right one.
 //
-// It is the zero LineRule's ErrorPct, the analyzers' rule.
+// It is the zero LineRule's ErrorPct, the analyzers' rule. Its predicted rate
+// is TokenRate's except where that rate overflows to +Inf: the rule reads no
+// comparison there, where TokenRate returns +Inf (LineRule.TokenRate).
 func GPSErrorPct(m Model, k, kvMaxTokens, kvPerRequest, observedGPS float64) (float64, bool) {
 	return LineRule{}.ErrorPct(m, k, kvMaxTokens, kvPerRequest, observedGPS)
 }
@@ -99,7 +101,9 @@ func GPSErrorPct(m Model, k, kvMaxTokens, kvPerRequest, observedGPS float64) (fl
 // line prices nothing, is no comparison, and a comparison is past the line
 // when its error is more than DefaultGPSMismatchThresholdPct.
 //
-// The zero rule is the saturation analyzer's. The fields are where the
+// The zero rule is the saturation analyzer's, except that a rate that
+// overflows to +Inf is no comparison, where TokenRate returns +Inf. The
+// fields are where the
 // planner's differs, each kept as an option so that neither side's figures
 // move (issue llm-d-incubation/llm-d-scaling-manager#169):
 type LineRule struct {
@@ -121,6 +125,13 @@ type LineRule struct {
 // at k: the sequences resident there (Sequences), capped at MaxNumSeqs, each
 // advancing a token every ITLAt(k) seconds. 0 where any input is unusable or
 // the rate is not finite.
+//
+// The zero rule's rate is the package's TokenRate wherever that is finite.
+// Where TokenRate overflows to +Inf (an ITL near 0, or a KVreq near 0, which
+// no collector reading gives), this returns 0, so the line compares nothing
+// rather than reporting an infinite error. TokenRate keeps +Inf for its own
+// callers (the throughput analyzer's muDecModel, the aggregated-shape fit),
+// whose output this rule does not move.
 func (r LineRule) TokenRate(m Model, k, kvMaxTokens, kvPerRequest float64) float64 {
 	seqs := Sequences(k, kvMaxTokens, kvPerRequest)
 	if r.MaxNumSeqs > 0 {
