@@ -996,6 +996,7 @@ consecutive
 consecutiveFailures
 considered
 constant
+constants.VendorResources
 constrained
 constrains
 constraint
@@ -2424,8 +2425,6 @@ num_shared_experts
 num_speculative_tokens
 number
 nvidia.com/gpu
-nvidia.com/gpu.memory
-nvidia.com/gpu.product
 nvidia_com_gpu
 object
 objective
