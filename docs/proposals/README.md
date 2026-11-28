@@ -262,6 +262,13 @@ last; it is the unit change that makes the other two land.
   An HTTP API served by `capacity-planner serve`, a small web page on it that opens on a
   Prometheus window, and Grafana for monitoring only; why v1 prices the
   critical class alone and the current mix as one TTFT line.
+- **[Capacity planner: fit in the background, price against a snapshot](capacity-planner-async-fit.md)**
+  — proposed; nothing built. Opening a source replays it on every open (1 to 4 s
+  on a lab recording, 7 minutes on a production day). Fits each source in the
+  background into an immutable snapshot keyed by the source and its fit options,
+  published in stages; prices the point before the band; pre-evaluates the knobs
+  around the one on screen while idle; and, in cluster, starts from #540's shared
+  evidence. The 202 while a fit runs is opt-in, so existing clients are unchanged.
 - **[Predicted latency and capacity in the controller](predicted-latency-in-controller.md)**
   — proposed, skeleton built. The capacity planner's latency and capacity
   figures carried into the analyzers that own each quantity, from shared
