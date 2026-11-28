@@ -16,7 +16,7 @@ const openNonBlock = syscall.O_NONBLOCK
 // one file give the same, a file replaced by a rename another.
 func fileIdentity(fi os.FileInfo) string {
 	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
-		return fmt.Sprintf("%d:%d", uint64(st.Dev), uint64(st.Ino))
+		return fmt.Sprintf("%d:%d", st.Dev, st.Ino)
 	}
 	return ""
 }

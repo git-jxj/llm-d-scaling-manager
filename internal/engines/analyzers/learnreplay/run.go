@@ -273,14 +273,14 @@ func replayFrom(ctx context.Context, src Source, opts Options) (*Report, error) 
 			pending = append(pending, ev)
 			continue
 		}
-		batch := append(pending, ev)
-		for i, p := range batch {
+		pending = append(pending, ev)
+		for i, p := range pending {
 			if err := applyOne(p); err != nil {
 				return nil, err
 			}
 			if stopped {
 				// The series read what the replay leaves (seriesPast).
-				for _, q := range batch[i+1:] {
+				for _, q := range pending[i+1:] {
 					if !r.seriesPast(q) {
 						break
 					}

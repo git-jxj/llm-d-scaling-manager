@@ -200,9 +200,8 @@ type Server struct {
 	// onCurves and onLimits, when set, are called each time a curve set or a
 	// limit entry is priced: the caching tests count them.
 	onCurves, onLimits func()
-	// onSearch, when set, is called each time a size searches, and
-	// onResolve each time a source is resolved.
-	onSearch, onResolve func()
+	// onSearch, when set, is called each time a size searches.
+	onSearch func()
 	// uploader keeps uploads, nil for none; uploadMax is the largest, and
 	// uploadSlots bounds them to one at a time.
 	uploader    Uploader
@@ -480,9 +479,6 @@ func (s *Server) resolveInputs(ctx context.Context, req InputsRequest) ([]byte, 
 	opts, err := s.mainTTFTOptions(req)
 	if err != nil {
 		return nil, "", false, err
-	}
-	if s.onResolve != nil {
-		s.onResolve()
 	}
 	res, err := s.resolver.Resolve(ctx, req)
 	if err != nil {
