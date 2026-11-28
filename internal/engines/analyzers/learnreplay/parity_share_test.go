@@ -45,7 +45,8 @@ func TestParity_TheRawShareIsOneRule(t *testing.T) {
 	two := func(busy, other float64) []domain.ReplicaMetrics {
 		return []domain.ReplicaMetrics{row("pre-0", busy), row("pre-1", other)}
 	}
-	seq := [][]domain.ReplicaMetrics{two(900, 100), {row("pre-0", 500)}, two(300, 200), two(400, 200), two(0, 0)}
+	seq := make([][]domain.ReplicaMetrics, 0, 5+whatif.TTFTWindowCycles+2)
+	seq = append(seq, two(900, 100), []domain.ReplicaMetrics{row("pre-0", 500)}, two(300, 200), two(400, 200), two(0, 0))
 	for range whatif.TTFTWindowCycles + 2 {
 		seq = append(seq, two(300, 100))
 	}

@@ -72,7 +72,11 @@ var _ = Describe("CheckLine", func() {
 			want, ok := PlannerLineRule(d.ReplicaCap).ErrorPct(d.Line, 0.5, d.CapacityTokens, kvReq, rate(0.5, factor))
 			Expect(ok).To(BeTrue())
 			Expect(c.SignedErrorPct).To(Equal(want))
-			Expect(c.Past == 5).To(Equal(itl.LinePast(want)))
+			past := 0
+			if itl.LinePast(want) {
+				past = 5
+			}
+			Expect(c.Past).To(Equal(past))
 		}
 	})
 

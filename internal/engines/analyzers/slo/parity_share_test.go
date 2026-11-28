@@ -56,7 +56,8 @@ func TestParity_TheRawShareIsOneRule(t *testing.T) {
 		share float64
 		ok    bool
 	}
-	seq := []cycle{{2, 1.8, true}, {1, 0, false}, {2, 1.2, true}, {2, 4.0 / 3, true}, {2, 0, false}}
+	seq := make([]cycle, 0, 5+whatif.TTFTWindowCycles+2)
+	seq = append(seq, cycle{2, 1.8, true}, cycle{1, 0, false}, cycle{2, 1.2, true}, cycle{2, 4.0 / 3, true}, cycle{2, 0, false})
 	for range whatif.TTFTWindowCycles + 2 {
 		seq = append(seq, cycle{2, 1.5, true})
 	}
