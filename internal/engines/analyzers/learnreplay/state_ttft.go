@@ -152,33 +152,21 @@ type DecodeTTFTState struct {
 	Term whatif.DecodeTerm
 }
 
-// shareWindow is a prefill variant's raw shares at its current pod count. A
-// new count restarts it; a cycle that reads no share leaves it as it is, so
-// an idle tail forgets nothing.
+// shareWindow is a prefill variant's raw shares at its current serving pod
+// count over the last whatif.TTFTWindowCycles cycles: the slo analyzer's
+// window (prefill.ShareWindow), which keys it by its Ready count.
 type shareWindow struct {
-	pods   int
-	shares []float64
+	prefill.ShareWindow
 }
 
 // note folds in a cycle's share at pods.
 func (w *shareWindow) note(pods int, share float64, ok bool) {
-	if w.pods != pods {
-		w.pods, w.shares = pods, nil
-	}
-	if ok {
-		w.shares = keepLast(w.shares, share, whatif.TTFTWindowCycles)
-	}
+	w.Note(pods, share, ok, whatif.TTFTWindowCycles)
 }
 
 // read is the window's largest and least, and whether it is full.
 func (w *shareWindow) read() (largest, least float64, full bool) {
-	for i, s := range w.shares {
-		largest = max(largest, s)
-		if i == 0 || s < least {
-			least = s
-		}
-	}
-	return largest, least, len(w.shares) == whatif.TTFTWindowCycles
+	return w.Read(whatif.TTFTWindowCycles)
 }
 
 // ttftSamples is the windows of the rows a TTFT question reads, by variant.
@@ -369,9 +357,10 @@ func (b *backlogTrack) note(d *decodeRows, cycle int, at time.Time, read bool) i
 
 // prefillRows is one prefill variant's readings in one cycle.
 type prefillRows struct {
-	pods, rated           int
+	// share is the cycle's pods and their rates, as f's raw share reads
+	// them (prefill.RawShare).
+	share                 prefill.RawShare
 	queue, queueRead      int
-	sum, busiest          float64
 	computedRate, reqRate float64
 }
 
@@ -399,17 +388,14 @@ func (t *ttftSamples) note(in domain.AnalyzerInput, cycle int, at time.Time) {
 		}
 		v := rm.VariantName
 		if p := pre[v]; p != nil {
-			p.pods++
+			rated := p.share.Add(rm)
 			if rm.QueueLengthKnown {
 				p.queueRead++
 				p.queue += rm.QueueLength
 			}
-			if !rm.PrefillComputedTokenRateKnown || !positive(rm.PrefillComputedTokenRate) {
+			if !rated {
 				continue
 			}
-			p.rated++
-			p.sum += rm.PrefillComputedTokenRate
-			p.busiest = max(p.busiest, rm.PrefillComputedTokenRate)
 			if rm.RequestRateKnown && rm.RequestRate > 0 {
 				p.computedRate += rm.PrefillComputedTokenRate
 				p.reqRate += rm.RequestRate
@@ -438,14 +424,15 @@ func (t *ttftSamples) note(in domain.AnalyzerInput, cycle int, at time.Time) {
 			w = &shareWindow{}
 			t.shares[v] = w
 		}
-		share, ok := rawShare(p.pods, p.sum, p.busiest)
-		w.note(p.pods, share, ok)
+		share, ok := p.share.Share()
+		w.note(p.share.Pods, share, ok)
 		if t.servedOn {
 			if t.served[v] == nil {
 				t.served[v] = &prefill.ServedWork{}
 			}
-			t.served[v].Note(prefill.ServedWorkSample{At: at, Pods: p.pods, Sum: p.sum, OK: p.pods > 0 && p.rated == p.pods,
-				Queue: p.queue, QueueOK: p.pods > 0 && p.queueRead == p.pods})
+			pods := p.share.Pods
+			t.served[v].Note(prefill.ServedWorkSample{At: at, Pods: pods, Sum: p.share.Sum, OK: pods > 0 && p.share.Rated == pods,
+				Queue: p.queue, QueueOK: pods > 0 && p.queueRead == pods})
 		}
 		if p.computedRate > 0 {
 			allComputed += p.computedRate
@@ -526,16 +513,6 @@ func (t *ttftSamples) noteTerm(in domain.AnalyzerInput, now time.Time, args func
 			HopUnqueued: t.hopUnqueued, SpeculatingHeld: t.specHeld, ITLPerToken: t.itlPerToken,
 			HopWindowMeans: t.hopWindowMeans})
 	}
-}
-
-// rawShare is one cycle's f_raw: the busiest of pods over the mean, a pod with
-// no rate counting as one that computed nothing, which reads high, the
-// permitted side. False with fewer than two pods or no rate on any.
-func rawShare(pods int, sum, busiest float64) (float64, bool) {
-	if pods < 2 || !(sum > 0) {
-		return 0, false
-	}
-	return busiest * float64(pods) / sum, true
 }
 
 // rowsOfVariant is rows of the variant.
