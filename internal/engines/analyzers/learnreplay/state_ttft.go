@@ -153,8 +153,9 @@ type DecodeTTFTState struct {
 }
 
 // shareWindow is a prefill variant's raw shares at its current serving pod
-// count over the last whatif.TTFTWindowCycles cycles: the slo analyzer's
-// window (prefill.ShareWindow), which keys it by its Ready count.
+// count over the last whatif.TTFTWindowCycles cycles, in prefill.ShareWindow.
+// The slo analyzer keys the same window by its Ready count; this one is keyed
+// by the serving count.
 type shareWindow struct {
 	prefill.ShareWindow
 }

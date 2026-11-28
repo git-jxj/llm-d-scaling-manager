@@ -73,7 +73,8 @@ type ShareWindow struct {
 	shares []float64
 }
 
-// Note folds in a cycle's share at pods, keeping the last n.
+// Note folds in a cycle's share at pods, keeping the last n. An n below 1
+// keeps one, the latest; Read must be passed the same n.
 func (w *ShareWindow) Note(pods int, share float64, ok bool, n int) {
 	if w.pods != pods {
 		w.pods, w.shares = pods, nil
@@ -81,6 +82,7 @@ func (w *ShareWindow) Note(pods int, share float64, ok bool, n int) {
 	if !ok {
 		return
 	}
+	n = max(n, 1)
 	w.shares = append(w.shares, share)
 	if len(w.shares) > n {
 		w.shares = w.shares[len(w.shares)-n:]

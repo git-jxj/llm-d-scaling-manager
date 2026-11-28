@@ -45,13 +45,24 @@ func TestShareWindow(t *testing.T) {
 	w.Note(1, 0, false, 3)
 	assert.Zero(t, w.Len(), "a new count restarts the window, even with no share")
 	assert.Equal(t, 1, w.Pods())
-	w.Note(2, 1.2, true, 3)
+	// The oldest share is the least, so its eviction shows which end the
+	// trim takes: least rises to 1.1 only if 1.0 leaves.
+	w.Note(2, 1.0, true, 3)
 	w.Note(2, 0, false, 3)
 	w.Note(2, 1.5, true, 3)
 	largest, least, full := w.Read(3)
-	assert.Equal(t, []any{1.5, 1.2, false}, []any{largest, least, full})
+	assert.Equal(t, []any{1.5, 1.0, false}, []any{largest, least, full})
 	w.Note(2, 1.1, true, 3)
 	w.Note(2, 1.3, true, 3)
 	largest, least, full = w.Read(3)
-	assert.Equal(t, []any{1.5, 1.1, true}, []any{largest, least, full}, "the oldest, 1.2, aged out")
+	assert.Equal(t, []any{1.5, 1.1, true}, []any{largest, least, full}, "the oldest, 1.0, aged out")
+	assert.Equal(t, 3, w.Len())
+
+	// An n below 1 keeps the latest share, and does not panic.
+	var one ShareWindow
+	for _, s := range []float64{1.4, 1.2} {
+		one.Note(2, s, true, 0)
+	}
+	largest, least, _ = one.Read(1)
+	assert.Equal(t, []any{1.2, 1.2, 1}, []any{largest, least, one.Len()})
 }
