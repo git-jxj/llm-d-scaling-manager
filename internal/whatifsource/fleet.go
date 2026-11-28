@@ -87,12 +87,27 @@ func KSMQueries(namespace string) KSM {
 // acceleratorNodeLabel is the node label the accelerator is read from, as
 // the engine reads it from a scale target's nodeSelector, and
 // acceleratorMemoryNodeLabel the one its memory is read from, in MiB a GPU,
-// as the GPU inventory reads it (constants.VendorResources): NVIDIA GPU
-// Feature Discovery writes both.
-const (
-	acceleratorNodeLabel       = "nvidia.com/gpu.product"
-	acceleratorMemoryNodeLabel = "nvidia.com/gpu.memory"
+// as the GPU inventory reads it: both are constants.VendorResources' NVIDIA
+// entry, which NVIDIA GPU Feature Discovery writes, so the capture and the
+// inventory cannot read different labels.
+var (
+	acceleratorNodeLabel       = nvidiaGPU.ProductLabel
+	acceleratorMemoryNodeLabel = nvidiaGPU.MemoryLabel
 )
+
+// nvidiaGPU is constants.VendorResources' NVIDIA entry.
+var nvidiaGPU = vendorGPU("NVIDIA")
+
+// vendorGPU is constants.VendorResources' entry for vendor. The table is the
+// code's own, so a vendor missing from it is a programming error.
+func vendorGPU(vendor string) constants.GpuInfo {
+	for _, g := range constants.VendorResources {
+		if g.Vendor == vendor {
+			return g
+		}
+	}
+	panic("whatifsource: constants.VendorResources has no " + vendor + " entry")
+}
 
 // pod is one Pod at one step.
 type pod struct {

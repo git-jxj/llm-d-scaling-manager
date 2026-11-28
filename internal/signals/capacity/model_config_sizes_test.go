@@ -79,14 +79,28 @@ func TestModelConfig_EmptyArchitecturesAreLeftOut(t *testing.T) {
 func TestModelConfig_TruncatedConfigRecordsTheErrorAndNoSizes(t *testing.T) {
 	whole := []byte(`{"architectures": ["DeepseekV3ForCausalLM"], "num_hidden_layers": 61,
 		"num_attention_heads": 128, "hidden_size": 7168, "vocab_size": 129280, "torch_dtype": "bfloat16"}`)
-	require.True(t, ParseModelConfig(whole, "annotation").Read(), "precondition: the whole config is read")
-	m := ParseModelConfig(whole[:len(whole)/2], "annotation")
+	require.True(t, ParseModelConfig(whole, ModelConfigFromAnnotation).Read(), "precondition: the whole config is read")
+	m := ParseModelConfig(whole[:len(whole)/2], ModelConfigFromAnnotation)
 	assert.False(t, m.Read())
 	assert.NotEmpty(t, m.Error)
 	assert.Zero(t, m.HiddenSize)
 	assert.Zero(t, m.VocabSize)
 	assert.Nil(t, m.Architectures)
 	assert.Empty(t, m.DType)
+}
+
+// A multimodal config that states its architectures and its quantization only
+// in the nested language model's config is read from there, and the method
+// and the bits come from one quantization_config: the first that names a
+// method, not bits from one and the method from another.
+func TestModelConfig_NestedArchitecturesAndQuantization(t *testing.T) {
+	m := ParseModelConfig([]byte(`{"quantization_config": {"bits": 8},
+		"text_config": {"architectures": ["AcmeForCausalLM"], "num_hidden_layers": 2, "num_attention_heads": 4,
+			"quantization_config": {"quant_method": "awq", "bits": 4}}}`), "config.json")
+	require.True(t, m.Read(), "precondition: the config is read: %s", m.Error)
+	assert.Equal(t, []string{"AcmeForCausalLM"}, m.Architectures, "the nested config's architectures")
+	assert.Equal(t, "awq", m.QuantMethod)
+	assert.Equal(t, 4, m.QuantBits, "the bits of the config that names the method, not the top's")
 }
 
 // EngineParams with a model config, as the commit before the sizes wrote them

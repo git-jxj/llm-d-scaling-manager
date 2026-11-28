@@ -156,7 +156,10 @@ type ModelConfig struct {
 	VHeadDim            int      `learnrec:"omitzero"`
 	// DType is the checkpoint's torch_dtype (dtype in newer configs), and
 	// QuantMethod and QuantBits its quantization_config's quant_method and
-	// bits. DType and QuantMethod are one of ModelConfigWords, OtherWord for
+	// bits, both from the first quantization_config that names a method;
+	// QuantBits is 0 where that config states no bits (compressed-tensors
+	// states them per group, which is not read). DType and QuantMethod are
+	// one of ModelConfigWords, OtherWord for
 	// a value not in it, so that a recording holds no word a config's author
 	// chose.
 	DType       string `learnrec:"omitzero"`
@@ -396,24 +399,32 @@ func readSizes(top, c map[string]any, m *ModelConfig) {
 			break
 		}
 	}
-	for _, cfg := range []map[string]any{c, top} {
-		for _, key := range []string{"torch_dtype", "dtype"} {
-			if s, ok := cfg[key].(string); ok && s != "" && m.DType == "" {
-				m.DType = knownWord(s, modelConfigDTypes)
-			}
-		}
-	}
+	m.DType = knownWord(firstString([]map[string]any{c, top}, "torch_dtype", "dtype"), modelConfigDTypes)
 	for _, cfg := range []map[string]any{top, c} {
-		q, ok := cfg["quantization_config"].(map[string]any)
-		if !ok || m.QuantMethod != "" {
+		q, _ := cfg["quantization_config"].(map[string]any)
+		s, _ := q["quant_method"].(string)
+		if s == "" {
 			continue
 		}
-		s, _ := q["quant_method"].(string)
 		m.QuantMethod = knownWord(s, modelConfigQuantMethods)
 		if b, ok := intKey(q, "bits"); ok && b > 0 {
 			m.QuantBits = int(b)
 		}
+		break
 	}
+}
+
+// firstString is the first non-empty string any of keys holds, trying the
+// configs in order and, in each, the keys in order; "" where none does.
+func firstString(cfgs []map[string]any, keys ...string) string {
+	for _, cfg := range cfgs {
+		for _, key := range keys {
+			if s, ok := cfg[key].(string); ok && s != "" {
+				return s
+			}
+		}
+	}
+	return ""
 }
 
 // languageModelKeys are where a multimodal config nests its language model:
@@ -598,7 +609,8 @@ func intKey(c map[string]any, key string) (int64, bool) {
 	return int64(f), true
 }
 
-// stringList is v as a list of strings; nil where it is not one.
+// stringList is v as a list of strings; nil where it is not one, or is
+// empty.
 func stringList(v any) []string {
 	list, ok := v.([]any)
 	if !ok || len(list) == 0 {
