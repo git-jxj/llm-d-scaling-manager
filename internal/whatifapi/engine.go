@@ -24,6 +24,18 @@ type SourceLister interface {
 	Sources(ctx context.Context) (SourcesResponse, error)
 }
 
+// SourceIdentifier is implemented by a Resolver that can name the version of
+// the bytes a request's source reads now without resolving it: a recording
+// file's identity, size, modification time and hash. The server answers a
+// request it resolved before on the same version from what it resolved
+// then, and resolves again once the version moves. ok is false for a source
+// with no such version (a Prometheus window) or one that cannot be named
+// now; the request is then resolved as it would be without this. The
+// version is never shown: it may name a server path.
+type SourceIdentifier interface {
+	SourceVersion(ctx context.Context, req InputsRequest) (version string, ok bool)
+}
+
 // Resolved is a source resolved: the inputs as the API reports them, less
 // their id, and the Pricer that prices fleets from them.
 type Resolved struct {

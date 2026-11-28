@@ -28,6 +28,9 @@ const (
 	defaultPlans  = 512
 	defaultCurves = 256
 	defaultSizes  = 128
+	// defaultOpens is the inputs requests answered that are kept for a
+	// reopen; each is answered again only while its inputs entry is held.
+	defaultOpens = 4 * defaultInputs
 )
 
 // defaultResponseBytes bounds the plan and the size responses kept, each
@@ -188,11 +191,18 @@ type Server struct {
 	sizeFlight  flight[[]byte]
 	curveFlight flight[*curveSet]
 	limitFlight flight[*limitEntry]
+	// opens is each inputs request answered from a source with a version
+	// (SourceIdentifier), by the request and the version: the body it was
+	// answered and the inputs id it keeps, so that a reopen is a lookup.
+	// openFlight resolves each such key once at a time.
+	opens      *lru[*openEntry]
+	openFlight flight[[]byte]
 	// onCurves and onLimits, when set, are called each time a curve set or a
 	// limit entry is priced: the caching tests count them.
 	onCurves, onLimits func()
-	// onSearch, when set, is called each time a size searches.
-	onSearch func()
+	// onSearch, when set, is called each time a size searches, and
+	// onResolve each time a source is resolved.
+	onSearch, onResolve func()
 	// uploader keeps uploads, nil for none; uploadMax is the largest, and
 	// uploadSlots bounds them to one at a time.
 	uploader    Uploader
@@ -251,6 +261,16 @@ type inputsEntry struct {
 	bytes int
 }
 
+// openEntry is an inputs request answered: the body, and the inputs id the
+// body names, which must still be held for the body to be answered again.
+type openEntry struct {
+	id   string
+	body []byte
+}
+
+// openBytes is an answered request's weight in the cache.
+func openBytes(e *openEntry) int { return len(e.body) }
+
 // entryBytes is an inputs entry's weight in the cache.
 func entryBytes(e *inputsEntry) int { return e.bytes }
 
@@ -277,7 +297,7 @@ func New(c Config) *Server {
 	}
 	return &Server{resolver: c.Resolver, whatifSchema: c.WhatifSchema, plannerVersion: c.PlannerVersion, selfCheck: c.SelfCheck, inputs: newWeighedLRU(defaultInputs, inputsBytes, entryBytes),
 		plans: newWeighedLRU(defaultPlans, defaultResponseBytes, bodyBytes), sizes: newWeighedLRU(defaultSizes, defaultResponseBytes, bodyBytes),
-		searches: newLRU[*SizeResponse](defaultSizes), curves: newLRU[*curveSet](defaultCurves), limits: newLRU[*limitEntry](defaultCurves),
+		searches: newLRU[*SizeResponse](defaultSizes), opens: newWeighedLRU(defaultOpens, defaultResponseBytes, openBytes), curves: newLRU[*curveSet](defaultCurves), limits: newLRU[*limitEntry](defaultCurves),
 		planSlots: make(chan struct{}, plans), inputSlots: make(chan struct{}, inputs), planBudget: budget,
 		uploader: c.Uploader, uploadMax: uploadMax, uploadSlots: make(chan struct{}, 1), uploadIdle: uploadIdle, uploadDeadline: uploadDeadline,
 		longDeadline: LongRequestDeadline, ttftModel: c.TTFTModel, tpotModel: c.TPOTModel, noStratified: c.NoRankMixtureStratified,
@@ -358,17 +378,87 @@ func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleInputs is POST /v1/inputs: the source resolved, kept under its id,
-// and answered with the caller's own source.
+// and answered with the caller's own source. A request answered before from
+// the same version of its source (SourceIdentifier) is answered the same
+// bytes without resolving it again, while the inputs they name are held;
+// requests for one version at once share one resolve.
 func (s *Server) handleInputs(w http.ResponseWriter, r *http.Request) {
 	var req InputsRequest
 	if !s.readLongJSON(w, r, &req, maxBody) {
 		return
 	}
-	if !acquire(s.inputSlots) {
-		writeErr(w, errBusy)
+	var body []byte
+	var err error
+	if key := s.openKey(r.Context(), req); key == "" {
+		body, _, _, err = s.resolveInputs(r.Context(), req)
+	} else if b, ok := s.reopened(key); ok {
+		body = b
+	} else {
+		body, err = s.openFlight.doFor(r.Context(), key, func() ([]byte, error) {
+			if b, ok := s.reopened(key); ok {
+				return b, nil
+			}
+			b, id, keep, err := s.resolveInputs(r.Context(), req)
+			if err != nil {
+				return nil, err
+			}
+			// Kept only under the version the resolve read: a source that
+			// moved between the version and the resolve is resolved again
+			// next time.
+			if keep && s.openKey(r.Context(), req) == key {
+				s.opens.add(key, &openEntry{id: id, body: b})
+			}
+			return b, nil
+		})
+	}
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
+	writeBody(w, body)
+}
+
+// openKey is the key an inputs request is answered again under: the
+// request and its source's version, "" where the source has none.
+func (s *Server) openKey(ctx context.Context, req InputsRequest) string {
+	si, ok := s.resolver.(SourceIdentifier)
+	if !ok || req.Source != nil && req.Source.Cycles != nil {
+		return ""
+	}
+	version, ok := si.SourceVersion(ctx, req)
+	if !ok {
+		return ""
+	}
+	return contentID("open", struct {
+		Request InputsRequest
+		Version string
+	}{req, version})
+}
+
+// reopened is the body a request was answered under key, while the inputs
+// it names are held, so that a plan on its id finds them; the entry is
+// marked used, as the resolve that kept it marked it.
+func (s *Server) reopened(key string) ([]byte, bool) {
+	o, ok := s.opens.get(key)
+	if !ok {
+		return nil, false
+	}
+	if _, ok := s.inputs.get(o.id); !ok {
+		return nil, false
+	}
+	return o.body, true
+}
+
+// resolveInputs resolves one inputs request on one of the server's input
+// slots (errBusy with none free), keeps its entry under its inputs id, and
+// returns the body to answer, that id, and whether the body may be answered
+// again to the same request on the same version of the source (keep).
+func (s *Server) resolveInputs(ctx context.Context, req InputsRequest) ([]byte, string, bool, error) {
+	if !acquire(s.inputSlots) {
+		return nil, "", false, errBusy
+	}
 	defer func() { <-s.inputSlots }()
+	cut := false
 	check := s.selfCheck
 	if req.SelfCheck != nil {
 		check = *req.SelfCheck
@@ -376,29 +466,27 @@ func (s *Server) handleInputs(w http.ResponseWriter, r *http.Request) {
 	req.SelfCheck = &check
 	model, err := ttftModelOf(req.TTFTModel, s.ttftModel)
 	if err != nil {
-		writeErr(w, err)
-		return
+		return nil, "", false, err
 	}
 	tpotModel, err := tpotModelOf(req.TPOTModel, s.tpotModel)
 	if err != nil {
-		writeErr(w, err)
-		return
+		return nil, "", false, err
 	}
 	req.TTFTModel, req.TPOTModel = model, tpotModel
 	tpotSteps, err := s.tpotMinFitStepsOf(req)
 	if err != nil {
-		writeErr(w, err)
-		return
+		return nil, "", false, err
 	}
 	opts, err := s.mainTTFTOptions(req)
 	if err != nil {
-		writeErr(w, err)
-		return
+		return nil, "", false, err
 	}
-	res, err := s.resolver.Resolve(r.Context(), req)
+	if s.onResolve != nil {
+		s.onResolve()
+	}
+	res, err := s.resolver.Resolve(ctx, req)
 	if err != nil {
-		writeErr(w, err)
-		return
+		return nil, "", false, err
 	}
 	doc := res.Inputs
 	doc.SchemaVersion, doc.WhatifSchema = SchemaVersion, s.whatifSchema
@@ -464,8 +552,11 @@ func (s *Server) handleInputs(w http.ResponseWriter, r *http.Request) {
 	if check && (doc.Source.Kind == SourceRecording || doc.Source.Kind == SourcePrometheus) {
 		// The self-check is bounded as a plan is; out of time it is not run,
 		// and the inputs are still answered.
-		sctx, cancel := context.WithTimeoutCause(r.Context(), s.planBudget, errPlanBudget)
+		sctx, cancel := context.WithTimeoutCause(ctx, s.planBudget, errPlanBudget)
 		doc.SelfCheck = SelfCheckOf(sctx, res, SelfCheckInfo{PlannerVersion: s.plannerVersion, TPOTModel: tpotModel})
+		// A self-check cut short by the budget or the request's end is this
+		// answer's, not the source's: it is not answered again.
+		cut = sctx.Err() != nil
 		cancel()
 	}
 	// The entry kept is the first caller's, but each caller is answered with
@@ -475,10 +566,9 @@ func (s *Server) handleInputs(w http.ResponseWriter, r *http.Request) {
 		config: res.Config, bytes: res.Bytes, mixture: res.Mixture, decode: res.Decode, engine: res.Engine, ttftModel: mm, tpotModel: mt})
 	body, err := marshal(doc)
 	if err != nil {
-		writeErr(w, err)
-		return
+		return nil, "", false, err
 	}
-	writeBody(w, body)
+	return body, doc.InputsID, !cut, nil
 }
 
 // handlePlan is POST /v1/plan: the scenario priced, or its cached bytes.
