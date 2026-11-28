@@ -383,14 +383,14 @@ type Figure struct {
 	// operating rate, and the TPOTs at a rate) and moves none of them;
 	// absent on an inverse figure (a rate for a target), on a TTFT, and
 	// where the gain is not under 1.
-	Kappa           *float64    `json:"kappa,omitempty"`
-	Sensitivity     *Span       `json:"sensitivity,omitempty"`
-	Floor           *float64    `json:"floor,omitempty"`
-	Uncapped        *float64    `json:"uncapped,omitempty"`
-	PrefillOnlyRate *float64    `json:"prefillOnlyRate,omitempty"`
-	BoundBy         []string    `json:"boundBy,omitempty"`
-	Flags           []string    `json:"flags,omitempty"`
-	Refused         *Refusal    `json:"refused,omitempty"`
+	Kappa           *float64 `json:"kappa,omitempty"`
+	Sensitivity     *Span    `json:"sensitivity,omitempty"`
+	Floor           *float64 `json:"floor,omitempty"`
+	Uncapped        *float64 `json:"uncapped,omitempty"`
+	PrefillOnlyRate *float64 `json:"prefillOnlyRate,omitempty"`
+	BoundBy         []string `json:"boundBy,omitempty"`
+	Flags           []string `json:"flags,omitempty"`
+	Refused         *Refusal `json:"refused,omitempty"`
 	// Validation is the envelope's verdict on the figure, on the figures a
 	// plan reads (the points A and B, the knees and the limits), not on a
 	// curve's points.
