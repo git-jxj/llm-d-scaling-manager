@@ -1,0 +1,90 @@
+package capacity
+
+import (
+	"bufio"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/learnrec"
+)
+
+// A model config records the sizes a weights count reads, its dtype and its
+// quantization, by their public names: an MLA MoE config, a dense one, and a
+// multimodal one whose language model is nested.
+func TestModelConfig_RecordsSizesDTypeAndQuantization(t *testing.T) {
+	mla := readFixture(t, "mla-moe.json")
+	assert.Equal(t, []string{"DeepseekV3ForCausalLM"}, mla.Architectures)
+	assert.Equal(t, 7168, mla.HiddenSize)
+	assert.Equal(t, 18432, mla.IntermediateSize)
+	assert.Equal(t, 129280, mla.VocabSize)
+	assert.Equal(t, 2048, mla.MoEIntermediateSize)
+	assert.Equal(t, 1, mla.NumSharedExperts)
+	assert.Equal(t, 1536, mla.QLoraRank)
+	assert.Equal(t, 128, mla.QKNopeHeadDim)
+	assert.Equal(t, 128, mla.VHeadDim)
+	assert.Equal(t, "bfloat16", mla.DType)
+	assert.Empty(t, mla.QuantMethod)
+
+	dense := readFixture(t, "dense-full.json")
+	assert.Positive(t, dense.HiddenSize)
+	assert.Zero(t, dense.MoEIntermediateSize, "a dense config states no expert size")
+	assert.Zero(t, dense.QLoraRank, "a full-attention config states no latent")
+
+	mm := readFixture(t, "multimodal-text-config.json")
+	assert.Equal(t, []string{"Gemma3ForConditionalGeneration"}, mm.Architectures, "the architectures are the top level's")
+	assert.Equal(t, 3840, mm.HiddenSize, "the language model's hidden size, not the vision tower's 1152")
+
+	quant := ParseModelConfig([]byte(`{"num_hidden_layers": 2, "num_attention_heads": 4, "dtype": "float16",
+		"quantization_config": {"quant_method": "awq", "bits": 4}}`), "config.json")
+	assert.Equal(t, "float16", quant.DType, "dtype, the newer key, is read as torch_dtype")
+	assert.Equal(t, "awq", quant.QuantMethod)
+	assert.Equal(t, 4, quant.QuantBits)
+}
+
+// A dtype or quantization method a config's author chose that is not one of
+// ModelConfigWords is recorded as "other", never as written: a recording holds
+// only the code's words there.
+func TestModelConfig_UnknownDTypeAndQuantMethodAreOther(t *testing.T) {
+	m := ParseModelConfig([]byte(`{"num_hidden_layers": 2, "num_attention_heads": 4, "torch_dtype": "acme_fp5",
+		"quantization_config": {"quant_method": "payroll-quant"}}`), "config.json")
+	assert.Equal(t, OtherWord, m.DType)
+	assert.Equal(t, OtherWord, m.QuantMethod)
+	for _, w := range []string{m.DType, m.QuantMethod} {
+		assert.Contains(t, ModelConfigWords(), w)
+	}
+	none := ParseModelConfig([]byte(`{"num_hidden_layers": 2, "num_attention_heads": 4, "torch_dtype": null}`), "config.json")
+	assert.Empty(t, none.DType, "a null dtype is none, not other")
+}
+
+// EngineParams with a model config, as the commit before the sizes wrote them
+// (testdata/engine-params-before-sizes.jsonl, from d1e1e34e), read back and
+// are written again byte for byte: the new fields are left out while zero.
+// The same configs parsed now carry the sizes, so the check is not empty.
+func TestModelConfig_RecordedBeforeTheSizesReadsBackByteForByte(t *testing.T) {
+	f, err := os.Open(filepath.Join("testdata", "engine-params-before-sizes.jsonl"))
+	require.NoError(t, err)
+	defer func() { _ = f.Close() }()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 1<<16), 1<<20)
+	n := 0
+	for sc.Scan() {
+		line := sc.Bytes()
+		var p EngineParams
+		require.NoError(t, learnrec.Unmarshal(line, &p))
+		require.True(t, p.ModelConfig.Read(), "precondition: line %d holds a model config", n)
+		again, err := learnrec.Marshal(p)
+		require.NoError(t, err)
+		assert.Equal(t, string(line), string(again), "line %d is not written again byte for byte", n)
+		n++
+	}
+	require.NoError(t, sc.Err())
+	require.Equal(t, 3, n, "the fixture's lines were not all read")
+
+	now, err := learnrec.Marshal(EngineParams{ModelConfig: readFixture(t, "mla-moe.json")})
+	require.NoError(t, err)
+	assert.Contains(t, string(now), `"HiddenSize":7168`, "a config read now records its sizes")
+}
