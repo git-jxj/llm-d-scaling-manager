@@ -151,6 +151,10 @@ type ShareGroup struct {
 	Frozen []string
 
 	listed int // the planned roles' GPUs by replica count, for the budget
+	// splitNeed is, per role key with a split claim under its Need, the need
+	// that claim prices (shareRoleInput.splitNeed): Need is set to it when
+	// the group's needs together exceed its Budget (scarcitySplit).
+	splitNeed map[string]float64
 }
 
 // UnsharedExcludedNamespace is why a model of a namespace a namespace-scoped
@@ -356,6 +360,12 @@ func BuildShareGroups(requests []ModelScalingRequest, constraints []*ResourceCon
 				g.BusiestQueueLoad[r.Key] = r.busiestQueueLoad
 			}
 			g.Origins[r.Key] = o
+			if r.hasSplit {
+				if g.splitNeed == nil {
+					g.splitNeed = map[string]float64{}
+				}
+				g.splitNeed[r.Key] = r.splitNeed
+			}
 			vs := variantsForRole(variantsOnType(records, acc), r.role)
 			for _, vc := range vs {
 				g.Variants[r.Key] = append(g.Variants[r.Key], shareVariantOf(vc, stateMap))
@@ -518,6 +528,7 @@ func BuildShareGroups(requests []ModelScalingRequest, constraints []*ResourceCon
 		g.PoolCarve = poolCarve(opts.PoolUnheld, availableByNS, unclaimed, k.acc, k.scope)
 		g.Budget = max(0, free+g.listed-g.OverQuota-opts.ReserveGPUs-g.PoolCarve)
 		g.ClusterFree = clusterFree
+		scarcitySplit(g)
 		slices.SortFunc(g.Roles, func(a, b ShareRole) int { return cmp.Compare(a.Key, b.Key) })
 		slices.Sort(g.Frozen)
 		out = append(out, *g)
@@ -796,6 +807,32 @@ func splitClusterFree(groups []ShareGroup, available map[string]int) {
 	}
 }
 
+// scarcitySplit sets each role's Need to its split need (ShareGroup.splitNeed)
+// when the group's needs together exceed its Budget: the budget cannot serve
+// every role, and the split then follows what each role's pods can drain,
+// not a growing queue one pod holds (domain.AnalyzerResult.RoleSplitDemand).
+// Inside the budget every role keeps its full need, so a growing queue is
+// still ordered in full while there is room. A group with no split need is
+// unchanged, and so is every group with the saturation switch
+// share-split-capped-backlog off, which publishes none.
+func scarcitySplit(g *ShareGroup) {
+	if len(g.splitNeed) == 0 {
+		return
+	}
+	needs := 0.0
+	for _, r := range g.Roles {
+		needs += r.Need
+	}
+	if !(needs > float64(g.Budget)) {
+		return
+	}
+	for i, r := range g.Roles {
+		if s, ok := g.splitNeed[r.Key]; ok && s < r.Need {
+			g.Roles[i].Need = s
+		}
+	}
+}
+
 // idleClaim is the GPUs a group's idle fill could want this cycle: its Budget
 // less what its roles commit, never negative.
 func idleClaim(g ShareGroup) int {
@@ -819,6 +856,13 @@ type shareRoleInput struct {
 	// on the group's accelerator, as a fraction of the saturation queue
 	// (domain.AnalyzerResult.VariantBusiestQueueLoad).
 	busiestQueueLoad float64
+	// splitNeed is the need the role's split claim prices
+	// (domain.AnalyzerResult.RoleSplitDemand), where hasSplit says it has one
+	// under need: a growing engine queue capped at what its replica drains.
+	// The group reads it in place of need only when its needs exceed its
+	// budget (scarcitySplit).
+	splitNeed float64
+	hasSplit  bool
 }
 
 // shareRolesForRequest builds one model's roles on acc, or says why the model
@@ -873,7 +917,22 @@ func shareRolesForRequest(req ModelScalingRequest, records []variantRecord, acc 
 		// deeper than its own analyzer would hold it and a shortfall is still
 		// shared by weight. As a floor at the release target it held more
 		// than saturation alone, even when the other analyzer agreed.
-		demand = max(demand, sig.OtherFrameDemand(role, sig.ScaleUpThreshold))
+		other := sig.OtherFrameDemand(role, sig.ScaleUpThreshold)
+		// The split claim: demand less what charging a growing queue in full
+		// added (RoleSplitDemand, against the analyzer's own figure, so a
+		// hold's raise or another frame's demand counts as it does above). A
+		// held role has none: it keeps what it holds.
+		splitDemand, split := 0.0, false
+		if s, ok := sig.Result.RoleSplitDemand[role]; ok && !held {
+			base := sig.Result.TotalDemand
+			if role != domain.RoleBoth {
+				base = sig.Result.RoleDemand[role]
+			}
+			if cut := base - s; cut > 0 && !math.IsNaN(s) && !math.IsInf(s, 0) {
+				splitDemand, split = max(max(demand-cut, 0), other), true
+			}
+		}
+		demand = max(demand, other)
 		vs := variantsForRole(variantsOnType(records, acc), role)
 		busy := 0.0
 		for _, v := range vs {
@@ -895,6 +954,10 @@ func shareRolesForRequest(req ModelScalingRequest, records []variantRecord, acc 
 				required = demand / sig.ScaleUpThreshold
 			}
 			need, capacity = roleNeedGPUs(required, vs, stateMap, best, g)
+		}
+		splitNeed := need
+		if split && measured && splitDemand < demand {
+			splitNeed, _ = roleNeedGPUs(splitDemand/sig.ScaleUpThreshold, vs, stateMap, best, g)
 		}
 		if math.IsNaN(need) || math.IsInf(need, 0) {
 			// Every share sum -- the spare, the targets, the peaks that
@@ -942,6 +1005,8 @@ func shareRolesForRequest(req ModelScalingRequest, records []variantRecord, acc 
 			startSeconds:     sig.Result.RoleStartSeconds[role],
 			startSeeded:      sig.Result.RoleStartSeeded[role],
 			busiestQueueLoad: busy,
+			splitNeed:        splitNeed,
+			hasSplit:         splitNeed < need && !math.IsNaN(splitNeed),
 		})
 	}
 	return out, ""

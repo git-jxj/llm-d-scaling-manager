@@ -1409,6 +1409,12 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// golden replay runs it off, and off alone from all on moves nothing.
 	// Its unit tests hold it (heldBy).
 	saturation.SwitchDecodeOwesRouterBacklog: nil,
+	// The claim a share split reads for a growing queue, the engine queues
+	// capped (run 10's pinned queue under scarcity): off from the constructor
+	// and in the planner, so every golden replay runs it off, and off alone
+	// from all on moves nothing the goldens read: it adds RoleSplitDemand,
+	// which only the share planner reads. Its unit tests hold it (heldBy).
+	saturation.SwitchShareSplitCappedBacklog: nil,
 	// llm-d-incubation/llm-d-scaling-manager#302 holds the derived mu, and
 	// the planner's batch cap, to the batch the step budget runs: both off
 	// from the constructor, so every golden replay runs them off, and off
@@ -1750,6 +1756,18 @@ var heldBy = map[string][]heldTest{
 		{"../saturation", "TestDecodeRouterBacklog_DecodeBoundPDIsChargedTheQueue"},
 		{"../saturation", "TestDecodeRouterBacklog_PrefillBoundIsUnchanged"},
 		{"../saturation", "TestDecodeRouterBacklog_OffFromTheConstructor"},
+	},
+	// The growing pinned queue runs the switch on and off and asserts both,
+	// and that the demand does not move; the first holds it off from the
+	// constructor; the share split reads it only over budget.
+	saturation.SwitchShareSplitCappedBacklog: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../saturation", "TestShareSplitCappedBacklog_AGrowingPinnedQueueIsCapped"},
+		{"../saturation", "TestShareSplitCappedBacklog_AStandingQueueHasNoClaim"},
+		{"../saturation", "TestShareSplitCappedBacklog_ThroughAnalyze"},
+		{"../../allocation", "TestShareSplit_UnderScarcityFollowsTheArrivalsNotTheQueue"},
+		{"../../allocation", "TestShareSplit_InsideTheBudgetTheFullNeedStands"},
+		{"../../steadystate", "TestBuildCompositeDropsTheSplitClaimInAnotherFrame"},
 	},
 	// llm-d-incubation/llm-d-scaling-manager#302: the first holds both off
 	// from the constructor; the others run the switch on and off.

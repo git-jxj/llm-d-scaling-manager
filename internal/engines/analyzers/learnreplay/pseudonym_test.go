@@ -153,8 +153,9 @@ func TestExport_EveryRecordedStringIsClassified(t *testing.T) {
 	// 52 since 5d: LearnedState.StartCounted. 53 since ev-shindin/llm-scaling-manager#495's
 	// LearnedState.ITLBaselineAdmittedAt, keyed like ITLBaseline. 54 with J1's
 	// joint reading's Inputs, keyed by input. 55 with the TTFT reading's
-	// Statistics, keyed by statistic (issue #440).
-	assert.Len(t, keys, 55, "string-keyed maps")
+	// Statistics, keyed by statistic (issue #440). 56 with
+	// AnalyzerResult.RoleSplitDemand, keyed by role.
+	assert.Len(t, keys, 56, "string-keyed maps")
 }
 
 // canaryRecording is a small recording with one more event, of an owner the

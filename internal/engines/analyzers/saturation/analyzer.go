@@ -697,6 +697,10 @@ type SaturationAnalyzer struct {
 	// (llm-d-incubation/llm-d-scaling-manager#54, throughput_floor.go): on
 	// from the constructor; a replay turns it off (SetSwitchesForReplay).
 	floorTrustCompleted bool
+	// shareSplitCappedBacklog is SwitchShareSplitCappedBacklog
+	// (throughput_floor.go): off from the constructor, and off in the
+	// planner, which runs no share split.
+	shareSplitCappedBacklog bool
 	// drainHaircut is FirstReadHaircut; a test sets another to measure what
 	// the haircut buys.
 	drainHaircut float64
