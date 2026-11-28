@@ -22,9 +22,11 @@ func Unmarshal(data []byte, v any) error {
 	if rv.Kind() != reflect.Pointer || rv.IsNil() {
 		return fmt.Errorf("learnrec: Unmarshal needs a non-nil pointer, got %T", v)
 	}
+	counts.checked.Add(1)
 	if !json.Valid(data) {
 		return errors.New("learnrec: not valid JSON")
 	}
+	counts.decoded.Add(1)
 	return decode(bytes.TrimSpace(data), rv.Elem())
 }
 
