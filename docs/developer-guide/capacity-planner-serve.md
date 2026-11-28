@@ -270,14 +270,22 @@ A reopen is a lookup. `handleInputs` asks the resolver for the version of
 the bytes the source reads (`whatifapi.SourceIdentifier`;
 `servedSources.SourceVersion` in `serve_reopen.go`): for a recording file, its
 path, device and inode, size, modification time and the SHA-256 of its bytes
-on disk. A request answered before on the same version is answered the same
+on disk. The hash reads the whole file, so a reopen costs a read of it
+(about 100 ms for 133 MB, more for a larger file); at most two hash at once,
+and a hash stops when its request ends. After a resolve the version is checked
+again from the file's identity, size and time alone, so that a file that
+moved under the resolve is not kept; a rewrite that keeps all three is seen
+by the next reopen's hash. A request answered before on the same version is answered the same
 body from `Server.opens`, without a resolve, while the `inputsId` it names is
 still in the inputs cache. A version that moved, a Prometheus window (no
 version) and inputs the cache dropped are resolved as before. Opens of one
 version at once share one resolve (`openFlight`). A body is kept only when
 the version did not move under its resolve and its self-check was not cut
-short. `TestServeReopenIsALookup`, `TestReopenIsALookup` and
-`TestConcurrentOpensShareOneResolve` hold it.
+short. A caller sharing a resolve whose own caller's client went away
+resolves again on its own, so that it is never answered a self-check stopped
+by another client. `TestServeReopenIsALookup`, `TestReopenIsALookup`,
+`TestConcurrentOpensShareOneResolve` and
+`TestSharedOpenOfAGoneCallerResolvesAgain` hold it.
 
 A recording is never held whole, and the server decodes it once.
 `recordingSource` opens the file once and reads it in two passes, gunzipped
@@ -288,11 +296,16 @@ saturation Analyze input the replay decoded (`replayer.analyzedOf`), every
 series a plan of the model may read (`learnreplay.SeriesSet`: the series and
 the latency, and the experimental models' cycles where asked). Which
 variants a plan prices is known only from the state at the end, so the set
-keeps the series of every pair of a prefill and a decode variant the
-recording names, up to 16 pairs; past that, each series is read in a pass of
-its own, as before. The replay reads on past the cycle it stops at for the
-series. Events from the scanner are decoded without checking their JSON
-again (`learnrec.DecodeChecked`). Each pass holds one line
+keeps the series of every pair the model's first cycle names: every prefill
+variant (`""`) or one named on the prefill side, by one named on the decode
+side, up to 16 pairs. A pair of a name first seen later, or a set past 16,
+is read in a pass of its own, as before. Each pair costs what one reader's
+series cost, linear in the model's cycles: a P/D fleet of one variant a side
+holds two, where the parent read one (`TestSeriesSetHoldsItsPairsSeriesAlone`).
+The replay reads on past the cycle it stops at for the series. Events from
+the scanner are decoded without checking their JSON again
+(`learnrec.DecodeChecked`); the CLI decodes so too, and still reads a pass
+per reader. Each pass holds one line
 (`learnrec.Scanner`). `TestServeResolvesALargeRecordingWithoutHoldingIt`
 holds it to that, `TestServeDecodesARecordingOnce` holds the two passes and
 the decodes, and `TestStatesReadCollectsEveryReadersSeries` holds the set's

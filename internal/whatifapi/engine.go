@@ -29,11 +29,15 @@ type SourceLister interface {
 // file's identity, size, modification time and hash. The server answers a
 // request it resolved before on the same version from what it resolved
 // then, and resolves again once the version moves. ok is false for a source
-// with no such version (a Prometheus window) or one that cannot be named
-// now; the request is then resolved as it would be without this. The
-// version is never shown: it may name a server path.
+// with no such version (a Prometheus window), one that cannot be named now,
+// or a request that ended; the request is then resolved as it would be
+// without this. previous, when set, is a version named before: an
+// implementation may answer it without reading the source again where the
+// source's cheap marks (a file's identity, size and time) did not move. The
+// server passes it to check that a resolve read the version it looked up.
+// The version is never shown: it may name a server path.
 type SourceIdentifier interface {
-	SourceVersion(ctx context.Context, req InputsRequest) (version string, ok bool)
+	SourceVersion(ctx context.Context, req InputsRequest, previous string) (version string, ok bool)
 }
 
 // Resolved is a source resolved: the inputs as the API reports them, less

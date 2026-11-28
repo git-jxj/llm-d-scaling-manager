@@ -25,6 +25,11 @@ import (
 // replay alone decodes. Before, the recording was read in a pass per
 // reader, four by default and six with both experimental models, each
 // checking and decoding every line it read: 55-64% of an open's CPU.
+//
+// The counter counts every reader in the process (learnrec.CountReads): the
+// test is not parallel, and the package's parallel tests run only after
+// it. A parallel subtest that reads a recording, added to a sequential test,
+// would be counted here.
 func TestServeDecodesARecordingOnce(t *testing.T) {
 	gz, err := os.ReadFile(olsSweep)
 	require.NoError(t, err)
@@ -40,11 +45,12 @@ func TestServeDecodesARecordingOnce(t *testing.T) {
 	}
 	require.Equal(t, int64(bytes.Count(bytes.TrimRight(raw, "\n"), []byte("\n"))+1), lines, "a line that is no event")
 	require.Positive(t, analyzes)
-	before := learnrec.Counts()
+	counter, stop := learnrec.CountReads()
 	_, err = learnreplay.StateFrom(context.Background(), learnreplay.BytesSource(raw), learnreplay.Options{},
 		learnreplay.StateQuery{ModelID: "model-02"})
+	stop()
 	require.NoError(t, err)
-	replay := learnrec.Counts().Sub(before)
+	replay := counter.Counts()
 	require.Positive(t, replay.Decoded)
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "rec.jsonl.gz"), gz, 0o644))
@@ -58,11 +64,12 @@ func TestServeDecodesARecordingOnce(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			passes := 0
 			c.src.onPass = func(int) { passes++ }
-			before = learnrec.Counts()
+			counter, stop := learnrec.CountReads()
 			_, err := c.src.Resolve(context.Background(), whatifapi.InputsRequest{Model: "model-02",
 				Source: &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: "rec.jsonl.gz"}})
+			stop()
 			require.NoError(t, err)
-			read := learnrec.Counts().Sub(before)
+			read := counter.Counts()
 			t.Logf("%d lines, %d Analyze events: %d passes, %d checks, %d values decoded; the replay alone %d checks, %d values decoded",
 				lines, analyzes, passes, read.Checked, read.Decoded, replay.Checked, replay.Decoded)
 			assert.LessOrEqual(t, passes, servePasses, "the recording was read in a pass per reader")

@@ -22,37 +22,31 @@ type SeriesWant struct {
 // before.
 const maxSeriesPairs = 16
 
-// The names a SeriesSet keeps the series of a variant not yet seen under:
-// no variant has a NUL in its name.
-const (
-	unseenPrefill = "\x00prefill"
-	unseenDecode  = "\x00decode"
-)
-
-// SeriesSet is every series a plan of one model may read from a recording,
+// SeriesSet is the series a plan of one model may read from a recording,
 // collected in the replay's pass: one per pair of a prefill and a decode
-// variant the recording names, since which pair a plan prices is known only
-// from the state at the replay's end. Each cycle is read as SeriesFrom,
-// MixtureSeriesFrom and DecodeSeriesFrom read it, from the input the replay
-// decoded, so that a pair's series is theirs.
+// variant, since which pair a plan prices is known only from the state at
+// the replay's end. Each cycle is read as SeriesFrom, MixtureSeriesFrom and
+// DecodeSeriesFrom read it, from the input the replay decoded, so that a
+// pair's series is theirs.
 //
-// A variant name is compared by those readers only with the rows and states
-// of one side: a prefill name with prefill rows, a decode name with every
-// other row. So before a name is first seen on its side, its series are those
-// of a name never seen (unseenPrefill, unseenDecode); they are copied from
-// those when it is.
+// The pairs are those of the names the model's first cycle gives: every
+// prefill variant ("") or one that cycle names on the prefill side, by a
+// variant it names on the decode side. A name first seen later is not held,
+// and a plan of it reads its series in a pass of its own: those readers
+// compare a name only with the rows of the cycle, so a pair's series does
+// not depend on names it does not hold. Each pair costs what its own
+// series cost (pairSeries), linear in the model's cycles: a P/D fleet of
+// one variant a side holds two.
 type SeriesSet struct {
 	ns, model string
 	want      SeriesWant
-	// prefill and decode are the names of each side, first seen first: the
-	// prefill side has every prefill variant too (""), and both an unseen
-	// name.
-	prefill, decode []string
-	pairs           map[SeriesVariants]*pairSeries
+	// started says the model's first cycle was read: the pairs are fixed.
+	started bool
+	pairs   map[SeriesVariants]*pairSeries
 	// decodes is the TPOT distribution's cycles of each decode name; they
 	// read no prefill name.
 	decodes map[string][]whatif.DecodeCycle
-	// over says the recording names more pairs than maxSeriesPairs: none
+	// over says the first cycle names more pairs than maxSeriesPairs: none
 	// is kept.
 	over bool
 	err  error
@@ -67,12 +61,8 @@ type pairSeries struct {
 
 // newSeriesSet is an empty set of the series of ns/model.
 func newSeriesSet(ns, model string, want SeriesWant) *SeriesSet {
-	s := &SeriesSet{ns: ns, model: model, want: want, prefill: []string{"", unseenPrefill}, decode: []string{unseenDecode},
-		pairs: map[SeriesVariants]*pairSeries{}, decodes: map[string][]whatif.DecodeCycle{}}
-	for _, p := range s.prefill {
-		s.pairs[SeriesVariants{Prefill: p, Decode: unseenDecode}] = &pairSeries{}
-	}
-	return s
+	return &SeriesSet{ns: ns, model: model, want: want, pairs: map[SeriesVariants]*pairSeries{},
+		decodes: map[string][]whatif.DecodeCycle{}}
 }
 
 // observe reads one saturation Analyze input, of any model, read at at.
@@ -80,15 +70,11 @@ func (s *SeriesSet) observe(in domain.AnalyzerInput, at time.Time) {
 	if s.over || in.Namespace != s.ns || in.ModelID != s.model {
 		return
 	}
-	roles := rolesOf(in)
-	for _, vs := range in.VariantStates {
-		s.see(vs.VariantName, domain.CanonicalRole(vs.Role) == domain.RolePrefill)
-	}
-	for _, rm := range in.ReplicaMetrics {
-		s.see(rm.VariantName, domain.CanonicalRole(roles[rm.VariantName]) == domain.RolePrefill)
-	}
-	if s.over {
-		return
+	if !s.started {
+		s.start(in)
+		if s.over {
+			return
+		}
 	}
 	for v, p := range s.pairs {
 		p.samples = append(p.samples, sampleOf(in, at, v))
@@ -100,51 +86,47 @@ func (s *SeriesSet) observe(in domain.AnalyzerInput, at time.Time) {
 		}
 	}
 	if s.want.Decode {
-		for _, d := range s.decode {
-			s.decodes[d] = append(s.decodes[d], decodeCycleOf(in, at, SeriesVariants{Decode: d}))
+		for d, cycles := range s.decodes {
+			s.decodes[d] = append(cycles, decodeCycleOf(in, at, SeriesVariants{Decode: d}))
 		}
 	}
 }
 
-// see notes name, on the prefill side or the decode side, before the cycle
-// it is in is read: a name first seen on its side takes the series of the
-// unseen name of that side so far.
-func (s *SeriesSet) see(name string, prefillSide bool) {
-	side := &s.decode
-	if prefillSide {
-		side = &s.prefill
+// start fixes the pairs from the model's first cycle, in: "" and each name
+// it gives on the prefill side, by each name it gives on the decode side.
+func (s *SeriesSet) start(in domain.AnalyzerInput) {
+	s.started = true
+	prefill, decode := []string{""}, []string(nil)
+	see := func(name, role string) {
+		side := &decode
+		if domain.CanonicalRole(role) == domain.RolePrefill {
+			side = &prefill
+		}
+		if !slices.Contains(*side, name) {
+			*side = append(*side, name)
+		}
 	}
-	if slices.Contains(*side, name) {
-		return
+	roles := rolesOf(in)
+	for _, vs := range in.VariantStates {
+		see(vs.VariantName, vs.Role)
 	}
-	if (len(s.prefill)+b2i(prefillSide))*(len(s.decode)+b2i(!prefillSide)) > maxSeriesPairs {
+	for _, rm := range in.ReplicaMetrics {
+		see(rm.VariantName, roles[rm.VariantName])
+	}
+	if len(prefill)*len(decode) > maxSeriesPairs {
 		s.over, s.pairs, s.decodes = true, nil, nil
 		return
 	}
-	*side = append(*side, name)
-	if prefillSide {
-		for _, d := range s.decode {
-			s.pairs[SeriesVariants{Prefill: name, Decode: d}] = s.pairs[SeriesVariants{Prefill: unseenPrefill, Decode: d}].clone()
+	for _, p := range prefill {
+		for _, d := range decode {
+			s.pairs[SeriesVariants{Prefill: p, Decode: d}] = &pairSeries{}
 		}
-		return
 	}
-	for _, p := range s.prefill {
-		s.pairs[SeriesVariants{Prefill: p, Decode: name}] = s.pairs[SeriesVariants{Prefill: p, Decode: unseenDecode}].clone()
+	if s.want.Decode {
+		for _, d := range decode {
+			s.decodes[d] = nil
+		}
 	}
-	s.decodes[name] = slices.Clone(s.decodes[unseenDecode])
-}
-
-// b2i is 1 for true.
-func b2i(b bool) int {
-	if b {
-		return 1
-	}
-	return 0
-}
-
-// clone is p with series of its own, the cycles shared.
-func (p *pairSeries) clone() *pairSeries {
-	return &pairSeries{samples: slices.Clone(p.samples), latency: slices.Clone(p.latency), mixture: slices.Clone(p.mixture)}
 }
 
 // fail records the error a reader of the series met past the replay's end,
@@ -156,14 +138,13 @@ func (s *SeriesSet) fail(err error) {
 }
 
 // pair is v's series, false where the set does not hold them: more pairs
-// than it keeps, or a name the recording never gave the model on its side,
-// which a plan never prices.
+// than it keeps, or a name the model's first cycle did not give on its side.
 func (s *SeriesSet) pair(v SeriesVariants) (*pairSeries, bool) {
 	if s == nil || s.over {
 		return nil, false
 	}
 	p, ok := s.pairs[v]
-	return p, ok && v.Prefill != unseenPrefill && v.Decode != unseenDecode
+	return p, ok
 }
 
 // Series is SeriesWithLatencyFrom's samples and latency of v, the latency

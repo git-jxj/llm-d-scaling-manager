@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"os"
@@ -79,4 +80,34 @@ func TestServeReopenIsALookup(t *testing.T) {
 			assert.Zero(t, n, "the reopen of the rewritten file read it again")
 		})
 	}
+}
+
+// A version is a read of the whole file, bounded by its request: one whose
+// request ended is none, and the request is resolved as before. Given the
+// version named before and a file whose identity, size and time did not
+// move, it is that version, unread; once they move it is read again.
+func TestSourceVersionIsBoundedByItsRequest(t *testing.T) {
+	gz, err := os.ReadFile(olsSweep)
+	require.NoError(t, err)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "rec.jsonl.gz")
+	require.NoError(t, os.WriteFile(path, gz, 0o644))
+	src := &servedSources{recordings: dir, warn: io.Discard}
+	req := whatifapi.InputsRequest{Model: "model-02", Source: &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: "rec.jsonl.gz"}}
+	v, ok := src.SourceVersion(context.Background(), req, "")
+	require.True(t, ok)
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, ok = src.SourceVersion(ended, req, "")
+	assert.False(t, ok, "a version read for a request that ended")
+	again, ok := src.SourceVersion(ended, req, v)
+	assert.True(t, ok, "the version before was read again")
+	assert.Equal(t, v, again)
+	later := time.Now().Add(time.Hour)
+	require.NoError(t, os.Chtimes(path, later, later))
+	_, ok = src.SourceVersion(ended, req, v)
+	assert.False(t, ok, "a file whose time moved was not read again")
+	moved, ok := src.SourceVersion(context.Background(), req, v)
+	require.True(t, ok)
+	assert.NotEqual(t, v, moved)
 }

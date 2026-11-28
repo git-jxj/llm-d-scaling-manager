@@ -1,9 +1,11 @@
 package whatifapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -31,7 +33,7 @@ func (r *versionedResolver) setVersion(v string) {
 	r.version = v
 }
 
-func (r *versionedResolver) SourceVersion(context.Context, InputsRequest) (string, bool) {
+func (r *versionedResolver) SourceVersion(context.Context, InputsRequest, string) (string, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.version, r.version != ""
@@ -113,7 +115,7 @@ func TestConcurrentOpensShareOneResolve(t *testing.T) {
 	r := &versionedResolver{version: "v1", gate: make(chan struct{})}
 	s := New(Config{Resolver: r, WhatifSchema: "schema-v3", MaxInputs: 1})
 	h := s.Handler()
-	key := s.openKey(context.Background(), openReq("model-01"))
+	key, _ := s.openKey(context.Background(), openReq("model-01"), "")
 	require.NotEmpty(t, key)
 	const n = 3
 	bodies := make([][]byte, n)
@@ -145,4 +147,51 @@ func TestConcurrentOpensShareOneResolve(t *testing.T) {
 	assert.Equal(t, string(bodies[0]), string(body))
 	close(r.gate)
 	assert.Equal(t, http.StatusOK, <-done)
+}
+
+// A caller that shares an open whose own caller's client went away is not
+// answered that caller's body, which may carry a self-check stopped by it:
+// it resolves again on its own, and is answered what a fresh server answers.
+// Before, it was answered the gone caller's body, self-check and all.
+func TestSharedOpenOfAGoneCallerResolvesAgain(t *testing.T) {
+	r := &versionedResolver{version: "v1", gate: make(chan struct{})}
+	s := New(Config{Resolver: r, WhatifSchema: "schema-v3", SelfCheck: true})
+	h := s.Handler()
+	key, _ := s.openKey(context.Background(), openReq("model-01"), "")
+	b, err := json.Marshal(openReq("model-01"))
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(context.Background())
+	leader := make(chan int)
+	go func() {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/v1/inputs", bytes.NewReader(b)).WithContext(ctx)
+		req.Header.Set("Content-Type", "application/json")
+		h.ServeHTTP(rec, req)
+		leader <- rec.Code
+	}()
+	require.Eventually(t, func() bool { return r.resolves.Load() == 1 }, 10*time.Second, time.Millisecond)
+	var code int
+	var body []byte
+	waiter := make(chan struct{})
+	go func() {
+		code, body = post(t, h, "/v1/inputs", openReq("model-01"))
+		close(waiter)
+	}()
+	require.Eventually(t, func() bool { return s.openFlight.waiters(key) == 1 }, 10*time.Second, time.Millisecond)
+	cancel()
+	close(r.gate)
+	<-leader
+	<-waiter
+	require.Equal(t, http.StatusOK, code, string(body))
+	assert.EqualValues(t, 2, r.resolves.Load(), "the caller sharing a gone caller's open was answered its body")
+	fresh := New(Config{Resolver: &versionedResolver{version: "v1"}, WhatifSchema: "schema-v3", SelfCheck: true}).Handler()
+	_, fb := post(t, fresh, "/v1/inputs", openReq("model-01"))
+	// The self-check's own time moves from run to run.
+	var got, want InputsResponse
+	require.NoError(t, json.Unmarshal(body, &got))
+	require.NoError(t, json.Unmarshal(fb, &want))
+	require.NotNil(t, got.SelfCheck)
+	require.NotNil(t, want.SelfCheck)
+	got.SelfCheck.Seconds, want.SelfCheck.Seconds = 0, 0
+	assert.Equal(t, want, got)
 }

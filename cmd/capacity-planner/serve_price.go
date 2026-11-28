@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -64,6 +65,10 @@ type servedSources struct {
 	// onOpen, when set, is called with a recording's path after the path is
 	// checked and before the file is opened: a test's hook to swap the file.
 	onOpen func(path string)
+	// hashes bounds the versions hashed at once (SourceVersion), made once
+	// by hashOnce.
+	hashes   versionSlots
+	hashOnce sync.Once
 }
 
 // apiError is a CLI error as the API's: a usage or input error is the

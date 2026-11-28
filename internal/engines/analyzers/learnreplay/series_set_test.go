@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -22,7 +23,7 @@ import (
 // the ones each reader's own pass reads, for every pair of variants the set
 // holds, on every golden recording and every model in it; the states are
 // StatesFrom's, the early ones included. A name seen late is
-// TestSeriesSetCopiesTheSeriesOfANameSeenLate's.
+// TestSeriesSetHoldsThePairsOfTheFirstCycle's.
 func TestStatesReadCollectsEveryReadersSeries(t *testing.T) {
 	dirs, err := os.ReadDir(goldenDir)
 	require.NoError(t, err)
@@ -55,9 +56,6 @@ func TestStatesReadCollectsEveryReadersSeries(t *testing.T) {
 					return
 				}
 				for v := range set.pairs {
-					if v.Prefill == unseenPrefill || v.Decode == unseenDecode {
-						continue
-					}
 					samples, latency, ok, err := set.Series(v)
 					require.True(t, ok)
 					require.NoError(t, err)
@@ -88,20 +86,18 @@ func TestStatesReadCollectsEveryReadersSeries(t *testing.T) {
 	assert.Positive(t, checked, "pairs compared")
 }
 
-// A name first seen after the first cycle takes the series of the name not
-// yet seen on its side, and goes on as a name seen from the start would:
-// each of the set's pairs is the readers' own series of the same inputs, on
-// a P/D golden whose prefill and decode variants are each called by another
-// name for the first part of the recording (no golden has one that appears
-// late).
-func TestSeriesSetCopiesTheSeriesOfANameSeenLate(t *testing.T) {
-	read, err := learnrec.Read(readGoldenRecording(t, "pd-restart"))
+// analyzeCycle is one saturation Analyze input of a recording, and its event.
+type analyzeCycle struct {
+	in domain.AnalyzerInput
+	ev learnrec.RawEvent
+}
+
+// analyzeCycles is every saturation Analyze input of the golden fixture.
+func analyzeCycles(t *testing.T, fixture string) []analyzeCycle {
+	t.Helper()
+	read, err := learnrec.Read(readGoldenRecording(t, fixture))
 	require.NoError(t, err)
-	type cycle struct {
-		in domain.AnalyzerInput
-		ev learnrec.RawEvent
-	}
-	var cycles []cycle
+	var cycles []analyzeCycle
 	for _, ev := range read.Events {
 		if ev.Kind != saturation.KindAnalyze {
 			continue
@@ -110,9 +106,34 @@ func TestSeriesSetCopiesTheSeriesOfANameSeenLate(t *testing.T) {
 		require.NoError(t, ev.DecodeData(&d))
 		in, err := decodeInput(d.Input)
 		require.NoError(t, err)
-		cycles = append(cycles, cycle{in, ev})
+		cycles = append(cycles, analyzeCycle{in, ev})
 	}
 	require.NotEmpty(t, cycles)
+	return cycles
+}
+
+// ownSeries is the readers' own series of v over cycles of ns/model.
+func ownSeries(cycles []analyzeCycle, ns, model string, v SeriesVariants) *pairSeries {
+	p := &pairSeries{}
+	for _, c := range cycles {
+		if c.in.Namespace != ns || c.in.ModelID != model {
+			continue
+		}
+		p.samples = append(p.samples, sampleOf(c.in, c.ev.Now, v))
+		p.latency = append(p.latency, latencyOf(c.in, c.ev.Now, v))
+		p.mixture = append(p.mixture, mixtureCycleOf(c.in, c.ev.Now, v))
+	}
+	return p
+}
+
+// The set holds the pairs of the names the model's first cycle gives, each
+// the readers' own series of the same inputs, and no pair of a name first
+// seen later, which a plan then reads in a pass of its own: on a P/D golden
+// whose prefill and decode variants are called by other names for the
+// first third and half of the recording (no golden has a variant that
+// appears late).
+func TestSeriesSetHoldsThePairsOfTheFirstCycle(t *testing.T) {
+	cycles := analyzeCycles(t, "pd-restart")
 	ns, model := cycles[0].in.Namespace, cycles[0].in.ModelID
 	renamed := map[string]bool{}
 	rename := func(in *domain.AnalyzerInput, role, suffix string) {
@@ -133,7 +154,17 @@ func TestSeriesSetCopiesTheSeriesOfANameSeenLate(t *testing.T) {
 		}
 		in.VariantStates, in.ReplicaMetrics = vs, rows
 	}
+	var prefill, decode string
 	for i := range cycles {
+		if i == len(cycles)-1 {
+			for _, vs := range cycles[i].in.VariantStates {
+				if domain.CanonicalRole(vs.Role) == domain.RolePrefill {
+					prefill = vs.VariantName
+				} else {
+					decode = vs.VariantName
+				}
+			}
+		}
 		if i < len(cycles)/3 {
 			rename(&cycles[i].in, domain.RolePrefill, "-before")
 		}
@@ -147,37 +178,103 @@ func TestSeriesSetCopiesTheSeriesOfANameSeenLate(t *testing.T) {
 		set.observe(c.in, c.ev.Now)
 	}
 	require.False(t, set.over)
-	compared := 0
-	for v := range set.pairs {
-		if v.Prefill == unseenPrefill || v.Decode == unseenDecode {
-			continue
-		}
-		var samples []CycleSample
-		var latency []CycleLatency
-		var mixture []whatif.MixtureCycle
-		var decode []whatif.DecodeCycle
-		for _, c := range cycles {
-			if c.in.Namespace != ns || c.in.ModelID != model {
-				continue
-			}
-			samples = append(samples, sampleOf(c.in, c.ev.Now, v))
-			latency = append(latency, latencyOf(c.in, c.ev.Now, v))
-			mixture = append(mixture, mixtureCycleOf(c.in, c.ev.Now, v))
-			decode = append(decode, decodeCycleOf(c.in, c.ev.Now, v))
-		}
-		gotSamples, gotLatency, ok, err := set.Series(v)
-		require.True(t, ok)
+	for _, v := range []SeriesVariants{{Decode: decode + "-before"}, {Prefill: prefill + "-before", Decode: decode + "-before"}} {
+		want := ownSeries(cycles, ns, model, v)
+		samples, latency, ok, err := set.Series(v)
+		require.True(t, ok, "%+v", v)
 		require.NoError(t, err)
-		assert.Equal(t, samples, gotSamples, "%+v: the series", v)
-		assert.Equal(t, latency, gotLatency, "%+v: the latency", v)
-		gotMixture, _, _ := set.Mixture(v)
-		assert.Equal(t, mixture, gotMixture, "%+v: the rank mixture", v)
-		gotDecode, _, _ := set.Decode(v)
-		assert.Equal(t, decode, gotDecode, "%+v: the decode series", v)
-		compared++
+		assert.Equal(t, want.samples, samples, "%+v: the series", v)
+		assert.Equal(t, want.latency, latency, "%+v: the latency", v)
+		mixture, ok, _ := set.Mixture(v)
+		require.True(t, ok)
+		assert.Equal(t, want.mixture, mixture, "%+v: the rank mixture", v)
+		decodes := make([]whatif.DecodeCycle, 0, len(cycles))
+		for _, c := range cycles {
+			decodes = append(decodes, decodeCycleOf(c.in, c.ev.Now, v))
+		}
+		got, ok, _ := set.Decode(v)
+		require.True(t, ok)
+		assert.Equal(t, decodes, got, "%+v: the decode series", v)
 	}
-	// "" and each prefill name, by each decode name: two of each side.
-	assert.Equal(t, 3*2, compared, "the pairs held: %v", slices.Collect(maps.Keys(set.pairs)))
+	assert.Len(t, set.pairs, 2, "the pairs held: %v", slices.Collect(maps.Keys(set.pairs)))
+	for _, v := range []SeriesVariants{{Decode: decode}, {Prefill: prefill, Decode: decode}, {Prefill: prefill, Decode: decode + "-before"}} {
+		_, _, ok, _ := set.Series(v)
+		assert.False(t, ok, "%+v: a pair of a name first seen late is held", v)
+	}
+}
+
+// What the set keeps is its pairs' own series, no more, linear in the
+// model's cycles: on ols-sweep's Analyze inputs read twenty times over, the
+// set holds one pair per name the first cycle gives a side, each of every
+// cycle, and allocates within a tenth of what those pairs' own series
+// allocate, each reader's pass alone (bytes allocated, which bound what is
+// held, and do not move with the collector's timing). Each pair costs what
+// one series cost before; a plan of a P/D fleet of one variant a side holds
+// two.
+func TestSeriesSetHoldsItsPairsSeriesAlone(t *testing.T) {
+	once := analyzeCycles(t, "ols-sweep")
+	cycles := make([]analyzeCycle, 0, 20*len(once))
+	for range 20 {
+		cycles = append(cycles, once...)
+	}
+	ns, model := cycles[0].in.Namespace, cycles[0].in.ModelID
+	allocated := func(fn func()) uint64 {
+		var a, b runtime.MemStats
+		runtime.ReadMemStats(&a)
+		fn()
+		runtime.ReadMemStats(&b)
+		return b.TotalAlloc - a.TotalAlloc
+	}
+	want := SeriesWant{Latency: true, Mixture: true, Decode: true}
+	var set *SeriesSet
+	held := allocated(func() {
+		set = newSeriesSet(ns, model, want)
+		for _, c := range cycles {
+			set.observe(c.in, c.ev.Now)
+		}
+	})
+	require.False(t, set.over)
+	// The pairs a plan may price: "" or a prefill name, by a decode name,
+	// each as the first cycle gives them.
+	prefill, decode := []string{""}, []string(nil)
+	for _, vs := range cycles[0].in.VariantStates {
+		side := &decode
+		if domain.CanonicalRole(vs.Role) == domain.RolePrefill {
+			side = &prefill
+		}
+		if !slices.Contains(*side, vs.VariantName) {
+			*side = append(*side, vs.VariantName)
+		}
+	}
+	pairs := make([]SeriesVariants, 0, len(prefill)*len(decode))
+	for _, p := range prefill {
+		for _, d := range decode {
+			pairs = append(pairs, SeriesVariants{Prefill: p, Decode: d})
+		}
+	}
+	own := allocated(func() {
+		decoded := map[string]bool{}
+		for _, v := range pairs {
+			p := ownSeries(cycles, ns, model, v)
+			runtime.KeepAlive(p)
+			if !decoded[v.Decode] {
+				decoded[v.Decode] = true
+				d := make([]whatif.DecodeCycle, 0, len(cycles))
+				for _, c := range cycles {
+					d = append(d, decodeCycleOf(c.in, c.ev.Now, v))
+				}
+				runtime.KeepAlive(d)
+			}
+		}
+	})
+	named := len(set.pairs)
+	assert.ElementsMatch(t, pairs, slices.Collect(maps.Keys(set.pairs)), "the pairs held")
+	for v, p := range set.pairs {
+		assert.Len(t, p.samples, len(cycles), "%+v: a cycle not read", v)
+	}
+	t.Logf("%d pairs over %d cycles: the set allocates %d KiB, %d B a cycle; their own series %d KiB", named, len(cycles),
+		held>>10, held/uint64(len(cycles)), own>>10)
+	assert.LessOrEqual(t, held, own+own/10, "the set allocates more than its pairs' own series")
 }
 
 // analyzedModels is every namespace and model rec's saturation Analyze

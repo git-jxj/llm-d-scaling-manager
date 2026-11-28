@@ -388,7 +388,7 @@ func (s *Server) handleInputs(w http.ResponseWriter, r *http.Request) {
 	}
 	var body []byte
 	var err error
-	if key := s.openKey(r.Context(), req); key == "" {
+	if key, version := s.openKey(r.Context(), req, ""); key == "" {
 		body, _, _, err = s.resolveInputs(r.Context(), req)
 	} else if b, ok := s.reopened(key); ok {
 		body = b
@@ -397,14 +397,24 @@ func (s *Server) handleInputs(w http.ResponseWriter, r *http.Request) {
 			if b, ok := s.reopened(key); ok {
 				return b, nil
 			}
-			b, id, keep, err := s.resolveInputs(r.Context(), req)
+			ctx := r.Context()
+			b, id, keep, err := s.resolveInputs(ctx, req)
 			if err != nil {
+				return nil, err
+			}
+			if err := ctx.Err(); err != nil {
+				// This caller's client is gone, and the body may say so (a
+				// self-check stopped by it): the callers that share it ask
+				// again, on their own (flight.doFor).
 				return nil, err
 			}
 			// Kept only under the version the resolve read: a source that
 			// moved between the version and the resolve is resolved again
-			// next time.
-			if keep && s.openKey(r.Context(), req) == key {
+			// next time. The check reads the source's marks alone where they
+			// did not move: a rewrite that keeps them, or a source that moved
+			// and came back, is not seen here, and the next reopen's version
+			// is read in full.
+			if again, _ := s.openKey(ctx, req, version); keep && again == key {
 				s.opens.add(key, &openEntry{id: id, body: b})
 			}
 			return b, nil
@@ -417,21 +427,22 @@ func (s *Server) handleInputs(w http.ResponseWriter, r *http.Request) {
 	writeBody(w, body)
 }
 
-// openKey is the key an inputs request is answered again under: the
-// request and its source's version, "" where the source has none.
-func (s *Server) openKey(ctx context.Context, req InputsRequest) string {
+// openKey is the key an inputs request is answered again under, the request
+// and its source's version, and the version; "" where the source has none.
+// previous is SourceIdentifier's.
+func (s *Server) openKey(ctx context.Context, req InputsRequest, previous string) (key, version string) {
 	si, ok := s.resolver.(SourceIdentifier)
 	if !ok || req.Source != nil && req.Source.Cycles != nil {
-		return ""
+		return "", ""
 	}
-	version, ok := si.SourceVersion(ctx, req)
+	version, ok = si.SourceVersion(ctx, req, previous)
 	if !ok {
-		return ""
+		return "", ""
 	}
 	return contentID("open", struct {
 		Request InputsRequest
 		Version string
-	}{req, version})
+	}{req, version}), version
 }
 
 // reopened is the body a request was answered under key, while the inputs
