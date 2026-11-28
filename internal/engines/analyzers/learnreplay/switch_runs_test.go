@@ -1373,7 +1373,7 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// that speculates, so off alone from all on moves nothing. Its unit tests
 	// hold it (heldBy).
 	slo.SwitchTTFTDecodeSpeculatingHeld: nil,
-	// A decode row's accepted drafts per step held at k: off from the
+	// A decode row's accepted drafts per step withheld over k: off from the
 	// constructor (the planner turns it on), so every golden replay runs it
 	// off, and no committed recording has a decode row that speculates, so
 	// off alone from all on moves nothing. Its unit tests hold it (heldBy).
@@ -1931,14 +1931,18 @@ var heldBy = map[string][]heldTest{
 		{".", "TestPlannerSwitches_TheDecodeSpeculatingHeldIsOn"},
 	},
 	// The first two hold it off from the constructor and read k from the
-	// store; the others withhold a reading over k in the decode cycle and in a
-	// line row's sequences, and hold it on in the planner.
+	// store; the third holds the bound to the ITL line's; the others withhold
+	// a reading over k in the decode cycle and in a line row's sequences,
+	// read the switch from the decode series' options, and hold it on in the
+	// planner.
 	slo.SwitchSpecAcceptedAtMostK: {
 		{"../slo", "TestSpecAcceptedAtMostK_OffFromTheConstructor"},
 		{"../slo", "TestSpecAcceptedAtMostK_ReadsKFromTheStore"},
+		{"../../../domain", "TestAcceptedOverMax_IsTheITLLinesBound"},
 		{"../../../signals/whatif", "TestDecodeCycleAcceptedAtMost_WithholdsTheDraftsOverK"},
 		{".", "TestRowSequences_WithholdsTheDraftsOverK"},
 		{".", "TestDecodeSeries_ReadsTheDraftsAgainstTheFiledK"},
+		{".", "TestDecodeSeriesFrom_ReadsTheSwitchFromTheOptions"},
 		{".", "TestPlannerSwitches_TheSpecAcceptedAtMostKIsOn"},
 	},
 	// The first holds it off from the constructor; the window tests run it

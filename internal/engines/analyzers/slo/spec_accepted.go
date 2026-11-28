@@ -8,9 +8,10 @@ import (
 // accepted drafts per step (domain.ReplicaMetrics.SpecAcceptedPerStep)
 // against k, the draft tokens a step proposes at most
 // (num_speculative_tokens), where the v2 TPOT model reads the row
-// (whatif.DecodeCycleAcceptedAtMost): over k by a rounding error it is read
-// at k, and over k by more the row gives no token time, as the ITL line
-// withholds it (domain.ReplicaMetrics.ITLPerToken, ITLOverMax).
+// (whatif.DecodeCycleAcceptedAtMost): over k by more than the rounding
+// allowance the row gives no token time, as the ITL line withholds it, by
+// the same rule (domain.AcceptedOverMax, as domain.ReplicaMetrics.ITLPerToken
+// reads it); within it, the row is read as read.
 //
 // No step accepts more than k, so such a count is not one a step produced.
 // Read as it is, it puts the token time ITL / (1 + alpha) under what a step

@@ -32,7 +32,10 @@ func (f filedDrafts) file(d capacity.FileScaleTargetEvent) {
 	f[[3]string{d.Namespace, d.ModelID, d.Variant}] = d.Params.SpeculativeTokens()
 }
 
-// of is the k of in's model's variants as filed so far.
+// of is the k of in's model's variants as filed so far. A cycle before its
+// variant's first filed scale target reads 0 and its rows as read, where the
+// analyzer's store may hold k already; the series' first cycles alone can
+// differ, and only where a row reads over k.
 func (f filedDrafts) of(in domain.AnalyzerInput) whatif.MaxAccepted {
 	return func(variant string) int { return f[[3]string{in.Namespace, in.ModelID, variant}] }
 }

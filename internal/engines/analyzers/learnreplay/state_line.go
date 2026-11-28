@@ -271,24 +271,29 @@ func (l *lineSamples) pruneFit(now time.Time) {
 // (whatif.LineRow.Sequences): its generated tokens per second times its mean
 // ITL (Little), a window mean as the row's fill is, over the tokens a step
 // emits where speculation accepted drafts (vLLM's ITL is the step's time);
-// else the running-requests gauge; 0 with neither. With k, the draft tokens
-// a step proposes at most, above 0, a count of drafts over k by more than a
-// rounding error is no count a step produced (whatif.AcceptedAtMost), and
-// the row reads the gauge, as the ITL line withholds the row's ITL. The fill times the
-// capacity over the KV a request is not used: the KV a request is read off
-// one scrape, the fill over a minute, and on the Qwen3-32B warm-up their
-// ratio reads 271 sequences a pod where Little reads 210.
+// else the running-requests gauge; 0 with neither.
+//
+// The drafts a step accepts are read as read (domain.ReplicaMetrics.
+// AcceptedPerStep at 0), not held at k as the saturation analyzer's step
+// budget holds them. With k, the draft tokens a step proposes at most,
+// above 0, a count over k by more than a rounding error is no count a step
+// produced (domain.AcceptedOverMax), and the row reads the gauge, as the ITL
+// line withholds the row's ITL; within the allowance it is read as read.
+// With k 0, nothing is withheld.
+//
+// The fill times the capacity over the KV a request is not used: the KV a
+// request is read off one scrape, the fill over a minute, and on the
+// Qwen3-32B warm-up their ratio reads 271 sequences a pod where Little
+// reads 210.
 func rowSequences(rm domain.ReplicaMetrics, k int) float64 {
 	if rm.ITLState() == domain.ITLFinite && rm.AvgITL > 0 && !math.IsInf(rm.AvgITL, 0) && rm.GenerationTokenRate > 0 {
 		n := rm.GenerationTokenRate * rm.AvgITL
-		ok := true
-		if accepted, known := rm.AcceptedPerStep(0); known && accepted > 0 {
-			var alpha float64
-			alpha, ok = whatif.AcceptedAtMost(accepted, k)
-			n /= 1 + alpha
-		}
-		if ok {
+		accepted, ok := rm.AcceptedPerStep(0)
+		switch {
+		case !ok:
 			return n
+		case !domain.AcceptedOverMax(accepted, k):
+			return n / (1 + accepted)
 		}
 	}
 	if rm.RunningRequestsKnown && rm.RunningRequests > 0 {

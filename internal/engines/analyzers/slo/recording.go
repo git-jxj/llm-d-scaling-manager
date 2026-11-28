@@ -108,10 +108,10 @@ func (a *Analyzer) SlopeHoldFor() time.Duration { return a.slopeHoldFor }
 // SwitchTTFTDecodeGateCharge, SwitchTTFTImbalanceAcrossCounts,
 // SwitchTTFTLowLoadDecodeTTFT, SwitchTTFTHopUnqueued, SwitchTTFTHopWindowMeans,
 // SwitchTTFTDecodeSpeculatingHeld, SwitchTTFTJointInputs,
-// SwitchTTFTPromptSupport, SwitchSpecAcceptedAtMostK, SwitchKVPerRequestOutputDispersion and
-// SwitchV2Inputs; a name it
-// does not know is an error, and sets nothing. Never called on a production
-// path; a test holds that.
+// SwitchTTFTPromptSupport, SwitchSpecAcceptedAtMostK,
+// SwitchKVPerRequestOutputDispersion and SwitchV2Inputs; a name it does not
+// know is an error, and sets nothing. Never called on a production path; a
+// test holds that.
 func (a *Analyzer) SetSwitchesForReplay(switches map[string]bool) error {
 	rest := maps.Clone(switches)
 	fields := a.switchFields()

@@ -393,10 +393,10 @@ type shapeSample struct {
 //     step read against k, the draft tokens a step proposes at most, where
 //     the planner reads them: the TPOT model's token time and accepted
 //     drafts (DecodeSeriesFrom) and a line row's sequences (rowSequences).
-//     Over k by a rounding error is k; over it by more, the row gives no
-//     token time and its sequences are the running gauge, as the ITL line
-//     withholds the row. Only a row that reads over k moves; no committed
-//     recording speculates.
+//     Over k by more than the rounding allowance (domain.AcceptedOverMax),
+//     the row gives no token time and its sequences are the running gauge,
+//     as the ITL line withholds the row; within it, as read. Only a row that
+//     reads over k moves; no committed recording speculates.
 //   - saturation.SwitchBacktestStepOutputDispersion: a backtest step priced
 //     at its own output spread, not the fit's (issue
 //     llm-d-incubation/llm-d-scaling-manager#274). Only a backtest states

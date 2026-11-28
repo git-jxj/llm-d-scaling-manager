@@ -19,16 +19,18 @@ import (
 // decode replica's token time and accepted drafts, and the running sequences
 // of a rank. It is its own pass, read only when that model is asked for, so
 // nothing else a series feeds moves. Its cycles are SeriesFrom's, in the
-// same order. q must name the namespace and the model. A row's accepted
-// drafts are read against its variant's k as the recording filed it, where
-// the planner's switches say so (slo.SwitchSpecAcceptedAtMostK in
-// PlannerSwitches): this series is the planner's alone.
-func DecodeSeriesFrom(src Source, q StateQuery, v SeriesVariants) ([]whatif.DecodeCycle, error) {
+// same order. q must name the namespace and the model.
+//
+// A row's accepted drafts are read against its variant's k as the recording
+// filed it where slo.SwitchSpecAcceptedAtMostK is on. opts.Switches says so,
+// with the planner's switches where it does not set one (PlannerSwitches),
+// as StatesFrom reads them: a test or a switch run turns it off there.
+func DecodeSeriesFrom(src Source, opts Options, q StateQuery, v SeriesVariants) ([]whatif.DecodeCycle, error) {
 	if q.Namespace == "" || q.ModelID == "" {
 		return nil, errors.New("learnreplay: the decode series needs the namespace and the model")
 	}
 	var out []whatif.DecodeCycle
-	atMostK := PlannerSwitches()[PackageSLO][slo.SwitchSpecAcceptedAtMostK]
+	atMostK := withPlannerSwitches(opts.Switches)[PackageSLO][slo.SwitchSpecAcceptedAtMostK]
 	drafts := filedDrafts{}
 	err := scan(src, func(ev learnrec.RawEvent) (bool, error) {
 		if atMostK && ev.Kind == capacity.KindFileScaleTarget {

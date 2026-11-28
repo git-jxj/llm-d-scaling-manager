@@ -23,8 +23,9 @@ func acceptedInput(alpha float64) domain.AnalyzerInput {
 
 // A reading over k, the most a step accepts, by more than a rounding error
 // gives no group: its step time over an unknown count of tokens is no token
-// time. One over k by a rounding error is read at k; one at or under k, a
-// variant whose flags state no k, and a nil MaxAccepted read it as it is.
+// time. One over k by a rounding error, one at or under k, a variant whose
+// flags state no k, and a nil MaxAccepted read it as it is: the ITL line's
+// rule (domain.AcceptedOverMax), which keeps the band as read too.
 func TestDecodeCycleAcceptedAtMost_WithholdsTheDraftsOverK(t *testing.T) {
 	at := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
 	k3 := func(string) int { return 3 }
@@ -36,7 +37,8 @@ func TestDecodeCycleAcceptedAtMost_WithholdsTheDraftsOverK(t *testing.T) {
 		accepted float64
 	}{
 		{"over k: withheld", 4.5, k3, false, 0},
-		{"over k by rounding: k", 3.000001, k3, true, 3},
+		{"over k by rounding: as read", 3.000001, k3, true, 3.000001},
+		{"over k by just more than rounding: withheld", 3 * (1 + 2e-6), k3, false, 0},
 		{"at k: as read", 3, k3, true, 3},
 		{"under k: as read", 1.2, k3, true, 1.2},
 		{"no k stated: as read", 4.5, func(string) int { return 0 }, true, 4.5},
@@ -68,17 +70,4 @@ func TestDecodeCycleOf_ReadsTheDraftsAsTheyAre(t *testing.T) {
 	assert.Equal(t, FitCycleAcceptedAtMost(in, nil, at, "", "d", nil), FitCycleOf(in, nil, at, "", "d"))
 	read := FitCycleAcceptedAtMost(in, nil, at, "", "d", func(string) int { return 3 })
 	assert.Len(t, read.Decode.Groups, 1, "the row over k gives no group")
-}
-
-func TestAcceptedAtMost(t *testing.T) {
-	for _, tc := range []struct {
-		alpha float64
-		k     int
-		want  float64
-		ok    bool
-	}{{3.0000001, 3, 3, true}, {7, 2, 0, false}, {2.01, 2, 0, false}, {1.5, 2, 1.5, true}, {7, 0, 7, true}} {
-		got, ok := AcceptedAtMost(tc.alpha, tc.k)
-		assert.Equal(t, tc.ok, ok, "%v at k %d", tc.alpha, tc.k)
-		assert.InDelta(t, tc.want, got, 0, "%v at k %d", tc.alpha, tc.k)
-	}
 }

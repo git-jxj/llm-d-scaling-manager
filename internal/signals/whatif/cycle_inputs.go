@@ -157,33 +157,17 @@ func DecodeCycleOf(in domain.AnalyzerInput, at time.Time, decodeVariant string) 
 // accept; 0 where the flags do not say.
 type MaxAccepted func(variant string) int
 
-// AcceptedAtMost is alpha, the accepted drafts per step a replica reports,
-// read against k, the most a step can accept, where k is known (above 0):
-// alpha itself at or under k, k where alpha is over it by a rounding error
-// only (a ratio of two rates at full acceptance can land a hair over), and
-// ok false where it is over by more. No step emits more than 1 + k tokens,
-// so such a count is not one a step produced; read as it is, or held at k,
-// it over-states the token rate, the direction that under-orders. It is
-// withheld, as the ITL line withholds the same row (domain.ReplicaMetrics.
-// ITLPerToken, ITLOverMax, with the same rounding allowance). With k
-// unknown, alpha is read as it is.
-func AcceptedAtMost(alpha float64, k int) (float64, bool) {
-	if k <= 0 || alpha <= float64(k) {
-		return alpha, true
-	}
-	if alpha <= float64(k)*(1+1e-6) {
-		return float64(k), true
-	}
-	return 0, false
-}
-
 // DecodeCycleAcceptedAtMost is DecodeCycleOf with each row's accepted
-// drafts per step read against its variant's maxAccepted (AcceptedAtMost):
-// a row over it by a rounding error is read at it, in both the group's
-// Accepted and its TokenTime, and a row over it by more gives no group
-// (its step time over an unknown count of tokens is no token time); its
-// output lengths and running sequences are still read. A nil maxAccepted
-// reads every row as it is, and is DecodeCycleOf.
+// drafts per step read against its variant's maxAccepted by the ITL line's
+// rule (domain.AcceptedOverMax, as domain.ReplicaMetrics.ITLPerToken reads
+// it): a row over it by more than the rounding allowance gives no group, as
+// no step emits more than 1 + k tokens and its step time over an unknown
+// count of tokens is no token time; its output lengths and running
+// sequences are still read. Read as it is, or held at k, such a count
+// over-states the token rate, the direction that under-orders. A row within
+// the allowance is read as read, as the ITL line reads it. A nil
+// maxAccepted, or a variant whose flags state no k, reads every row as it
+// is, and is DecodeCycleOf.
 func DecodeCycleAcceptedAtMost(in domain.AnalyzerInput, at time.Time, decodeVariant string, maxAccepted MaxAccepted) DecodeCycle {
 	c := DecodeCycle{At: at, Output: map[float64]float64{}}
 	roles := rolesOf(in)
@@ -214,14 +198,14 @@ func DecodeCycleAcceptedAtMost(in domain.AnalyzerInput, at time.Time, decodeVari
 		}
 		if rm.AvgITLKnown && Finite(rm.AvgITL) && rm.AvgITL > 0 && rm.RequestRateKnown && Finite(rm.RequestRate) && rm.RequestRate > 0 {
 			g := DecodeGroup{Rate: rm.RequestRate, TokenTime: rm.AvgITL}
+			// As read (domain.ReplicaMetrics.AcceptedPerStep at 0), not held
+			// at k as the saturation analyzer's step budget holds it; over k
+			// by more than a rounding error, withheld.
 			kept := true
 			if accepted, ok := rm.AcceptedPerStep(0); ok {
-				alpha := accepted
-				if maxAccepted != nil {
-					alpha, kept = AcceptedAtMost(alpha, maxAccepted(rm.VariantName))
-				}
-				g.Accepted, g.AcceptedKnown = alpha, true
-				g.TokenTime = rm.AvgITL / (1 + alpha)
+				kept = maxAccepted == nil || !domain.AcceptedOverMax(accepted, maxAccepted(rm.VariantName))
+				g.Accepted, g.AcceptedKnown = accepted, true
+				g.TokenTime = rm.AvgITL / (1 + accepted)
 			}
 			if kept {
 				c.Groups = append(c.Groups, g)
