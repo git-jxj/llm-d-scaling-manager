@@ -32,7 +32,7 @@ const (
 
 // stepDownCycle is one cycle of a decode role of five replicas, p0 holding
 // queue requests behind a full batch of 32 and completing mu, the other four
-// with no queue, running running each and completing rate each; lambda is
+// with no queue, each holding a batch of the given size and completing rate; lambda is
 // the router's arrival rate. It returns the role's demand after the floor,
 // occupancy's figure, and the log lines.
 func stepDownCycle(t *testing.T, a *SaturationAnalyzer, lambda float64, queue, running int, rate float64) (got, occupancy float64, lines []string) {
@@ -128,7 +128,7 @@ func TestFloorTrustOnShrinkingQueue_AStepUpStillDoesNotSwap(t *testing.T) {
 	clock := time.Date(2026, 10, 23, 11, 20, 9, 0, time.UTC)
 	a.now = func() time.Time { return clock }
 	for i := range 5 {
-		in := makeAnalyzerInput([]domain.ReplicaMetrics{fullReplicaRow(mu)}, nil)
+		in := makeAnalyzerInput([]domain.ReplicaMetrics{{PodName: "p", VariantName: "v", RequestRate: mu, RequestRateKnown: true}}, nil)
 		in.ArrivalRate = 0.8
 		rcs := []capacity.ReplicaCapacity{{VariantName: "v", PodName: "p", QueueLength: 160, LocalQueueDemand: int64(charge),
 			SaturatedThroughput: mu, SaturatedThroughputSamples: 2}}
