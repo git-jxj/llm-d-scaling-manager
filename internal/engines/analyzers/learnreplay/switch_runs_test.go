@@ -1409,6 +1409,11 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// golden replay runs it off, and off alone from all on moves nothing.
 	// Its unit tests hold it (heldBy).
 	saturation.SwitchDecodeOwesRouterBacklog: nil,
+	// The floor's trust in full on a role whose backlog is shrinking (run
+	// 10's load step down): off from the constructor, so every golden replay
+	// runs it off, and off alone from all on moves nothing. Its unit tests
+	// hold it (heldBy).
+	saturation.SwitchFloorTrustOnShrinkingQueue: nil,
 	// llm-d-incubation/llm-d-scaling-manager#302 holds the derived mu, and
 	// the planner's batch cap, to the batch the step budget runs: both off
 	// from the constructor, so every golden replay runs them off, and off
@@ -1750,6 +1755,15 @@ var heldBy = map[string][]heldTest{
 		{"../saturation", "TestDecodeRouterBacklog_DecodeBoundPDIsChargedTheQueue"},
 		{"../saturation", "TestDecodeRouterBacklog_PrefillBoundIsUnchanged"},
 		{"../saturation", "TestDecodeRouterBacklog_OffFromTheConstructor"},
+	},
+	// The step down runs the switch on and off and asserts both; the step up
+	// holds that it does not swap; the first holds it off from the
+	// constructor.
+	saturation.SwitchFloorTrustOnShrinkingQueue: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../saturation", "TestFloorTrustOnShrinkingQueue_AStepDownPricesTheDrain"},
+		{"../saturation", "TestFloorTrustOnShrinkingQueue_AStepUpStillDoesNotSwap"},
+		{"../saturation", "TestBacklogShrank"},
 	},
 	// llm-d-incubation/llm-d-scaling-manager#302: the first holds both off
 	// from the constructor; the others run the switch on and off.

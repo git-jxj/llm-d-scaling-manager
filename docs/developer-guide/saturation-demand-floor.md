@@ -109,6 +109,24 @@ so each must keep up with all of it), and on the total otherwise.
   queued cut 499 446 to the 260 123 resident, and the analyzer's `rc` fell
   312 936 -> 47 265 in one cycle.
 
+  The same ratio reads alike on a load step **down** with a queue still
+  draining: `lambda` falls, the replicas keep completing out of the queue,
+  and the trust drops to 0, so the whole engine queue stays charged as
+  resident KV and the `localQueueBacklog` cap is bypassed. Measured on run 10
+  of the GPU-sharing experiment: one model read 4 646 459 tokens against a
+  supply of 164 805 a minute after its load fell from 18 to 2 req/s, and the
+  floor stayed silent for twelve minutes. With the switch
+  `floor-trust-on-shrinking-queue` on (off in the controller, on in the
+  planner), a role whose backlog only fell over `BacklogGrowthLookback`, by
+  more than `BacklogGrowthMinRequests`, trusts `lambda` in full
+  (`backlogShrank`, also a field of the `throughput-demand-floor` line while
+  the switch is on). It applies only with
+  `floor-trust-reads-completions` and `queue-priced-as-drain` on, whose
+  standing price keeps the role at the arrivals the queue implies (what it
+  completes plus its signed growth), so a lambda that lags a step up while an
+  old queue drains is still priced at those arrivals
+  (`TestFloorTrustOnShrinkingQueue_AStepDownPricesTheDrain`).
+
   Nor while the role's backlog has grown over the last minute
   (`noteBacklogGrowth`, logged as `backlogGrew`): past
   `max(BacklogGrowthMinRequests, BacklogGrowthFraction x B then)` (2
