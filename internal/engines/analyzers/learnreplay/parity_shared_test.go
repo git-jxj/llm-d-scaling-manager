@@ -1,6 +1,7 @@
 package learnreplay
 
 import (
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -66,6 +67,20 @@ func TestParity_TheOutputSpreadIsTheAnalyzersReading(t *testing.T) {
 	unread := parityOutputRows(true, true)
 	unread[1].AvgOutputTokensSquaredKnown = false
 	assert.Equal(t, 0.0, spread(unread), "a row with no bound: the cycle has no reading of its spread")
+
+	infinite := parityOutputRows(true, true)
+	infinite[1].AvgOutputTokensSquared = math.Inf(1)
+	assert.Equal(t, 0.0, spread(infinite), "an infinite bound is no reading of the spread, not an infinite spread")
+
+	// An infinite rate keeps its row out of the weighted E[O^2] (fleet.Mean),
+	// so the squared figure is the other row's 1.5e6, where main read NaN. The
+	// row's lengths still read NaN, as on main: only the squared figure is pinned.
+	fast := parityOutputRows(true, true)
+	fast[0].RequestRate = math.Inf(1)
+	shapes := map[string][]shapeSample{}
+	noteShapes(shapes, fast, 1)
+	require.Len(t, shapes["dec"], 1)
+	assert.Equal(t, 1.5e6, shapes["dec"][0].squared, "an infinite rate is no weight in E[O^2], not a NaN")
 }
 
 // The planner's sequence count reads the draft tokens a step accepts by the
@@ -84,6 +99,9 @@ func TestParity_TheAcceptedPerStepIsOneRule(t *testing.T) {
 
 	rm.SpecAcceptedPerStepKnown = false
 	assert.InDelta(t, 18.0, rowSequences(rm), 1e-12, "no reading: one token a step")
+
+	rm.SpecAcceptedPerStep, rm.SpecAcceptedPerStepKnown = math.Inf(1), true
+	assert.InDelta(t, 18.0, rowSequences(rm), 1e-12, "an infinite reading is no reading: one token a step, not zero sequences")
 }
 
 // The planner's resident KV reads each row by the saturation analyzer's rule
