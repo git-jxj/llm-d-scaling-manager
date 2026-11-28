@@ -96,11 +96,11 @@ func TestModelConfig_TruncatedConfigRecordsTheErrorAndNoSizes(t *testing.T) {
 func TestModelConfig_NestedArchitecturesAndQuantization(t *testing.T) {
 	m := ParseModelConfig([]byte(`{"quantization_config": {"bits": 8},
 		"text_config": {"architectures": ["AcmeForCausalLM"], "num_hidden_layers": 2, "num_attention_heads": 4,
-			"quantization_config": {"quant_method": "awq", "bits": 4}}}`), "config.json")
+			"quantization_config": {"quant_method": "awq"}}}`), "config.json")
 	require.True(t, m.Read(), "precondition: the config is read: %s", m.Error)
 	assert.Equal(t, []string{"AcmeForCausalLM"}, m.Architectures, "the nested config's architectures")
 	assert.Equal(t, "awq", m.QuantMethod)
-	assert.Equal(t, 4, m.QuantBits, "the bits of the config that names the method, not the top's")
+	assert.Zero(t, m.QuantBits, "the config that names the method states no bits; the top's are not paired with it")
 }
 
 // EngineParams with a model config, as the commit before the sizes wrote them

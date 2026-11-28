@@ -130,7 +130,7 @@ func TestCapture_GPUMemoryIsTheMostCommonPerVariant(t *testing.T) {
 	defer srv.Close()
 	created := t0.Add(-10 * time.Minute)
 	memory := map[string]string{"n1": "143771", "n2": "143771", "n3": "81559", "n4": "n/a"}
-	var pods []string
+	pods := make([]string, 0, 4)
 	for i, node := range []string{"n1", "n2", "n3", "n4"} {
 		p := ksmPod{name: fmt.Sprintf("m-dec-7c9d-x%d", i), deployment: "m-dec", hash: "7c9d", node: node,
 			role: "decode", ready: true, created: created, started: created, readySince: created.Add(time.Minute),
