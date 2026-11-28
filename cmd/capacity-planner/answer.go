@@ -68,6 +68,13 @@ type answerFlags struct {
 	withLatency bool
 	series      []whatifapi.SeriesSample
 	latency     []whatifapi.LatencySample
+	// readSeries, when set, has stateOf read the recording in two passes:
+	// the check, which counts the model's cycles too, and the replay, which
+	// collects the series readSeries names in its own pass, every line
+	// decoded once (learnreplay.StatesRead), into seriesSet. The server sets
+	// it; the CLI reads a pass per reader.
+	readSeries *learnreplay.SeriesWant
+	seriesSet  *learnreplay.SeriesSet
 	// cachedCost is phi as fitted on the source (fitCachedCosts), nil where
 	// none was; cachedPhi is the phi priced, and cachedPhiSet says it was
 	// stated by the fit's own pass (whatifapi.Knobs.CachedTokenCost), not
@@ -446,20 +453,30 @@ func (f *answerFlags) readState(ctx context.Context) (*learnreplay.State, error)
 // a file rewritten under the check pass itself reads short or mixed, and
 // that is the change, not the bytes it left.
 func (f *answerFlags) stateOf(ctx context.Context, name string, src *recordingSource) (*learnreplay.State, error) {
-	if err := src.check(name, f.recording); err != nil {
+	cycle, _ := f.cycleNumber()
+	q := learnreplay.StateQuery{Namespace: f.window.namespace, ModelID: f.model, Cycle: cycle}
+	var ro learnreplay.ReadOptions
+	if f.readSeries != nil {
+		// The check reads every line: it counts the model's cycles as it
+		// goes, and the replay is the only other pass.
+		ro = learnreplay.ReadOptions{Models: learnreplay.NewModelCounter(q), Series: f.readSeries}
+		src.observe = ro.Models.Observe
+	}
+	err := src.check(name, f.recording)
+	src.observe = nil
+	if err != nil {
 		if cerr := src.unchanged(); cerr != nil {
 			return nil, cerr
 		}
 		return nil, err
 	}
-	cycle, _ := f.cycleNumber()
-	st, err := f.readStates(ctx, src.open, learnreplay.StateQuery{Namespace: f.window.namespace, ModelID: f.model, Cycle: cycle})
+	st, err := f.readStates(ctx, src.open, q, ro)
 	if cerr := src.unchanged(); cerr != nil {
 		return nil, cerr
 	}
-	var q *learnreplay.QueryError
+	var qe *learnreplay.QueryError
 	switch {
-	case errors.As(err, &q):
+	case errors.As(err, &qe):
 		return nil, usagef("%s: %v", name, err)
 	case err != nil:
 		return nil, fmt.Errorf("%s: %w", name, err)
