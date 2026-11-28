@@ -60,6 +60,35 @@ func TestModelConfig_UnknownDTypeAndQuantMethodAreOther(t *testing.T) {
 	assert.Empty(t, none.DType, "a null dtype is none, not other")
 }
 
+// A config whose architectures list is empty records no architectures, so the
+// recording leaves the field out, as it does every other zero field, rather
+// than writing "Architectures":[].
+func TestModelConfig_EmptyArchitecturesAreLeftOut(t *testing.T) {
+	m := ParseModelConfig([]byte(`{"architectures": [], "num_hidden_layers": 2, "num_attention_heads": 4}`),
+		"config.json")
+	require.True(t, m.Read(), "precondition: the config is read: %s", m.Error)
+	assert.Nil(t, m.Architectures)
+	b, err := learnrec.Marshal(EngineParams{ModelConfig: m})
+	require.NoError(t, err)
+	assert.NotContains(t, string(b), "Architectures")
+}
+
+// A config cut short on its way (a label value truncated by a length limit)
+// is not JSON: it records the error and no sizes, so nothing is priced from
+// half a config.
+func TestModelConfig_TruncatedConfigRecordsTheErrorAndNoSizes(t *testing.T) {
+	whole := []byte(`{"architectures": ["DeepseekV3ForCausalLM"], "num_hidden_layers": 61,
+		"num_attention_heads": 128, "hidden_size": 7168, "vocab_size": 129280, "torch_dtype": "bfloat16"}`)
+	require.True(t, ParseModelConfig(whole, "annotation").Read(), "precondition: the whole config is read")
+	m := ParseModelConfig(whole[:len(whole)/2], "annotation")
+	assert.False(t, m.Read())
+	assert.NotEmpty(t, m.Error)
+	assert.Zero(t, m.HiddenSize)
+	assert.Zero(t, m.VocabSize)
+	assert.Nil(t, m.Architectures)
+	assert.Empty(t, m.DType)
+}
+
 // EngineParams with a model config, as the commit before the sizes wrote them
 // (testdata/engine-params-before-sizes.jsonl, from d1e1e34e), read back and
 // are written again byte for byte: the new fields are left out while zero.

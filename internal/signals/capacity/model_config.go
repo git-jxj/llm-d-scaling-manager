@@ -372,8 +372,10 @@ func ParseModelConfig(data []byte, source string) ModelConfig {
 }
 
 // readSizes fills the sizes, the dtype and the quantization of m from c, the
-// language model's config, and top, the config as a whole: a multimodal
-// config states its architectures, dtype and quantization at the top.
+// language model's config, and top, the config as a whole. A multimodal
+// config states its architectures and quantization at the top, so those
+// prefer top. The dtype prefers the language model's own and falls back to
+// top's.
 func readSizes(top, c map[string]any, m *ModelConfig) {
 	m.Architectures = stringList(top["architectures"])
 	if len(m.Architectures) == 0 {
@@ -599,7 +601,7 @@ func intKey(c map[string]any, key string) (int64, bool) {
 // stringList is v as a list of strings; nil where it is not one.
 func stringList(v any) []string {
 	list, ok := v.([]any)
-	if !ok {
+	if !ok || len(list) == 0 {
 		return nil
 	}
 	out := make([]string, 0, len(list))

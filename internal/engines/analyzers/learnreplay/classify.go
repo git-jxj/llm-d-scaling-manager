@@ -254,8 +254,12 @@ var valueRules = map[string]rule{
 	// an annotation's author chose: neither passes through.
 	"ModelConfig.Source": {class: classRedact}, "ModelConfig.Error": {class: classRedact},
 	// A config's architectures name the model's family, which an export
-	// renames everywhere else: they do not pass through. Its dtype and
-	// quantization method are a word of capacity.ModelConfigWords.
+	// renames everywhere else: they do not pass through. The sizes do (the
+	// planner prices from them), and together they identify a public
+	// architecture as surely as its name: a hidden size, vocabulary size and
+	// latent rank name one family. So the export hides names, not the model's
+	// shape, and a fine-tuned model's sizes still name its public base. Its
+	// dtype and quantization method are a word of capacity.ModelConfigWords.
 	"ModelConfig.Architectures": {class: classRedact},
 	"ModelConfig.DType":         {class: classVocab}, "ModelConfig.QuantMethod": {class: classVocab},
 	// An external analyzer's target query names which fallback answered with a
