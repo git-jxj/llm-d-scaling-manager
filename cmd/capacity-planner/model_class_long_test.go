@@ -86,11 +86,13 @@ func stretchTimes(v any, t0 time.Time, k int, n *int) any {
 }
 
 // The table's own provisional long entry, through a command: at-replicas
-// on a P/D recording over 12 h prices v2 as shipped (no KV hold, no
-// remainder spread, the variant's modes), or, where v2 abstains, v2nl-line
-// without its modes in its place, and TPOT v2; it names the class cell,
-// the model that priced, and says the entry is provisional. The same
-// recording with the entries gone is classic, with no models block.
+// on a P/D recording over 12 h fits v2 as shipped first (no KV hold, no
+// remainder spread, the variant's modes). On the stretched warm-up v2
+// abstains (a negative non-queue constant), so v2nl-line without its modes
+// is fitted in its place, and the answer names it, the model it fell
+// from, and why; TPOT v2 is fitted too, and the entry says it is
+// provisional. The same recording with the entries gone is classic, with
+// no models block.
 func TestModelByClass_TheProvisionalEntryPricesALongPDWindow(t *testing.T) {
 	rec := stretchedRecording(t, q32Recording, 6)
 	r, _ := atReplicasOn(t, rec)
@@ -101,29 +103,20 @@ func TestModelByClass_TheProvisionalEntryPricesALongPDWindow(t *testing.T) {
 	if f := r.TTFTModel.Fit; f != nil && f.KV != nil {
 		assert.Zero(t, f.KV.RhoHold, "no KV hold")
 	}
-	switch {
-	case r.TTFTModel.FellFrom == "":
-		assert.Equal(t, string(whatif.QueueRankMixture), r.TTFTModel.Model, "v2 as shipped, not the variant")
-		if f := r.TTFTModel.Fit; f != nil {
-			assert.Nil(t, f.ZParts, "the variant's parts are not fitted")
-		}
-		if r.TTFTModel.Abstained == "" {
-			assert.Equal(t, string(whatif.QueueRankMixture), r.Models.TTFT.Model)
-			assert.True(t, r.Models.TTFT.Provisional)
-			assert.Contains(t, r.Models.TTFT.Reason, "v2 for class cell R=pd,L=long (provisional: DEV evidence")
-		}
-	default:
-		t.Logf("v2 abstained on the stretched window (%s): v2nl-line without modes was fitted, abstained %q", r.TTFTModel.FellWhy,
-			r.TTFTModel.Abstained)
-		assert.Equal(t, string(whatif.QueueRankMixture), r.TTFTModel.FellFrom)
-		assert.Equal(t, string(whatif.QueueRankMixtureNLLine), r.TTFTModel.Model, "the fallback")
-		if r.TTFTModel.Abstained == "" {
-			assert.Equal(t, string(whatif.QueueRankMixtureNLLine), r.Models.TTFT.Model)
-			assert.Contains(t, r.Models.TTFT.Reason, "v2nl-line without modes, after v2 abstained")
-		} else {
-			assert.Empty(t, r.Models.TTFT.Model)
-			assert.Contains(t, r.Models.TTFT.Reason, "classic: v2 abstained")
-		}
+	require.Equal(t, string(whatif.QueueRankMixture), r.TTFTModel.FellFrom, "v2 was fitted first, and abstained")
+	assert.Contains(t, r.TTFTModel.FellWhy, "non-queue constant negative")
+	assert.Equal(t, string(whatif.QueueRankMixtureNLLine), r.TTFTModel.Model, "v2nl-line in its place")
+	t.Logf("v2 abstained (%s); v2nl-line without modes: abstained %q", r.TTFTModel.FellWhy, r.TTFTModel.Abstained)
+	if r.TTFTModel.Abstained == "" {
+		assert.Equal(t, string(whatif.QueueRankMixtureNLLine), r.Models.TTFT.Model)
+		assert.True(t, r.Models.TTFT.NoModes)
+		assert.True(t, r.Models.TTFT.Provisional)
+		assert.Contains(t, r.Models.TTFT.Reason, "v2nl-line without modes, after v2 abstained ("+r.TTFTModel.FellWhy+"); "+
+			"v2 for class cell R=pd,L=long (provisional: DEV evidence")
+	} else {
+		assert.Empty(t, r.Models.TTFT.Model)
+		assert.Equal(t, "classic: v2 abstained ("+r.TTFTModel.FellWhy+"); v2nl-line without modes abstained ("+
+			r.TTFTModel.Abstained+")", r.Models.TTFT.Reason)
 	}
 	require.NotNil(t, r.TPOTModel, "the table's TPOT model is fitted")
 	if r.TPOTModel.Abstained == "" {
