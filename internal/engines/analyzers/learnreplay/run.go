@@ -125,7 +125,7 @@ func (r *replayer) seriesPast(ev learnrec.RawEvent) bool {
 	}
 	if ev.Kind == capacity.KindFileScaleTarget {
 		var d capacity.FileScaleTargetEvent
-		if err := ev.DecodeData(&d); err != nil {
+		if err := decodeData(ev, &d); err != nil {
 			r.opts.series.fail(fmt.Errorf("learnreplay: seq %d %s: %w", ev.Seq, ev.Kind, err))
 			return false
 		}
@@ -263,13 +263,6 @@ func replayFrom(ctx context.Context, src Source, opts Options) (*Report, error) 
 			// applies it; an input that does not decode is the apply's error.
 			if _, in, err := r.analyzedOf(ev); err == nil {
 				opts.series.observe(in, ev.Now)
-			}
-		}
-		if opts.series != nil && ev.Kind == capacity.KindFileScaleTarget {
-			// A scale target that does not decode is the apply's error.
-			var d capacity.FileScaleTargetEvent
-			if err := ev.DecodeData(&d); err == nil {
-				opts.series.file(d)
 			}
 		}
 		if err := r.apply(ctx, ev); err != nil {

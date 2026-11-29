@@ -40,6 +40,11 @@ func (r *replayer) apply(ctx context.Context, ev learnrec.RawEvent) error {
 			return err
 		}
 		r.store.FileScaleTarget(d.Namespace, d.ModelID, d.Variant, d.Accelerator, d.GpuCount, d.Params, d.RollingOut, ev.Now)
+		if r.opts.series != nil {
+			// The series read k as filed, in the recording's order
+			// (DecodeSeriesFrom), from the value the apply decoded.
+			r.opts.series.file(d)
+		}
 	case capacity.KindEvictStale:
 		var d capacity.EvictStaleEvent
 		if err := decodeData(ev, &d); err != nil {
