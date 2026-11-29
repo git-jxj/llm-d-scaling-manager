@@ -101,6 +101,15 @@ type RankMixtureReport struct {
 	// the same: every figure it prices is flagged RankMixtureShortFitWindow.
 	MinFitWindow   string `json:"minFitWindow,omitempty"`
 	ShortFitWindow bool   `json:"shortFitWindow,omitempty"`
+	// IdentSpread says the spread was fitted under the identifiability
+	// rule (RankMixtureSwitches.IdentSpread): on any window, floored at 1,
+	// and 1 where the folds did not solve for it (SpreadUnidentified).
+	// FitTopRate is then the highest step rate the fit window fitted,
+	// requests a second over the fit's prefill pods
+	// (RankMixtureLoadExtrapolated).
+	IdentSpread        bool    `json:"identSpread,omitempty"`
+	SpreadUnidentified bool    `json:"spreadUnidentified,omitempty"`
+	FitTopRate         float64 `json:"fitTopRate,omitempty"`
 	// fitWindow is MinFitWindow as a duration, 0 the default.
 	fitWindow time.Duration
 }
@@ -117,10 +126,14 @@ func (r RankMixtureReport) Window() time.Duration {
 // window: RankMixtureShortFitWindow where the window was under the default,
 // none otherwise.
 func (r RankMixtureReport) ShortFlags() []Flag {
+	var out []Flag
 	if r.ShortFitWindow {
-		return []Flag{RankMixtureShortFitWindow}
+		out = append(out, RankMixtureShortFitWindow)
 	}
-	return nil
+	if r.SpreadUnidentified {
+		out = append(out, RankMixtureSpreadUnidentified)
+	}
+	return out
 }
 
 // RankMixtureZParts is Z measured part by part, seconds and seconds a
@@ -238,6 +251,14 @@ type RankMixtureSwitches struct {
 	// MinSpreadFitWindow, the default. A model priced from a window under
 	// the default is flagged RankMixtureShortFitWindow.
 	MinFitWindow time.Duration
+	// IdentSpread replaces v2's minimum fit window by an identifiability
+	// rule (RankMixtureOptions.IdentSpread): the spread is fitted on any
+	// window and floored at 1; where the folds do not solve for it, it is
+	// 1, flagged RankMixtureSpreadUnidentified, and v2 does not abstain for
+	// it. A window under MinSpreadFitWindow is flagged
+	// RankMixtureShortFitWindow. Off by default; the variant does not read
+	// it. The planner's BacktestRequest.RankMixtureIdentSpread.
+	IdentSpread bool
 }
 
 // FitWindow is the shortest fit window sw prices from.
@@ -252,10 +273,14 @@ func (sw RankMixtureSwitches) FitWindow() time.Duration {
 // max-num-seqs: the backtest's fit, the main view's and the slo analyzer's
 // read the same.
 func (sw RankMixtureSwitches) Options(slots int) RankMixtureOptions {
-	return RankMixtureOptions{Slots: slots, MinSpreadSpan: sw.FitWindow(),
+	o := RankMixtureOptions{Slots: slots, MinSpreadSpan: sw.FitWindow(),
 		SpreadFloor: MinSpread, CleanFitSteps: sw.FitSteps, SharesAtLoad: sw.FitSteps,
 		StratifiedMoments: sw.Stratified, KVHold: sw.KVHold, RemainderSpread: sw.RemainderSpread,
 		RemainderServer: sw.RemainderServer}
+	if sw.IdentSpread && !sw.NLLine {
+		o.MinSpreadSpan, o.IdentSpread = 0, true
+	}
+	return o
 }
 
 // Model is the model sw fits.
@@ -336,6 +361,13 @@ func FitRankMixtureCycles(cycles []FitCycle, step time.Duration, slots int, sw R
 		r.fitWindow, r.MinFitWindow = sw.MinFitWindow, sw.MinFitWindow.String()
 		r.ShortFitWindow = !diag.SpreadDefaulted && diag.Span < MinSpreadFitWindow
 	}
+	if sw.IdentSpread && !sw.NLLine {
+		r.IdentSpread, r.SpreadUnidentified = true, diag.SpreadUnidentified
+		r.ShortFitWindow = diag.Span < MinSpreadFitWindow
+		for _, st := range steps {
+			r.FitTopRate = max(r.FitTopRate, st.Rate)
+		}
+	}
 	if slots <= 0 {
 		r.Queue = string(QueueProcessorSharing)
 	}
@@ -384,7 +416,7 @@ func (rq *RankMixtureFitted) Identified() *RankMixtureFitted {
 	if r.SpreadDefaulted {
 		why = append(why, fmt.Sprintf("spread not calibrated (fit window under %s)", r.Window()))
 	}
-	if r.Spread >= MaxSpread || slices.ContainsFunc(r.FoldSpread, func(s float64) bool { return s >= MaxSpread }) {
+	if !r.SpreadUnidentified && (r.Spread >= MaxSpread || slices.ContainsFunc(r.FoldSpread, func(s float64) bool { return s >= MaxSpread })) {
 		why = append(why, fmt.Sprintf("spread not identified (a self-check fold's p90 ratio does not reach 1 at any spread up to %g)",
 			MaxSpread))
 	}

@@ -366,6 +366,14 @@ type BacktestRequest struct {
 	// window under 12h is flagged RankMixtureShortFitWindow. Only with a
 	// TTFTModel.
 	RankMixtureMinFitWindow string `json:"rankMixtureMinFitWindow,omitempty"`
+	// RankMixtureIdentSpread fits v2's spread under the identifiability
+	// rule in place of the minimum fit window
+	// (whatif.RankMixtureSwitches.IdentSpread): on any window, floored at
+	// 1, and 1 where the folds do not solve for it, flagged; a figure
+	// priced above the fit window's rates is flagged
+	// RankMixtureLoadExtrapolated. Off by default; only with TTFTModel
+	// rank-mixture.
+	RankMixtureIdentSpread bool `json:"rankMixtureIdentSpread,omitempty"`
 	// PrefillSlots is the prefill engine's max-num-seqs, read by
 	// TTFTModel's limited-PS check; 0 not known.
 	PrefillSlots int `json:"prefillSlots,omitempty"`
@@ -1185,6 +1193,9 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 	}
 	if err := checkRemainderServer(req.RankMixtureRemainderServer, req.RankMixtureRemainderSpread, req.TTFTModel); err != nil {
 		return nil, err
+	}
+	if req.RankMixtureIdentSpread && req.TTFTModel != string(whatif.QueueRankMixture) {
+		return nil, InputErrorf("rankMixtureIdentSpread is a rule of ttftModel %q's spread: give it with that model", whatif.QueueRankMixture)
 	}
 	switch req.TTFTModel {
 	case "":

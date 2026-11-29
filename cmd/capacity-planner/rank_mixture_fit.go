@@ -18,6 +18,15 @@ import (
 // RankMixtureMinFitWindow) or, where the CLI fits the model itself, onto
 // whatifapi.TTFTModelOptions.
 
+// rankMixtureIdentSpreadFlag is backtest's flag for v2's identifiability
+// rule for its spread (whatifapi.BacktestRequest.RankMixtureIdentSpread).
+const rankMixtureIdentSpreadFlag = "rank-mixture-ident-spread"
+
+// rankMixtureIdentSpreadUsage is its help.
+const rankMixtureIdentSpreadUsage = "with --experimental-ttft=v2, fit the spread on any fit window, floored at 1, in place of the " +
+	"12-hour minimum; where the self-check folds do not solve for it, price at 1, flagged RankMixtureSpreadUnidentified, and do " +
+	"not abstain for it; a TTFT priced above the fit window's rates is flagged RankMixtureLoadExtrapolated; off by default"
+
 // rankMixtureMinFitWindowFlag is the shortest fit window's flag.
 const rankMixtureMinFitWindowFlag = "rank-mixture-min-fit-window"
 

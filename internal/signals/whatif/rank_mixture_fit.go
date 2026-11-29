@@ -351,6 +351,13 @@ type RankMixtureOptions struct {
 	// (rank_mixture_server.go); a mode of FitRankMixtureNL on top of
 	// RemainderSpread, off by default, and nothing without it.
 	RemainderServer bool
+	// IdentSpread is the identifiability rule for v2's spread in place of
+	// a minimum fit window (RankMixtureSwitches.IdentSpread): where the
+	// folds do not solve for the spread (SpreadAtBound, or a fold at
+	// MaxSpread), the spread is 1 and the fit says so
+	// (RankMixtureFit.SpreadUnidentified) instead of abstaining. Off by
+	// default; FitRankMixtureNL does not read it.
+	IdentSpread bool
 }
 
 // MinSpreadFitWindow is the shortest fit window the planner calibrates the
@@ -510,6 +517,16 @@ type RankMixtureFit struct {
 	// SpreadFloored says the fitted spread was under
 	// RankMixtureOptions.SpreadFloor and is priced at it.
 	SpreadFloored bool
+	// SpreadUnidentified says the folds did not solve for the spread and,
+	// with RankMixtureOptions.IdentSpread, it is 1, not calibrated.
+	SpreadUnidentified bool
+}
+
+// spreadUnsolved says the spread s the folds gave is the bisection's bound,
+// not a solution: the pooled spread at its bound, or a fold's at MaxSpread
+// (the check RankMixtureFitted.Identified makes).
+func spreadUnsolved(s float64, atBound bool, folds []float64) bool {
+	return atBound || s >= MaxSpread || slices.ContainsFunc(folds, func(f float64) bool { return f >= MaxSpread })
 }
 
 // fold is one self-check fold: its parameters fitted on what came before
@@ -618,6 +635,9 @@ func FitRankMixture(steps []MixtureStep, o RankMixtureOptions) (RankMixture, Ran
 	}
 	if !ok {
 		return RankMixture{}, RankMixtureFit{}, errors.New("the self-check folds price no step with a measured mean and p90")
+	}
+	if o.IdentSpread && !o.NoSpread && m.Beta > 0 && spreadUnsolved(s, atBound, diag.FoldSpread) {
+		s, atBound, diag.SpreadUnidentified = 1, false, true
 	}
 	if s < o.SpreadFloor {
 		s, diag.SpreadFloored = o.SpreadFloor, true

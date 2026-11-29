@@ -208,6 +208,10 @@ type rankMixtureSwitches struct {
 	// whatif.MinSpreadFitWindow, the default. A model priced from a window
 	// under the default is flagged whatif.RankMixtureShortFitWindow.
 	minFitWindow time.Duration
+	// identSpread is v2's identifiability rule for the spread
+	// (whatif.RankMixtureSwitches.IdentSpread):
+	// BacktestRequest.RankMixtureIdentSpread.
+	identSpread bool
 }
 
 // rankMixtureSwitchesOf is the switches req turns on. The server has set
@@ -220,7 +224,8 @@ func rankMixtureSwitchesOf(req BacktestRequest) rankMixtureSwitches {
 		kvHold:          req.RankMixtureKVHold,
 		remainderSpread: req.RankMixtureRemainderSpread,
 		remainderServer: req.RankMixtureRemainderServer,
-		minFitWindow:    minFitWindowOf(req.RankMixtureMinFitWindow)}
+		minFitWindow:    minFitWindowOf(req.RankMixtureMinFitWindow),
+		identSpread:     req.RankMixtureIdentSpread}
 }
 
 // model is the model sw fits.
@@ -242,7 +247,8 @@ func (sw rankMixtureSwitches) options(slots int) whatif.RankMixtureOptions {
 // slo analyzer's v2 TTFT learner fits with the same switches.
 func (sw rankMixtureSwitches) shared() whatif.RankMixtureSwitches {
 	return whatif.RankMixtureSwitches{FitSteps: sw.fitSteps, Stratified: sw.stratified, NLLine: sw.nlLine,
-		KVHold: sw.kvHold, RemainderSpread: sw.remainderSpread, RemainderServer: sw.remainderServer, MinFitWindow: sw.minFitWindow}
+		KVHold: sw.kvHold, RemainderSpread: sw.remainderSpread, RemainderServer: sw.remainderServer, MinFitWindow: sw.minFitWindow,
+		IdentSpread: sw.identSpread}
 }
 
 // stratifiedOf is a request's rankMixtureStratified: the value where it
@@ -329,7 +335,8 @@ func (rq *rankMixtureQ) assumedLines() []string {
 // pods (rateScale). ok is false where the model refused.
 func (rq *rankMixtureQ) price(cycles []whatif.MixtureCycle, at time.Time, stepSeconds float64, testPrefill int) ([]Figure, RankMixtureCheck, bool) {
 	st := whatif.MixtureStepOf(cycles, at)
-	d, u := rq.m.Draws(st.Rate*rq.rateScale(testPrefill), rq.computedAt(st, testPrefill), st.Prompt, whatif.DefaultMixtureDraws)
+	rate := st.Rate * rq.rateScale(testPrefill)
+	d, u := rq.m.Draws(rate, rq.computedAt(st, testPrefill), st.Prompt, whatif.DefaultMixtureDraws)
 	if u != nil {
 		return nil, RankMixtureCheck{Refused: u.Error()}, false
 	}
@@ -341,6 +348,9 @@ func (rq *rankMixtureQ) price(cycles []whatif.MixtureCycle, at time.Time, stepSe
 		chk.BusiestRho = slices.Max(c.Rho)
 	}
 	flags := append(append([]whatif.Flag{whatif.RankMixtureTTFT}, rq.report.ShortFlags()...), c.Flags(stepSeconds)...)
+	if rq.report.FitTopRate > 0 && rate > rq.report.FitTopRate {
+		flags = append(flags, whatif.RankMixtureLoadExtrapolated)
+	}
 	qs := []float64{}
 	for _, q := range backtestStats {
 		if q != 0 {
