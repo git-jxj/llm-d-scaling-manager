@@ -73,6 +73,7 @@ func TestSchemaIsPinned(t *testing.T) {
 		"backtestRequest": reflect.TypeFor[BacktestRequest](), "backtest": reflect.TypeFor[BacktestResponse](),
 		"predictRequest": reflect.TypeFor[PredictRequest](), "prediction": reflect.TypeFor[Prediction](),
 		"compareRequest": reflect.TypeFor[CompareRequest](),
+		"replayRequest":  reflect.TypeFor[PlaybackRequest](), "replay": reflect.TypeFor[PlaybackState](),
 	}
 	for typ, name := range namedTypes {
 		walked[name] = typ

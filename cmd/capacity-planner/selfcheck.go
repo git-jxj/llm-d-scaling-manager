@@ -42,12 +42,20 @@ var testReplaySwitches map[string]map[string]bool
 // self-checks, the states at the folds' cuts, in one replay.
 func (f *answerFlags) readStates(ctx context.Context, src learnreplay.Source, q learnreplay.StateQuery, ro learnreplay.ReadOptions) (*learnreplay.State, error) {
 	var also func(int) []int
-	if f.selfCheckOn() {
+	switch {
+	case f.snapshotPick != nil:
+		// Replay mode's snapshots, never self-checked: the folds are not
+		// read (servedSources.ResolveCycles).
+		also = f.snapshotPick
+	case f.selfCheckOn():
 		also = whatifapi.SelfCheckCycles
 	}
-	st, folds, set, err := learnreplay.StatesRead(ctx, src, f.replayOptions(), q, also, ro)
-	if also != nil {
-		f.folds = folds
+	st, early, set, err := learnreplay.StatesRead(ctx, src, f.replayOptions(), q, also, ro)
+	switch {
+	case f.snapshotPick != nil:
+		f.snapshots = early
+	case also != nil:
+		f.folds = early
 	}
 	f.seriesSet = set
 	return st, err

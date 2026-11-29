@@ -90,6 +90,8 @@ type serveFlags struct {
 	// uploads is the store handler made with --allow-upload, for the caller
 	// to Close when the server stops; nil without.
 	uploads *uploadStore
+	// playback is replay mode's flags (serve_playback.go).
+	playback playbackFlags
 }
 
 // runServe serves the capacity planner's API (internal/whatifapi) until ctx
@@ -125,6 +127,7 @@ func runServe(ctx context.Context, args []string, out, warn io.Writer) error {
 	fs.Var(experimentalTTFTValue{switches: &f.experimentalTTFT, v2: &f.rankMixtureTTFT, nlLine: &f.rankMixtureNLLine, agg: &f.rankMixtureAgg}, experimentalTTFTFlag, "price every request with the experimental TTFT model, as if each asked for experimentalTTFT: for a planner served to people who should see it without asking; =v2 instead prices every backtest with the rank-mixture TTFT model, as if each asked for ttftModel "+string(whatif.QueueRankMixture)+", and the main view of every source (plan, size, report). "+experimentalTTFTV2Usage+"; "+experimentalTTFTNLLineUsage+", as if each asked for ttftModel "+string(whatif.QueueRankMixtureNLLine)+"; "+experimentalTTFTAggUsage+", as if each asked for ttftModel "+string(whatif.QueueRankMixtureAgg))
 	fs.Var(optionalBool{&f.rankMixtureStratified, whatif.DefaultRankMixtureStratified}, rankMixtureStratifiedFlag, rankMixtureStratifiedUsage+"; a request's rankMixtureStratified overrides it")
 	f.replay.register(fs)
+	f.playback.register(fs)
 	f.rankMixtureFit.registerModes(fs)
 	f.rankMixtureFit.registerWindow(fs)
 	f.tpotFit.register(fs)
@@ -173,6 +176,10 @@ func runServe(ctx context.Context, args []string, out, warn io.Writer) error {
 		fmt.Fprintf(warn, "capacity-planner: warning: --listen-all-in-container: serving %s with no authentication. "+
 			"The Host check is not access control: any client that reaches the port can send Host: localhost. "+
 			"Publish the port on the host's loopback only (-p 127.0.0.1:PORT:PORT), never beyond it\n", ln.Addr())
+	}
+	if f.playback.run != nil {
+		fmt.Fprintf(warn, "capacity-planner: --replay: opening %s to play it back; the page shows it warming until it is open\n", f.playback.source)
+		go f.playback.run(ctx)
 	}
 	if listening != nil {
 		listening(ln.Addr())
@@ -318,6 +325,10 @@ func (f *serveFlags) handler(fs *flag.FlagSet, warn io.Writer) (http.Handler, er
 	choice := modelChoiceOf(func(name string) bool { return given(name) || name == experimentalTPOTFlag && f.experimentalTPOT != "" },
 		f.rankMixtureTTFT, f.rankMixtureNLLine, f.rankMixtureAgg, tpotModel)
 	cfg.TTFTModel, cfg.TPOTModel = choice.asked()
+	if err := f.playback.check(fs, src); err != nil {
+		return nil, err
+	}
+	cfg.Playback = f.playback.config()
 	if f.allowUpload {
 		// Built last, so that no check refusing the flags leaves its
 		// directory behind; the client below is the one step after it.
@@ -333,7 +344,11 @@ func (f *serveFlags) handler(fs *flag.FlagSet, warn io.Writer) (http.Handler, er
 		}
 		cfg.Uploader, cfg.UploadMaxBytes = up, int64(uploadMax)
 	}
-	h := whatifapi.New(cfg).Handler()
+	api := whatifapi.New(cfg)
+	if cfg.Playback != nil {
+		f.playback.run = api.RunPlayback
+	}
+	h := api.Handler()
 	if f.auth != whatifapi.AuthKubernetes {
 		return whatifapi.LoopbackOnly(h), nil
 	}

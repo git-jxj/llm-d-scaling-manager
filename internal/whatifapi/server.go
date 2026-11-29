@@ -128,6 +128,9 @@ type Config struct {
 	// serve sets it from slo.SwitchLatencyEstimates in
 	// learnreplay.PlannerSwitches. No figure moves.
 	Estimates bool
+	// Playback is replay mode's recording and cursor (playback.go): nil
+	// serves no GET /v1/replay. The CLI's serve sets it with --replay.
+	Playback *PlaybackConfig
 }
 
 // DefaultPlanBudget is the plan budget a server has when its Config names
@@ -236,6 +239,8 @@ type Server struct {
 	estimates bool
 	// tpotMinFitSteps is Config.TPOTDistMinFitSteps.
 	tpotMinFitSteps int
+	// playback is replay mode's state, nil out of it (Config.Playback).
+	playback *playback
 }
 
 // inputsEntry is a source resolved: its id, the inputs a plan reads its
@@ -307,7 +312,7 @@ func New(c Config) *Server {
 	if uploadMax <= 0 {
 		uploadMax = DefaultUploadBytes
 	}
-	return &Server{resolver: c.Resolver, whatifSchema: c.WhatifSchema, plannerVersion: c.PlannerVersion, selfCheck: c.SelfCheck, inputs: newWeighedLRU(defaultInputs, inputsBytes, entryBytes),
+	s := &Server{resolver: c.Resolver, whatifSchema: c.WhatifSchema, plannerVersion: c.PlannerVersion, selfCheck: c.SelfCheck, inputs: newWeighedLRU(defaultInputs, inputsBytes, entryBytes),
 		plans: newWeighedLRU(defaultPlans, defaultResponseBytes, bodyBytes), sizes: newWeighedLRU(defaultSizes, defaultResponseBytes, bodyBytes),
 		searches: newLRU[*SizeResponse](defaultSizes), opens: newWeighedLRU(defaultOpens, defaultResponseBytes, openBytes), curves: newLRU[*curveSet](defaultCurves), limits: newLRU[*limitEntry](defaultCurves),
 		planSlots: make(chan struct{}, plans), inputSlots: make(chan struct{}, inputs), planBudget: budget,
@@ -316,6 +321,8 @@ func New(c Config) *Server {
 		kvHold: c.RankMixtureKVHold, remainderSpread: c.RankMixtureRemainderSpread, minFitWindow: c.RankMixtureMinFitWindow,
 		remainderServer: c.RankMixtureRemainderServer,
 		tpotMinFitSteps: c.TPOTDistMinFitSteps, estimates: c.Estimates}
+	s.playback = s.newPlayback(c.Playback)
+	return s
 }
 
 // stratified is whether the rank mixture is priced with stratified service
@@ -353,6 +360,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/predict", s.handlePredict)
 	mux.HandleFunc("POST /v1/compare", s.handleCompare)
 	mux.HandleFunc("GET /v1/sources", s.handleSources)
+	mux.HandleFunc("GET /v1/replay", s.handlePlayback)
+	mux.HandleFunc("POST /v1/replay", s.handlePlayback)
 	mux.HandleFunc("POST "+UploadPath, s.handleUpload)
 	mux.HandleFunc("GET /{$}", servePage)
 	mux.HandleFunc("GET /page/", servePage)
@@ -402,21 +411,32 @@ func (s *Server) handleInputs(w http.ResponseWriter, r *http.Request) {
 	if !s.readLongJSON(w, r, &req, maxBody) {
 		return
 	}
+	body, err := s.openInputs(r.Context(), req)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeBody(w, body)
+}
+
+// openInputs is POST /v1/inputs's answer to req: a reopen's lookup, else
+// the source resolved and kept. Replay mode's snapshots are opened here too
+// (playback.go), so that the page's own request for one is a lookup.
+func (s *Server) openInputs(ctx context.Context, req InputsRequest) ([]byte, error) {
 	var body []byte
 	var err error
-	endVersion := StageOf(r.Context(), StageVersion)
-	key, version := s.openKey(r.Context(), req, "")
+	endVersion := StageOf(ctx, StageVersion)
+	key, version := s.openKey(ctx, req, "")
 	endVersion()
 	if key == "" {
-		body, _, _, err = s.resolveInputs(r.Context(), req)
+		body, _, _, err = s.resolveInputs(ctx, req)
 	} else if b, ok := s.reopened(key); ok {
 		body = b
 	} else {
-		body, err = s.openFlight.doFor(r.Context(), key, func() ([]byte, error) {
+		body, err = s.openFlight.doFor(ctx, key, func() ([]byte, error) {
 			if b, ok := s.reopened(key); ok {
 				return b, nil
 			}
-			ctx := r.Context()
 			b, id, keep, err := s.resolveInputs(ctx, req)
 			if err != nil {
 				return nil, err
@@ -442,11 +462,7 @@ func (s *Server) handleInputs(w http.ResponseWriter, r *http.Request) {
 			return b, nil
 		})
 	}
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-	writeBody(w, body)
+	return body, err
 }
 
 // openKey is the key an inputs request is answered again under, the request
@@ -491,7 +507,71 @@ func (s *Server) resolveInputs(ctx context.Context, req InputsRequest) ([]byte, 
 	}
 	defer func() { <-s.inputSlots }()
 	defer StageOf(ctx, StageResolve)()
-	cut := false
+	p, err := s.prepareInputs(req)
+	if err != nil {
+		return nil, "", false, err
+	}
+	res, err := s.resolver.Resolve(ctx, p.req)
+	if err != nil {
+		return nil, "", false, err
+	}
+	// A model neither the request nor the server asked for is the one the
+	// fleet's class earns (whatif.ModelByClass): the source is read again
+	// with it, as if asked, since its series are read only then.
+	p, again, err := s.classed(p, &res.Inputs)
+	if err == nil && again {
+		res, err = s.resolver.Resolve(ctx, p.req)
+	}
+	if err != nil {
+		return nil, "", false, err
+	}
+	return s.admitInputs(ctx, p, res)
+}
+
+// preparedInputs is an inputs request with the server's defaults read into
+// it, and the main view's models it names; askedTTFT and askedTPOT are the
+// models asked before "off" is read (pricedModel), and sel is the models
+// its fleet's class picked (classed).
+type preparedInputs struct {
+	req                  InputsRequest
+	check                bool
+	model, tpotModel     string
+	askedTTFT, askedTPOT string
+	tpotSteps            int
+	opts                 TTFTModelOptions
+	sel                  ModelSelections
+}
+
+// classed is p with the models the class of doc's fleet picks where neither
+// the request nor the server asked for one (SelectModelsFor), and whether
+// the request moved, so that the source must be read again with them.
+func (s *Server) classed(p preparedInputs, doc *InputsResponse) (preparedInputs, bool, error) {
+	p.sel = SelectModelsFor(ClassOfInputs(doc), p.askedTTFT, p.askedTPOT)
+	again := byClass(&p.req, p.sel)
+	if again {
+		p.model, p.tpotModel = p.req.TTFTModel, p.req.TPOTModel
+		var err error
+		if p.tpotSteps, err = s.tpotMinFitStepsOf(p.req); err == nil {
+			p.opts, err = s.mainTTFTOptions(p.req)
+		}
+		if err != nil {
+			return p, true, err
+		}
+	}
+	if !p.sel.TTFT.Asked && p.sel.TTFT.Model != "" {
+		// The table's chain, and a variant it prices without its modes,
+		// which takes none of the server's.
+		p.opts.Fallback = p.sel.TTFT.Fallback
+		if p.sel.TTFT.NoModes {
+			p.opts.KVHold, p.opts.RemainderSpread, p.opts.RemainderServer = false, false, false
+		}
+	}
+	return p, again, nil
+}
+
+// prepareInputs reads the server's defaults into req: the self-check, and
+// the main view's models and their options.
+func (s *Server) prepareInputs(req InputsRequest) (preparedInputs, error) {
 	check := s.selfCheck
 	if req.SelfCheck != nil {
 		check = *req.SelfCheck
@@ -499,11 +579,11 @@ func (s *Server) resolveInputs(ctx context.Context, req InputsRequest) ([]byte, 
 	req.SelfCheck = &check
 	model, err := ttftModelOf(req.TTFTModel, s.ttftModel)
 	if err != nil {
-		return nil, "", false, err
+		return preparedInputs{}, err
 	}
 	tpotModel, err := tpotModelOf(req.TPOTModel, s.tpotModel)
 	if err != nil {
-		return nil, "", false, err
+		return preparedInputs{}, err
 	}
 	// "off" asks for the classic model over the class table: the table
 	// reads it, and the source is read with no model.
@@ -512,40 +592,22 @@ func (s *Server) resolveInputs(ctx context.Context, req InputsRequest) ([]byte, 
 	req.TTFTModel, req.TPOTModel = model, tpotModel
 	tpotSteps, err := s.tpotMinFitStepsOf(req)
 	if err != nil {
-		return nil, "", false, err
+		return preparedInputs{}, err
 	}
 	opts, err := s.mainTTFTOptions(req)
 	if err != nil {
-		return nil, "", false, err
+		return preparedInputs{}, err
 	}
-	res, err := s.resolver.Resolve(ctx, req)
-	if err != nil {
-		return nil, "", false, err
-	}
-	// A model neither the request nor the server asked for is the one the
-	// fleet's class earns (whatif.ModelByClass): the source is read again
-	// with it, as if asked, since its series are read only then.
-	sel := SelectModelsFor(ClassOfInputs(&res.Inputs), askedTTFT, askedTPOT)
-	if byClass(&req, sel) {
-		model, tpotModel = req.TTFTModel, req.TPOTModel
-		if tpotSteps, err = s.tpotMinFitStepsOf(req); err == nil {
-			opts, err = s.mainTTFTOptions(req)
-		}
-		if err == nil {
-			res, err = s.resolver.Resolve(ctx, req)
-		}
-		if err != nil {
-			return nil, "", false, err
-		}
-	}
-	if !sel.TTFT.Asked && sel.TTFT.Model != "" {
-		// The table's chain, and a variant it prices without its modes,
-		// which takes none of the server's.
-		opts.Fallback = sel.TTFT.Fallback
-		if sel.TTFT.NoModes {
-			opts.KVHold, opts.RemainderSpread, opts.RemainderServer = false, false, false
-		}
-	}
+	return preparedInputs{req: req, check: check, model: model, tpotModel: tpotModel,
+		askedTTFT: askedTTFT, askedTPOT: askedTPOT, tpotSteps: tpotSteps, opts: opts}, nil
+}
+
+// admitInputs is res, the source p resolved to, given its id, fitted with
+// the main view's models, self-checked where p asks, and kept: the body to
+// answer, the id, and whether the body may be answered again (keep).
+func (s *Server) admitInputs(ctx context.Context, p preparedInputs, res *Resolved) ([]byte, string, bool, error) {
+	req, check, model, tpotModel, tpotSteps, opts, sel := p.req, p.check, p.model, p.tpotModel, p.tpotSteps, p.opts, p.sel
+	cut := false
 	doc := res.Inputs
 	doc.SchemaVersion, doc.WhatifSchema = SchemaVersion, s.whatifSchema
 	doc.InputsID = contentID("inputs", res.Content)

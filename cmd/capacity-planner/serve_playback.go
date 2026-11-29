@@ -1,0 +1,74 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"time"
+
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/whatifapi"
+)
+
+// serve --replay plays one recording back as if it were live
+// (whatifapi.PlaybackConfig): the page then shows a cursor, its speed and a
+// seek, and every figure at the cursor is the recording read at a snapshot
+// cycle, as source.cycle reads it. The snapshots are read in one replay
+// (servedSources.ResolveCycles).
+
+// playbackFlags is serve's replay mode flags.
+type playbackFlags struct {
+	// source is --replay, a recording's file name in --recordings; empty
+	// serves no replay.
+	source string
+	// snapshots, window and start are --replay-snapshots, --replay-window
+	// and --replay-start.
+	snapshots     int
+	window, start time.Duration
+	// run plays the recording back until its context ends, once the server
+	// is built; nil without --replay.
+	run func(context.Context)
+}
+
+// register registers replay mode's flags on serve.
+func (p *playbackFlags) register(fs *flag.FlagSet) {
+	fs.StringVar(&p.source, "replay", "", "play this recording (a file name in --recordings) back as if it were live: the page shows a cursor, "+
+		"its speed and a seek, and the figures at the cursor are the recording read at the snapshot at or before it")
+	fs.IntVar(&p.snapshots, "replay-snapshots", whatifapi.DefaultPlaybackSnapshots, "with --replay, how many snapshots the recording is read at, "+
+		"evenly spaced, in one replay when the server starts; each is a state held in memory (--inputs-cache-size)")
+	fs.DurationVar(&p.window, "replay-window", whatifapi.DefaultPlaybackWindow, "with --replay, the window the Live graphs draw, ending at the cursor")
+	fs.DurationVar(&p.start, "replay-start", 0, "with --replay, where the cursor starts, past the recording's first cycle; default --replay-window")
+}
+
+// check refuses replay mode's flags without --replay, and --replay without
+// a recording src reads.
+func (p *playbackFlags) check(fs *flag.FlagSet, src *servedSources) error {
+	if p.source == "" {
+		var err error
+		fs.Visit(func(fl *flag.Flag) {
+			switch fl.Name {
+			case "replay-snapshots", "replay-window", "replay-start":
+				err = usagef("--%s needs --replay", fl.Name)
+			}
+		})
+		return err
+	}
+	switch {
+	case p.snapshots < 1 || p.snapshots > whatifapi.MaxPlaybackSnapshots:
+		return usagef("--replay-snapshots %d: want 1 to %d", p.snapshots, whatifapi.MaxPlaybackSnapshots)
+	case p.window <= 0:
+		return usagef("--replay-window %s: want a positive duration", p.window)
+	case p.start < 0:
+		return usagef("--replay-start %s: want 0 or more", p.start)
+	}
+	if _, _, err := src.recordingPath(whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: p.source}); err != nil {
+		return usagef("--replay %s: %v", p.source, err)
+	}
+	return nil
+}
+
+// config is the server's replay mode configuration; nil without --replay.
+func (p *playbackFlags) config() *whatifapi.PlaybackConfig {
+	if p.source == "" {
+		return nil
+	}
+	return &whatifapi.PlaybackConfig{Source: p.source, Snapshots: p.snapshots, Window: p.window, Start: p.start}
+}
