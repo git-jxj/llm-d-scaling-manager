@@ -72,7 +72,7 @@ func TestStatesReadCollectsEveryReadersSeries(t *testing.T) {
 					decode, ok, err := set.Decode(v)
 					require.True(t, ok)
 					require.NoError(t, err)
-					ownDecode, err := DecodeSeriesFrom(src, q, v)
+					ownDecode, err := DecodeSeriesFrom(src, Options{}, q, v)
 					require.NoError(t, err)
 					assert.Equal(t, ownDecode, decode, "%+v: the decode series", v)
 					checked++

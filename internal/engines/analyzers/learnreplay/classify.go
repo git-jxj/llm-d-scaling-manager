@@ -253,6 +253,15 @@ var valueRules = map[string]rule{
 	// --model-config), and its error can quote the config's own keys, which
 	// an annotation's author chose: neither passes through.
 	"ModelConfig.Source": {class: classRedact}, "ModelConfig.Error": {class: classRedact},
+	// A config's architectures name the model's family, which an export
+	// renames everywhere else: they do not pass through. The sizes do (the
+	// planner prices from them), and together they identify a public
+	// architecture as surely as its name: a hidden size, vocabulary size and
+	// latent rank name one family. So the export hides names, not the model's
+	// shape, and a fine-tuned model's sizes still name its public base. Its
+	// dtype and quantization method are a word of capacity.ModelConfigWords.
+	"ModelConfig.Architectures": {class: classRedact},
+	"ModelConfig.DType":         {class: classVocab}, "ModelConfig.QuantMethod": {class: classVocab},
 	// An external analyzer's target query names which fallback answered with a
 	// word the operator chose; how it reduces Pods is the code's own word.
 	"E": {class: classRedact}, "TargetReduce": {class: classVocab},
@@ -306,7 +315,7 @@ var keyRules = map[string]rule{
 // may hold. A value not here stops the export, naming the field: add the
 // word here when it is the code's own, or classify the field as a rename
 // when it is a name someone chose.
-var vocabulary = withWords(cacheTierWords(), withWords(saturation.LowerBoundRoles(), withWords(ttftWords(), withWords(enginerec.Words(), setOf(
+var vocabulary = withWords(capacity.ModelConfigWords(), withWords(cacheTierWords(), withWords(saturation.LowerBoundRoles(), withWords(ttftWords(), withWords(enginerec.Words(), setOf(
 	// Roles and analyzers.
 	"both", "decode", "prefill", "saturation", "slo", "throughput", "saturation-token-based",
 	"queueing-model", "default",
@@ -341,7 +350,7 @@ var vocabulary = withWords(cacheTierWords(), withWords(saturation.LowerBoundRole
 	string(config.SLOFlowControlEnabled), string(config.SLOFlowControlDisabled),
 	// The redaction marker.
 	"redacted",
-)))))
+))))))
 
 // cacheTierWords is what a replica's cache-tier and KV-transfer series hold:
 // the tiers of ReplicaMetrics.CachedTokenRateBySource (whatif.Sources) and

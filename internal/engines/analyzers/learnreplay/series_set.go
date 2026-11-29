@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/slo"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/capacity"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
@@ -46,6 +48,12 @@ type SeriesSet struct {
 	// decodes is the TPOT distribution's cycles of each decode name; they
 	// read no prefill name.
 	decodes map[string][]whatif.DecodeCycle
+	// atMostK says the decode cycles read a row's accepted drafts against
+	// its variant's filed k (slo.SwitchSpecAcceptedAtMostK), with the
+	// planner's switches as DecodeSeriesFrom's caller passes them; drafts is
+	// each k as filed so far, in the recording's order.
+	atMostK bool
+	drafts  filedDrafts
 	// over says the first cycle names more pairs than maxSeriesPairs: none
 	// is kept.
 	over bool
@@ -62,7 +70,16 @@ type pairSeries struct {
 // newSeriesSet is an empty set of the series of ns/model.
 func newSeriesSet(ns, model string, want SeriesWant) *SeriesSet {
 	return &SeriesSet{ns: ns, model: model, want: want, pairs: map[SeriesVariants]*pairSeries{},
-		decodes: map[string][]whatif.DecodeCycle{}}
+		decodes: map[string][]whatif.DecodeCycle{}, drafts: filedDrafts{},
+		atMostK: withPlannerSwitches(nil)[PackageSLO][slo.SwitchSpecAcceptedAtMostK]}
+}
+
+// file notes one filed scale target's k, of any model, as DecodeSeriesFrom
+// reads it.
+func (s *SeriesSet) file(d capacity.FileScaleTargetEvent) {
+	if s.atMostK && s.want.Decode {
+		s.drafts.file(d)
+	}
 }
 
 // observe reads one saturation Analyze input, of any model, read at at.
@@ -86,8 +103,12 @@ func (s *SeriesSet) observe(in domain.AnalyzerInput, at time.Time) {
 		}
 	}
 	if s.want.Decode {
+		var k whatif.MaxAccepted
+		if s.atMostK {
+			k = s.drafts.of(in)
+		}
 		for d, cycles := range s.decodes {
-			s.decodes[d] = append(cycles, decodeCycleOf(in, at, SeriesVariants{Decode: d}))
+			s.decodes[d] = append(cycles, decodeCycleOf(in, at, SeriesVariants{Decode: d}, k))
 		}
 	}
 }

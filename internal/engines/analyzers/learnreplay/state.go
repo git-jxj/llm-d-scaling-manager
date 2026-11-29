@@ -22,7 +22,6 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/learn"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/learnrec"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/prefill"
-	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/shape"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
@@ -398,6 +397,14 @@ type shapeSample struct {
 //     with MTP on every decode pod, the held figure, fitted on the first half,
 //     read the decode engine's measured TTFT of the second within 20% on
 //     most five-minute steps, where the old sum read a few percent of it.
+//   - slo.SwitchSpecAcceptedAtMostK: a decode row's accepted drafts per
+//     step read against k, the draft tokens a step proposes at most, where
+//     the planner reads them: the TPOT model's token time and accepted
+//     drafts (DecodeSeriesFrom) and a line row's sequences (rowSequences).
+//     Over k by more than the rounding allowance (domain.AcceptedOverMax),
+//     the row gives no token time and its sequences are the running gauge,
+//     as the ITL line withholds the row; within it, as read. Only a row that
+//     reads over k moves; no committed recording speculates.
 //   - saturation.SwitchBacktestStepOutputDispersion: a backtest step priced
 //     at its own output spread, not the fit's (issue
 //     llm-d-incubation/llm-d-scaling-manager#274). Only a backtest states
@@ -413,6 +420,12 @@ type shapeSample struct {
 //     (both off, below) it deepens two Qwen3-32B A-off TTFT steps already
 //     under (mean 0.69 to 0.46 of measured): look at those again before
 //     the hold and the lift go on.
+//   - saturation.SwitchQueueDrainFluidAfterStart: the drain price of a
+//     queued role counted from when the capacity it orders lands, the queue
+//     carried there by the replicas already serving (queueing review F7).
+//     Off, a queue is priced to clear within max(60 s, start) of now, which
+//     leaves capacity ordered now no time to work once the start is 60 s or
+//     more. Off from the controller's constructor.
 //   - slo.SwitchTTFTRouterWaitInPrefill: the router's wait past the prefill
 //     onset priced inside the processor-sharing prefill price, at
 //     whatif.DefaultRouterWaitInPrefill (issue
@@ -425,6 +438,15 @@ type shapeSample struct {
 //     llm-d-incubation/llm-d-scaling-manager#300). The planner's
 //     --imbalance-across-counts takes its default from here and overrides
 //     it.
+//   - slo.SwitchV2EmptyGateAbstains: a v2 latency fit whose held-out folds
+//     scored no step is not used; it does not pass with no evidence.
+//   - slo.SwitchV2HeldOutFoldSpread: each v2 TTFT fold fitted, spread
+//     included, as the learner would fit its steps alone, as the planner's
+//     own main view scores them (whatif.DefaultRankMixtureHeldOutFoldSpread).
+//     Today the planner's replay runs no v2 learner (slo.SwitchV2Inputs is
+//     off and its goldens observe none), so neither moves a golden; they are
+//     listed so that one
+//     list says what is on for the planner.
 //
 // slo.SwitchTTFTHopWindowMeans, planner-only, reads the router hop on its
 // windows' means: the median of at least prefill.MinHopMeanWindows windows,
@@ -614,14 +636,18 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchPlannerCapAtStepBudget:       true,
 		saturation.SwitchStepBudgetPromptReading:      true,
 		saturation.SwitchBacktestStepOutputDispersion: true,
+		saturation.SwitchQueueDrainFluidAfterStart:    true,
 		saturation.SwitchITLBandIntercept:             true,
 		saturation.SwitchITLBaselineFromFloor:         false,
 		saturation.SwitchITLFloorBaselineHeld:         false,
 	}, PackageSLO: {
 		slo.SwitchTTFTHopUnqueued:           true,
 		slo.SwitchTTFTDecodeSpeculatingHeld: true,
+		slo.SwitchSpecAcceptedAtMostK:       true,
 		slo.SwitchTTFTRouterWaitInPrefill:   whatif.DefaultRouterWaitInPrefill,
 		slo.SwitchTTFTImbalanceAcrossCounts: whatif.DefaultPlannerImbalanceAcrossCounts,
+		slo.SwitchV2EmptyGateAbstains:       true,
+		slo.SwitchV2HeldOutFoldSpread:       whatif.DefaultRankMixtureHeldOutFoldSpread,
 	}}
 }
 
@@ -770,6 +796,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	censored := opts.Switches[PackageSaturation][saturation.SwitchTPOTRatioCensored]
 	residence := opts.Switches[PackageSaturation][saturation.SwitchDecodeResidencePull]
 	burst := opts.Switches[PackageSaturation][saturation.SwitchDecodeBurstFill]
+	acceptedAtMostK := opts.Switches[PackageSLO][slo.SwitchSpecAcceptedAtMostK]
 	stepSpread := opts.Switches[PackageSaturation][saturation.SwitchBacktestStepOutputDispersion]
 	stepBudgetPrompts := opts.Switches[PackageSaturation][saturation.SwitchStepBudgetPromptReading]
 	ttft.prefixAttention = opts.Switches[PackageSLO][slo.SwitchTTFTPrefixAttention]
@@ -847,7 +874,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 			return rec != nil && rec.EngineParams != nil && rec.EngineParams.Engine == inferenceengine.EngineSGLang
 		}
 		ttft.noteJoint(in, ev.Now, args, sglang)
-		lines.note(in, n, ev.Now, busiest)
+		lines.note(in, n, ev.Now, busiest, maxAccepted(r.store, in, acceptedAtMostK))
 		for _, rep := range r.sat.LearnerReports()[in.Namespace+"|"+in.ModelID] {
 			if rep.Learner != learn.ITL {
 				continue
@@ -1176,7 +1203,7 @@ func shapeOf(samples []shapeSample) MeasuredShape {
 		total += s.req
 	}
 	var out MeasuredShape
-	var readWeight, readMean, readSquared float64
+	cycles := make([]fleet.OutputCycle, 0, len(samples))
 	for _, s := range samples {
 		w := 1 / float64(len(samples))
 		if total > 0 {
@@ -1185,14 +1212,12 @@ func shapeOf(samples []shapeSample) MeasuredShape {
 		out.InputTokens += w * s.il
 		out.OutputTokens += w * s.ol
 		out.PrefixHitRate += w * s.hit
-		if s.squared > 0 {
-			readWeight += w
-			readMean += w * s.ol
-			readSquared += w * s.squared
-		}
+		cycles = append(cycles, fleet.OutputCycle{Weight: w, Mean: s.ol, Squared: s.squared})
 	}
-	if readWeight > 0 {
-		out.OutputDispersion = shape.Dispersion(readMean/readWeight, readSquared/readWeight)
+	// D pools the cycles that read E[O^2] (fleet.OutputPool's zero pool),
+	// as a backtest step's own D pools its step.
+	if d, ok := (fleet.OutputPool{}).Dispersion(cycles); ok {
+		out.OutputDispersion = d
 	}
 	out.FromCycle, out.ToCycle, out.Cycles = samples[0].cycle, samples[len(samples)-1].cycle, len(samples)
 	return out
