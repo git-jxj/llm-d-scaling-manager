@@ -1,7 +1,6 @@
 package whatif
 
 import (
-	"cmp"
 	"fmt"
 	"math"
 	"math/rand/v2"
@@ -298,9 +297,12 @@ const (
 )
 
 // cumHist is a cumulative histogram as a sampler: the buckets that hold
-// requests, each with its range and the cumulative share at its end.
+// requests, each with its range and the cumulative share at its end, and
+// the logarithm of its lower edge and of its upper over its lower (lnLo,
+// lnSpan; read by ppf, which would otherwise take them on every draw).
 type cumHist struct {
-	lo, hi, cum []float64
+	lo, hi, cum  []float64
+	lnLo, lnSpan []float64
 }
 
 // newCumHist reads b, upper bound to cumulative rate (+Inf the total). ok
@@ -342,6 +344,10 @@ func newCumHist(b map[float64]float64) (cumHist, bool) {
 	for i := range h.cum {
 		h.cum[i] /= total
 	}
+	h.lnLo, h.lnSpan = make([]float64, len(h.lo)), make([]float64, len(h.lo))
+	for i, lo := range h.lo {
+		h.lnLo[i], h.lnSpan[i] = math.Log(lo), math.Log(h.hi[i])-math.Log(lo)
+	}
 	return h, true
 }
 
@@ -359,7 +365,7 @@ func (h cumHist) ppf(u float64) float64 {
 	if lo <= 1 {
 		return lo + v*(hi-lo)
 	}
-	return math.Exp(math.Log(lo) + v*(math.Log(hi)-math.Log(lo)))
+	return math.Exp(h.lnLo[b] + v*h.lnSpan[b])
 }
 
 // RankMixtureDraws is the model's requests at one rate: each the queue and
@@ -556,16 +562,34 @@ func gammaDraw(rng *rand.Rand, shape, scale float64) float64 {
 
 // Stats is the draws' TTFT at Z = a0 + sb L (sb the spread times beta): the
 // mean, and each quantile of qs.
+//
+// A quantile is the first draw, in TTFT order, at which the running sum of
+// the weights reaches q times their total. It is found by selection
+// (weightedQuantile), not by sorting the draws, wherever that is provably
+// the draw the sort reads; elsewhere the draws are sorted (sortedQuantiles).
+// Both give the same bits.
 func (d RankMixtureDraws) Stats(a0, sb float64, qs ...float64) (mean float64, quantiles []float64) {
-	type pt struct{ y, w float64 }
-	ps := make([]pt, len(d.QP))
+	var buf *[]drawPoint
+	var ps []drawPoint
+	if len(qs) > 0 {
+		buf = drawPointPool.Get().(*[]drawPoint)
+		ps = slices.Grow((*buf)[:0], len(d.QP))
+		defer func() {
+			*buf = ps[:0]
+			drawPointPool.Put(buf)
+		}()
+	}
 	var tw float64
+	selectable := true
 	for i := range d.QP {
 		y := a0 + d.QP[i] + sb*d.L[i]
 		if d.Z != nil {
 			y = d.QP[i] + d.Z[i]
 		}
-		ps[i] = pt{y, d.W[i]}
+		if buf != nil {
+			ps = append(ps, drawPoint{y, d.W[i]})
+			selectable = selectable && !math.IsNaN(y) && d.W[i] >= 0 && !math.IsInf(d.W[i], 1)
+		}
 		mean += y * d.W[i]
 		tw += d.W[i]
 	}
@@ -576,18 +600,31 @@ func (d RankMixtureDraws) Stats(a0, sb float64, qs ...float64) (mean float64, qu
 	if len(qs) == 0 {
 		return mean, nil
 	}
-	slices.SortFunc(ps, func(a, b pt) int { return cmp.Compare(a.y, b.y) })
 	quantiles = make([]float64, len(qs))
-	for k, q := range qs {
-		target, acc := q*tw, 0.0
-		quantiles[k] = ps[len(ps)-1].y
-		for _, p := range ps {
-			acc += p.w
-			if acc >= target {
-				quantiles[k] = p.y
+	sorted := !selectable
+	if selectable {
+		tol := selectTolerance(len(ps), tw)
+		for k, q := range qs {
+			v, ok := weightedQuantile(ps, q*tw, tol)
+			if !ok {
+				sorted = true
 				break
 			}
+			quantiles[k] = v
 		}
+	}
+	if sorted {
+		// Selection moved the points, and the sort's order among equal
+		// TTFTs follows the order it is given: rebuild them in draw order.
+		ps = ps[:0]
+		for i := range d.QP {
+			y := a0 + d.QP[i] + sb*d.L[i]
+			if d.Z != nil {
+				y = d.QP[i] + d.Z[i]
+			}
+			ps = append(ps, drawPoint{y, d.W[i]})
+		}
+		sortedQuantiles(ps, tw, qs, quantiles)
 	}
 	return mean, quantiles
 }
