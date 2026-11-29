@@ -111,6 +111,14 @@ type RankMixtureReport struct {
 	FitTopRate         float64 `json:"fitTopRate,omitempty"`
 	// fitWindow is MinFitWindow as a duration, 0 the default.
 	fitWindow time.Duration
+	// span is the fit window's length, set under IdentSpread.
+	span time.Duration
+}
+
+// Span is the fit window's length where the fit was made under the
+// identifiability rule (IdentSpread), 0 otherwise.
+func (r RankMixtureReport) Span() time.Duration {
+	return r.span
 }
 
 // Window is the shortest fit window the model was allowed to price from.
@@ -377,7 +385,7 @@ func FitRankMixtureCycles(cycles []FitCycle, step time.Duration, slots int, sw R
 		r.ShortFitWindow = !diag.SpreadDefaulted && diag.Span < MinSpreadFitWindow
 	}
 	if sw.IdentSpread && !sw.NLLine {
-		r.IdentSpread, r.SpreadUnidentified = true, diag.SpreadUnidentified
+		r.IdentSpread, r.SpreadUnidentified, r.span = true, diag.SpreadUnidentified, diag.Span
 		r.ShortFitWindow = diag.Span < MinSpreadFitWindow
 		for _, st := range steps {
 			r.FitTopRate = max(r.FitTopRate, st.Rate)
@@ -415,7 +423,9 @@ func AbstainedRankMixture(why string) *RankMixtureFitted {
 // Two of the checks are on the calibration itself. The spread solves an
 // equation, the folds' median p90 ratio equal to 1, by bisection over
 // [0, MaxSpread]; a spread, pooled or one fold's, that ends at the upper
-// bound has not solved it, and is the bound, not an estimate. A0 is refitted
+// bound has not solved it, and is the bound, not an estimate; it abstains,
+// but under the identifiability rule (IdentSpread) the spread is then priced
+// at 1 and flagged (SpreadUnidentified), and it does not. A0 is refitted
 // at each spread to hold the mean, so a spread that grows moves A0 down by as
 // much as it moves the mean of Z up. A0 is Z at a prompt of no tokens, a
 // time: a negative A0 is that counterweight, not a location.

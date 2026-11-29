@@ -82,3 +82,19 @@ func TestIdentSpread_UnidentifiedDoesNotAbstain(t *testing.T) {
 	assert.Equal(t, []Flag{RankMixtureShortFitWindow, RankMixtureSpreadUnidentified}, r.ShortFlags())
 	assert.Nil(t, RankMixtureReport{}.ShortFlags())
 }
+
+// With no prompt term (Beta 0, NoPrompt) there is no spread to fit: under
+// the rule the spread stays 1 and is not reported unidentified, however far
+// the window's p90 is from what the model gives.
+func TestIdentSpread_NoPromptTermIsNotUnidentified(t *testing.T) {
+	steps := syntheticSteps(t, identTruth(), 96)
+	for i := range steps {
+		steps[i].RouterP90 *= 4
+	}
+	m, diag, err := FitRankMixture(steps, RankMixtureOptions{SpreadFloor: MinSpread, IdentSpread: true, NoPrompt: true})
+	require.NoError(t, err)
+	require.Zero(t, m.Beta, "no prompt term")
+	assert.False(t, diag.SpreadUnidentified)
+	assert.False(t, diag.SpreadAtBound)
+	assert.Equal(t, 1.0, m.Spread)
+}

@@ -315,10 +315,16 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 }
 
 // checkIdentSpread refuses --rank-mixture-ident-spread, as a usage error,
-// without the model whose spread it rules: v2, not its variant.
+// without the model whose spread it rules (v2, not its variant), and with
+// --rank-mixture-min-fit-window, whose minimum the rule replaces.
 func (f *backtestFlags) checkIdentSpread() error {
-	if f.rankMixtureIdentSpread && (!f.rankMixtureTTFT || f.rankMixtureNLLine) {
+	switch {
+	case !f.rankMixtureIdentSpread:
+	case !f.rankMixtureTTFT || f.rankMixtureNLLine:
 		return usagef("--%s is a rule of the rank mixture's spread: give it with --experimental-ttft=v2", rankMixtureIdentSpreadFlag)
+	case f.fitWindow.window() > 0:
+		return usagef("--%s fits the spread on a fit window of any length, in place of the minimum --%s sets: give one",
+			rankMixtureIdentSpreadFlag, rankMixtureMinFitWindowFlag)
 	}
 	return nil
 }

@@ -318,7 +318,10 @@ func (rq *rankMixtureQ) assumedLines() []string {
 	if rq.report.SpreadDefaulted {
 		out = append(out, fmt.Sprintf("the fit window is shorter than %s: the prompt term's spread is 1, not calibrated", rq.report.Window()))
 	}
-	if rq.report.ShortFitWindow {
+	switch {
+	case rq.report.IdentSpread:
+		out = append(out, identSpreadLine(rq.report))
+	case rq.report.ShortFitWindow:
 		out = append(out, fmt.Sprintf("the fit window is shorter than %s, priced all the same down to the %s asked: every TTFT the "+
 			"model prices is also flagged %s", whatif.MinSpreadFitWindow, rq.report.Window(), whatif.RankMixtureShortFitWindow))
 	}
@@ -330,6 +333,28 @@ func (rq *rankMixtureQ) assumedLines() []string {
 			"between its ranks, so the share profile is flatter than the fleet's", rq.report.EvenWithinRows))
 	}
 	return out
+}
+
+// identSpreadLine is the assumed line for a fit made under v2's
+// identifiability rule (whatif.RankMixtureReport.IdentSpread): the fit
+// window's length, whether it is under the default minimum, whether the
+// spread was fitted or priced at 1, and the rate above which a figure is
+// extrapolated.
+func identSpreadLine(r whatif.RankMixtureReport) string {
+	line := fmt.Sprintf("v2's identifiability rule for the spread is on (--rank-mixture-ident-spread): the fit window is %s",
+		r.Span().Round(time.Second))
+	if r.ShortFitWindow {
+		line += fmt.Sprintf(", shorter than %s, and is priced all the same: every TTFT the model prices is also flagged %s",
+			whatif.MinSpreadFitWindow, whatif.RankMixtureShortFitWindow)
+	}
+	if r.SpreadUnidentified {
+		line += fmt.Sprintf("; the self-check folds did not solve for the prompt term's spread, so it is priced at 1 and every TTFT "+
+			"is also flagged %s", whatif.RankMixtureSpreadUnidentified)
+	} else {
+		line += fmt.Sprintf("; the prompt term's spread is fitted on it, floored at %g", whatif.MinSpread)
+	}
+	return line + fmt.Sprintf("; a TTFT priced above the fit window's highest step rate, %.3g requests a second, is flagged %s",
+		r.FitTopRate, whatif.RankMixtureLoadExtrapolated)
 }
 
 // price prices one test step's TTFT at each of backtestStats from the

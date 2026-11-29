@@ -296,7 +296,12 @@ Where the self-check folds do not solve for the spread, it is priced at 1,
 flagged `RankMixtureSpreadUnidentified`, instead of abstaining. A TTFT priced
 at a rate above the fit window's highest is flagged
 `RankMixtureLoadExtrapolated`. The other items abstain as before, and the
-variant (`=v2nl-line`) does not take the flag. Leave it off: on the lab P/D
+variant (`=v2nl-line`) does not take the flag. It replaces the minimum fit
+window, so `backtest` refuses it with `--rank-mixture-min-fit-window` (and
+the API with `rankMixtureMinFitWindow`), and a server's
+`--rank-mixture-min-fit-window` is not applied to a request that asks for
+it. With the rule on, the answer's assumed lines say what it did: the
+window's length, and whether the spread was fitted or priced at 1. Leave it off: on the lab P/D
 recordings the rule failed its check. The mean absolute log ratio to
 measured (L) rose by 0.04, and the 20 figures it newly priced had a mean L of
 2.05.

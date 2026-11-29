@@ -545,8 +545,9 @@ In a cluster, add both to the StatefulSet's `args`
   from a window under 12 hours is flagged `RankMixtureShortFitWindow`.
   `backtest`, `at-replicas` and `day-plan` take the same flag.
   `backtest --rank-mixture-ident-spread` replaces v2's minimum by a rule
-  ([accuracy](accuracy.md)); `serve` does not take it, and it is off by
-  default because it failed its check on P/D.
+  ([accuracy](accuracy.md)), and is refused with
+  `--rank-mixture-min-fit-window`; `serve` does not take it, and it is off
+  by default because it failed its check on P/D.
 - **All of them at once.** On a production recording of 12 hours or more:
 
   ```bash

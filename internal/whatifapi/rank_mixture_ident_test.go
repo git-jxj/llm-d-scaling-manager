@@ -2,6 +2,7 @@ package whatifapi
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,6 +55,35 @@ func TestBacktest_IdentSpreadPricesAShortWindow(t *testing.T) {
 	priced, flagged := identCount(out, whatif.RankMixtureShortFitWindow)
 	assert.Greater(t, priced, 20)
 	assert.Equal(t, priced, flagged)
+
+	// The assumed lines say what the rule did, with the window's own
+	// length; nothing was asked, so none says a window was.
+	var rule string
+	for _, a := range out.Assumed {
+		assert.NotContains(t, a, "0s asked", "no minimum was asked: %q", a)
+		if strings.Contains(a, "identifiability rule") {
+			rule = a
+		}
+	}
+	require.NotEmpty(t, rule, "%q", out.Assumed)
+	assert.Contains(t, rule, "(--rank-mixture-ident-spread): the fit window is 2h0m0s, shorter than 12h0m0s")
+	assert.Contains(t, rule, "spread is fitted on it, floored at 1")
+	assert.Contains(t, rule, string(whatif.RankMixtureLoadExtrapolated))
+	for _, a := range def.Assumed {
+		assert.NotContains(t, a, "identifiability rule", "the rule is off at the default")
+	}
+}
+
+// Under the rule, a spread the folds did not solve for is said to be priced
+// at 1 and flagged; a window of the default length is not called short.
+func TestIdentSpreadLine(t *testing.T) {
+	r := whatif.RankMixtureReport{IdentSpread: true, SpreadUnidentified: true, FitTopRate: 7.5}
+	line := identSpreadLine(r)
+	assert.Contains(t, line, "did not solve for the prompt term's spread, so it is priced at 1")
+	assert.Contains(t, line, string(whatif.RankMixtureSpreadUnidentified))
+	assert.Contains(t, line, "7.5 requests a second")
+	assert.NotContains(t, line, "shorter than")
+	assert.NotContains(t, line, "fitted on it")
 }
 
 // A test step priced at a rate above the fit window's highest step rate is
@@ -111,6 +141,28 @@ func TestBacktest_IdentSpreadIsV2s(t *testing.T) {
 		require.Error(t, err, m)
 		assert.Contains(t, err.Error(), "rankMixtureIdentSpread", m)
 	}
+}
+
+// The rule replaces the minimum fit window: asked together they are the
+// caller's error, and a server's default window is not applied to a
+// request that asks for the rule.
+func TestBacktest_IdentSpreadRefusesAMinFitWindow(t *testing.T) {
+	r := &stubResolver{}
+	fit := rmFit(t, r, 480)
+	test := btEntryMixture(t, r, "test", 1)
+	_, err := backtestQuestionOf(fit, test, BacktestRequest{TTFTModel: string(whatif.QueueRankMixture), PrefillSlots: 4,
+		RankMixtureIdentSpread: true, RankMixtureMinFitWindow: "2h"}, time.Time{}, "")
+	require.Error(t, err)
+	assert.True(t, IsInputError(err))
+	assert.Contains(t, err.Error(), "rankMixtureMinFitWindow")
+
+	s := &Server{minFitWindow: 2 * time.Hour}
+	ident := BacktestRequest{TTFTModel: string(whatif.QueueRankMixture), RankMixtureIdentSpread: true}
+	s.rankMixtureDefaults(&ident)
+	assert.Empty(t, ident.RankMixtureMinFitWindow, "the rule replaces the server's window")
+	plain := BacktestRequest{TTFTModel: string(whatif.QueueRankMixture)}
+	s.rankMixtureDefaults(&plain)
+	assert.Equal(t, "2h0m0s", plain.RankMixtureMinFitWindow, "without the rule the server's window applies")
 }
 
 // A fit whose folds did not solve for the spread is identified under the

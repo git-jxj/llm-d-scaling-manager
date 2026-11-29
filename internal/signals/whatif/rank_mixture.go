@@ -277,7 +277,8 @@ const (
 	RankMixtureTTFT Flag = "RankMixtureTTFT"
 	// RankMixtureShortFitWindow is on every TTFT priced by the experimental
 	// model, or its variant, fitted on a window shorter than
-	// MinSpreadFitWindow because the caller lowered the minimum: the
+	// MinSpreadFitWindow, because the caller lowered the minimum or fitted
+	// under the identifiability rule (RankMixtureSwitches.IdentSpread): the
 	// window's own checks read fewer loads and hours than the default
 	// asks.
 	RankMixtureShortFitWindow Flag = "RankMixtureShortFitWindow"
