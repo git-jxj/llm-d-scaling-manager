@@ -27,6 +27,7 @@ var pageFiles = map[string]pageFile{
 	"/page/scenario.js": {"page/scenario.js", "text/javascript; charset=utf-8"},
 	"/page/dayplan.js":  {"page/dayplan.js", "text/javascript; charset=utf-8"},
 	"/page/backtest.js": {"page/backtest.js", "text/javascript; charset=utf-8"},
+	"/page/panel.js":    {"page/panel.js", "text/javascript; charset=utf-8"},
 	"/page/planner.css": {"page/planner.css", "text/css; charset=utf-8"},
 }
 

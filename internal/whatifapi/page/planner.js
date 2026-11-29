@@ -312,6 +312,9 @@ async function api(method, path, body, signal) {
       opt.body = JSON.stringify(body);
     }
     const resp = await fetch(path, opt);
+    // The server's own stages, where it names them (Server-Timing): the
+    // tied traffic boxes say where a re-price spent its time.
+    state.serverTiming = resp.headers.get("Server-Timing") || "";
     let doc = null;
     // A body not JSON reads as none; one cut off by the signal is the abort.
     try { doc = await resp.json(); } catch (e) {
@@ -688,6 +691,12 @@ function setInputs(inputs) {
   showInputs(inputs);
   syncControls();
   showScenarios(el("scenlist").value);
+  // The Live view and the tied traffic boxes start again from this source.
+  panelTieReset(inputs, k);
+  panel.day = panel.bt = panel.grid = null;
+  renderLive();
+  renderTie();
+  el("liverun").disabled = false;
 }
 
 // ASSUMABLE are the terms a scenario may type: the box, the API's key, the
@@ -1137,6 +1146,9 @@ function planRequest() {
   if (bucket) mix.promptTokens = bucket.upperTokens;
   const observedOut = val(inputs.observed.outputTokens);
   if (k.outputTokens != null && (observedOut == null || Math.abs(k.outputTokens - observedOut) >= 0.5)) mix.outputTokens = k.outputTokens;
+  // The tied traffic boxes state a prompt and a hit where they were moved
+  // off the source's own (panel.js).
+  panelTieMix(mix, panel.tie);
   if (Object.keys(mix).length) traffic.mix = mix;
   if (Object.keys(traffic).length) req.traffic = traffic;
   const assume = Object.assign({}, k.assume);
@@ -1278,6 +1290,8 @@ async function plan() {
     const out = await api("POST", "v1/plan", planRequest());
     clearTimeout(slow);
     if (stale()) return;
+    panel.lastMs = performance.now() - t0;
+    panel.lastHeader = state.serverTiming;
     state.plan = out;
     state.priceFailed = false;
     if (state.k.rate == null || state.k.concurrency != null) state.k.rate = out.limits.chosen.rate;
@@ -1425,6 +1439,7 @@ function render() {
   execKnobs();
   renderExec();
   startExecutive();
+  renderTie();
 }
 
 // rolesText is roles as a sentence's subject: "prefill binds", "prefill and
@@ -2654,6 +2669,7 @@ function wire() {
   addShapeRow("", "", "");
   el("unpin").onclick = unpin;
   wireTabs();
+  wireLive();
   // The glossary: each symbol the method uses, and the words the page says.
   el("glossary").replaceChildren(...GLOSSARY.flatMap(([sym, words]) => [textNode("dt", sym), textNode("dd", words)]));
   el("usevp").onclick = useVP;
@@ -2924,7 +2940,7 @@ function renderRefusal() {
 
 // VIEWS are the page's tabs, by name: Answer, Day plan, Check the planner,
 // Right-size.
-const VIEWS = ["answer", "day", "check", "right"];
+const VIEWS = ["answer", "live", "day", "check", "right"];
 
 // showView shows one view and selects its tab; focus moves to the tab when
 // asked (a keyboard move). Opening Check the planner runs nothing: the

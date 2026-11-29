@@ -49,6 +49,7 @@ func TestPageServed(t *testing.T) {
 		"/page/scenario.js": {"text/javascript; charset=utf-8", "function linkProblem"},
 		"/page/dayplan.js":  {"text/javascript; charset=utf-8", "function dayPlanSVG"},
 		"/page/backtest.js": {"text/javascript; charset=utf-8", "function btSVG"},
+		"/page/panel.js":    {"text/javascript; charset=utf-8", "function panelProvenance"},
 		"/page/planner.css": {"text/css; charset=utf-8", "prefers-color-scheme: dark"},
 	} {
 		rec := get(h, path, "")
@@ -123,17 +124,19 @@ func TestPageLoadsNothingExternal(t *testing.T) {
 		}
 	}
 	html := pageText(t, "index.html")
-	// Four scripts by src, scenario.js first, then dayplan.js, which calls
-	// its esc, then backtest.js, which calls both, then planner.js, which
-	// calls all three.
-	assert.Equal(t, 4, strings.Count(html, "<script"), "four scripts, by src")
+	// Five scripts by src, scenario.js first, then dayplan.js, which calls
+	// its esc, then backtest.js, which calls both, then panel.js, which
+	// calls the first two, then planner.js, which calls all four.
+	assert.Equal(t, 5, strings.Count(html, "<script"), "five scripts, by src")
+	assert.Less(t, strings.Index(html, `<script src="page/backtest.js" defer></script>`), strings.Index(html, `<script src="page/panel.js" defer></script>`))
+	assert.Less(t, strings.Index(html, `<script src="page/panel.js" defer></script>`), strings.Index(html, `<script src="page/planner.js" defer></script>`))
 	assert.Less(t, strings.Index(html, `<script src="page/scenario.js" defer></script>`), strings.Index(html, `<script src="page/dayplan.js" defer></script>`))
 	assert.Less(t, strings.Index(html, `<script src="page/dayplan.js" defer></script>`), strings.Index(html, `<script src="page/backtest.js" defer></script>`))
 	assert.Less(t, strings.Index(html, `<script src="page/backtest.js" defer></script>`), strings.Index(html, `<script src="page/planner.js" defer></script>`))
 	assert.GreaterOrEqual(t, strings.Index(html, `<script src="page/scenario.js" defer></script>`), 0)
 	// The page reaches its files and the API by paths relative to itself, so
 	// that a proxy may serve it under a prefix.
-	for _, name := range []string{"planner.js", "scenario.js", "dayplan.js", "backtest.js"} {
+	for _, name := range []string{"planner.js", "scenario.js", "dayplan.js", "backtest.js", "panel.js"} {
 		js := pageText(t, name)
 		for _, abs := range []string{`"/v1/`, "`/v1/", `'/v1/`, `"/page/`} {
 			assert.NotContains(t, js, abs, "an absolute path in %s", name)
@@ -145,7 +148,7 @@ func TestPageLoadsNothingExternal(t *testing.T) {
 
 // Every element the script reads by id is on the page.
 func TestPageIDsExist(t *testing.T) {
-	html, js := pageText(t, "index.html"), pageText(t, "planner.js")
+	html, js := pageText(t, "index.html"), pageText(t, "planner.js")+pageText(t, "panel.js")
 	ids := regexp.MustCompile(`el\("([^"]+)"\)`).FindAllStringSubmatch(js, -1)
 	require.Greater(t, len(ids), 50, "found too few ids")
 	for _, m := range ids {
@@ -153,7 +156,8 @@ func TestPageIDsExist(t *testing.T) {
 	}
 	// The ids the script reads through a variable: the steppers and the
 	// targets' sliders and boxes.
-	for _, id := range []string{"prefill", "decode", "ttft", "ttftbox", "tpot", "tpotbox"} {
+	for _, id := range []string{"prefill", "decode", "ttft", "ttftbox", "tpot", "tpotbox",
+		"livemode-requests", "livemode-tokens", "tie-lambda", "tie-I", "tie-h", "tie-O", "tie-C", "tie-U", "tie-G"} {
 		assert.Contains(t, html, `id="`+id+`"`)
 	}
 }
@@ -451,7 +455,7 @@ func TestPageJudgesTheFleet(t *testing.T) {
 func TestPageScriptsDeclareEachFunctionOnce(t *testing.T) {
 	decl := regexp.MustCompile(`(?m)^(?:async )?function (\w+)\(`)
 	seen := map[string]string{}
-	for _, file := range []string{"scenario.js", "dayplan.js", "backtest.js", "planner.js"} {
+	for _, file := range []string{"scenario.js", "dayplan.js", "backtest.js", "panel.js", "planner.js"} {
 		for _, m := range decl.FindAllStringSubmatch(pageText(t, file), -1) {
 			if prev, ok := seen[m[1]]; ok {
 				t.Errorf("function %s is declared in %s and in %s", m[1], prev, file)
