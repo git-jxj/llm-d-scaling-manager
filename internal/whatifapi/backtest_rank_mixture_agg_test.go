@@ -98,10 +98,12 @@ func aggCycles(t *testing.T, n int, t0 time.Time, rateOf func(step int) (arrival
 // prices its TTFT at the router's arrivals: the steps under the knee are
 // priced, with the engine's queue and prefill time beside the pods'; the
 // steps whose arrivals run past the knee, where the pods complete no more,
-// are refused as saturated. v2 refuses the aggregated fleet, and without
-// a model the answer carries no trace of one.
+// are refused as saturated. A refused step is still judged on the TPOT the
+// planner prices on an aggregated fleet (#512); only its TTFT is unpriced.
+// v2 refuses the aggregated fleet, and without a model the answer carries
+// no trace of one.
 func TestBacktest_RankMixtureAggRefusesPastTheKnee(t *testing.T) {
-	r := &stubResolver{}
+	r := &stubResolver{noPrefillRole: true}
 	// The true fleet's knee at the mean shape (by bisection, as whatif's
 	// tests find it: about 293 r/s), lower at the heaviest shape.
 	knee := 280.0
@@ -137,10 +139,13 @@ func TestBacktest_RankMixtureAggRefusesPastTheKnee(t *testing.T) {
 		}
 		switch {
 		case st.RankMixture.Saturated:
-			// Refused, so not judged: the planner has no figure of its own.
+			// Refused: the TTFT carries no figure, the planner having no
+			// aggregated TTFT of its own.
 			saturated++
 			assert.Contains(t, st.RankMixture.Refused, "aggregated knee")
-			assert.Equal(t, ExcludedNotPriced, st.Excluded)
+			for _, p := range st.TTFT {
+				assert.Nil(t, p.Predicted.Value, "a saturated step's TTFT %s at %v", p.Statistic, st.Start)
+			}
 		case st.Excluded != "":
 		case st.RankMixture.Refused == "":
 			priced++
@@ -160,8 +165,8 @@ func TestBacktest_RankMixtureAggRefusesPastTheKnee(t *testing.T) {
 }
 
 // An aggregated source has no prefill variant. The aggregated model
-// backtests it; every other backtest of it is refused, in the words it
-// always was.
+// backtests it; the default backtests it too (#512), with no trace of the
+// model, and a P/D fit is refused against it in main's words.
 func TestBacktest_RankMixtureAggTakesASourceWithNoPrefillVariant(t *testing.T) {
 	r := &stubResolver{}
 	under := func(k int) (float64, float64) { x := 280 * 0.6 * (0.25 + 0.75*float64(k%11)/10); return x, x }
@@ -177,9 +182,13 @@ func TestBacktest_RankMixtureAggTakesASourceWithNoPrefillVariant(t *testing.T) {
 	require.NotNil(t, out.RankMixture)
 	assert.Empty(t, out.RankMixture.Abstained)
 
-	_, err := backtestQuestionOf(fit, test, BacktestRequest{}, time.Time{}, "")
+	none := btRun(t, fit, test, BacktestRequest{})
+	assert.Nil(t, none.RankMixture, "the default carries no trace of the model")
+
+	pd := btEntry(t, r, "pd", fs, fl, btConfig("H100"))
+	_, err := backtestQuestionOf(pd, test, BacktestRequest{TTFTModel: string(whatif.QueueRankMixtureAgg)}, time.Time{}, "")
 	require.Error(t, err)
-	assert.Equal(t, "the inputs have no prefill variant: a backtest prices a P/D fleet", err.Error())
+	assert.Contains(t, err.Error(), "not the same kind of fleet")
 }
 
 // at-replicas with the aggregated model prices an aggregated report's

@@ -202,6 +202,26 @@ func (r *MixtureRank) setFrontend(a apiServerReading, n int) {
 // TPOT (learnreplay's CycleLatency.EngineTPOT): every decode and unsplit
 // row of decodeVariant, serving or not.
 func DecodeCycleOf(in domain.AnalyzerInput, at time.Time, decodeVariant string) DecodeCycle {
+	return DecodeCycleAcceptedAtMost(in, at, decodeVariant, nil)
+}
+
+// MaxAccepted is the draft tokens a step of variant's engine proposes at
+// most (capacity.EngineParams.SpeculativeTokens), and so the most it can
+// accept; 0 where the flags do not say.
+type MaxAccepted func(variant string) int
+
+// DecodeCycleAcceptedAtMost is DecodeCycleOf with each row's accepted
+// drafts per step read against its variant's maxAccepted by the ITL line's
+// rule (domain.AcceptedOverMax, as domain.ReplicaMetrics.ITLPerToken reads
+// it): a row over it by more than the rounding allowance gives no group, as
+// no step emits more than 1 + k tokens and its step time over an unknown
+// count of tokens is no token time; its output lengths and running
+// sequences are still read. Read as it is, or held at k, such a count
+// over-states the token rate, the direction that under-orders. A row within
+// the allowance is read as read, as the ITL line reads it. A nil
+// maxAccepted, or a variant whose flags state no k, reads every row as it
+// is, and is DecodeCycleOf.
+func DecodeCycleAcceptedAtMost(in domain.AnalyzerInput, at time.Time, decodeVariant string, maxAccepted MaxAccepted) DecodeCycle {
 	c := DecodeCycle{At: at, Output: map[float64]float64{}}
 	roles := rolesOf(in)
 	c.EngineTPOT = engineTPOTOf(in, roles, decodeVariant)
@@ -231,11 +251,19 @@ func DecodeCycleOf(in domain.AnalyzerInput, at time.Time, decodeVariant string) 
 		}
 		if rm.AvgITLKnown && Finite(rm.AvgITL) && rm.AvgITL > 0 && rm.RequestRateKnown && Finite(rm.RequestRate) && rm.RequestRate > 0 {
 			g := DecodeGroup{Rate: rm.RequestRate, TokenTime: rm.AvgITL}
-			if rm.SpecAcceptedPerStepKnown && Finite(rm.SpecAcceptedPerStep) && rm.SpecAcceptedPerStep >= 0 {
-				g.Accepted, g.AcceptedKnown = rm.SpecAcceptedPerStep, true
-				g.TokenTime = rm.AvgITL / (1 + rm.SpecAcceptedPerStep)
+			// As read (domain.ReplicaMetrics.AcceptedPerStep at 0), not held
+			// at k as the saturation analyzer's step budget holds it; over k
+			// by more than a rounding error, withheld. No count: kept, read as
+			// one token a step.
+			kept := true
+			if accepted, ok := rm.AcceptedPerStep(0); ok {
+				kept = maxAccepted == nil || !domain.AcceptedOverMax(accepted, maxAccepted(rm.VariantName))
+				g.Accepted, g.AcceptedKnown = accepted, true
+				g.TokenTime = rm.AvgITL / (1 + accepted)
 			}
-			c.Groups = append(c.Groups, g)
+			if kept {
+				c.Groups = append(c.Groups, g)
+			}
 		}
 		if engines := rm.GroupEngines; len(engines) > 0 {
 			for _, e := range engines {

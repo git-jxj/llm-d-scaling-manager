@@ -1,8 +1,6 @@
 package main
 
 import (
-	"fmt"
-
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/learnreplay"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/whatifapi"
@@ -87,19 +85,14 @@ func withDecodeSeries(path string, res *whatifapi.Resolved, keep *whatifapi.Cycl
 // decodeSeriesFrom is withDecodeSeries on a source already open: a
 // recording file or a captured window, as serve reads it.
 func decodeSeriesFrom(open learnreplay.Source, res *whatifapi.Resolved) error {
-	v := learnreplay.SeriesVariants{Decode: res.Inputs.Fleet.Decode.Variant}
-	if p := res.Inputs.Fleet.Prefill; p != nil {
-		v.Prefill = p.Variant
-	}
-	cycles, err := learnreplay.DecodeSeriesFrom(open, learnreplay.StateQuery{Namespace: res.Inputs.Namespace, ModelID: res.Inputs.Model}, v)
+	// No planner flag turns a decode-series switch off: the planner's
+	// switches as they are (learnreplay.PlannerSwitches).
+	cycles, err := learnreplay.DecodeSeriesFrom(open, learnreplay.Options{},
+		learnreplay.StateQuery{Namespace: res.Inputs.Namespace, ModelID: res.Inputs.Model}, fleetVariants(res))
 	if err != nil {
 		return err
 	}
-	if len(cycles) != len(res.Series) {
-		return fmt.Errorf("the decode series read %d cycles of the recording and the series %d", len(cycles), len(res.Series))
-	}
-	res.Decode = cycles
-	return nil
+	return setDecode(res, cycles)
 }
 
 // decodeEngineOf is the decode engine's max-num-seqs (0 not read) and

@@ -1,7 +1,6 @@
 package learnreplay
 
 import (
-	"maps"
 	"math"
 	"slices"
 	"time"
@@ -42,6 +41,9 @@ type lineSamples struct {
 	// count the floor was read at, as its fill is the fill (issue
 	// llm-d-incubation/llm-d-scaling-manager#286).
 	belowSequences map[string][]float64
+	// maxFill is each variant's highest fill a steady row read, off a ramp
+	// (VariantState.MaxFill).
+	maxFill map[string]float64
 	// ratios is each variant's latest busiest/mean rank fill ratios
 	// (domain.ReplicaMetrics.BusiestRankFillRatio), at most
 	// busiestRatioRows of them, from rows whose busiest rank fills at least
@@ -96,7 +98,7 @@ func newLineSamples() *lineSamples {
 	return &lineSamples{steady: map[string][]whatif.LineRow{}, ramps: map[string][]whatif.LineRow{},
 		above: map[string][]whatif.LineRow{}, fills: map[string][]fillAt{}, below: map[string][]itl.Observation{},
 		ratios: map[string][]float64{}, fit: map[string][]whatif.LineRow{}, ownFitAt: map[string]time.Time{},
-		belowSequences: map[string][]float64{}}
+		belowSequences: map[string][]float64{}, maxFill: map[string]float64{}}
 }
 
 // noteOwnFit notes that variant's line at is its own fit, not held or
@@ -163,38 +165,10 @@ type belowBand struct {
 
 // belowBandLeastSequences is the fewest sequences a replica ran in the
 // readings the variant's floor below the band is read from (leastBelowBand),
-// and the floor kept by those sequences (whatif.BelowBand.ByCount): the
-// readings grouped by octave of their sequences, each group's floor read as
-// the variant's is (itl.BelowBandPoint, the sequences in place of the fill),
-// and the line through those floors (itl.Fit). A floor read at 20 sequences
-// a replica does not stand for one (issue
-// llm-d-incubation/llm-d-scaling-manager#286). least is 0 with no floor, or
-// where a reading's count was not read (rowSequences): the floor then stands
-// for every count, as before. byCount is the zero Model with fewer than two
-// groups holding a floor, or where the fit fails.
+// and the floor kept by those sequences (whatif.BelowBand.ByCount), as
+// itl.BelowBandByCount reads them; a reading's count is rowSequences.
 func (l *lineSamples) belowBandLeastSequences(variant string) (least float64, byCount itl.Model) {
-	below, seqs := l.below[variant], l.belowSequences[variant]
-	if _, ok := itl.BelowBandPoint(below); !ok || len(seqs) != len(below) {
-		return 0, itl.Model{}
-	}
-	least = math.Inf(1)
-	groups := map[float64][]itl.Observation{}
-	for i, n := range seqs {
-		if !(n > 0) || math.IsInf(n, 0) {
-			return 0, itl.Model{}
-		}
-		least = min(least, n)
-		g := math.Floor(math.Log2(n))
-		groups[g] = append(groups[g], itl.Observation{K: n, ITLSec: below[i].ITLSec})
-	}
-	floors := make([]itl.Observation, 0, len(groups))
-	for _, g := range slices.Sorted(maps.Keys(groups)) {
-		if p, ok := itl.BelowBandPoint(groups[g]); ok {
-			floors = append(floors, p)
-		}
-	}
-	byCount, _ = itl.Fit(floors)
-	return least, byCount
+	return itl.BelowBandByCount(l.below[variant], l.belowSequences[variant])
 }
 
 // rows is the variant's rows, of all three.
@@ -207,8 +181,10 @@ func (l *lineSamples) rows(variant string) []whatif.LineRow {
 // be counted, and is not compared: no answer reads the line there
 // (whatif.ReachableFill, and the band's clamp). busiest names the variants
 // whose line is read at the busiest rank (fillForITL): their rows are read
-// there too, and their busiest/mean ratios kept.
-func (l *lineSamples) note(in domain.AnalyzerInput, cycle int, at time.Time, busiest func(variant string) bool) {
+// there too, and their busiest/mean ratios kept. kOf is each variant's k a
+// row's accepted drafts are read against (rowSequences), nil for none.
+func (l *lineSamples) note(in domain.AnalyzerInput, cycle int, at time.Time, busiest func(variant string) bool,
+	kOf whatif.MaxAccepted) {
 	policy, _ := in.Config.(*config.ScalingPolicy)
 	steady := policy.ITLSteadiness()
 	bottom, top := policy.ITLBand()
@@ -218,6 +194,10 @@ func (l *lineSamples) note(in domain.AnalyzerInput, cycle int, at time.Time, bus
 			continue
 		}
 		k := fillForITL(rm, busiest)
+		drafts := 0
+		if kOf != nil {
+			drafts = kOf(rm.VariantName)
+		}
 		// The ratio's filter reads the busiest rank's peak, not fillForITL's
 		// k, on purpose: it asks whether the pod was loaded as the band's
 		// bottom counts load, at the rank that sets its step.
@@ -233,11 +213,14 @@ func (l *lineSamples) note(in domain.AnalyzerInput, cycle int, at time.Time, bus
 			s = s.WithOutputDispersion(shape.Dispersion(rm.AvgOutputTokens, rm.AvgOutputTokensSquared))
 		}
 		ramp := l.onRamp(rm.PodName, fillAt{k: k, kvReq: s.KVreq, at: at}, steady)
+		if !ramp && k > l.maxFill[rm.VariantName] {
+			l.maxFill[rm.VariantName] = k
+		}
 		if !ramp && k > 0 && k < bottom && rm.ITLState() == domain.ITLFinite && rm.AvgITL > 0 && !math.IsInf(rm.AvgITL, 0) {
 			b := l.below[rm.VariantName]
 			b = append(b, itl.Observation{K: k, ITLSec: rm.AvgITL, Timestamp: at})
 			n := l.belowSequences[rm.VariantName]
-			n = append(n, rowSequences(rm))
+			n = append(n, rowSequences(rm, drafts))
 			if len(b) > itl.BelowBandWindow {
 				b, n = b[len(b)-itl.BelowBandWindow:], n[len(n)-itl.BelowBandWindow:]
 			}
@@ -254,7 +237,7 @@ func (l *lineSamples) note(in domain.AnalyzerInput, cycle int, at time.Time, bus
 			kept = l.ramps
 		}
 		row := whatif.LineRow{Cycle: cycle, At: at, K: k, KVPerRequest: rowResidentKV(rm, s),
-			TokenRate: rm.GenerationTokenRate, Sequences: rowSequences(rm), Ramp: ramp, AboveBand: k > top}
+			TokenRate: rm.GenerationTokenRate, Sequences: rowSequences(rm, drafts), Ramp: ramp, AboveBand: k > top}
 		kept[rm.VariantName] = keepCycles(append(kept[rm.VariantName], row), shapeCycles)
 		if !ramp {
 			l.fit[rm.VariantName] = append(l.fit[rm.VariantName], row)
@@ -287,17 +270,30 @@ func (l *lineSamples) pruneFit(now time.Time) {
 // (whatif.LineRow.Sequences): its generated tokens per second times its mean
 // ITL (Little), a window mean as the row's fill is, over the tokens a step
 // emits where speculation accepted drafts (vLLM's ITL is the step's time);
-// else the running-requests gauge; 0 with neither. The fill times the
-// capacity over the KV a request is not used: the KV a request is read off
-// one scrape, the fill over a minute, and on the Qwen3-32B warm-up their
-// ratio reads 271 sequences a pod where Little reads 210.
-func rowSequences(rm domain.ReplicaMetrics) float64 {
+// else the running-requests gauge; 0 with neither.
+//
+// The drafts a step accepts are read as read (domain.ReplicaMetrics.
+// AcceptedPerStep at 0), not held at k as the saturation analyzer's step
+// budget holds them. With k, the draft tokens a step proposes at most,
+// above 0, a count over k by more than a rounding error is no count a step
+// produced (domain.AcceptedOverMax), and the row reads the gauge, as the ITL
+// line withholds the row's ITL; within the allowance it is read as read.
+// With k 0, nothing is withheld.
+//
+// The fill times the capacity over the KV a request is not used: the KV a
+// request is read off one scrape, the fill over a minute, and on the
+// Qwen3-32B warm-up their ratio reads 271 sequences a pod where Little
+// reads 210.
+func rowSequences(rm domain.ReplicaMetrics, k int) float64 {
 	if rm.ITLState() == domain.ITLFinite && rm.AvgITL > 0 && !math.IsInf(rm.AvgITL, 0) && rm.GenerationTokenRate > 0 {
 		n := rm.GenerationTokenRate * rm.AvgITL
-		if rm.SpecAcceptedPerStepKnown && rm.SpecAcceptedPerStep > 0 {
-			n /= 1 + rm.SpecAcceptedPerStep
+		accepted, ok := rm.AcceptedPerStep(0)
+		switch {
+		case !ok:
+			return n
+		case !domain.AcceptedOverMax(accepted, k):
+			return n / (1 + accepted)
 		}
-		return n
 	}
 	if rm.RunningRequestsKnown && rm.RunningRequests > 0 {
 		return float64(rm.RunningRequests)

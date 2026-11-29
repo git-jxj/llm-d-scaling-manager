@@ -163,12 +163,15 @@ DCGM_FI_PROF_PIPE_TENSOR_ACTIVE
 DCGM_FI_PROF_SM_ACTIVE
 DCGM_FI_PROF_SM_UTIL_RATIO
 DCGM_FI_PROF_TENSOR_UTIL_RATIO
+DP
 DSET_ROLE_WRITER
 Data
 DataParallelRanks
 Datastore
 Decode
+DecodeChecked
 DecodeEngineMeasured
+DecodeLoopGain
 DecodeOnsetUnchecked
 DecodeSideOmitted
 DecodeStepSlopeAssumed
@@ -259,6 +262,7 @@ KVBoundSlots
 KVDeferralOutside
 KVreq
 Kind
+KneeAtServedWork
 Kubernetes
 Kueue
 L
@@ -314,6 +318,7 @@ Mode
 Model
 N
 NANOSECONDS
+NIXL
 NVIDIA
 N_dec
 NaN
@@ -431,6 +436,7 @@ R_q
 RankMixtureAbstained
 RankMixtureShortFitWindow
 RankMixtureTTFT
+Read
 Ready
 RecordedValue
 Recording
@@ -478,6 +484,7 @@ Seconds
 Secret
 Selected
 Seq
+ServedWorkUnsteady
 Set
 SetRecordedValue
 SetUsed
@@ -656,6 +663,7 @@ ahead
 aim
 alignment
 aligns
+alike
 all
 all-above-band-below-ksat
 all2all_backend
@@ -702,6 +710,7 @@ appliedByNamespace
 applies
 apply
 applying
+architectures
 are
 args
 arguments
@@ -722,9 +731,14 @@ at
 atCap
 attainment
 attempted
+attention
+attention_chunk_size
+attn_layer_period
+attn_type_list
 attributed
 attributes
 auto
+auto_map
 autoscalers
 autoscaling.keda.sh/paused
 autoscalings
@@ -736,6 +750,7 @@ avgInputTokens
 avgOutputTokens
 awaiting-in-flight
 awaiting-return
+awq
 b
 b100
 b200
@@ -751,6 +766,7 @@ backtest-step-output-dispersion
 bad
 bad-band
 balanced
+bamba
 band
 bare
 baseline
@@ -789,10 +805,14 @@ best-effort
 beta
 better
 between
+bfloat16
 biased
 binary
 bind
 binding
+binds
+bits
+bitsandbytes
 blip
 block
 block_size
@@ -852,8 +872,11 @@ bytes
 c
 caFromSecret
 cache
+cache-aware
+cacheAware
 cacheKey.name
 cacheKey.namespace
+cacheReason
 cached
 calibrated
 called
@@ -862,6 +885,8 @@ calm
 came
 can
 cancelled
+candidate
+candidates
 cannot
 cap
 capBytes
@@ -898,6 +923,7 @@ checks
 choose
 chunk
 chunked
+chunked_attention
 chunked_prefill_size
 claimed
 claiming
@@ -951,6 +977,7 @@ composite-pricing
 composite-release-bound
 composite-replica-clamped
 composite-role-capacities
+compressed-tensors
 compute
 computeCapacityHistory
 computed
@@ -963,10 +990,12 @@ concurrency
 condition
 config
 config.ScalingPolicy
+config.json
 config.num_speculative_tokens
 config.yaml
 config/components/learner-recorder
 configMap
+configs
 configuration
 configured
 confirmCycles
@@ -975,6 +1004,7 @@ consecutive
 consecutiveFailures
 considered
 constant
+constants.VendorResources
 constrained
 constrains
 constraint
@@ -1107,6 +1137,7 @@ demandBeforeFloor
 demandHeld
 demandTokensPerSec
 denies
+dense
 deployment
 deployment-derived
 deployment-stored-fallback
@@ -1121,6 +1152,7 @@ derivedCapacity
 derivedMu
 derivedOK
 derivedRate
+describes
 desiredReplicas
 detail
 detected
@@ -1130,6 +1162,7 @@ diagnostic
 did
 differ
 differences
+different
 differs
 digest
 dir
@@ -1148,6 +1181,7 @@ disables
 disaggregation_transfer_backend
 disagree
 disagreed
+disagrees
 discarded
 discarding
 discover
@@ -1161,6 +1195,7 @@ docs/reference/operations.md
 document
 documents
 does
+does-not-bind
 donor
 donor-peak
 donor-set
@@ -1175,6 +1210,8 @@ dp_size
 drafts
 drainArrival
 drainBacklog
+drainBacklogAtLanding
+drainDeadline
 drainFirstReadMu
 drainGrowth
 drainHorizon
@@ -1233,6 +1270,7 @@ enables
 encode
 encoding
 ended
+endpoint
 ends
 enforce_eager
 enforced
@@ -1241,6 +1279,7 @@ enforces
 engine
 engine-agnostic
 engine-prefill-timing
+engine-roles-from-signals
 engineMeasured
 engineParams
 engineParamsSource
@@ -1298,6 +1337,8 @@ expects
 experimental
 expert_parallel
 expert_parallel_size
+experts
+experts_int8
 export
 exported
 exported_namespace
@@ -1326,12 +1367,15 @@ fails
 failure
 failureThreshold
 fair-share
+falcon_h1
+falcon_mamba
 fall
 fallback
 fallback.replicas
 fallbackSource
 falls
 false
+fbgemm_fp8
 fell
 few
 fewer
@@ -1378,6 +1422,10 @@ fleets
 flight
 flipped
 float
+float16
+float32
+float8_e4m3fn
+float8_e5m2
 floor
 floor-trust-reads-completions
 floorBAge
@@ -1408,6 +1456,7 @@ forgotten|
 form
 formula
 found
+fp8
 fragment
 frame
 frames
@@ -1423,6 +1472,7 @@ fromLastConstraintsAge
 frontend
 frozen
 full
+full_attention
 future
 g
 gain
@@ -1439,6 +1489,7 @@ generatingMarkAt
 generationTokenRate
 get
 gets
+gguf
 gh200
 givableGPUs
 give
@@ -1454,6 +1505,7 @@ got
 gpsErrPct
 gpsMedianErrOK
 gpsMedianErrPct
+gptq
 gpu-and-quota-limiter
 gpu-inventory
 gpu-limiter
@@ -1466,6 +1518,7 @@ gpusInUse
 gpusInUseByScalingManager
 gpusPerReplica
 grace
+granitemoehybrid
 grants
 greater
 greedy-by-score
@@ -1489,6 +1542,7 @@ had
 hadShape
 haircut-held
 half
+halves
 hand
 handed
 handler
@@ -1497,7 +1551,9 @@ hardware
 has
 have
 head
+head_dim
 headroom
+heads
 health
 health-probe-bind-address
 held
@@ -1511,6 +1567,7 @@ heldWhy
 here
 hi
 hicache_size
+hidden_size
 hierarchical
 high
 highSeconds
@@ -1525,6 +1582,8 @@ historyAgeSeconds
 historyKey
 historyWindowLen
 hit
+hitCycles
+hitReason
 hold
 hold-only
 holdCap
@@ -1548,6 +1607,7 @@ hot-rank-hold
 hotRankHeld
 hotRankHolds
 hotReplicas
+hqq
 http
 http_request_duration_seconds_count
 http_request_duration_seconds_sum
@@ -1555,6 +1615,7 @@ https
 https://prometheus.monitoring.svc:9090
 huge
 hybrid
+hybrid_override_pattern
 hysteresis
 id
 identified
@@ -1611,6 +1672,7 @@ int
 integer
 intercept
 interface
+intermediate_size
 interval
 interval-censored
 into
@@ -1624,6 +1686,7 @@ issues
 it
 items
 iteration
+iterations
 itl
 itl-adaptive-band-floor
 itl-aggregated-lift
@@ -1633,6 +1696,7 @@ itl-aggregated-shape-moved
 itl-aggregated-shape-term
 itl-aggregated-sizes
 itl-aggregated-spec-unknown
+itl-band-intercept
 itl-baseline-stamped
 itl-batch-term
 itl-fit
@@ -1702,11 +1766,13 @@ itlunit|
 itl|
 its
 itself
+jamba
 joined
 joined-clock-starts-at-first-served
 joined-refused-ready-since
 joint
 joint-overhead
+joint-router-engine-v1
 judged
 k
 k-price
@@ -1762,10 +1828,13 @@ keeping
 keeps
 kept
 keptFor
+keptHeavy
+keptLight
 keptTokens
 key
 keyOutputTokens
 keys
+kimi_linear
 kind
 knee
 know
@@ -1825,6 +1894,7 @@ kvUsageMean
 kv_cache_dtype
 kv_cache_memory_bytes
 kv_connector
+kv_lora_rank
 kv_offloading_backend
 kv_offloading_size
 kv_transfer_config
@@ -1842,6 +1912,7 @@ lagFraction
 lambda
 landed
 lands
+language_config
 large
 larger
 last
@@ -1852,6 +1923,9 @@ later
 latest
 launcher
 law
+layer_types
+layers
+layers_block_type
 layout
 le
 leader-elect
@@ -1887,6 +1961,7 @@ lengths
 lent
 let
 levels
+lfm2
 liftReason
 lifted
 light
@@ -1916,6 +1991,7 @@ lineSlopeAge
 lineSlopeHeld
 lineTier
 linear
+linear_attn_config
 lines
 list
 listed
@@ -1924,6 +2000,7 @@ live
 liveness
 llm-d.ai/role
 llm-d.ai/utilization-share-transfer
+llm_config
 llm_d_disagg_sidecar_prefill_duration_seconds_count
 llm_d_disagg_sidecar_prefill_duration_seconds_sum
 llm_d_epp_flow_control_capacity_utilization_bytes
@@ -1999,8 +2076,14 @@ lmcache_mp_lookup_request_hit_tokens_total
 lmcache_mp_lookup_requested_tokens_total
 lo
 load
+load-aware
+loadAware
+loadAwareByHit
+loadAwareBySpread
+loadHeavy
 loadImbalance
 loadImbalance.idleKvUsage
+loadLight
 loaded
 localQueueDemand
 locator.New
@@ -2040,6 +2123,9 @@ main.go
 make
 makes
 malformed
+mamba
+mamba2
+mamba_
 managed
 manager
 manager-config
@@ -2075,6 +2161,7 @@ max_num_seqs
 max_prefill_tokens
 max_running_requests
 max_total_tokens
+max_window_layers
 maximum
 may
 mayOrder
@@ -2122,6 +2209,9 @@ minReplicaCount
 minReplicas
 minSamples
 minValue
+minimax
+minimax_m1
+minimax_text_01
 minimum
 minimumPreserved
 minute
@@ -2134,8 +2224,10 @@ missing-duplicated
 missing_kv_capacity
 missing_shape_metrics
 mixture
+mla
 mode
 model
+model-config
 modelAvgInputTokens
 modelAvgOutputTokens
 modelCount
@@ -2146,12 +2238,17 @@ modelTotalBefore
 model_name
 model_path
 model_revision
+model_type
 model_unresolved
 modelled
+modelopt
 models
 modelsProcessed
 moe-dp-busiest-rank
+moe-expert-parallel
+moe-tensor-parallel
 moe_a2a_backend
+moe_intermediate_size
 monotonicity
 mooncake
 more
@@ -2163,6 +2260,7 @@ mounted
 move
 moved
 moves
+moving
 ms
 mu
 mu-at-step-budget
@@ -2207,6 +2305,7 @@ multi-Pod
 multiple
 must
 mutually
+mxfp4
 n
 n-dependence
 n-dependent
@@ -2216,6 +2315,8 @@ nDecGPS
 nDecModel
 nITL
 nSteady
+n_routed_experts
+n_shared_experts
 naive
 name
 named
@@ -2242,7 +2343,9 @@ needs
 negative
 neighbour
 neither
+nemotron_h
 nest
+nested
 net
 network
 never
@@ -2328,12 +2431,19 @@ nothing
 now
 null
 numSpeculativeTokens
+num_attention_heads
+num_experts
+num_experts_per_tok
+num_experts_per_token
 num_gpu_blocks_override
+num_hidden_layers
+num_key_value_heads
+num_local_experts
 num_redundant_experts
+num_shared_experts
 num_speculative_tokens
 number
 nvidia.com/gpu
-nvidia.com/gpu.product
 nvidia_com_gpu
 object
 objective
@@ -2370,6 +2480,7 @@ one-minute
 one-pod
 one-sided
 one-sided-line
+one-token
 ones
 only
 onset
@@ -2484,6 +2595,7 @@ pendingSince
 pendingVariants
 per
 per-Pod
+per-endpoint
 per-model
 per-replica
 per-request
@@ -2519,6 +2631,8 @@ placed
 placement
 placement-timeout
 placementTimeout
+placements
+plamo2
 plan
 planned
 planner
@@ -2647,6 +2761,7 @@ processor
 processor-sharing
 processorSharing
 produced
+producer
 product
 production
 products
@@ -2679,14 +2794,21 @@ pullRefused
 pullWork
 python3
 q
+q_lora_rank
+qk_nope_head_dim
+qk_rope_head_dim
 quadratic
+quant_method
 quantile
 quantization
+quantization_config
+quark
 quarter
 queries
 query
 question
 queue
+queue-drain-fluid-after-start
 queue-priced-as-drain
 queue-scorer
 queue-time
@@ -2708,6 +2830,7 @@ quota
 quota-limiter
 quotaScope
 quotas
+qwen3_next
 r
 r/s
 raise
@@ -2770,6 +2893,7 @@ recorded
 recording
 recordings
 recovered
+recurrent_gemma
 redirected
 redistribution
 reduce
@@ -2946,6 +3070,8 @@ running-request
 running-requests
 running-unknown
 runs
+rwkv
+rwkv7
 s
 safe
 safety
@@ -3028,6 +3154,7 @@ scaling-manager-scaling-policy-config
 scaling-manager-settings
 scaling-manager-system
 scaling-manager-utilization-share-history
+scaling-manager.llmd.ai/model-config
 scaling-policy
 scalingModifiers
 scheduled
@@ -3137,6 +3264,7 @@ sightings
 sigma
 sigmaOK
 signal
+signals
 silent
 since
 single
@@ -3150,6 +3278,9 @@ sizes
 skipped
 skippedWaits
 skipping
+sliding-window
+sliding_attention
+sliding_window
 slo
 slo-
 slo-batch-cap-admission
@@ -3202,6 +3333,8 @@ slo-ttft-sizes-prefill
 slo-ttft-tier-kv-wait
 slo-ttft-tier-load
 slo-ttft-variant
+slo-v2-empty-gate-abstains
+slo-v2-held-out-fold-spread
 slo-v2-inputs
 slo-variant
 slo.Analyze
@@ -3235,6 +3368,7 @@ source
 spaces
 spare
 spec
+spec-accepted-at-most-k
 spec-accepted-per-step
 spec-decode
 spec.fallback
@@ -3253,6 +3387,13 @@ spend
 spends
 spent
 spread
+spreadBalancing
+spreadCycles
+spreadEven
+spreadReason
+spreads
+ssm_
+ssm_cfg
 stabilization.skipWaitsWhen
 stable
 stableCycles
@@ -3295,6 +3436,7 @@ starts
 stashed
 stashedWindows
 state
+state_size
 stated
 states
 static
@@ -3315,9 +3457,12 @@ steadyHeld
 steadyHeldOverThreshold
 steadyHeldThreshold
 steadySpread
+steadystate
+steeper
 steered
 step
 step-budget
+step-budget-prompt-reading
 step-time
 step_interval
 steps
@@ -3384,6 +3529,7 @@ tesla
 test
 test-election-id
 tests
+text_config
 than
 that
 the
@@ -3394,11 +3540,13 @@ there
 these
 theta
 they
+thinker_config
 this
 thisControllerGPUs
 those
 threshold
 thresholdPct
+through
 throughput
 throughput-demand-floor
 throughput-demand-floor-total
@@ -3465,6 +3613,7 @@ tok/s
 token
 tokenSec
 tokens
+tokens-per-iteration
 tokens/s
 tokensInUse
 tolerance
@@ -3474,6 +3623,8 @@ took
 top
 top-level
 topology
+torch_dtype
+torchao
 totalAvail
 totalDecisions
 totalDemand
@@ -3578,6 +3729,7 @@ usageByNamespace
 usageByType
 use
 use_async
+use_sliding_window
 used
 using
 usual
@@ -3603,6 +3755,7 @@ v
 v100
 v2
 vLLM
+v_head_dim
 va
 valid
 validated
@@ -3707,6 +3860,7 @@ vllm:spec_decode_num_accepted_tokens_per_pos_total
 vllm:spec_decode_num_accepted_tokens_total
 vllm:spec_decode_num_draft_tokens_total
 vllm:spec_decode_num_drafts_total
+vocab_size
 volume
 vp
 vpAboveSlopeBound
@@ -3775,6 +3929,7 @@ whole-node
 wholeReplicaCoverage
 whose
 why
+widely
 will
 window
 windowDropped
@@ -3823,6 +3978,8 @@ yield-siblings
 yield-stale
 you
 younger
+zamba
+zamba2
 zero
 zero-replica-capacity-estimate
 zero-replica-data-parallel

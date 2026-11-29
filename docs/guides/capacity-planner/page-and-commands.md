@@ -395,7 +395,8 @@ example, from a recording on 2 prefill pods:
 validated).** Where the prefill pods never queued, the planner has only a
 lower bound on their speed. This flag reads it from each pod's prefill time
 against the tokens it computed a request instead: a fixed time a request
-plus a time a token. It is off by default because on the public recordings
+plus a time a token. Where the pods did queue, the queue's speed stands. It
+is off by default because on the public recordings
 it read some TTFT figures under what was measured. Set, every figure reads
 OUTSIDE VALIDATED REGION. The same commands take it, and `POST /v1/inputs`
 takes `prefillVPServiceLine` ([API](api.md)).
@@ -409,6 +410,28 @@ fewer than 8 minutes, or whose f does not fall with the load, keeps its f,
 and the answer says so. Set, every figure reads OUTSIDE VALIDATED REGION. The
 same commands take it, and `POST /v1/inputs` takes `prefillFLoadCurve`
 ([API](api.md)).
+
+**How much a TPOT depends on the ITL slope (`--decode-loop-gain`).** A
+decode TPOT at a rate is read at the KV fill that rate holds, and that fill
+holds the TPOT's own ITL: more ITL, longer requests, more fill, more ITL. The
+loop gain g is the share of the ITL this feedback sets. A slope error of e
+moves the TPOT by about e x g/(1 - g), so near g = 1 a small slope error is a
+large TPOT error. An engine with a small ITL intercept (a small model on a
+fast GPU) reaches a high g well under its knee. With this flag every decode
+TPOT shows its g, and one that a 5% steeper slope moves 1.25x or more (g of
+0.8 or more without a KV pull), or saturates, is flagged `DecodeLoopGain`
+and reads OUTSIDE VALIDATED REGION. No figure changes. The same commands take
+it, and `POST /v1/inputs` takes `decodeLoopGain` ([API](api.md)).
+
+**How far to trust a forward decode figure (`kappa`).** With no flag, every
+decode knee, KV fill, operating rate and TPOT at a rate carries `kappa` in
+the JSON and the API: g/(1 - g) at the figure's rate. A 1% error in the ITL
+line's slope moves that fill by about `kappa`%, and its TPOT by as much
+or, with a KV pull, up to 1 point more. Over 4 (g over
+0.8), the text says so under the figures, as `condition: kappa ... past 4`:
+the figure rests mostly on the slope, and a small slope error is a large
+figure error. A rate for a target carries no `kappa`: it is not amplified so.
+No figure changes.
 
 **An experimental TTFT model (`--experimental-ttft`, for demonstration).**
 The TTFT model has seven switches that are off by default, because none of
@@ -443,7 +466,8 @@ footer says so. Without the flag the output is the default's, byte for byte.
 How it read: on a production P/D fleet, fitted on the first half of a day
 and tested on the second, the TTFT it priced read about 1.3x what was
 measured at the mean, 1.35x at p90 and 1.7x at p95, none under 0.8. Those
-figures are upper bounds: they rest on a V_P that is only a lower bound. The
+figures rest on a V_P that is only a lower bound, so they are not bounds
+either way. The
 self-check's folds on the same recording read the p90 TTFT about 0.76x of
 measured, and called it inconsistent. It is not validated: it is for
 demonstration only, to show what the model can do on such a fleet, never to
@@ -568,7 +592,13 @@ In a cluster, add both to the StatefulSet's `args`
   prefill service rate.
 - **The evidence.** The caption names the "Experimental TTFT model" and,
   where the source holds enough, its score on the source's own held-out
-  folds: "held-out steps: N of M within 20%", for the mean.
+  folds: "held-out steps: N of M within 20%", for the mean. Each fold fits
+  the model, its spread included, on the steps before its cut alone, so no
+  step it scores is one the fold was fitted on. A fold shorter than the
+  shortest window the spread is calibrated on (12 h by default) takes the
+  default spread, as a source that short would. The score is
+  stricter than in earlier releases, which priced the folds at a spread
+  fitted on the steps they score, so N can read lower on the same source.
 - **Where it is not used.** A stated request shape, a stated prefill term
   (V_P, a, prompt spread, router hop) or a stated arrival burstiness: the
   model prices the source's own traffic, and the planner's TTFT stands. The
@@ -856,8 +886,9 @@ It replays the recording once and answers, for each shape and load:
   say so ("f 1.5 held to 0.35 utilization, then falling to 1 ..."). The
   fleets at f 1 and f 1.5 are priced the same way. A pod much busier than the
   rest still saturates first. With no load measured for f, f is held. The
-  recording does not say what the router scores, so the flag is off by
-  default. The API takes it as `assume.loadAwareRouter: true`, `backtest`
+  flag is off by default, and it still sets the price where the router's
+  series say what it scores ([Router policy](#router-policy)); an answer
+  that disagrees with them says so in its assumed line. The API takes it as `assume.loadAwareRouter: true`, `backtest`
   and `predict` as `--load-aware-router`, and the page as **My router
   balances prefill by load** under **Assume a term**.
   Since no run measured it, the sentence also gives the fleet needed at f 1
@@ -975,18 +1006,16 @@ cells at and past that knee are marked `LB`, not `SAT`. Past decode's own
 knee the fleet saturates whatever V_P is, and the verdict says so on
 decode's knee. `--assume-vp` states a V_P to price the prefill side.
 
-Below that knee the TTFT is still priced from the same lower bound, and a
-faster prefill only lowers it, so every such TTFT is an upper bound: the
-true TTFT is at most the figure. The report says so: `<=` before it in
-the summary and the SLO table (and before the e2e sum built on it),
-`upperBound` in the JSON, "≤" on the page. A target it meets is met. A
-target it misses is not a known miss: the cell is marked `UB`, not
-`MISS`, and the verdict is NOT JUDGED, never UNDER-PROVISIONED on it:
-"TTFT p95 is at most 14.5 s against a 200 ms target: it is priced from a
-lower bound of V_P, and the true TTFT may be lower, so the miss is not
-known; --assume-vp states a V_P to price it." For the same reason `max
-at SLO` is at least its rate, and a TTFT floor over the target is at most
-that floor. A TPOT miss is known whatever V_P is, and still gives
+Below that knee the TTFT is still priced from the same lower bound, and
+flagged `VPLowerBound`. It is not an upper bound: only its V_P terms read
+high, and its other terms can read low by more, so the planner claims no
+bound on it, on the e2e sum or on the rates built on it. A target it meets
+is met. A target it misses is not a known miss, as its V_P terms can read
+it high: the cell is marked `LV`, not `MISS`, and the verdict is NOT
+JUDGED, never UNDER-PROVISIONED on it: "TTFT p95 is 14.5 s against a
+200 ms target: it is priced from a lower bound of V_P, which can read it
+high, so the miss is not known; --assume-vp states a V_P to price it." A
+TTFT floor over the target says the same of the floor. A TPOT miss is known whatever V_P is, and still gives
 UNDER-PROVISIONED.
 
 The planner reads V_P from the last 6 hours of the recording, as the
@@ -1035,6 +1064,50 @@ exits 3. State the load with `--load-seen` to judge anyway. A gap is any
 stretch with no cycle for the model, so a model parked at zero, or a cycle
 time changed mid-window, reads as one too. A scrape that misses only the
 engine's series still leaves a cycle, and is not counted.
+
+### Router policy
+
+Where the recording holds the router's prefix series (`llm_d_epp_prefix_*`)
+or its per-endpoint series, the planner says what the router scores. A TTFT
+answer adds it to its `ttft inputs` line ("router cache-aware and load-aware
+(from its series)"), `-o json` gives it as `routerPolicy`, and the inputs
+document as `policy.router`. A recording without these series answers as
+before, with none of the three.
+
+- **Cache-aware:** at the window's lightest load, the router sends a request
+  where nearly all its cached prefix is (at least 90% of the cached tokens
+  the best pod held). At 60% or less it is not cache-aware. The share is read
+  from one prefix producer; if the producer the router reads changes within
+  the window, the cache side is not detected.
+- **Load-aware:** either of two readings.
+  - The kept share falls as the load rises, over the whole window and in
+    each half of it. This is a correlation, not a test of the scorer: a
+    traffic mix that changes with the time of day, a cold cache, or eviction
+    under load can do the same.
+  - The router places requests unevenly so the pods' in-flight requests come
+    out even. The placements must be uneven by more than twice what random
+    placement would give (about 1/sqrt(n) for n requests per pod per window).
+    With few requests per pod, the spread is not read.
+- **Not detected:** the series are missing, there is one prefill pod (every
+  placement keeps the whole hit), the window is under 20 minutes, the load
+  did not vary enough, the halves disagree, or the readings sit between the
+  bounds.
+
+A cache-blind router also keeps the whole hit when every pod holds the same
+prefix, so "cache-aware" means only that the router lost no hit it could
+have kept. In P/D the spread reads the decode pods, where the router counts
+placements, and the hit reads the prefill pods.
+
+The window holds up to 12 hours. After you change the router's scorers, the
+policy reads the old and new configuration together until the old cycles
+age out, up to 12 hours. If the series stop for an hour, the window is
+cleared and the policy reads not detected.
+
+It sets no price yet: `--load-aware-router` still does. When the two
+disagree, the answer's assumed line says so. The controller reads the same
+series the same way. While a learner recording is on, it logs `router
+policy read from its series` when the policy changes and the new one has
+held for 10 minutes.
 
 ## Plan replicas over a day
 

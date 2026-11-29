@@ -544,6 +544,10 @@ type SaturationAnalyzer struct {
 	// SwitchPlannerCapAtStepBudget (step_budget_cap.go): both off from the
 	// constructor; the second is planner-only.
 	muAtStepBudget, plannerCapAtStepBudget bool
+	// stepBudgetPromptReading is SwitchStepBudgetPromptReading: off from the
+	// constructor, on in the planner (learnreplay.PlannerSwitches), and never
+	// read here (the planner reads the step-budget class).
+	stepBudgetPromptReading bool
 	// prefillFBusyMinutes is SwitchPrefillFBusyMinutes, and
 	// itlHoldSteadySlope SwitchITLHoldSteadySlope: off from the
 	// constructor, planner-only (learnreplay.PlannerSwitches).
@@ -566,6 +570,10 @@ type SaturationAnalyzer struct {
 	// planner-only; the analyzer accepts it for the planner's replay
 	// (learnreplay.StatesFrom reads it) and reads it nowhere.
 	itlLineAtFloor bool
+	// itlBandIntercept is SwitchITLBandIntercept: off from the
+	// constructor, planner-only; the analyzer accepts it for the planner's
+	// replay (learnreplay.StatesFrom reads it) and reads it nowhere.
+	itlBandIntercept bool
 	// tpotRatioCensored is SwitchTPOTRatioCensored: off from the
 	// constructor, and never read here (the planner reads R_q).
 	tpotRatioCensored bool
@@ -660,6 +668,10 @@ type SaturationAnalyzer struct {
 	// queue_drain.go): on from the constructor; a replay turns it off
 	// (SetSwitchesForReplay).
 	queuePricedAsDrain bool
+	// queueDrainFluid is SwitchQueueDrainFluidAfterStart (queueing review
+	// F7, queue_drain.go): planner-only, off from the constructor; a replay
+	// turns it on (SetSwitchesForReplay, learnreplay.PlannerSwitches).
+	queueDrainFluid bool
 	// prefillKeepsPrompts is SwitchPrefillKeepsRouterPrompts
 	// (llm-d-incubation/llm-d-scaling-manager#51, throughput_floor.go): on
 	// from the constructor; a replay turns it off (SetSwitchesForReplay).

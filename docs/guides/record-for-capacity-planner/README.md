@@ -76,8 +76,10 @@ For an operator collecting a window for someone else to plan from.
 - [ ] kube-state-metrics in the same Prometheus, for readiness and roles,
   with `--metric-labels-allowlist=pods=[llm-d.ai/role],nodes=[nvidia.com/gpu.product]`
   so it exports each Pod's role and each node's accelerator, and, optionally,
-  `--metric-annotations-allowlist=deployments=[scaling-manager.llmd.ai/vllm-version]`
-  so it exports the [vLLM release](#the-vllm-release) annotation.
+  `--metric-annotations-allowlist=deployments=[scaling-manager.llmd.ai/vllm-version,scaling-manager.llmd.ai/model-config]`
+  so it exports the [vLLM release](#the-vllm-release) and
+  [model config](#the-model-config-and-the-gpu) annotations. Add
+  `nvidia.com/gpu.memory` to the `nodes=[...]` list for each GPU's memory.
   For a LeaderWorkerSet or DisaggregatedSet fleet, add
   `leaderworkerset.sigs.k8s.io/name`, `leaderworkerset.sigs.k8s.io/group-index`,
   `leaderworkerset.sigs.k8s.io/worker-index`, `disaggregatedset.x-k8s.io/name`
@@ -253,7 +255,7 @@ vllm:time_to_first_token_seconds_count vllm:time_to_first_token_seconds_bucket
 vllm:request_queue_time_seconds_sum vllm:request_queue_time_seconds_count
 vllm:request_queue_time_seconds_bucket vllm:request_prefill_time_seconds_sum
 vllm:request_prefill_time_seconds_count vllm:request_time_per_output_token_seconds_bucket
-vllm:kv_block_reuse_gap_seconds_bucket vllm:kv_block_idle_before_evict_seconds_bucket
+vllm:kv_block_reuse_gap_seconds_bucket vllm:kv_block_idle_before_evict_seconds_bucket vllm:iteration_tokens_total_bucket
 vllm:nixl_xfer_time_seconds_sum vllm:nixl_xfer_time_seconds_count vllm:nixl_bytes_transferred_sum
 vllm:kv_offload_load_bytes_total vllm:kv_offload_load_time_total vllm:kv_offload_tiering_read_bytes_total
 vllm:kv_offload_tiering_read_time_total vllm:num_preemptions_total
@@ -281,6 +283,9 @@ llm_d_epp_flow_control_requests_total llm_d_epp_request_processing_duration_seco
 llm_d_epp_request_processing_duration_seconds_sum llm_d_epp_request_processing_duration_seconds_count
 llm_d_epp_token_producer_render_duration_seconds_sum llm_d_epp_token_producer_render_duration_seconds_count
 llm_d_epp_prefix_predicted_cached_tokens_sum llm_d_epp_prefix_best_available_cached_tokens_sum
+llm_d_epp_prefix_best_predicted_cached_tokens_sum llm_d_epp_prefix_prompt_tokens_sum
+llm_d_epp_prefix_predicted_cached_tokens_count llm_d_epp_per_endpoint_queue_size
+llm_d_epp_inflight_requests llm_d_epp_inflight_tokens
 kube_pod_info kube_pod_owner kube_replicaset_owner kube_pod_labels kube_pod_status_phase
 kube_pod_status_ready kube_pod_status_ready_time kube_pod_created kube_pod_start_time
 kube_pod_deletion_timestamp kube_pod_container_resource_requests kube_node_labels
@@ -683,7 +688,7 @@ capacity-planner capture  --prometheus URL --namespace NS (--kube-state-metrics 
                           [--step 15s] [--policy FILE]
                           [--engine vllm|sglang] [--engine-args "ARGS"] [--batch-cap N]
                           [--gpus-per-replica 1] [--accelerator NAME]
-                          [--vllm-version 0.34] [--engine-image IMAGE]
+                          [--vllm-version 0.34] [--engine-image IMAGE] [--model-config config.json]
                           [--bearer-token-file FILE] [--ca-file FILE] [--insecure-skip-verify]
                           [--timeout 2m30s] [--force] [--lmcache-namespace NS]
 capacity-planner generate -in run.capture.jsonl.gz -o run.jsonl.gz
@@ -694,7 +699,7 @@ capacity-planner generate -in run.capture.jsonl.gz -o run.jsonl.gz
 | `--prometheus` | The Prometheus base URL, http or https. Required. An error message never quotes its userinfo, path, query or fragment: they read `REDACTED`. |
 | `--namespace` | The namespace whose models to capture. Required. |
 | `--kube-state-metrics` | Read Pods, owners, readiness, GPUs and nodes from kube-state-metrics in the same Prometheus. |
-| `--role-of ROLE=SELECTOR` | The Pods a label selector picks serve ROLE (`prefill`, `decode`, `both`), as one variant. Repeat per variant. Two selectors that pick the same Pod, or whose name prefixes nest, are refused. |
+| `--role-of ROLE=SELECTOR` | The Pods a label selector picks serve ROLE (`prefill`, `decode`, `both`), as one variant. Repeat per variant. Two selectors that pick the same Pod, or whose name prefixes nest, are refused. The ROLE stated here wins over what the Pods' engines do, also when the selector matched Pod names; a `flag:` line says where the engine signals read another role. |
 | `--from`, `--to` | The window, RFC 3339 or Unix seconds, truncated to the millisecond. Required. |
 | `--step` | The interval between cycles, taken as the run's optimize interval. Whole milliseconds. Default 15s. |
 | `--policy` | A scaling-policy entry (YAML), applied as the default entry. Default: the defaults. |
@@ -703,6 +708,7 @@ capacity-planner generate -in run.capture.jsonl.gz -o run.jsonl.gz
 | `--batch-cap` | The engine's batch cap (`--max-num-seqs`, or `--max-running-requests`). Warned about when `--engine-args` sets it too. |
 | `--gpus-per-replica`, `--accelerator` | Stand-ins where kube-state-metrics gives no GPU request or node label. |
 | `--vllm-version`, `--engine-image` | The vLLM release the engines run, as `0.34`, or their image, whose `vllm-openai` tag names it. Stand-ins where kube-state-metrics shows neither; see [The vLLM release](#the-vllm-release). |
+| `--model-config` | The served model's `config.json`, or the checkpoint directory holding it. Its attention kind (full, sliding window, MLA, hybrid) and MoE class (dense, MoE with or without expert parallelism) are recorded with every variant and named beside the engine in the answers. Reported, not priced. The window's variants must all serve that one model. An answer from `--recording` takes the same flag, and reads a `config.json` beside the recording when it is not given. It moves no figure's value, but the `MLAAttention` and `HybridAttention` flags then follow the config, so a figure can read outside the validated region where the name said nothing (or inside, where only an MLA name match put it outside). A sliding window is read as vLLM serves it: on every layer unless `layer_types` or `max_window_layers` say otherwise. |
 | `--bearer-token-file` | A file holding a bearer token. Sent over https only, to Prometheus' own host only, never on a redirect elsewhere. Refused with an http URL, or when the file is empty. |
 | `--ca-file` | A PEM file of the CAs that sign an https Prometheus' certificate, trusted in place of the system's. Refused with an http URL. |
 | `--insecure-skip-verify` | Do not verify the certificate. Warned about on stderr. Refused with an http URL. |
@@ -718,6 +724,34 @@ its owner only (mode 0600).
 What a capture cannot know, and flags: engine parameters (always from flags),
 rollouts (never seen), readiness without kube-state-metrics (every Pod reads as
 Ready), and LeaderWorkerSets (use `--role-of`). The `flag:` lines name each.
+
+## The model config and the GPU
+
+A capture records, with every variant, what the served model's `config.json`
+says: its attention kind and MoE class, and the sizes, dtype and quantization
+a later study prices from. It reads the config as the controller does, from
+the Deployment's `scaling-manager.llmd.ai/model-config` annotation, when
+kube-state-metrics exports it
+(`--metric-annotations-allowlist=deployments=[scaling-manager.llmd.ai/model-config]`),
+or from `--model-config`, which wins. kube-state-metrics exports no
+LeaderWorkerSet annotations: give `--model-config` for one.
+
+The annotation reaches Prometheus as one label value,
+`annotation_scaling_manager_llmd_ai_model_config` on
+`kube_deployment_annotations`, holding the whole `config.json`: 1 to 10 KB,
+more for a multimodal model. A Prometheus with `label_value_length_limit` set
+below that fails the whole scrape of kube-state-metrics, so every
+kube-state-metrics series is lost with it, readiness and roles included; a
+remote-write or receiver limit may drop the series or the whole batch. A value truncated on
+the way reads as a config error, with no classes and no sizes. Check the
+limit before you allowlist the annotation; where it is too low, leave the
+annotation out and give `--model-config`.
+
+It records each variant's memory of one GPU, in MiB, from its nodes'
+`nvidia.com/gpu.memory` label, when kube-state-metrics exports it
+(`--metric-labels-allowlist=nodes=[nvidia.com/gpu.product,nvidia.com/gpu.memory]`).
+It is per GPU, not per node or per replica; where a variant's nodes differ, the
+most common value is recorded. The capture prints it beside the accelerator.
 
 ## The vLLM release
 
@@ -794,6 +828,12 @@ reads every scrape in its minute at every step.
 - **Bounds.** Steps times queries is bounded at 1,000,000 (a little over two
   days at 15 s), and the samples held at 20 million (a little over a
   gigabyte). Past either, the capture stops with exit 2 unless `--force`.
+- **The cycles are held too.** The capture writes its window line, which
+  carries each variant's role, before its cycles, and a role read from the
+  engine signals needs every cycle, so the cycles are held in memory until the
+  window ends: about the capture's own size uncompressed, one row per engine
+  Pod per step. The step bound above bounds it; with `--force`, expect memory
+  in proportion to steps times engine Pods.
 
 ## Read the command-line answers
 

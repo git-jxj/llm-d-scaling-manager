@@ -274,11 +274,13 @@ func (sw rankMixtureSwitches) options(slots int) whatif.RankMixtureOptions {
 }
 
 // shared is sw as the shared fit reads it (whatif.RankMixtureSwitches): the
-// slo analyzer's v2 TTFT learner fits with the same switches.
+// slo analyzer's v2 TTFT learner fits with the same switches. The held-out
+// folds' own spread is the planner's default
+// (whatif.DefaultRankMixtureHeldOutFoldSpread), with no request flag.
 func (sw rankMixtureSwitches) shared() whatif.RankMixtureSwitches {
 	return whatif.RankMixtureSwitches{FitSteps: sw.fitSteps, Stratified: sw.stratified, NLLine: sw.nlLine,
 		KVHold: sw.kvHold, RemainderSpread: sw.remainderSpread, RemainderServer: sw.remainderServer, MinFitWindow: sw.minFitWindow,
-		Agg: sw.agg, Engine: sw.aggEngine}
+		Agg: sw.agg, Engine: sw.aggEngine, HeldOutFoldSpread: whatif.DefaultRankMixtureHeldOutFoldSpread}
 }
 
 // stratifiedOf is a request's rankMixtureStratified: the value where it
@@ -479,42 +481,4 @@ func (q *backtestQuestion) priceMixture(pred *prediction, out *BacktestStep, st 
 	}
 	out.RelaxationSeconds = ptr(chk.RelaxationSeconds)
 	out.Unsettled = !settles(chk.RelaxationSeconds, st.windowSeconds)
-}
-
-// aggregatedStep says st is an aggregated fleet's step and the model asked
-// is the aggregated one (whatif.QueueRankMixtureAgg): the step's last cycle
-// read aggregated pods and no prefill role (whatif.MixtureCycle.Aggregated).
-func (q *backtestQuestion) aggregatedStep(st stepOf) bool {
-	if q.mixture == nil || q.mixture.report.Model != string(whatif.QueueRankMixtureAgg) || len(q.test.mixture) != len(q.test.series) ||
-		st.anchor < 0 {
-		return false
-	}
-	return q.test.mixture[st.anchor].Aggregated
-}
-
-// aggregatedOnly is an aggregated step priced by the aggregated model
-// alone. The planner prices no aggregated TTFT or TPOT of its own: every
-// TPOT is refused as the planner refuses it, and so is a TTFT the model
-// does not price, the step then not judged.
-func (q *backtestQuestion) aggregatedOnly(out BacktestStep, st stepOf) BacktestStep {
-	r := &Refusal{Reason: string(whatif.NoPrefillReplicas),
-		Detail: "an aggregated fleet: the planner prices no aggregated TTFT or TPOT of its own; the TTFT is the experimental model's"}
-	var pred prediction
-	for range backtestStats {
-		pred.ttft, pred.tpot = append(pred.ttft, refusedFigure(r)), append(pred.tpot, refusedFigure(r))
-		pred.ttftBound, pred.tpotBound = append(pred.ttftBound, nil), append(pred.tpotBound, nil)
-	}
-	q.priceMixture(&pred, &out, st)
-	if !q.mixturePriced(out) {
-		why := "the aggregated model abstained"
-		if out.RankMixture != nil && out.RankMixture.Refused != "" {
-			why = "the aggregated model refused the step: " + out.RankMixture.Refused
-		}
-		out.Excluded, out.Detail = ExcludedNotPriced, why
-	}
-	for i, s := range backtestStats {
-		out.TTFT = append(out.TTFT, predictedPoint(s, pred.ttft[i], pred.ttftBound[i]))
-		out.TPOT = append(out.TPOT, predictedPoint(s, pred.tpot[i], pred.tpotBound[i]))
-	}
-	return out
 }

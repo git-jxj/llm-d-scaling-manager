@@ -46,14 +46,18 @@ import (
 // The flags a capture can carry (learnreplay.CaptureWindow.Flags).
 const (
 	// FlagRolesInferred: a --role-of selector picked Pods by name, because
-	// kube-state-metrics exported no labels for them.
+	// kube-state-metrics exported no labels for them. The role is the
+	// selector's, the operator's statement, and a further flag says where
+	// the Pods' engine signals read another (resolveRoles).
 	FlagRolesInferred = "roles inferred from Pod names: kube-state-metrics exports no labels for them"
 	// FlagNoReadiness: no kube-state-metrics, so every Pod was taken as
 	// Ready, with no Ready time or start time.
 	FlagNoReadiness = "admitted without readiness: no kube-state-metrics, every Pod read as Ready"
 	// FlagNoRoleLabel: kube-state-metrics exports no llm-d.ai/role label
-	// and no --role-of named a role, so every variant reads as both.
-	FlagNoRoleLabel = "no llm-d.ai/role label in kube-state-metrics and no --role-of: every variant read as both"
+	// and no --role-of named a role, so each variant's role is the one its
+	// engine signals read, and both where they read none (resolveRoles).
+	FlagNoRoleLabel = "no llm-d.ai/role label in kube-state-metrics and no --role-of: " +
+		"roles from engine signals, both where they read none"
 	// FlagKSMGaps: kube-state-metrics listed no Pod at some steps; their
 	// Pods are attributed by --role-of alone and read as Ready. A format:
 	// the steps without, and all the steps.
@@ -158,6 +162,13 @@ type Options struct {
 	// kube-state-metrics, it is unknown.
 	VLLMVersion string
 	EngineImage string
+	// ModelConfig is the served model's config.json as the caller read it
+	// (capacity.ReadModelConfigFile); the zero value is none. Kubernetes
+	// does not carry it, so it is filed with every variant's engine
+	// parameters, as the controller files the
+	// scaling-manager.llmd.ai/model-config annotation's, and a window whose
+	// variants serve more than one model refuses it (ErrInvalidOptions).
+	ModelConfig capacity.ModelConfig
 	// LMCacheNamespace is where LMCache's multi-process server runs, when
 	// not in Namespace: its lmcache_mp_ series are checked there
 	// (OptionalSeriesList). Empty is Namespace.
@@ -234,8 +245,8 @@ type Summary struct {
 	// Variants is the window line's variants, and Flags its caveats.
 	Variants []learnreplay.CaptureVariant
 	Flags    []string
-	// Notes is what the cycles showed that the window line, written before
-	// them, could not say (NoteITLAbsentRanks).
+	// Notes is what the cycles showed that the window line does not
+	// record (NoteITLAbsentRanks).
 	Notes []string
 	// Optional is every optional series checked (OptionalSeriesList), as
 	// the window line records it.
@@ -309,10 +320,21 @@ func (c *stepClock) Since(t time.Time) time.Duration { return c.at.Sub(t) }
 // variantInfo is what the window says of one variant.
 type variantInfo struct {
 	model, role string
-	// gpus counts the variant's Pods by their GPU request, and accels its
-	// Pods' accelerators; empty without kube-state-metrics.
-	gpus   map[int]int
-	accels map[string]int
+	// labelled is whether role was stated: kube-state-metrics' role label,
+	// or a --role-of, matched on the labels or by Pod name. A stated role
+	// wins over the Pods' engine signals; only a variant with none takes
+	// the role they read (resolveRoles).
+	labelled bool
+	// gpus counts the variant's Pods by their GPU request, accels its Pods'
+	// accelerators and accelMiB their GPUs' memory in MiB; empty without
+	// kube-state-metrics.
+	gpus     map[int]int
+	accels   map[string]int
+	accelMiB map[int]int
+	// configs counts its Pods' Deployments' scaling-manager.llmd.ai/model-config
+	// annotations; empty without kube-state-metrics, or where it does not
+	// export the annotation.
+	configs map[string]int
 	// images counts its Pods' images whose tag names a vLLM release
 	// (capacity.VLLMVersionFromImage), and versions its Deployments'
 	// scaling-manager.llmd.ai/vllm-version annotations; both empty without
@@ -450,6 +472,9 @@ func Capture(ctx context.Context, opts Options, w io.Writer) (*Summary, error) {
 		return nil, fmt.Errorf("%w, in namespace %s from %s to %s%s", ErrNothingAttributed,
 			opts.Namespace, opts.From.Format(time.RFC3339), opts.To.Format(time.RFC3339), scan.unattributedHint())
 	}
+	if err := fileModelConfig(variants, opts.ModelConfig); err != nil {
+		return nil, err
+	}
 	start, err := captureStart(opts)
 	if err != nil {
 		return nil, err
@@ -465,13 +490,7 @@ func Capture(ctx context.Context, opts Options, w io.Writer) (*Summary, error) {
 	if err != nil {
 		return nil, err
 	}
-	rec := learnrec.New(gz, 0)
-	rec.Record(learnrec.KindStart, opts.From, start)
-	rec.Record(learnreplay.KindCaptureWindow, opts.From, learnreplay.CaptureWindow{
-		Namespace: opts.Namespace, From: opts.From, To: opts.To, Step: opts.Step,
-		Roles: roleSource(opts), Flags: flags, Variants: variants, Optional: optional,
-	})
-	sum := &Summary{Steps: len(steps), Variants: variants, Flags: flags, Optional: optional}
+	sum := &Summary{Steps: len(steps), Optional: optional}
 	byKey := map[string]learnreplay.CaptureVariant{}
 	models := map[string][]string{}
 	for _, v := range variants {
@@ -483,6 +502,16 @@ func Capture(ctx context.Context, opts Options, w io.Writer) (*Summary, error) {
 	// row as the line reads it (domain.EngineRows), that read no ITL because
 	// one of their ranks had none (itlAbsentRank).
 	absentITL := map[string]int{}
+	// The cycles are held until the window is read: the window line, written
+	// first, carries each variant's role, and an unlabelled variant's role is
+	// read from its Pods' engine signals over every cycle (resolveRoles).
+	// What is held is the capture itself, uncompressed: every cycle's rows,
+	// one per engine Pod per step. The step count is bounded by
+	// MaxStepQueries unless --force, so a capture holds at most
+	// MaxStepQueries / queries steps of the fleet's Pods; the signals are
+	// tallied as the cycles arrive, so the rows are not held twice.
+	var captured []stepCycle
+	tally := domain.RoleTally{}
 	for _, at := range steps {
 		if ctx.Err() != nil {
 			return nil, captureErr(api, context.Cause(ctx))
@@ -499,7 +528,8 @@ func Capture(ctx context.Context, opts Options, w io.Writer) (*Summary, error) {
 			return nil, fmt.Errorf("step %s: %w", at.Format(time.RFC3339), captureErr(api, err))
 		}
 		for _, c := range cycles {
-			rec.Record(learnreplay.KindCaptureCycle, at, c)
+			captured = append(captured, stepCycle{at: at, cycle: c})
+			tally.Observe(c.Input.ReplicaMetrics...)
 			sum.Cycles++
 			sum.Rows += len(c.Input.ReplicaMetrics)
 			for _, r := range domain.EngineRows(c.Input.ReplicaMetrics) {
@@ -511,6 +541,24 @@ func Capture(ctx context.Context, opts Options, w io.Writer) (*Summary, error) {
 	}
 	for _, v := range slices.Sorted(maps.Keys(absentITL)) {
 		sum.Notes = append(sum.Notes, fmt.Sprintf(NoteITLAbsentRanks, v, absentITL[v], sum.Cycles))
+	}
+	if notes, changed := scan.resolveRoles(tally); changed || len(notes) > 0 {
+		if changed {
+			variants, flags = windowVariants(scan, opts)
+			setCycleRoles(captured, variants)
+		}
+		flags = append(flags, notes...)
+	}
+	sum.Variants, sum.Flags = variants, flags
+
+	rec := learnrec.New(gz, 0)
+	rec.Record(learnrec.KindStart, opts.From, start)
+	rec.Record(learnreplay.KindCaptureWindow, opts.From, learnreplay.CaptureWindow{
+		Namespace: opts.Namespace, From: opts.From, To: opts.To, Step: opts.Step,
+		Roles: roleSource(opts), Flags: flags, Variants: variants, Optional: optional,
+	})
+	for _, c := range captured {
+		rec.Record(learnreplay.KindCaptureCycle, c.at, c.cycle)
 	}
 	if err := rec.Err(); err != nil {
 		return nil, err
@@ -621,10 +669,11 @@ func scanWindow(ctx context.Context, api *windowAPI, src source.MetricsSource, o
 			v := scan.variants[p.variant]
 			if v == nil {
 				v = &variantInfo{model: modelID, role: p.role, gpus: map[int]int{}, accels: map[string]int{},
-					images: map[string]int{}, versions: map[string]int{}}
+					accelMiB: map[int]int{}, configs: map[string]int{}, images: map[string]int{}, versions: map[string]int{}}
 				scan.variants[p.variant] = v
 			}
 			scan.inferred = scan.inferred || p.inferred
+			v.labelled = v.labelled || p.role != ""
 			if p.ksm {
 				v.multiPod = v.multiPod || p.inGroup()
 				v.ungrouped = v.ungrouped || (p.inGroup() && p.group() == "")
@@ -633,6 +682,12 @@ func scanWindow(ctx context.Context, api *windowAPI, src source.MetricsSource, o
 				}
 				if a := f.nodeAccel[p.node]; a != "" {
 					v.accels[a]++
+				}
+				if mib := f.nodeAccelMiB[p.node]; mib > 0 {
+					v.accelMiB[mib]++
+				}
+				if c := f.modelConfig[p.deployment]; c != "" {
+					v.configs[c]++
 				}
 				if image := engineImageOf(p.images); image != "" {
 					v.images[image]++
@@ -665,6 +720,56 @@ func mostCommon[K int | string](counts map[K]int) (best K, ok bool) {
 	return best, ok
 }
 
+// stepCycle is one captured cycle and the step it was captured at.
+type stepCycle struct {
+	at    time.Time
+	cycle learnreplay.CaptureCycle
+}
+
+// resolveRoles reads each variant's role from its Pods' engine signals in
+// tally, every cycle's (domain.RoleTally.Read), as the controller does with
+// its switch on (domain.ResolveRole): a variant with a stated role (a label
+// or a --role-of) keeps it, and a note says where the signals read another;
+// one with none takes the role the signals read, and a note names the
+// evidence, Pod by Pod. changed is whether any variant's role changed.
+func (scan *windowScan) resolveRoles(tally domain.RoleTally) (notes []string, changed bool) {
+	labels := map[string]domain.RoleLabel{}
+	for name, info := range scan.variants {
+		if info.labelled {
+			labels[name] = domain.RoleLabel{ModelID: info.model, Role: info.role}
+		}
+	}
+	readings := tally.Read(labels)
+	for _, name := range slices.Sorted(maps.Keys(scan.variants)) {
+		info := scan.variants[name]
+		role, note := domain.ResolveRole(name, info.role, info.labelled, readings[name])
+		if note != "" {
+			notes = append(notes, note)
+		}
+		if role != info.role {
+			info.role, changed = role, true
+		}
+	}
+	return notes, changed
+}
+
+// setCycleRoles sets each cycle's variant states' roles to the window
+// line's variants'.
+func setCycleRoles(cycles []stepCycle, variants []learnreplay.CaptureVariant) {
+	roles := make(map[string]string, len(variants))
+	for _, v := range variants {
+		roles[v.Name] = v.Role
+	}
+	for _, c := range cycles {
+		for i := range c.cycle.Input.VariantStates {
+			vs := &c.cycle.Input.VariantStates[i]
+			if role, ok := roles[vs.VariantName]; ok {
+				vs.Role = role
+			}
+		}
+	}
+}
+
 // windowVariants is the window line's variants, in name order, and the
 // capture's caveats.
 func windowVariants(scan *windowScan, opts Options) ([]learnreplay.CaptureVariant, []string) {
@@ -691,16 +796,20 @@ func windowVariants(scan *windowScan, opts Options) ([]learnreplay.CaptureVarian
 		}
 		rel, relFlags := releaseOf(name, info, opts)
 		flags = append(flags, relFlags...)
-		st := scaleTargetOf(opts, name, info.model, info.role, gpus, accel, rel)
+		// The model config the controller reads (the annotation), read as
+		// the controller reads it, off the stand-in's annotations.
+		config, _ := mostCommon(info.configs)
+		st := scaleTargetOf(opts, name, info.model, info.role, gpus, accel, rel, config)
 		params := capacity.ParseEngineArgsOn(inferenceengine.Detect(st), st, accel)
 		if params.VLLMVersion.Known() {
 			params.VLLMVersionFrom = rel.from
 		} else if params.Engine == inferenceengine.EngineVLLM {
 			unknownRelease++
 		}
+		mib, _ := mostCommon(info.accelMiB)
 		out = append(out, learnreplay.CaptureVariant{
 			ModelID: info.model, Name: name, Role: info.role, Accelerator: accel, GpuCount: gpus,
-			Params: params,
+			AcceleratorMiB: mib, Params: params,
 		})
 	}
 	if scan.inferred {
@@ -914,10 +1023,12 @@ func (o Options) argsFor(role string) ([]string, bool) {
 
 // scaleTargetOf is a Deployment that stands for a variant's workload: the
 // engine and its arguments (the role's, Options.argsFor), the GPUs, the
-// accelerator and the release. The
+// accelerator, the release and the model config annotation (modelConfig,
+// "" for none). The
 // engine parameters are parsed from it as the engine parses a real one, and
 // the collector detects the engine from it.
-func scaleTargetOf(opts Options, variant, modelID, role string, gpus int, accel string, rel release) scaletarget.ScaleTargetAccessor {
+func scaleTargetOf(opts Options, variant, modelID, role string, gpus int, accel string, rel release,
+	modelConfig string) scaletarget.ScaleTargetAccessor {
 	// The image is never pulled: this Deployment is never applied. The
 	// engine is detected from the launch command and the release read from
 	// the image tag or the annotation, as from a real one. With no image
@@ -949,8 +1060,14 @@ func scaleTargetOf(opts Options, variant, modelID, role string, gpus int, accel 
 	if accel != "" {
 		d.Spec.Template.Spec.NodeSelector = map[string]string{acceleratorNodeLabel: accel}
 	}
+	if rel.annotation != "" || modelConfig != "" {
+		d.Annotations = map[string]string{}
+	}
 	if rel.annotation != "" {
-		d.Annotations = map[string]string{annotations.VLLMVersion: rel.annotation}
+		d.Annotations[annotations.VLLMVersion] = rel.annotation
+	}
+	if modelConfig != "" {
+		d.Annotations[annotations.ModelConfig] = modelConfig
 	}
 	return scaletarget.NewDeploymentAccessor(d)
 }
@@ -1069,7 +1186,7 @@ func collectModel(ctx context.Context, c *collector.ReplicaMetricsCollector, f *
 		// The collector reads only the engine off a stand-in
 		// (inferenceengine.Detect), which the image can decide.
 		targets[utils.GetNamespacedKey(opts.Namespace, name)] = scaleTargetOf(opts, name, modelID, v.Role, v.GpuCount, v.Accelerator,
-			release{image: v.Params.Image})
+			release{image: v.Params.Image}, "")
 	}
 	rows, err := c.CollectReplicaMetrics(ctx, modelID, opts.Namespace, targets, nil, nil)
 	if err != nil {
@@ -1158,4 +1275,25 @@ func variantStates(f *fleet, opts Options, engines map[string]bool, active []str
 // from it.
 func itlAbsentRank(r domain.ReplicaMetrics) bool {
 	return r.Ranks() > 1 && r.ITLState() == domain.ITLAbsent && r.AvgITL > 0
+}
+
+// fileModelConfig files m with every variant's engine parameters. One
+// config describes one model, so variants of more than one model refuse it:
+// which of them it describes is not something to guess.
+func fileModelConfig(variants []learnreplay.CaptureVariant, m capacity.ModelConfig) error {
+	if m.Source == "" {
+		return nil
+	}
+	models := map[string]bool{}
+	for _, v := range variants {
+		models[v.ModelID] = true
+	}
+	if len(models) > 1 {
+		return fmt.Errorf("%w: the model config %s describes one model, and the window serves %d (%s): capture one model's "+
+			"variants with --role-of", ErrInvalidOptions, m.Source, len(models), strings.Join(slices.Sorted(maps.Keys(models)), ", "))
+	}
+	for i := range variants {
+		variants[i].Params.ModelConfig = m
+	}
+	return nil
 }

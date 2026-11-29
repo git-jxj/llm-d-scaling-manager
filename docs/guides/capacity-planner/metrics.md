@@ -76,7 +76,7 @@ it.
 | `vllm:external_prefix_cache_queries_total` | counter | | prompt tokens a KV connector was asked for; recorded | optional |
 | `vllm:prompt_tokens_cached_by_source_total` | counter | `source` | cached prompt tokens by the tier that supplied them (`device`, `host`, `disk`, `p2p`, `external_unspecified`); recorded (vLLM 0.32 and later) | optional |
 | `vllm:request_prefill_kv_computed_tokens_sum` | histogram sum | | computed prompt tokens per second: prefill capacity `V_P` | TTFT |
-| `vllm:request_prefill_kv_computed_tokens_bucket` | histogram buckets | `le` | prompt spread `cv` | optional |
+| `vllm:request_prefill_kv_computed_tokens_bucket` | histogram buckets | `le` | prompt spread `cv`; the share of computed prompts above the first histogram bound at or over the step budget (10000 for a budget of 8192), which also makes the budget read `binds` | optional |
 | `vllm:request_inference_time_seconds_sum` | histogram sum | | service time: the fixed prefill latency `a` | TTFT |
 | `vllm:request_inference_time_seconds_count` | histogram count | | service time | TTFT |
 | `vllm:time_to_first_token_seconds_sum` | histogram sum | | the engine's mean TTFT: the decode side of TTFT when no line prices it | optional |
@@ -90,6 +90,7 @@ it.
 | `vllm:request_time_per_output_token_seconds_bucket` | histogram buckets | `le` | the engine's TPOT distribution, recorded | optional |
 | `vllm:kv_block_reuse_gap_seconds_bucket` | histogram buckets | `le` | the time since a cached block's last use, at each prefix-cache hit: the prefix hit at another prefill count (`--prefill-hit-at-count`); recorded (with `--kv-cache-metrics`) | optional |
 | `vllm:kv_block_idle_before_evict_seconds_bucket` | histogram buckets | `le` | how long an evicted block sat unused: the cache's horizon, for the same; recorded (with `--kv-cache-metrics`) | optional |
+| `vllm:iteration_tokens_total_bucket` | histogram buckets | `le` | per engine iteration, the computed prompt tokens of the prefills it completed and the tokens it generated: whether the step budget (`--max-num-batched-tokens`) binds, reported beside the engine as `binds`, `does not bind` or `unknown`; recorded. It cannot see a budget filled by several prompts that are each shorter than it: see the note below the table | optional |
 | `vllm:nixl_xfer_time_seconds_sum` | histogram sum | | KV transfer time between prefill and decode | optional |
 | `vllm:nixl_xfer_time_seconds_count` | histogram count | | KV transfer time | optional |
 | `vllm:nixl_bytes_transferred_sum` | histogram sum | | bytes NIXL moved: with the transfer time above, a peer hit's load time per token; recorded | optional |
@@ -103,6 +104,21 @@ it.
 | `http_request_duration_seconds_count` | histogram count | `handler` (no `model_name`) | as above; the `/render` calls a second | optional |
 | `vllm:num_preemptions_total` | counter | | preemptions | optional |
 | `vllm:spec_decode_num_accepted_tokens_total` | counter | | accepted draft tokens: TPOT per token under speculative decoding | optional |
+
+**What `does not bind` means.** The step budget is read as binding when at
+least 5% of engine iterations count more tokens than the budget, or at least
+5% of computed prompts are longer than the first histogram bound at or over
+it. That bound follows vLLM's 1-2-5 steps, so it is above the budget: 10000
+for a budget of 8192, 5000 for 2048. A prompt between the budget and that
+bound was chunked but is not counted. A budget above 16384, the last
+iteration bound, is read from the prompts alone: `binds` where they reach
+5%, `unknown` otherwise. Both readings only see prompts longer than the
+budget. A decode step never counts more than its budget, so on a decode pool,
+speculating or not, the class says nothing of the decode batch. The budget also binds when several prompts, each shorter than it,
+arrive together with the running decodes and fill every step. vLLM does not
+count the iterations that only ran a chunk of a prompt, and records no tokens
+scheduled per step, so that case reads `does not bind`. Read `does not bind`
+as "no prompt was longer than the budget", not as "the budget is free".
 
 ## SGLang
 
@@ -159,7 +175,7 @@ flow control and the router's own latency go unread.
 | `inference_extension_flow_control_queue_bytes` | gauge | | as above, older routers | optional |
 | `llm_d_epp_flow_control_request_enqueue_duration_seconds_count` | histogram count | `job` | arrival rate, with flow control on | optional |
 | `inference_extension_flow_control_request_enqueue_duration_seconds_count` | histogram count | `job` | as above, older routers | optional |
-| `llm_d_epp_scheduler_attempts_total` | counter | `status="success"` (no `model_name`) | arrival rate, with flow control off | optional |
+| `llm_d_epp_scheduler_attempts_total` | counter | `status="success"`, `target_model_name`, `endpoint_name` (no `model_name`) | arrival rate, with flow control off; recorded: requests placed per Pod | optional |
 | `inference_extension_scheduler_attempts_total` | counter | `status="success"` (no `model_name`) | as above, older routers | optional |
 | `llm_d_epp_flow_control_request_queue_duration_seconds_bucket` | histogram buckets | `le`, `outcome="Dispatched"` | flow-control wait | optional |
 | `llm_d_epp_flow_control_pool_saturation` | gauge | `inference_pool`, `stage` (no model labels) | pool saturation | optional |
@@ -171,6 +187,12 @@ flow control and the router's own latency go unread.
 | `llm_d_epp_token_producer_render_duration_seconds_count` | histogram count | (no model labels) | as above | optional |
 | `llm_d_epp_prefix_predicted_cached_tokens_sum` | histogram sum | `plugin_name`, `endpoint_role` (no model labels) | prefix duplication across prefill pods: `--prefill-hit-at-count` with the KV residency histograms | optional |
 | `llm_d_epp_prefix_best_available_cached_tokens_sum` | histogram sum | `plugin_name`, `endpoint_role` (no model labels) | as above | optional |
+| `llm_d_epp_prefix_best_predicted_cached_tokens_sum` | histogram sum | `plugin_name`, `endpoint_role` (no model labels) | recorded: the prefix producers' counts per role | optional |
+| `llm_d_epp_prefix_prompt_tokens_sum` | histogram sum | `plugin_name`, `endpoint_role` (no model labels) | as above | optional |
+| `llm_d_epp_prefix_predicted_cached_tokens_count` | histogram count | `plugin_name`, `endpoint_role` (no model labels) | as above | optional |
+| `llm_d_epp_per_endpoint_queue_size` | gauge | `model_server_endpoint` (no model labels) | recorded: each Pod's queue as the router read it | optional |
+| `llm_d_epp_inflight_requests` | gauge | `endpoint_name`, `producer_name` (no model labels) | recorded: the requests the router holds in flight per Pod | optional |
+| `llm_d_epp_inflight_tokens` | gauge | `endpoint_name`, `producer_name` (no model labels) | recorded: their uncached prompt tokens | optional |
 
 The request-processing and render series carry no model. A recording or a
 capture gives them to a model only where the router's TTFT names that model
@@ -188,6 +210,21 @@ before the role filter, so it spans the decode pods too: a producer that
 indexes the decode pods' caches reads a larger loss, and a larger
 duplication, than the prefill routing gave up.
 
+A recording also keeps the router's view of each model-server Pod and each
+prefix producer's counts per role, each cycle. They are read only from the
+router Pods that serve the model: those whose placements in
+`llm_d_epp_scheduler_attempts_total` name that model and no other. A
+second router replica that routes another model, or routes nothing, is
+left out, so these join where the namespace holds two models. The router
+counts a placement on the primary profile's Pod only, which in P/D is the
+decode Pod: a prefill Pod has no placements, and reads as unknown there,
+not zero. The router publishes no TTFT per Pod, and its prefix series per
+role, not per Pod. Only the `llm_d_epp_*` names are read: a router older
+than v0.9.0, which exports only `inference_extension_scheduler_attempts_total`
+(with `pod_name`) and `inference_pool_per_pod_queue_size`, records no
+per-Pod view, and the recording holds none. The planner reads none of
+these yet.
+
 ## kube-state-metrics
 
 Read with `--kube-state-metrics`. They say which Pods were Ready, which
@@ -199,8 +236,16 @@ capture says so.
 kube-state-metrics exports a Pod's or a node's labels only when its
 `--metric-labels-allowlist` names them. The planner reads two:
 `--metric-labels-allowlist=pods=[llm-d.ai/role],nodes=[nvidia.com/gpu.product]`.
-Without the first every variant reads as both roles; without the second, give
-`--accelerator`.
+Without the first, and with no `--role-of`, each variant's role is read from
+what its engine does: decode computes no prompt tokens or moves KV through
+NIXL, an aggregated (both) pod computes prompts and generates, and prefill
+makes about 1 output token a request. One token a request is also what an
+aggregated pod makes under one-token requests, so prefill is read only beside
+a variant of the same model that reads or is labelled decode, or where the
+pod's own KV moves through NIXL. The capture names the evidence per Pod, and a
+variant whose engine reads no role reads as both. A label or a `--role-of`
+wins, and the capture says when the engine reads another role. Without the
+second, give `--accelerator`.
 
 | Series | Type | Extra labels | Feeds | Need |
 | --- | --- | --- | --- | --- |
@@ -215,10 +260,19 @@ Without the first every variant reads as both roles; without the second, give
 | `kube_pod_start_time` | gauge | | start time | optional |
 | `kube_pod_deletion_timestamp` | gauge | | a Pod being deleted, dropped | optional |
 | `kube_pod_container_resource_requests` | gauge | `resource="nvidia_com_gpu"` | GPUs per replica | optional |
-| `kube_node_labels` | gauge | `node`, `label_nvidia_com_gpu_product` (no `namespace`, no `pod`) | the accelerator; needs kube-state-metrics' `--metric-labels-allowlist=nodes=[nvidia.com/gpu.product]` | optional |
+| `kube_node_labels` | gauge | `node`, `label_nvidia_com_gpu_product`, `label_nvidia_com_gpu_memory` (no `namespace`, no `pod`) | the accelerator, and its memory in MiB; needs kube-state-metrics' `--metric-labels-allowlist=nodes=[nvidia.com/gpu.product,nvidia.com/gpu.memory]` | optional |
 | `kube_deployment_spec_replicas` | gauge | `deployment` (no `pod`) | desired replicas; variants parked at zero | optional |
 | `kube_pod_container_info` | gauge | `container`, `image_spec`, `image` | the vLLM release a `vllm-openai` image tag names | optional |
-| `kube_deployment_annotations` | gauge | `deployment`, `annotation_scaling_manager_llmd_ai_vllm_version` (no `pod`) | the vLLM release the annotation states; needs kube-state-metrics' `--metric-annotations-allowlist=deployments=[scaling-manager.llmd.ai/vllm-version]` | optional |
+| `kube_deployment_annotations` | gauge | `deployment`, `annotation_scaling_manager_llmd_ai_vllm_version`, `annotation_scaling_manager_llmd_ai_model_config` (no `pod`) | the vLLM release and the model config the annotations state; needs kube-state-metrics' `--metric-annotations-allowlist=deployments=[scaling-manager.llmd.ai/vllm-version,scaling-manager.llmd.ai/model-config]` | optional |
+
+`label_nvidia_com_gpu_memory` is the memory of one GPU, not of the node.
+`annotation_scaling_manager_llmd_ai_model_config` carries the whole
+`config.json` in one label value, 1 to 10 KB and more for a multimodal model.
+A Prometheus whose `label_value_length_limit` is below that fails the whole
+kube-state-metrics scrape, and a remote-write or receiver limit may drop it.
+Check the limit before you allowlist the annotation; where it is too low, give
+the capture `--model-config` instead
+([The model config and the GPU](../record-for-capacity-planner/README.md#the-model-config-and-the-gpu)).
 
 ## Cache tiers, offloading and KV transfer
 
@@ -434,7 +488,7 @@ the counter files the exporter ships: add them to a custom one.
 
 | Series | Source and version | Produced with | Tier | Without it |
 | --- | --- | --- | --- | --- |
-| `vllm:iteration_tokens_total_bucket` | vLLM, all supported | on by default | needed for prefill capacity | prefill capacity read only from minutes with a queue |
+| `vllm:iteration_tokens_total_bucket` | vLLM, all supported | on by default | needed for prefill capacity | prefill capacity read only from minutes with a queue; the step budget's binding reported `unknown` |
 | `vllm:iteration_tokens_total_sum` | vLLM, all supported | on by default | needed for prefill capacity | as above |
 | `vllm:iteration_tokens_total_count` | vLLM, all supported | on by default | needed for prefill capacity | as above |
 | `vllm:request_prefill_time_seconds_bucket` | vLLM, all supported | on by default | needed for prefill capacity | the mean prefill time only, not its spread |

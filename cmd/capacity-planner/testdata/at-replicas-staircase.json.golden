@@ -33,7 +33,9 @@
       "gpuMemoryUtilization": 0.9,
       "gpuMemoryUtilizationSource": "not recorded",
       "blockSize": 128,
-      "blockSizeSource": "not recorded"
+      "blockSizeSource": "not recorded",
+      "attention": "unknown",
+      "moe": "unknown"
     },
     "decodeEngine": {
       "engine": "vllm",
@@ -43,7 +45,9 @@
       "gpuMemoryUtilization": 0.9,
       "gpuMemoryUtilizationSource": "not recorded",
       "blockSize": 128,
-      "blockSizeSource": "not recorded"
+      "blockSizeSource": "not recorded",
+      "attention": "unknown",
+      "moe": "unknown"
     }
   },
   "load": {
@@ -128,6 +132,21 @@
             "utilization": 1.25551564245402,
             "unpriced": "ttftRefused",
             "setsTTFT": false
+          },
+          "kvSpread": {
+            "cycles": 279,
+            "median": 1.0624834176292275,
+            "p95": 1.2359758322199517,
+            "peak": 2,
+            "pods": {
+              "median": 2,
+              "min": 2,
+              "max": 2
+            },
+            "atLoad": 1.0173653157990623,
+            "atLoadCycles": 15,
+            "busiestFillPeak": 0.8209333039841514,
+            "meanFillPeak": 0.8121628740429624
           }
         },
         "prefill": {
@@ -172,9 +191,11 @@
           "value": 36.98725986715774,
           "unit": "r/s",
           "band": {
-            "lo": 36.71032379763491,
-            "hi": 42.95215868005853
+            "lo": 36.98725986715774,
+            "hi": 43.831620524423634,
+            "blocks": 4
           },
+          "kappa": 17.036295518905618,
           "boundBy": [
             "band top"
           ],
@@ -348,9 +369,11 @@
             "value": 0.0031531536576163205,
             "unit": "s",
             "band": {
-              "lo": 0.003072972705812775,
-              "hi": 0.003175853175294609
+              "lo": 0.0009531551002790756,
+              "hi": 0.006559368492105396,
+              "blocks": 4
             },
+            "kappa": 0.894937541917558,
             "floor": 0.003072972705812775,
             "flags": [
               "BelowFittedBand",
@@ -418,9 +441,11 @@
               "value": 0.0031531536576163205,
               "unit": "s",
               "band": {
-                "lo": 0.003072972705812775,
-                "hi": 0.003175853175294609
+                "lo": 0.0009531551002790756,
+                "hi": 0.006559368492105396,
+                "blocks": 4
               },
+              "kappa": 0.894937541917558,
               "floor": 0.003072972705812775,
               "flags": [
                 "BelowFittedBand",
@@ -486,9 +511,11 @@
             "value": 0.0068097159061292385,
             "unit": "s",
             "band": {
-              "lo": 0.004681310750101914,
-              "hi": 0.006982160621668877
+              "lo": 0,
+              "hi": 0.011860825044918116,
+              "blocks": 4
             },
+            "kappa": 3.0924064354264353,
             "floor": 0.003072972705812775,
             "flags": [
               "BelowFittedBand",
@@ -556,9 +583,11 @@
               "value": 0.0068097159061292385,
               "unit": "s",
               "band": {
-                "lo": 0.004681310750101914,
-                "hi": 0.006982160621668877
+                "lo": 0,
+                "hi": 0.011860825044918116,
+                "blocks": 4
               },
+              "kappa": 3.0924064354264353,
               "floor": 0.003072972705812775,
               "flags": [
                 "BelowFittedBand",

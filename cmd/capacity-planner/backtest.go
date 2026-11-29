@@ -61,6 +61,9 @@ type backtestFlags struct {
 	// fLoadCurve is --prefill-f-load-curve, as answerFlags'
 	// (f_load_curve.go): both sides are read with the switch on.
 	fLoadCurve bool
+	// decodeLoopGain is --decode-loop-gain, as answerFlags'
+	// (decode_loop_gain.go).
+	decodeLoopGain bool
 	// experimentalTTFT is --experimental-ttft, as answerFlags'
 	// (experimental_ttft.go): both sides are read with its switches on.
 	// rankMixtureTTFT is --experimental-ttft=v2 (experimental_ttft_v2.go),
@@ -107,7 +110,7 @@ func (f *backtestFlags) registerAssume(fs *flag.FlagSet) {
 	fs.StringVar(&f.assumeITLB, "assume-itl-b", "", "the decode line's intercept B (12ms), or floor for B from the floor read below the band, "+
 		"where the fit measured none (PinnedDefaultB); the slope is refitted through it (flagged AssumedITLB)")
 	fs.StringVar(&f.flowControl, "flow-control", "", "the router's flow control, on or off, in place of its inference from the fit's queue series (flagged as stated)")
-	fs.BoolVar(&f.routerWaitInPrefill, "router-wait-in-prefill", whatif.DefaultRouterWaitInPrefill, "as slo-to-rate's, on by default: take the router's wait past the prefill onset as inside the prefill price (router v1.0.0); =false for router v0.11.0")
+	fs.BoolVar(&f.routerWaitInPrefill, "router-wait-in-prefill", plannerRouterWaitInPrefill, "as slo-to-rate's, on by default: take the router's wait past the prefill onset as inside the prefill price (router v1.0.0); =false for router v0.11.0")
 	fs.BoolVar(&f.priceRouterWait, "price-router-wait", whatif.DefaultPriceRouterWait, "as slo-to-rate's: price the flow-control gate past the prefill onset as a stage (router v0.11.0); set, it turns the default --router-wait-in-prefill off")
 	fs.BoolVar(&f.loadAwareRouter, "load-aware-router", whatif.DefaultPlannerLoadAwareRouter, "as slo-to-rate's: state that the router "+
 		"balances prefill by load (llm-d's EPP queue scorer), so f is held to the load it was learned at, then falls to 1 at the pooled prefill knee; off by default")
@@ -115,6 +118,7 @@ func (f *backtestFlags) registerAssume(fs *flag.FlagSet) {
 	fs.BoolVar(&f.hitAtCount, hitAtCountFlag, false, hitAtCountUsage)
 	fs.BoolVar(&f.vpServiceLine, vpServiceLineFlag, false, vpServiceLineUsage)
 	fs.BoolVar(&f.fLoadCurve, fLoadCurveFlag, false, fLoadCurveUsage)
+	fs.BoolVar(&f.decodeLoopGain, decodeLoopGainFlag, false, decodeLoopGainUsage)
 	fs.Var(experimentalTTFTValue{switches: &f.experimentalTTFT, v2: &f.rankMixtureTTFT, nlLine: &f.rankMixtureNLLine, agg: &f.rankMixtureAgg}, experimentalTTFTFlag,
 		experimentalTTFTV2Usage+"; "+experimentalTTFTNLLineUsage+"; "+experimentalTTFTAggUsage)
 	fs.Var(optionalBool{&f.rankMixtureStratified, whatif.DefaultRankMixtureStratified}, rankMixtureStratifiedFlag, rankMixtureStratifiedUsage)
@@ -368,7 +372,7 @@ func (f *backtestFlags) assume() (whatifapi.Assume, error) {
 	switch {
 	case f.routerWaitInPrefill && f.priceRouterWait:
 		return a, usagef("--price-router-wait and --router-wait-in-prefill price the same wait two ways (router v0.11.0's gate, v1.0.0's): set one")
-	case f.priceRouterWait == whatif.DefaultPriceRouterWait && f.routerWaitInPrefill == whatif.DefaultRouterWaitInPrefill:
+	case f.priceRouterWait == whatif.DefaultPriceRouterWait && f.routerWaitInPrefill == plannerRouterWaitInPrefill:
 	case f.priceRouterWait:
 		a.RouterWait = whatifapi.RouterWaitGateStage
 	case f.routerWaitInPrefill:
@@ -420,7 +424,7 @@ func resolveCycles(ctx context.Context, f *backtestFlags, path string, cycle int
 	src := &servedSources{warn: warn, recordings: filepath.Dir(path)}
 	in := whatifapi.InputsRequest{Model: f.model, PrefillVariant: f.prefillVariant, DecodeVariant: f.decodeVariant,
 		PrefillVPPlateau: f.vpPlateau, PrefillHitAtCount: f.hitAtCount, PrefillVPServiceLine: f.vpServiceLine, PrefillFLoadCurve: f.fLoadCurve, ExperimentalTTFT: f.experimentalTTFT,
-		Source: &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: filepath.Base(path), Cycle: cycle, Cycles: cycles}}
+		DecodeLoopGain: f.decodeLoopGain, Source: &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: filepath.Base(path), Cycle: cycle, Cycles: cycles}}
 	res, err := src.Resolve(ctx, in)
 	if err != nil && whatifapi.IsInputError(err) {
 		return nil, usageError{err}
@@ -474,7 +478,8 @@ func seriesSamplesOf(cycles []learnreplay.CycleSample) []whatifapi.SeriesSample 
 			PromptComputedRate: c.PromptComputedRate, PromptRequestRate: c.PromptRequestRate, PromptBuckets: c.PromptBuckets,
 			FlowControlSeries: c.FlowControlSeries, EngineRate: c.EngineRate, PrefillReplicas: c.PrefillReplicas,
 			DecodeReplicas: c.DecodeReplicas, RouterQueued: c.RouterQueued,
-			PrefillNotServing: c.PrefillNotServing, DecodeNotServing: c.DecodeNotServing}
+			PrefillNotServing: c.PrefillNotServing, DecodeNotServing: c.DecodeNotServing,
+			DecodeKVBusiest: c.DecodeKVBusiest, DecodeKVMean: c.DecodeKVMean, DecodeKVPods: c.DecodeKVPods}
 	}
 	return out
 }
@@ -516,7 +521,7 @@ func runConfigOf(st *learnreplay.State, decodeVariant, prefillVariant string) wh
 		if p == nil {
 			return
 		}
-		if w := engineOf(p); w != nil {
+		if w := engineOf(&v); w != nil {
 			add(name+" vLLM release", w.VLLMVersion)
 		}
 		unresolved := map[string]bool{}
@@ -567,17 +572,14 @@ func btMs(x *float64) string {
 
 // pointText is a step's statistic, predicted/measured, with * where the
 // prediction is inside the validated region, "overloaded" where it gave no
-// figure, calling the fleet overloaded, and "<=" before a prediction that is
-// an upper bound (whatifapi.Figure.UpperBound).
+// figure, calling the fleet overloaded, and "v" after a pair scored apart,
+// priced from a lower bound of V_P (whatifapi.UnscoredVPLowerBound).
 func pointText(ps []whatifapi.BacktestPoint, stat string) string {
 	for _, p := range ps {
 		if p.Statistic != stat {
 			continue
 		}
 		pred := btMs(p.Predicted.Value)
-		if p.Predicted.UpperBound {
-			pred = "<=" + pred
-		}
 		if r := p.Predicted.Refused; r != nil {
 			pred = "no figure"
 			if r.Reason == string(whatif.Saturated) {
@@ -587,6 +589,9 @@ func pointText(ps []whatifapi.BacktestPoint, stat string) string {
 		mark := ""
 		if p.InRegion {
 			mark = "*"
+		}
+		if p.Unscored == whatifapi.UnscoredVPLowerBound {
+			mark += "v"
 		}
 		meas := btMs(p.Measured)
 		switch {
@@ -670,8 +675,8 @@ func writeBacktestText(out io.Writer, bt *whatifapi.BacktestResponse) error {
 	}
 	b.WriteString("\neach step: predicted/measured (* inside the conditions our accuracy benchmarks cover; " +
 		"~ measured in a histogram bucket too wide to place it, scored only where the prediction falls outside it")
-	if anyUpperBound(bt.Steps) {
-		b.WriteString("; <= an upper bound, priced from a lower bound of V_P: scored only where the fleet measured more than 20% over it")
+	if anyApart(bt.Steps) {
+		b.WriteString("; v priced from a lower bound of V_P, neither a point nor a bound: scored apart unless read more than 20% low")
 	}
 	b.WriteString(")\n")
 	const layout = "%-16s %7s %5s  %-19s %-19s %-17s %-17s %s\n"
@@ -705,6 +710,19 @@ func writeBacktestText(out io.Writer, bt *whatifapi.BacktestResponse) error {
 			fmt.Fprintf(&b, sl, part.name+" "+sc.Statistic, strconv.Itoa(a.Steps), ratioText(a.Bias), shareText(a.Within), strconv.Itoa(a.Low),
 				factorText(a.MedianError), factorText(a.P90Error), shareText(a.Coverage), unscoredText(sc))
 		}
+	}
+	apartHead := false
+	for _, sc := range bt.Summary.TTFT {
+		a := sc.VPLowerBound
+		if a == nil {
+			continue
+		}
+		if !apartHead {
+			b.WriteString("\npriced from a lower bound of V_P (neither a point nor a bound; scored apart unless read more than 20% low, " +
+				"then a miss): steps, measured at or under the figure, measured over it, of those more than 20% over, median ratio\n")
+			apartHead = true
+		}
+		fmt.Fprintf(&b, "%-10s %3d %4d %4d %4d %6s\n", "TTFT "+sc.Statistic, a.Steps, a.AtOrOver, a.Under, a.Low, ratioText(a.Bias))
 	}
 	if region > 0 {
 		b.WriteString("\ninside the conditions our accuracy benchmarks cover: steps, median ratio, within 20%\n")
@@ -749,12 +767,12 @@ func writeBacktestText(out io.Writer, bt *whatifapi.BacktestResponse) error {
 	return err
 }
 
-// anyUpperBound says a step's prediction is an upper bound
-// (whatifapi.Figure.UpperBound).
-func anyUpperBound(steps []whatifapi.BacktestStep) bool {
+// anyApart says a step's TTFT pair was scored apart
+// (whatifapi.UnscoredVPLowerBound).
+func anyApart(steps []whatifapi.BacktestStep) bool {
 	for _, s := range steps {
 		for _, p := range s.TTFT {
-			if p.Predicted.UpperBound {
+			if p.Unscored == whatifapi.UnscoredVPLowerBound {
 				return true
 			}
 		}
