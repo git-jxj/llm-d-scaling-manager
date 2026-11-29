@@ -382,6 +382,9 @@ function btTipHTML(bt, s) {
   return h;
 }
 
+// BT_SUMMARY_NOTE says what the scores are: each a point, with no band.
+const BT_SUMMARY_NOTE = "Each score is a point, no band: it sums the judged steps, each of which carries its own figure.";
+
 // btScoreTable is the scores as a table: each statistic over every judged
 // step, and over those inside the validated region.
 function btScoreTable(bt) {
@@ -389,7 +392,7 @@ function btScoreTable(bt) {
   const num = v => v == null ? "-" : v.toFixed(2);
   const factor = v => v == null ? "-" : (1 + v).toFixed(2) + "x";
   const region = ["ttft", "tpot"].some(k => bt.summary[k].some(sc => sc.inRegion.steps > 0));
-  let h = `<table class="t"><thead><tr><th>figure</th><th>steps with a figure</th><th>median ratio</th><th>within 20%</th>` +
+  let h = `<table class="t"><caption class="hint">${esc(BT_SUMMARY_NOTE)}</caption><thead><tr><th>figure</th><th>steps with a figure</th><th>median ratio</th><th>within 20%</th>` +
     `<th>read more than 20% low</th><th>typical miss</th><th>worst 10% miss</th><th>under the planner's upper estimate</th>` +
     (region ? `<th>in benchmark conditions: steps</th><th>in benchmark conditions: within 20%</th>` : "") + `</tr></thead><tbody>`;
   for (const key of ["ttft", "tpot"]) {

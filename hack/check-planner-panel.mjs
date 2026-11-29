@@ -22,7 +22,7 @@ const [scen, day, pan, dayGolden, btGolden] = [
 const ctx = vm.createContext({URLSearchParams});
 for (const f of [scen, day, pan]) vm.runInContext(fs.readFileSync(f, "utf8"), ctx, {filename: f});
 const {panelLive, panelTrafficCharts, panelLatencyChart, panelLatencyNow, panelProvenance, panelFigureText, panelFigureHTML, panelTieMove,
-  panelTied, panelTieMix, panelGridFleets, panelGridRow, panelReplicaChart, panelWhy, panelTiming, panelCtx} = ctx;
+  panelTied, panelTieMix, panelGridFleets, panelGridRow, panelReplicaChart, panelWhy, panelTiming, panelCtx, panelFoot} = ctx;
 const dayPlan = JSON.parse(fs.readFileSync(dayGolden, "utf8"));
 const bt = JSON.parse(fs.readFileSync(btGolden, "utf8"));
 
@@ -155,6 +155,45 @@ try {
   check("a classic figure where v2 abstained says why", /abstained: the window is short/.test(abst.why), abst.why);
   const html = panelFigureHTML(panelProvenance({refused: {reason: "<script>x</script>", detail: ""}}, "ttft", {}));
   check("a reason is escaped", !html.includes("<script>") && html.includes("&lt;script&gt;"), html);
+
+  // A provisional pick reads as a short chip, its reason on hover or in one
+  // footnote per table, never repeated on every row.
+  const provReason = "v2 for class cell R=pd,L=long (provisional: DEV evidence, not a scored verdict)";
+  const provCtx = {models: {ttft: {model: "rank-mixture", provisional: true, reason: provReason},
+    tpot: {model: "renewal-lognormal", provisional: true, reason: "TPOT v2 for class cell R=pd,L=long (provisional: DEV evidence)"}}};
+  const pv = panelProvenance({value: 3.89, flags: ["RankMixtureTTFT"], estimate: {value: 3.89, source: "model", band: {spread: 0.49, calibration: "untested"}}},
+    "ttft", provCtx, "p90");
+  const pvt = panelFigureText(pv);
+  check("a provisional v2 figure's chip is v2 · provisional", pvt.chip === "v2 · provisional", pvt.chip);
+  check("its reason is the hover, not an inline note", pvt.why === provReason && pvt.note === "", JSON.stringify(pvt));
+  const pvh = panelFigureHTML(pv);
+  check("the chip carries the reason as its title", pvh.includes(`title="${provReason}"`) && !pvh.includes("pwhy"), pvh);
+  const foot = panelFoot();
+  const rows = [1, 2, 3].map(() => panelFigureHTML(pv, foot)).join("");
+  check("three rows, one footnote", foot.notes.length === 1 && foot.notes[0] === provReason, JSON.stringify(foot.notes));
+  check("each row marks it", (rows.match(/<sup class="pfn">1<\/sup>/g) || []).length === 3, rows);
+  check("the reason reads once in the table", foot.html().split(provReason).length === 2 && rows.indexOf(">" + provReason) < 0, foot.html());
+  const fbRow = panelFigureHTML(fb, foot);
+  check("a fallback's reason is a footnote of its own", foot.notes.length >= 2 && /Saturated/.test(foot.notes[1]) && /<sup class="pfn">2/.test(fbRow),
+    JSON.stringify(foot.notes));
+  const plain = panelFigureText(panelProvenance({value: 0.02, flags: ["TPOTDistribution"], estimate: {value: 0.02, source: "model", band: {spread: 0.3}}}, "tpot",
+    {models: {tpot: {model: "renewal-lognormal", reason: "TPOT v2, validated for class R=pd"}}}, "p90"));
+  check("a pick not provisional has no provisional chip", plain.chip === "TPOT v2", plain.chip);
+
+  // The TPOT mean where the class chose TPOT v2: the classic model priced
+  // it, and the label and its reason say so.
+  const mean = panelProvenance({value: 0.013, flags: ["AdaptedBandFloor"], estimate: {value: 0.013, source: "model", band: {spread: 0.61}}}, "tpot", provCtx, "mean");
+  const mt = panelFigureText(mean);
+  check("the mean's label is the classic mean beside TPOT v2", mt.chip === "classic mean (TPOT v2 prices percentiles)", mt.chip);
+  check("and its reason is what priced, not the TPOT v2 pick", !/class cell/.test(mt.why) && /mean is the classic model/.test(mt.why), mt.why);
+  check("not provisional: TPOT v2 did not price it", !mean.provisional);
+  const p90 = panelFigureText(panelProvenance({value: 0.018, flags: ["TPOTDistribution"], estimate: {value: 0.018, source: "model", band: {spread: 0.35}}}, "tpot", provCtx, "p90"));
+  check("a TPOT percentile is TPOT v2, provisional", p90.chip === "TPOT v2 · provisional", p90.chip);
+  const meanNoPick = panelFigureText(panelProvenance({value: 0.013}, "tpot", {models: {tpot: {model: "", reason: "classic: no TPOT model validated for this class"}}}, "mean"));
+  check("a classic pick's mean is plain classic", meanNoPick.chip === "classic" && /no TPOT model validated/.test(meanNoPick.why), JSON.stringify(meanNoPick));
+  const gr = panelGridRow({fleet: {prefill: 5, decode: 11}, labels: []}, {ttft: {statistic: "p90", line: {atRate: {figure: pv && {value: 3.89, flags: ["RankMixtureTTFT"]}}}},
+    tpot: {statistic: "mean", atRate: {figure: {value: 0.013}}}, limits: {fleet: {value: 24.4}}}, 13.3, provCtx);
+  check("the candidate fleets read the plan's statistic", gr.tpot.meanOfClassic && gr.ttft.provisional, JSON.stringify({tpot: gr.tpot.model, ttft: gr.ttft.model}));
 
   // The tied boxes: the sticky note's example, then each rule and limit.
   const v = {lambda: 41.8, I: 5000, h: 0.84, O: 250};

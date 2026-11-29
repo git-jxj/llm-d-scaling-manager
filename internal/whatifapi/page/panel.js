@@ -30,6 +30,13 @@ const PANEL_MODEL_NAMES = {
   "renewal-lognormal": "TPOT v2", "per-length-mixture": "TPOT v2 (per length)",
 };
 
+// PANEL_TPOT_V2 are the TPOT v2 models: they price the percentiles, never
+// the mean. PANEL_CLASSIC_MEAN is what a TPOT mean says where the class
+// chose one of them, and PANEL_CLASSIC_MEAN_WHY why.
+const PANEL_TPOT_V2 = {"renewal-lognormal": true, "per-length-mixture": true};
+const PANEL_CLASSIC_MEAN = "classic mean (TPOT v2 prices percentiles)";
+const PANEL_CLASSIC_MEAN_WHY = "the class chose TPOT v2, which prices the percentiles alone: the mean is the classic model's";
+
 // panelModelName is a model's short name, or the model as given.
 function panelModelName(m) { return PANEL_MODEL_NAMES[m] || m; }
 
@@ -48,19 +55,27 @@ function panelSpread(v, lo, hi) {
 // gave, the source of that value, the reason where the model refused, and
 // its band. ctx holds what the answer says of the models: models (the
 // per-class choice, where served), ttftModel and tpotModel (the
-// experimental models as fitted).
-function panelProvenance(fig, kind, ctx) {
+// experimental models as fitted). stat is the figure's statistic, where the
+// caller knows it: TPOT v2 prices the percentiles alone, so a TPOT mean is
+// the classic model's even where the class chose TPOT v2, and says so.
+function panelProvenance(fig, kind, ctx, stat) {
   fig = fig || {};
   ctx = ctx || {};
   const flags = fig.flags || [];
   const sel = ctx.models ? ctx.models[kind] : null;
   const info = kind === "ttft" ? ctx.ttftModel : ctx.tpotModel;
   const out = {model: "classic", why: "", value: null, unit: fig.unit || "s", source: "", reason: "", band: null, bandFrom: "",
-    fallback: false, bound: "", nearKnee: false, boundBand: null};
-  if (flags.includes(panelV2Flag(kind))) {
+    fallback: false, bound: "", nearKnee: false, boundBand: null, provisional: false, meanOfClassic: false};
+  const v2 = flags.includes(panelV2Flag(kind));
+  if (v2) {
     out.model = panelModelName((sel && sel.model) || (info && info.model) || (kind === "ttft" ? "rank-mixture" : "renewal-lognormal"));
+    out.provisional = !!(sel && sel.provisional);
   }
-  if (sel && sel.reason) out.why = sel.reason;
+  if (!v2 && kind === "tpot" && stat === "mean" && sel && PANEL_TPOT_V2[sel.model]) {
+    out.model = PANEL_CLASSIC_MEAN;
+    out.meanOfClassic = true;
+    out.why = PANEL_CLASSIC_MEAN_WHY;
+  } else if (sel && sel.reason) out.why = sel.reason;
   else if (out.model === "classic" && info && info.abstained) out.why = "the experimental model abstained: " + info.abstained;
   else out.why = "why this model: " + PANEL_NOT_YET;
   const est = fig.estimate || null;
@@ -112,13 +127,27 @@ function panelSec(v) {
   return v < 1 ? (v * 1000).toFixed(v < 0.01 ? 2 : 0) + " ms" : v.toFixed(2) + " s";
 }
 
+// panelChip is the short label of the model that priced a figure: its
+// name, "· provisional" where a provisional entry of the class table chose
+// it, and the estimate's source where it is not the model's own; a
+// fallback's source; or the classic mean beside TPOT v2.
+function panelChip(p) {
+  if (p.fallback) return p.source + " (fallback)";
+  if (p.meanOfClassic) return p.model;
+  const via = p.source && p.source !== p.model && p.source !== "model" ? " via " + p.source : "";
+  return p.model + (p.provisional ? " · provisional" : "") + via;
+}
+
 // panelFigureText is a figure's provenance in one line: the value and its
-// band, then the source and the reason. A figure with no value still says
-// why, and that no fallback was given.
+// band, the chip, the note to read beside it (why the model refused, or a
+// bound's reason) and why that model (the class table's reason, for a
+// hover or a footnote). A figure with no value still says why, and that no
+// fallback was given.
 function panelFigureText(p) {
   if (p.value == null) {
-    return {value: "no figure", band: "", source: p.model, note: p.reason + "; a fallback figure is " + PANEL_NOT_YET};
+    return {value: "no figure", band: "", source: p.model, chip: p.model, why: p.why, note: p.reason + "; a fallback figure is " + PANEL_NOT_YET};
   }
+  const chip = panelChip(p);
   if (p.bound) {
     // A bound: "≥ x" or "≤ x", and the one side its band reaches, never a "±".
     const reach = p.boundBand && p.boundBand.v != null && isFinite(p.boundBand.v)
@@ -126,23 +155,49 @@ function panelFigureText(p) {
     const band = p.nearKnee ? "(" + PANEL_NEAR_KNEE_WORDS + (reach ? "; " + reach : "") + ")" : reach ? "(" + reach + ")" : "(a bound: no band)";
     const value = (p.bound === "atLeast" ? "≥ " : "≤ ") + panelSec(p.value);
     const source = p.fallback ? p.source + " (fallback)" : p.model + " via " + p.source;
-    const note = p.fallback ? "the model refused: " + p.reason : p.reason || p.why;
-    return {value, band, source, note};
+    const note = p.fallback ? "the model refused: " + p.reason : p.reason;
+    return {value, band, source, chip, why: p.why, note};
   }
   const band = p.band != null ? "±" + panelPct(p.band) : "band " + PANEL_NOT_YET;
   const value = (p.fallback ? "≈ " : "") + panelSec(p.value);
   const source = p.fallback ? p.source + " (fallback)" : p.source === p.model ? p.model : p.model + " via " + p.source;
-  const note = p.fallback ? "the model refused: " + p.reason : p.why;
-  return {value, band, source, note};
+  const note = p.fallback ? "the model refused: " + p.reason : "";
+  return {value, band, source, chip, why: p.why, note};
 }
 
-// panelFigureHTML is panelFigureText as markup, escaped.
-function panelFigureHTML(p) {
+// panelFigureHTML is panelFigureText as markup, escaped: the chip carries
+// why that model as its hover. With foot, a table's footnotes (panelFoot),
+// the note and the why are footnotes, each said once however many rows
+// share it; without, the note reads below the figure.
+function panelFigureHTML(p, foot) {
   const t = panelFigureText(p);
   const cls = p.value == null ? "pfig refused" : p.fallback ? "pfig fallback" : "pfig";
-  return `<span class="${cls}" data-model="${esc(p.model)}" data-source="${esc(p.source)}"${p.bound ? ` data-bound="${esc(p.bound)}"` : ""}><b>${esc(t.value)}</b>` +
+  const head = `<span class="${cls}" data-model="${esc(p.model)}" data-source="${esc(p.source)}"${p.bound ? ` data-bound="${esc(p.bound)}"` : ""}><b>${esc(t.value)}</b>` +
     (t.band ? ` <span class="pband">${esc(t.band)}</span>` : "") +
-    ` <span class="psrc">${esc(t.source)}</span><span class="pwhy">${esc(t.note)}</span></span>`;
+    ` <span class="psrc"${t.why ? ` title="${esc(t.why)}"` : ""}>${esc(t.chip)}</span>`;
+  if (foot) {
+    const marks = [t.note, t.why].filter(Boolean).map(n => foot.mark(n));
+    return head + (marks.length ? `<sup class="pfn">${[...new Set(marks)].join(",")}</sup>` : "") + `</span>`;
+  }
+  return head + (t.note ? `<span class="pwhy">${esc(t.note)}</span>` : "") + `</span>`;
+}
+
+// panelFoot is a table's footnotes: mark numbers a note, the same note the
+// same number, and html is the list of them.
+function panelFoot() {
+  const notes = [];
+  return {
+    mark(note) {
+      const i = notes.indexOf(note);
+      if (i >= 0) return i + 1;
+      notes.push(note);
+      return notes.length;
+    },
+    notes,
+    html() {
+      return notes.length ? `<ol class="pfoot">` + notes.map(n => `<li>${esc(n)}</li>`).join("") + `</ol>` : "";
+    },
+  };
 }
 
 // panelCtx is what an answer says of the models, for panelProvenance.
@@ -297,7 +352,7 @@ function panelLatencyChart(live, kind, stat, target) {
 function panelLatencyNow(live, kind, stat, ctx) {
   for (let i = live.latency.length - 1; i >= 0; i--) {
     const p = live.latency[i][kind][stat];
-    if (p && !live.latency[i].excluded) return {t: live.latency[i].t, measured: p.measured, prov: panelProvenance(p.predicted, kind, ctx)};
+    if (p && !live.latency[i].excluded) return {t: live.latency[i].t, measured: p.measured, prov: panelProvenance(p.predicted, kind, ctx, stat)};
   }
   return null;
 }
@@ -355,8 +410,8 @@ function panelGridFleets(provided, suggested, hasPrefill) {
 // the TTFT and TPOT there with their provenance, the most it serves under
 // the SLO, and whether that reaches the rate.
 function panelGridRow(cand, plan, rate, ctx) {
-  const ttft = panelProvenance(plan.ttft && plan.ttft.line ? plan.ttft.line.atRate.figure : null, "ttft", ctx);
-  const tpot = plan.tpot ? panelProvenance(plan.tpot.atRate.figure, "tpot", ctx) : null;
+  const ttft = panelProvenance(plan.ttft && plan.ttft.line ? plan.ttft.line.atRate.figure : null, "ttft", ctx, plan.ttft && plan.ttft.statistic);
+  const tpot = plan.tpot ? panelProvenance(plan.tpot.atRate.figure, "tpot", ctx, plan.tpot.statistic) : null;
   const lim = plan.limits && plan.limits.fleet ? plan.limits.fleet : {};
   let verdict;
   if (lim.value == null) verdict = "not priced: " + (lim.refused ? lim.refused.reason : "no limit");
@@ -593,15 +648,18 @@ function renderLiveGrid() {
   if (!g) { box.innerHTML = ""; return; }
   if (g.rate == null) { box.innerHTML = `<p class="hint">No bucket of the window served traffic: nothing to price the fleets at.</p>`; return; }
   const k = state.k || {};
+  // Each reason is said once, in a footnote under the table, and marked
+  // on every row it applies to.
+  const foot = panelFoot();
   let m = `<table class="ptable"><caption>Each fleet at ${esc(panelNum(g.rate, "r/s"))} r/s, the latest bucket's rate</caption>` +
     `<thead><tr><th>Replicas P / D</th><th>TTFT ${esc(k.ttftStat || "")}</th><th>TPOT ${esc(k.tpotStat || "")}</th><th>Most at the SLO, r/s</th><th>Verdict</th></tr></thead><tbody>`;
   for (const r of g.rows) {
     const name = `${r.cand.fleet.prefill} / ${r.cand.fleet.decode}` + (r.cand.labels.length ? ` <span class="hint">${esc(r.cand.labels.join(", "))}</span>` : "");
     if (r.error) { m += `<tr><td>${name}</td><td colspan="4">could not price: ${esc(r.error)}</td></tr>`; continue; }
-    m += `<tr class="${r.meets ? "pmeets" : "pmisses"}"><td>${name}</td><td>${panelFigureHTML(r.ttft)}</td><td>${r.tpot ? panelFigureHTML(r.tpot) : "no TPOT asked"}</td>` +
+    m += `<tr class="${r.meets ? "pmeets" : "pmisses"}"><td>${name}</td><td>${panelFigureHTML(r.ttft, foot)}</td><td>${r.tpot ? panelFigureHTML(r.tpot, foot) : "no TPOT asked"}</td>` +
       `<td>${esc(panelNum(r.max, "r/s"))}</td><td>${esc(r.verdict)}</td></tr>`;
   }
-  box.innerHTML = m + "</tbody></table>";
+  box.innerHTML = m + "</tbody></table>" + foot.html();
 }
 
 // wireCrosshair makes one crosshair across every Live chart: a pointer

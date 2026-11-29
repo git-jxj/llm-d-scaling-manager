@@ -284,14 +284,24 @@ shows its value at that time.
 
 Each predicted figure says three things beside its value:
 
-- **The model that priced it**: `v2nl-line`, `v2`, `TPOT v2` or `classic`.
+- **The model that priced it**, as a short chip: `v2nl-line`, `v2`,
+  `TPOT v2` or `classic`, with `· provisional` where a provisional entry of
+  the class table chose it. TPOT v2 prices the percentiles only, so a TPOT
+  mean reads `classic mean (TPOT v2 prices percentiles)` where the class
+  chose TPOT v2.
 - **Why that model.** The reason the server gives for picking it for your
-  fleet's class, or why the experimental model abstained. Until the server
-  serves that reason, the page says "why this model: not yet available".
+  fleet's class, or why the experimental model abstained. It is the chip's
+  hover; in the candidate fleets it is a footnote under the table, said
+  once and marked on each row. Until the server serves that reason, the
+  page says "why this model: not yet available".
 - **A band**, "±xx %". It is the server's calibrated band where it gives
   one, else the band behind the figure (the ITL line's bootstrap for TPOT,
   the span over V_P and f for TTFT). Where neither exists, it says "band not
   yet available".
+
+Only the figure at a rate carries a calibrated band. The points of the
+Answer tab's curves, and the scores in the check of the planner, are
+points: their tables say "point, no band".
 
 Where the model refuses a figure, the page shows the fallback figure the
 server gives in its place, marked ≈, with the reason the model refused and

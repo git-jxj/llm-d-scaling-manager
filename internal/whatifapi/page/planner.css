@@ -422,6 +422,9 @@ svg.pchart .pcross { stroke: var(--axis); stroke-width: 1; }
 .pfig .pband { color: var(--text-secondary); }
 .pfig .psrc { margin-left: 4px; font-size: 11px; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px; }
 .pfig .pwhy { display: block; font-size: 11px; color: var(--muted); }
+.pfig .psrc[title] { cursor: help; }
+.pfn { font-size: 10px; color: var(--text-secondary); margin-left: 2px; }
+.pfoot { font-size: 11px; color: var(--muted); margin: 4px 0 0 18px; padding: 0; }
 .pfig.fallback b { color: var(--text-warning); }
 .pfig.refused b { color: var(--critical); }
 .pwhyline { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }

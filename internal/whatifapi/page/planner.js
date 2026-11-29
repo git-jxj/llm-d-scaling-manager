@@ -2148,13 +2148,19 @@ function hover(svg, o, g) {
   svg.onmouseleave = () => { xh.setAttribute("visibility", "hidden"); tip.hidden = true; };
 }
 
+// CURVE_POINT_NOTE says what a curve point is: a point, with no band. Only
+// the figure at the rate set carries the calibrated band (Figure.estimate).
+const CURVE_POINT_NOTE = "Each curve point is a point, no band: only the figure at your rate carries a ±band. " +
+  "A range in brackets is the span over V_P and f, not a calibrated band.";
+
 // renderTables is the table view: every curve point, and the per-bucket
 // lines' points.
 function renderTables() {
   const p = state.plan, ttft = pts(p.ttft.line.curve), tpot = p.tpot ? pts(p.tpot.curve) : [];
   const band = q => q.lo == null || q.hi == null || fmtSec(q.lo) === fmtSec(q.hi) ? "" : ` (${fmtSec(q.lo)} to ${fmtSec(q.hi)})`;
   const cell = q => q ? (q.y != null ? fmtSec(q.y) + band(q) : "refused: " + esc(q.why)) : "";
-  el("curvetable").innerHTML = "<table><tr><th>rate</th><th>TTFT " + esc(p.ttft.statistic) + "</th>" + (p.tpot ? "<th>TPOT " + esc(p.tpot.statistic) + "</th>" : "") + "</tr>" +
+  el("curvetable").innerHTML = `<table><caption class="hint">${esc(CURVE_POINT_NOTE)}</caption>` +
+    "<tr><th>rate</th><th>TTFT " + esc(p.ttft.statistic) + "</th>" + (p.tpot ? "<th>TPOT " + esc(p.tpot.statistic) + "</th>" : "") + "</tr>" +
     ttft.map((q, i) => `<tr><td>${fmtRate(q.x)}</td><td>${cell(q)}</td>${p.tpot ? `<td>${cell(tpot[i])}</td>` : ""}</tr>`).join("") + "</table>";
   exportsRow(el("planexports"), "plan", [["CSV", "text/csv", () => curvesCSV(p)], ["JSON", "application/json", () => JSON.stringify(p, null, 2) + "\n"]]);
   const b = p.ttft.perBucket || [];
