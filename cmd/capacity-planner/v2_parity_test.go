@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"io"
 	"maps"
@@ -141,27 +143,26 @@ func TestV2Parity_ControllerAndPlannerAgreeOnTheRecording(t *testing.T) {
 // compared, not priced figures; no committed recording is long enough for
 // v2nl-line to price. Nor does it hold the router's request-processing
 // histogram, so on both sides the remainder spread draws the remainder as
-// its line, and says so: the spread's own input is held by the collector's
-// test (TestCollectPredictionLatency_TheProcessingHistogram), not here.
+// its line, and says so; TestV2Parity_TheRemainderSpreadReadsTheHistogram
+// gives both sides one.
 //
 // Negative controls: with the controller's switches off the learner fits v2,
-// not the planner's v2nl-line; with the variant on and its two modes off,
-// the fit differs from the planner's, so the mode switches reach it.
+// not the planner's v2nl-line; with the variant on and either mode off
+// alone, the fit differs from the planner's, so each mode switch reaches it.
 func TestV2Parity_TheNLLineRecipeAgreesOnTheRecording(t *testing.T) {
-	opts := whatifapi.TTFTModelOptions{Model: string(whatif.QueueRankMixtureNLLine), Stratified: whatif.DefaultRankMixtureStratified,
-		KVHold: true, RemainderSpread: true}
 	recipe := learnreplay.PlannerSwitches()[learnreplay.PackageSLO]
 	for _, name := range []string{slo.SwitchV2NLLine, slo.SwitchV2KVHold, slo.SwitchV2RemainderSpread} {
 		require.True(t, recipe[name], "the planner's replay runs %s", name)
 	}
-	ttft, _ := plannerV2With(t, q32Recording, 0, opts)
+	ttft, _ := plannerV2With(t, q32Recording, 0, nlLineRecipe)
 	got := controllerV2With(t, q32Recording, 0, recipe, nil)
 	require.NotNil(t, ttft.Fit, "the planner fitted v2nl-line")
 	require.NotNil(t, got.TTFT.Fitted)
 	assert.Equal(t, string(whatif.QueueRankMixtureNLLine), ttft.Fit.Model)
 	assert.Equal(t, *ttft.Fit, got.TTFT.Fitted.Report, "the v2nl-line fit")
 	assert.Equal(t, ttft.Abstained, got.TTFT.Abstained())
-	require.True(t, got.TTFT.Fitted.M.KVHold && got.TTFT.Fitted.M.RemainderSpread, "both modes asked for")
+	assert.True(t, got.TTFT.Fitted.M.KVHold, "the KV-deferral hold asked for")
+	assert.True(t, got.TTFT.Fitted.M.RemainderSpread, "the remainder spread asked for")
 
 	off := controllerV2With(t, q32Recording, 0, nil, nil)
 	require.NotNil(t, off.TTFT.Fitted)
@@ -169,10 +170,73 @@ func TestV2Parity_TheNLLineRecipeAgreesOnTheRecording(t *testing.T) {
 
 	assert.Contains(t, ttft.Fit.Assumed, "router remainder drawn as its line", "q32 holds no processing histogram")
 
-	noModes := maps.Clone(recipe)
-	noModes[slo.SwitchV2KVHold], noModes[slo.SwitchV2RemainderSpread] = false, false
-	lineOnly := controllerV2With(t, q32Recording, 0, noModes, nil)
-	require.NotNil(t, lineOnly.TTFT.Fitted)
-	assert.Equal(t, string(whatif.QueueRankMixtureNLLine), lineOnly.TTFT.Fitted.Report.Model)
-	assert.NotEqual(t, *ttft.Fit, lineOnly.TTFT.Fitted.Report, "the modes off on the controller side alone move the fit")
+	for _, mode := range []string{slo.SwitchV2KVHold, slo.SwitchV2RemainderSpread} {
+		oneOff := maps.Clone(recipe)
+		oneOff[mode] = false
+		fit := controllerV2With(t, q32Recording, 0, oneOff, nil)
+		require.NotNil(t, fit.TTFT.Fitted, mode)
+		assert.Equal(t, string(whatif.QueueRankMixtureNLLine), fit.TTFT.Fitted.Report.Model, mode)
+		assert.NotEqual(t, *ttft.Fit, fit.TTFT.Fitted.Report, "%s off on the controller side alone moves the fit", mode)
+	}
+}
+
+// nlLineRecipe is the planner's default TTFT, v2nl-line with the
+// KV-deferral hold and the remainder spread, as the planner's flags set it.
+var nlLineRecipe = whatifapi.TTFTModelOptions{Model: string(whatif.QueueRankMixtureNLLine),
+	Stratified: whatif.DefaultRankMixtureStratified, KVHold: true, RemainderSpread: true}
+
+// The remainder spread's own input, end to end: a copy of the q32 warm-up
+// with a router request-processing histogram on every router reading
+// (withProcessingHistogram) fits the same v2nl-line on both sides, and on
+// both the spread reads the histogram rather than drawing the remainder as
+// its line. The fit still abstains on the 2.4 h window, so the reports are
+// compared, not priced figures.
+//
+// Negative control: the same recording without the histogram fits other
+// than with it, on both sides.
+func TestV2Parity_TheRemainderSpreadReadsTheHistogram(t *testing.T) {
+	recording := withProcessingHistogram(t, q32Recording)
+	recipe := learnreplay.PlannerSwitches()[learnreplay.PackageSLO]
+	ttft, _ := plannerV2With(t, recording, 0, nlLineRecipe)
+	got := controllerV2With(t, recording, 0, recipe, nil)
+	require.NotNil(t, ttft.Fit)
+	require.NotNil(t, got.TTFT.Fitted)
+	assert.Equal(t, *ttft.Fit, got.TTFT.Fitted.Report, "the v2nl-line fit on the router's processing histogram")
+	assert.Equal(t, ttft.Abstained, got.TTFT.Abstained())
+	assert.NotContains(t, ttft.Fit.Assumed, "router remainder drawn as its line", "the planner read the histogram")
+	assert.NotContains(t, got.TTFT.Fitted.Report.Assumed, "router remainder drawn as its line", "the controller read the histogram")
+
+	plain, _ := plannerV2With(t, q32Recording, 0, nlLineRecipe)
+	plainGot := controllerV2With(t, q32Recording, 0, recipe, nil)
+	assert.NotEqual(t, *plain.Fit, *ttft.Fit, "the histogram moves the planner's fit")
+	assert.NotEqual(t, plainGot.TTFT.Fitted.Report, got.TTFT.Fitted.Report, "the histogram moves the controller's fit")
+}
+
+// withProcessingHistogram writes a copy of recording, gzipped, into a test
+// directory, with a router request-processing histogram and its mean on
+// every router reading, as the collector records them, and returns its
+// path. The recording must hold none to begin with.
+func withProcessingHistogram(t *testing.T, recording string) string {
+	t.Helper()
+	raw, err := os.ReadFile(recording)
+	require.NoError(t, err)
+	b, err := gunzipped(raw)
+	require.NoError(t, err)
+	require.Zero(t, bytes.Count(b, []byte(`"ProcessingBuckets"`)), "the recording holds no processing histogram")
+	anchor := []byte(`"RouterLatency":{"WindowSeconds":300,`)
+	n := bytes.Count(b, anchor)
+	require.Positive(t, n, "the recording holds router readings")
+	with := bytes.ReplaceAll(b, anchor, []byte(`"RouterLatency":{"WindowSeconds":300,`+
+		`"ProcessingBuckets":[{"UpperBound":0.01,"Rate":0.1},{"UpperBound":0.025,"Rate":0.4},{"UpperBound":0.05,"Rate":0.75},`+
+		`{"UpperBound":0.1,"Rate":0.95},{"UpperBound":0.25,"Rate":1},{"UpperBound":"+Inf","Rate":1}],`+
+		`"ProcessingSumRate":0.04,"ProcessingCountRate":1,`))
+	require.Equal(t, n, bytes.Count(with, []byte(`"ProcessingBuckets"`)), "every router reading carries one")
+	var out bytes.Buffer
+	zw := gzip.NewWriter(&out)
+	_, err = zw.Write(with)
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+	path := filepath.Join(t.TempDir(), filepath.Base(recording))
+	require.NoError(t, os.WriteFile(path, out.Bytes(), 0o600))
+	return path
 }

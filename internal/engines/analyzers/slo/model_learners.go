@@ -380,7 +380,7 @@ func (a *Analyzer) observeModelLocked(in domain.AnalyzerInput, router *domain.Ro
 		a.models[key] = w
 	}
 	w.seen, w.observed, w.counts = now, a.cycle, map[learn.Reason]int64{}
-	c := whatif.FitCycleAcceptedAtMost(in, ownedRouter(router), now, pv, dv, a.maxAcceptedFor(in.Namespace, in.ModelID))
+	c := whatif.FitCycleAcceptedAtMost(in, ownedRouter(router, a.v2RemainderSpread), now, pv, dv, a.maxAcceptedFor(in.Namespace, in.ModelID))
 	if len(c.Mixture.Ranks) == 0 && len(c.Decode.Groups) == 0 && len(c.Decode.Output) == 0 {
 		w.counts[modelIdle]++
 	} else {
@@ -388,7 +388,7 @@ func (a *Analyzer) observeModelLocked(in domain.AnalyzerInput, router *domain.Ro
 		// the last one kept is priced only.
 		if n := len(w.cycles); n == 0 || c.At.Sub(w.cycles[n-1].At) >= ModelCycleSpacing {
 			w.counts[modelAdmitted]++
-			w.cycles = append(w.cycles, c)
+			w.cycles = append(w.cycles, windowCycle(c))
 		}
 	}
 	cut := 0
@@ -431,8 +431,10 @@ func (a *Analyzer) releaseUnobservedModelsLocked(now time.Time) {
 
 // ownedRouter is a copy of r the window can keep: the caller's reading, and
 // its buckets, stay the caller's, while a background refit reads the copy.
-// Nil for nil.
-func ownedRouter(r *domain.RouterLatency) *domain.RouterLatency {
+// The request-processing histogram is kept only with processing
+// (SwitchV2RemainderSpread, the one fit mode that reads it); without, the
+// copy holds none, whatever the caller's reading carried. Nil for nil.
+func ownedRouter(r *domain.RouterLatency, processing bool) *domain.RouterLatency {
 	if r == nil {
 		return nil
 	}
@@ -440,8 +442,29 @@ func ownedRouter(r *domain.RouterLatency) *domain.RouterLatency {
 	c.TTFTBuckets = slices.Clone(r.TTFTBuckets)
 	c.TPOTBuckets = slices.Clone(r.TPOTBuckets)
 	c.FlowControlWaitBuckets = slices.Clone(r.FlowControlWaitBuckets)
-	c.ProcessingBuckets = slices.Clone(r.ProcessingBuckets)
+	c.ProcessingBuckets = nil
+	if processing {
+		c.ProcessingBuckets = slices.Clone(r.ProcessingBuckets)
+	}
 	return &c
+}
+
+// windowCycle is c as the window keeps it: the router's request-processing
+// histogram once, as its router's buckets (ownedRouter), and not again as
+// the mixture cycle's map, which costs twice the bytes; a refit rebuilds the
+// map (withProcessingHist). The cycle priced this cycle keeps its map.
+func windowCycle(c whatif.FitCycle) whatif.FitCycle {
+	c.Mixture.RouterProcessingHist = nil
+	return c
+}
+
+// withProcessingHist sets each of cycles' mixture request-processing
+// histogram from its router's buckets, as whatif.FitCycleOf reads it: the
+// map windowCycle dropped. cycles is the refit's copy of the window.
+func withProcessingHist(cycles []whatif.FitCycle) {
+	for i := range cycles {
+		cycles[i].Mixture.RouterProcessingHist = whatif.RouterProcessingHist(cycles[i].Router)
+	}
 }
 
 // refitModel refits a model's two learners on a copy of its window, off the
@@ -512,7 +535,10 @@ var fitTPOTWindow = whatif.FitTPOTWindow
 // request-processing histogram (collector.CollectPredictionLatency asks
 // for it). The modes are the variant's, and the planner refuses them
 // without it (whatifapi.TTFTModelOptions.Check), so a replay turns them on
-// with SwitchV2NLLine. All three off from the constructor; the planner's
+// with SwitchV2NLLine; on without it they are accepted and inert, since
+// only the variant's fit reads them. SwitchV2RemainderSpread also decides
+// whether the router's processing histogram is asked for and kept
+// (ReadsRouterProcessing, ownedRouter). All three off from the constructor; the planner's
 // replay turns them on (learnreplay.PlannerSwitches).
 const (
 	SwitchV2NLLine          = "slo-v2-nl-line"
@@ -537,9 +563,10 @@ func (a *Analyzer) mixtureSwitches() whatif.RankMixtureSwitches {
 	return sw
 }
 
-// fitModel fits a model's two learners on cycles, the window of the prefill
-// variant pv and the decode variant dv, and reads the default model's R_q
-// from the same window. A panic in a fit core fails the refit, not the
+// fitModel fits a model's two learners on cycles, a copy of the window of
+// the prefill variant pv and the decode variant dv (with the remainder
+// spread on, it sets their processing maps first: withProcessingHist), and
+// reads the default model's R_q from the same window. A panic in a fit core fails the refit, not the
 // controller: it is logged and both fits abstain, so the fits in use are
 // held as after any refit that does not pass.
 func (a *Analyzer) fitModel(namespace, modelID, pv, dv string, cycles []whatif.FitCycle) (
@@ -555,6 +582,9 @@ func (a *Analyzer) fitModel(namespace, modelID, pv, dv string, cycles []whatif.F
 		}
 	}()
 	if pv != "" {
+		if a.v2RemainderSpread {
+			withProcessingHist(cycles)
+		}
 		tt = fitMixtureWindow(cycles, ModelStep, a.engineParams(namespace, modelID, pv).PrefillSlots(), modelHeldOutTolerance,
 			a.mixtureSwitches())
 	} else {

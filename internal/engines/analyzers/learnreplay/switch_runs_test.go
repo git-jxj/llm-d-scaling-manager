@@ -2307,7 +2307,9 @@ var heldBy = map[string][]heldTest{
 	},
 	slo.SwitchV2RemainderSpread: {
 		{"../slo", "TestModelLearners_ThePlannerRecipeReachesTheFit"},
+		{"../slo", "TestModelLearners_TheProcessingHistogramIsKeptOnlyForTheSpread"},
 		{"../../../../cmd/capacity-planner", "TestV2Parity_TheNLLineRecipeAgreesOnTheRecording"},
+		{"../../../../cmd/capacity-planner", "TestV2Parity_TheRemainderSpreadReadsTheHistogram"},
 	},
 	// It runs the switch on and off through Analyze and asserts both.
 	saturation.SwitchITLClearsOnNewRevision: {

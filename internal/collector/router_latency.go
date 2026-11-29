@@ -55,21 +55,22 @@ func (c *ReplicaMetricsCollector) CollectRouterLatency(
 
 // CollectPredictionLatency is the router's latency as the slo analyzer's v2
 // models fit on it (docs/proposals/predicted-latency-in-controller.md): the
-// slo analyzer's three queries, the TTFT _sum and _count, the TPOT
-// histogram, and the router's request-processing histogram with its _sum and
-// _count, through the cycle's memo, so a model the slo analyzer or a
-// recording reads too costs nothing more. The processing histogram is what
-// the v2nl-line TTFT model's remainder spread draws the router's remainder
-// from (slo.SwitchV2RemainderSpread, whatif.RankMixtureSwitches
-// RemainderSpread), as the capacity planner reads it from a recording
-// (whatif.FitCycleOf); without it the spread would silently price the
-// remainder's line. Nothing else the v2 models fit reads it. It is its own
+// slo analyzer's three queries, the TTFT _sum and _count, and the TPOT
+// histogram, through the cycle's memo, so a model the slo analyzer or a
+// recording reads too costs nothing more. With processing it also asks the
+// router's request-processing histogram with its _sum and _count: what the
+// v2nl-line TTFT model's remainder spread draws the router's remainder from
+// (slo.SwitchV2RemainderSpread, whatif.RankMixtureSwitches RemainderSpread),
+// as the capacity planner reads it from a recording (whatif.FitCycleOf).
+// Nothing else the v2 models fit reads it, so the caller asks for it only
+// while the spread runs (slo.Analyzer.ReadsRouterProcessing). It is its own
 // reading, never handed to an analyzer: CollectRouterLatency answers them as
 // it did before. A failed query only it sent is counted under
 // slo_model_inputs. Nil as CollectRouterLatency is nil.
 func (c *ReplicaMetricsCollector) CollectPredictionLatency(
 	ctx context.Context,
 	modelID, namespace string,
+	processing bool,
 ) *domain.RouterLatency {
 	queries := []string{
 		registration.QuerySLORouterTTFTBuckets,
@@ -78,12 +79,12 @@ func (c *ReplicaMetricsCollector) CollectPredictionLatency(
 		registration.QuerySLORouterTTFTSum,
 		registration.QuerySLORouterTTFTCount,
 		registration.QuerySLORouterTPOTBuckets,
-		registration.QuerySLORouterProcessingBuckets,
-		registration.QuerySLORouterProcessingSum,
-		registration.QuerySLORouterProcessingCount,
+	}
+	if processing {
+		queries = append(queries, routerProcessingQueries...)
 	}
 	typeOf := func(q string) string {
-		if !c.RecordsTTFTInputs() && slices.Contains(predictionOnlyQueries, q) {
+		if !c.RecordsTTFTInputs() && (q == registration.QuerySLORouterTPOTBuckets || slices.Contains(routerProcessingQueries, q)) {
 			return constants.QueryTypeSLOModelInputs
 		}
 		return routerQueryType(q)
@@ -91,11 +92,11 @@ func (c *ReplicaMetricsCollector) CollectPredictionLatency(
 	return c.collectRouterLatency(ctx, modelID, namespace, queries, typeOf)
 }
 
-// predictionOnlyQueries is the router queries CollectPredictionLatency asks
-// that, outside a recording, nothing else asks: a failure of one is the v2
-// models', counted under slo_model_inputs.
-var predictionOnlyQueries = []string{
-	registration.QuerySLORouterTPOTBuckets,
+// routerProcessingQueries is the router's request-processing histogram and
+// its _sum and _count. Outside a recording only CollectPredictionLatency
+// asks them, so a failure of one is the v2 models', counted under
+// slo_model_inputs as the TPOT histogram's is.
+var routerProcessingQueries = []string{
 	registration.QuerySLORouterProcessingBuckets,
 	registration.QuerySLORouterProcessingSum,
 	registration.QuerySLORouterProcessingCount,
@@ -148,8 +149,9 @@ func (c *ReplicaMetricsCollector) collectRouterLatency(
 	// mean of 0 -- a met TPOT -- whenever the _sum query alone failed.
 	out.TPOTSumRate, out.TPOTCountRate = routerMeanRates(results[registration.QuerySLORouterTPOTSum],
 		results[registration.QuerySLORouterTPOTCount], modelID)
-	// The recorded histograms ride along for a recording; only the capacity
-	// planner reads the processing one. Any one keeps the struct, so the recording holds it; the slo
+	// The recorded histograms ride along for a recording; the processing one
+	// is read by the capacity planner and, while its remainder spread runs,
+	// by the slo analyzer's v2 TTFT learner. Any one keeps the struct, so the recording holds it; the slo
 	// analyzer judges only what RouterLatency.Judgeable says is a reading,
 	// so it sees the same nil it always did.
 	out.TPOTBuckets = routerBuckets(results[registration.QuerySLORouterTPOTBuckets], modelID)

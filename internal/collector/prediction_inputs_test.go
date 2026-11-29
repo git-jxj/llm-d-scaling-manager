@@ -267,42 +267,60 @@ func TestClearPredictionOnly_GroupEnginesOnACopy(t *testing.T) {
 // The router's reading for the v2 models carries the TPOT histogram and the
 // TTFT mean; the slo analyzer's reading in the same cycle is what it was,
 // and the histogram it alone asked for is counted under slo_model_inputs.
+// The processing histogram's three queries are asked only with processing
+// (the remainder spread running), and counted there too.
 func TestCollectPredictionLatency_ItsOwnReading(t *testing.T) {
-	src := &askingSource{}
-	c := NewReplicaMetricsCollector(src, nil, nil, nil, nil)
-	c.BeginCycle()
-	c.CollectPredictionLatency(context.Background(), "model-a", "ns")
-	c.CollectRouterLatency(context.Background(), "model-a", "ns")
-	c.EndCycle()
-	for _, q := range []string{registration.QuerySLORouterTTFTBuckets, registration.QuerySLORouterTPOTSum,
-		registration.QuerySLORouterTPOTCount, registration.QuerySLORouterTTFTSum, registration.QuerySLORouterTTFTCount,
-		registration.QuerySLORouterTPOTBuckets, registration.QuerySLORouterProcessingBuckets,
-		registration.QuerySLORouterProcessingSum, registration.QuerySLORouterProcessingCount} {
-		assert.Equal(t, 1, src.asked[q], "%s once through the memo", q)
-	}
-	assert.Zero(t, src.asked[registration.QueryFlowControlWaitBuckets], "a recording's alone")
+	processingQueries := []string{registration.QuerySLORouterProcessingBuckets,
+		registration.QuerySLORouterProcessingSum, registration.QuerySLORouterProcessingCount}
+	for _, processing := range []bool{false, true} {
+		src := &askingSource{}
+		c := NewReplicaMetricsCollector(src, nil, nil, nil, nil)
+		c.BeginCycle()
+		c.CollectPredictionLatency(context.Background(), "model-a", "ns", processing)
+		c.CollectRouterLatency(context.Background(), "model-a", "ns")
+		c.EndCycle()
+		for _, q := range []string{registration.QuerySLORouterTTFTBuckets, registration.QuerySLORouterTPOTSum,
+			registration.QuerySLORouterTPOTCount, registration.QuerySLORouterTTFTSum, registration.QuerySLORouterTTFTCount,
+			registration.QuerySLORouterTPOTBuckets} {
+			assert.Equal(t, 1, src.asked[q], "%s once through the memo", q)
+		}
+		for _, q := range processingQueries {
+			if processing {
+				assert.Equal(t, 1, src.asked[q], "%s with processing", q)
+			} else {
+				assert.Zero(t, src.asked[q], "%s not asked without processing", q)
+			}
+		}
+		assert.Zero(t, src.asked[registration.QueryFlowControlWaitBuckets], "a recording's alone")
 
-	registry := promclient.NewRegistry()
-	require.NoError(t, metrics.InitMetrics(registry))
-	failing := &askingSource{result: func(q string) *source.MetricResult {
-		return &source.MetricResult{QueryName: q, Error: errors.New("prometheus unreachable")}
-	}}
-	assert.Nil(t, NewReplicaMetricsCollector(failing, nil, nil, nil, nil).CollectPredictionLatency(context.Background(), "model-a", "ns"))
-	assert.Equal(t, 4.0, errorsOfType(t, registry, constants.QueryTypeSLOModelInputs),
-		"the TPOT histogram and the processing histogram's three queries")
-	assert.Equal(t, 2.0, errorsOfType(t, registry, constants.QueryTypeTTFTInputs), "the TTFT mean")
-	assert.Equal(t, 3.0, errorsOfType(t, registry, constants.QueryTypeRouterLatency))
+		registry := promclient.NewRegistry()
+		require.NoError(t, metrics.InitMetrics(registry))
+		failing := &askingSource{result: func(q string) *source.MetricResult {
+			return &source.MetricResult{QueryName: q, Error: errors.New("prometheus unreachable")}
+		}}
+		assert.Nil(t, NewReplicaMetricsCollector(failing, nil, nil, nil, nil).CollectPredictionLatency(context.Background(), "model-a", "ns",
+			processing))
+		want := 1.0
+		if processing {
+			want = 4
+		}
+		assert.Equal(t, want, errorsOfType(t, registry, constants.QueryTypeSLOModelInputs),
+			"the TPOT histogram, and with processing the processing histogram's three queries")
+		assert.Equal(t, 2.0, errorsOfType(t, registry, constants.QueryTypeTTFTInputs), "the TTFT mean")
+		assert.Equal(t, 3.0, errorsOfType(t, registry, constants.QueryTypeRouterLatency))
+	}
 }
 
-// The v2 models' reading carries the router's request-processing histogram
-// and its mean, which the v2nl-line remainder spread draws from
-// (slo.SwitchV2RemainderSpread), joined to the model as a recording joins
-// it; the slo analyzer's own reading in the same cycle does not ask for it,
-// and whatif.FitCycleOf carries it into the cycle the fit reads.
+// With processing, the v2 models' reading carries the router's
+// request-processing histogram and its mean, which the v2nl-line remainder
+// spread draws from (slo.SwitchV2RemainderSpread), joined to the model as a
+// recording joins it; without, it carries none. The slo analyzer's own
+// reading in the same cycle does not ask for it, and whatif.FitCycleOf
+// carries it into the cycle the fit reads.
 //
-// Negative control: on the parent commit CollectPredictionLatency does not
-// ask the three queries, ProcessingBuckets is nil and the fit cycle holds no
-// processing histogram.
+// Negative control: on the parent of 99be7172 CollectPredictionLatency does
+// not ask the three queries, ProcessingBuckets is nil and the fit cycle
+// holds no processing histogram.
 func TestCollectPredictionLatency_TheProcessingHistogram(t *testing.T) {
 	src := &askingSource{result: func(q string) *source.MetricResult {
 		r := &source.MetricResult{QueryName: q}
@@ -321,9 +339,13 @@ func TestCollectPredictionLatency_TheProcessingHistogram(t *testing.T) {
 	}}
 	c := NewReplicaMetricsCollector(src, nil, nil, nil, nil)
 	c.BeginCycle()
-	got := c.CollectPredictionLatency(context.Background(), "model-a", "ns")
+	without := c.CollectPredictionLatency(context.Background(), "model-a", "other-ns", false)
+	got := c.CollectPredictionLatency(context.Background(), "model-a", "ns", true)
 	slo := c.CollectRouterLatency(context.Background(), "model-a", "ns")
 	c.EndCycle()
+	require.NotNil(t, without)
+	assert.Nil(t, without.ProcessingBuckets, "without processing, none read")
+	assert.Zero(t, without.ProcessingCountRate)
 	require.NotNil(t, got)
 	assert.Equal(t, []domain.LatencyBucket{{UpperBound: 0.05, Rate: 2}, {UpperBound: math.Inf(1), Rate: 3}}, got.ProcessingBuckets)
 	assert.Equal(t, 0.6, got.ProcessingSumRate)
