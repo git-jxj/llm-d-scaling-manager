@@ -90,7 +90,14 @@
               "value": 0.19798779336645128,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.14579556185069395,
+                "hi": 0.26886392030410106,
+                "spread": 0.35798230654789265,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.2224463640369256,
@@ -131,7 +138,14 @@
               "value": 0.17520791012294074,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.11799866685780638,
+                "hi": 0.2601538863709426,
+                "spread": 0.484829572982159,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.19759867192152486,
@@ -176,7 +190,14 @@
               "value": 0.35409242279255637,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.2372128787130905,
+                "hi": 0.5285608629654195,
+                "spread": 0.4927200610420144,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.40471597292133166,
@@ -221,7 +242,14 @@
               "value": 0.4217342924080048,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.26885588078999845,
+                "hi": 0.661543325257615,
+                "spread": 0.5686258792956016,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.4822978969671513,
@@ -256,7 +284,14 @@
               "value": 0.010769715956615349,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.006675460009863984,
+                "hi": 0.017375099485996102,
+                "spread": 0.6133294096139432,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.010835162774926079,
@@ -286,7 +321,14 @@
               "value": 0.013158390086100563,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.009763584374895416,
+                "hi": 0.017733572324440963,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.015,
@@ -321,7 +363,14 @@
               "value": 0.017880932881228485,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.013267732279204133,
+                "hi": 0.024098146840371495,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.019,
@@ -355,7 +404,14 @@
               "value": 0.019873981430742562,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.014746583228987026,
+                "hi": 0.0267841798860299,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.0195,
@@ -417,7 +473,14 @@
               "value": 0.19826907898696772,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.14600269681788766,
+                "hi": 0.26924590119984876,
+                "spread": 0.35798230654789265,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.22285387843166748,
@@ -458,7 +521,14 @@
               "value": 0.17233593080573384,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.11606445207015317,
+                "hi": 0.25588948654776067,
+                "spread": 0.484829572982159,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.1945780655611714,
@@ -503,7 +573,14 @@
               "value": 0.3655401261463581,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.24488190095816606,
+                "hi": 0.5456490794144974,
+                "spread": 0.4927200610420144,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.4179409648653941,
@@ -548,7 +625,14 @@
               "value": 0.44034366200094244,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.28071936579210377,
+                "hi": 0.6907344639984735,
+                "spread": 0.5686258792956016,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.5028855263899223,
@@ -584,7 +668,14 @@
               "value": 0.010769715956615349,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.006675460009863984,
+                "hi": 0.017375099485996102,
+                "spread": 0.6133294096139432,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.010824707155704017,
@@ -614,7 +705,14 @@
               "value": 0.013158390086100563,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.009763584374895416,
+                "hi": 0.017733572324440963,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.015,
@@ -649,7 +747,14 @@
               "value": 0.017880932881228485,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.013267732279204133,
+                "hi": 0.024098146840371495,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.019,
@@ -683,7 +788,14 @@
               "value": 0.019873981430742562,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.014746583228987026,
+                "hi": 0.0267841798860299,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.019499999999999997,
@@ -745,7 +857,14 @@
               "value": 0.25357765656959463,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.18673119329088375,
+                "hi": 0.3443539709573875,
+                "spread": 0.35798230654789265,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.2849138120447421,
@@ -786,7 +905,14 @@
               "value": 0.2368688804651221,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.15952597171767682,
+                "hi": 0.3517099186337893,
+                "spread": 0.484829572982159,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.266187643253072,
@@ -831,7 +957,14 @@
               "value": 0.3981671933305587,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.2667393597246978,
+                "hi": 0.5943521571333191,
+                "spread": 0.4927200610420144,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.4540531558515343,
@@ -876,7 +1009,14 @@
               "value": 0.45593003342324256,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.29065568752950827,
+                "hi": 0.7151836495758069,
+                "spread": 0.5686258792956016,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.5219864156992281,
@@ -906,7 +1046,14 @@
               "value": 0.010769715956615349,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.006675460009863984,
+                "hi": 0.017375099485996102,
+                "spread": 0.6133294096139432,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.010886541546685124,
@@ -936,7 +1083,14 @@
               "value": 0.013158390086100563,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.009763584374895416,
+                "hi": 0.017733572324440963,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.015,
@@ -971,7 +1125,14 @@
               "value": 0.017880932881228485,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.013267732279204133,
+                "hi": 0.024098146840371495,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.019000000000000003,
@@ -1005,7 +1166,14 @@
               "value": 0.019873981430742562,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.014746583228987026,
+                "hi": 0.0267841798860299,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "inRegion": false,
@@ -1061,7 +1229,14 @@
               "value": 0.3688848397141614,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.27164186008571667,
+                "hi": 0.5009390854855866,
+                "spread": 0.35798230654789265,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.4179209823576975,
@@ -1102,7 +1277,14 @@
               "value": 0.34859039478848397,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.23476794989230215,
+                "hi": 0.5175973270394669,
+                "spread": 0.484829572982159,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.3941812258184507,
@@ -1147,7 +1329,14 @@
               "value": 0.5430735039320421,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.3638147018356155,
+                "hi": 0.8106567139397386,
+                "spread": 0.4927200610420144,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.6278449811384007,
@@ -1192,7 +1381,14 @@
               "value": 0.6152556211660271,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.39222585148366307,
+                "hi": 0.9651058897431207,
+                "spread": 0.5686258792956016,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.7157371349423204,
@@ -1222,7 +1418,14 @@
               "value": 0.010769715956615349,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.006675460009863984,
+                "hi": 0.017375099485996102,
+                "spread": 0.6133294096139432,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.010894581835095236,
@@ -1252,7 +1455,14 @@
               "value": 0.013158390086100563,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.009763584374895416,
+                "hi": 0.017733572324440963,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.015,
@@ -1287,7 +1497,14 @@
               "value": 0.017880932881228485,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.013267732279204133,
+                "hi": 0.024098146840371495,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.019,
@@ -1321,7 +1538,14 @@
               "value": 0.019873981430742562,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.014746583228987026,
+                "hi": 0.0267841798860299,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "inRegion": false,
@@ -1377,7 +1601,14 @@
               "value": 0.3670561566501788,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.2702952423461739,
+                "hi": 0.49845576624041443,
+                "spread": 0.35798230654789265,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.4152610540756083,
@@ -1418,7 +1649,14 @@
               "value": 0.34752289458277247,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.2340490120255357,
+                "hi": 0.5160122711648619,
+                "spread": 0.484829572982159,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.3924485528151509,
@@ -1463,7 +1701,14 @@
               "value": 0.539261483454551,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.3612609607980427,
+                "hi": 0.8049664344998847,
+                "spread": 0.4927200610420144,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.621593835921119,
@@ -1508,7 +1753,14 @@
               "value": 0.6094527655764219,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.3885265273387555,
+                "hi": 0.9560033802914509,
+                "spread": 0.5686258792956016,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.707603353955333,
@@ -1538,7 +1790,14 @@
               "value": 0.010769715956615349,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.006675460009863984,
+                "hi": 0.017375099485996102,
+                "spread": 0.6133294096139432,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.010893663853853982,
@@ -1568,7 +1827,14 @@
               "value": 0.013158390086100563,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.009763584374895416,
+                "hi": 0.017733572324440963,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.015,
@@ -1603,7 +1869,14 @@
               "value": 0.017880932881228485,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.013267732279204133,
+                "hi": 0.024098146840371495,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.019000000000000003,
@@ -1637,7 +1910,14 @@
               "value": 0.019873981430742562,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.014746583228987026,
+                "hi": 0.0267841798860299,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "inRegion": false,
@@ -1693,7 +1973,14 @@
               "value": 0.4405655349319266,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.3244265649173898,
+                "hi": 0.5982802013123638,
+                "spread": 0.35798230654789265,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.499064760171724,
@@ -1734,7 +2021,14 @@
               "value": 0.4091908070164315,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.2755809922310512,
+                "hi": 0.607578611250433,
+                "spread": 0.484829572982159,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.4639479659416588,
@@ -1779,7 +2073,14 @@
               "value": 0.7056953182712882,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.472757978330289,
+                "hi": 1.053405558566981,
+                "spread": 0.4927200610420144,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.8122991588658454,
@@ -1823,7 +2124,14 @@
               "value": 0.8121347296794756,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.5177364089161708,
+                "hi": 1.273935554449963,
+                "spread": 0.5686258792956016,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.9385711581298973,
@@ -1853,7 +2161,14 @@
               "value": 0.010769715956615349,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.006675460009863984,
+                "hi": 0.017375099485996102,
+                "spread": 0.6133294096139432,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.010922634336636827,
@@ -1883,7 +2198,14 @@
               "value": 0.013158390086100563,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.009763584374895416,
+                "hi": 0.017733572324440963,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.015,
@@ -1918,7 +2240,14 @@
               "value": 0.017880932881228485,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.013267732279204133,
+                "hi": 0.024098146840371495,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.019000000000000003,
@@ -1952,7 +2281,14 @@
               "value": 0.019873981430742562,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.014746583228987026,
+                "hi": 0.0267841798860299,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "inRegion": false,
@@ -2008,7 +2344,14 @@
               "value": 0.5352231197773439,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.3941311438275857,
+                "hi": 0.7268235267129965,
+                "spread": 0.35798230654789265,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.6086590691667129,
@@ -2049,7 +2392,14 @@
               "value": 0.5043376341510638,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.33966028379818886,
+                "hi": 0.7488554339553564,
+                "spread": 0.484829572982159,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.57249157976691,
@@ -2094,7 +2444,14 @@
               "value": 0.7948588785668178,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.5324902500552953,
+                "hi": 1.1865017937340474,
+                "spread": 0.4927200610420144,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.9229571064959081,
@@ -2139,7 +2496,14 @@
               "value": 0.9044819762113645,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.5766078375664222,
+                "hi": 1.418793835241575,
+                "spread": 0.5686258792956016,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 1.054906169440449,
@@ -2169,7 +2533,14 @@
               "value": 0.010769715956615349,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.006675460009863984,
+                "hi": 0.017375099485996102,
+                "spread": 0.6133294096139432,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.010930059890002878,
@@ -2199,7 +2570,14 @@
               "value": 0.013158390086100563,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.009763584374895416,
+                "hi": 0.017733572324440963,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.015,
@@ -2234,7 +2612,14 @@
               "value": 0.017880932881228485,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.013267732279204133,
+                "hi": 0.024098146840371495,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.019000000000000003,
@@ -2268,7 +2653,14 @@
               "value": 0.019873981430742562,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.014746583228987026,
+                "hi": 0.0267841798860299,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "inRegion": false,
@@ -2324,7 +2716,14 @@
               "value": 0.5298296044796302,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.39015943133051756,
+                "hi": 0.7194992283686059,
+                "spread": 0.35798230654789265,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.600795725034162,
@@ -2365,7 +2764,14 @@
               "value": 0.5012020070794796,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.33754850805729586,
+                "hi": 0.7441995621496247,
+                "spread": 0.484829572982159,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.5673746187659898,
@@ -2410,7 +2816,14 @@
               "value": 0.7836313370253788,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.5249687181656512,
+                "hi": 1.1697422172389589,
+                "spread": 0.4927200610420144,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.9045232183026573,
@@ -2455,7 +2868,14 @@
               "value": 0.8869359803493784,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.5654222539970212,
+                "hi": 1.3912707320544502,
+                "spread": 0.5686258792956016,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 1.0309972765834319,
@@ -2485,7 +2905,14 @@
               "value": 0.010769715956615349,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.006675460009863984,
+                "hi": 0.017375099485996102,
+                "spread": 0.6133294096139432,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.010916320084805307,
@@ -2515,7 +2942,14 @@
               "value": 0.013158390086100563,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.009763584374895416,
+                "hi": 0.017733572324440963,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.015,
@@ -2550,7 +2984,14 @@
               "value": 0.017880932881228485,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.013267732279204133,
+                "hi": 0.024098146840371495,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.019000000000000003,
@@ -2584,7 +3025,14 @@
               "value": 0.019873981430742562,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.014746583228987026,
+                "hi": 0.0267841798860299,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "inRegion": false,
@@ -2639,7 +3087,14 @@
               "value": 0.609451354994746,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.44879182302752063,
+                "hi": 0.8276241567845037,
+                "spread": 0.35798230654789265,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.6916120648949682,
@@ -2679,7 +3134,14 @@
               "value": 0.5815361198355848,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.3916517628805149,
+                "hi": 0.8634820284891731,
+                "spread": 0.484829572982159,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.6565008546320494,
@@ -2723,7 +3185,14 @@
               "value": 0.8636653017348097,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.5785849097063223,
+                "hi": 1.2892105219254548,
+                "spread": 0.4927200610420144,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.9992252395990993,
@@ -2761,7 +3230,14 @@
               "value": 0.9716493632678007,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.6194270897176095,
+                "hi": 1.5241543368229653,
+                "spread": 0.5686258792956016,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 1.1352945629309872,
@@ -2791,7 +3267,14 @@
               "value": 0.010769715956615349,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.006675460009863984,
+                "hi": 0.017375099485996102,
+                "spread": 0.6133294096139432,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.01096636755633774,
@@ -2821,7 +3304,14 @@
               "value": 0.013158390086100563,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.009763584374895416,
+                "hi": 0.017733572324440963,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.015,
@@ -2856,7 +3346,14 @@
               "value": 0.017880932881228485,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.013267732279204133,
+                "hi": 0.024098146840371495,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "inRegion": false,
@@ -2884,7 +3381,14 @@
               "value": 0.019873981430742562,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.014746583228987026,
+                "hi": 0.0267841798860299,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "inRegion": false,
@@ -2939,7 +3443,14 @@
               "value": 0.7057037908363407,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.5196708288713278,
+                "hi": 0.9583332616195256,
+                "spread": 0.35798230654789265,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.8026840749775797,
@@ -2979,7 +3490,14 @@
               "value": 0.6715645856675095,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.4522839508905569,
+                "hi": 0.9971589569666287,
+                "spread": 0.484829572982159,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.7594757414890393,
@@ -3022,7 +3540,14 @@
               "value": 1.004740860687093,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.6730939624310531,
+                "hi": 1.4997968388962433,
+                "spread": 0.4927200610420144,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 1.167678108569381,
@@ -3060,7 +3585,14 @@
               "value": 1.1338490710836824,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.7228295070541882,
+                "hi": 1.7785849961171423,
+                "spread": 0.5686258792956016,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 1.3303322426465265,
@@ -3090,7 +3622,14 @@
               "value": 0.010769715956615349,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.006675460009863984,
+                "hi": 0.017375099485996102,
+                "spread": 0.6133294096139432,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.010958205356031373,
@@ -3120,7 +3659,14 @@
               "value": 0.013158390086100563,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.009763584374895416,
+                "hi": 0.017733572324440963,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.015,
@@ -3155,7 +3701,14 @@
               "value": 0.017880932881228485,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.013267732279204133,
+                "hi": 0.024098146840371495,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "inRegion": false,
@@ -3183,7 +3736,14 @@
               "value": 0.019873981430742562,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.014746583228987026,
+                "hi": 0.0267841798860299,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "inRegion": false,
@@ -3238,7 +3798,14 @@
               "value": 0.7029511048378662,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.5176437877344869,
+                "hi": 0.954595162738115,
+                "spread": 0.35798230654789265,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.7986718957663996,
@@ -3278,7 +3845,14 @@
               "value": 0.6700414716568504,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.451258167165358,
+                "hi": 0.9948973922405785,
+                "spread": 0.484829572982159,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.7571894369347004,
@@ -3321,7 +3895,14 @@
               "value": 0.9987988792247484,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.669113322244442,
+                "hi": 1.490927123965062,
+                "spread": 0.4927200610420144,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 1.1576911601046507,
@@ -3359,7 +3940,14 @@
               "value": 1.1250093920669793,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.7171942060347555,
+                "hi": 1.7647188468468755,
+                "spread": 0.5686258792956016,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 1.3169487927857695,
@@ -3389,7 +3977,14 @@
               "value": 0.010769715956615349,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.006675460009863984,
+                "hi": 0.017375099485996102,
+                "spread": 0.6133294096139432,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.010949576918926136,
@@ -3419,7 +4014,14 @@
               "value": 0.013158390086100563,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.009763584374895416,
+                "hi": 0.017733572324440963,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.015,
@@ -3454,7 +4056,14 @@
               "value": 0.017880932881228485,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.013267732279204133,
+                "hi": 0.024098146840371495,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "inRegion": false,
@@ -3482,7 +4091,14 @@
               "value": 0.019873981430742562,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.014746583228987026,
+                "hi": 0.0267841798860299,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "inRegion": false,
@@ -3539,7 +4155,14 @@
               "value": 2.215339467162323,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 1.6313463411713414,
+                "hi": 3.0083917994036713,
+                "spread": 0.35798230654789265,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "measured": 11.393436724167085,
@@ -3578,7 +4201,14 @@
               "value": 1.6891741419957333,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 1.1376215646103847,
+                "hi": 2.5081357199520298,
+                "spread": 0.484829572982159,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 5
+              }
             }
           },
           "measured": 11.699766355140188,
@@ -3621,7 +4251,14 @@
               "value": 4.710002441074639,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 3.155315295881236,
+                "hi": 7.030715131348972,
+                "spread": 0.4927200610420144,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "measured": 17.71590909090909,
@@ -3664,7 +4301,14 @@
               "value": 5.899190719991934,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 3.7607378520625905,
+                "hi": 9.2536232302798,
+                "spread": 0.5686258792956016,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "measured": 18.857954545454543,
@@ -3699,7 +4343,14 @@
               "value": 0.010769715956615349,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.006675460009863984,
+                "hi": 0.017375099485996102,
+                "spread": 0.6133294096139432,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.011950214385999186,
@@ -3729,7 +4380,14 @@
               "value": 0.013158390086100563,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.009763584374895416,
+                "hi": 0.017733572324440963,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.01453784830738139,
@@ -3764,7 +4422,14 @@
               "value": 0.017880932881228485,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.013267732279204133,
+                "hi": 0.024098146840371495,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.012521123652431021,
@@ -3798,7 +4463,14 @@
               "value": 0.019873981430742562,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.014746583228987026,
+                "hi": 0.0267841798860299,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.0134345440961285,
@@ -3842,11 +4514,12 @@
               "reason": "the model refused it (Saturated); read off the source's own 14 measured steps against load per pod",
               "modelRefused": "Saturated",
               "band": {
-                "lo": 0.07975744944507772,
-                "hi": 131.66270541725655,
-                "spread": 39.62990049832049,
+                "lo": 0.5012447016537489,
+                "hi": 20.950010117758737,
+                "spread": 5.4649805260023285,
                 "coverage": 0.8,
-                "calibration": "own-fit"
+                "calibration": "class",
+                "clusters": 9
               }
             }
           },
@@ -3868,11 +4541,12 @@
               "reason": "the model refused it (Saturated); read off the source's own 14 measured steps against load per pod",
               "modelRefused": "Saturated",
               "band": {
-                "lo": 0.06526246119540191,
-                "hi": 154.1143813936081,
-                "spread": 47.594806785959314,
+                "lo": 0.5267540140612832,
+                "hi": 19.09408104516802,
+                "spread": 5.020678737149131,
                 "coverage": 0.8,
-                "calibration": "own-fit"
+                "calibration": "pooled",
+                "clusters": 13
               }
             }
           },
@@ -3898,11 +4572,12 @@
               "reason": "the model refused it (Saturated); read off the source's own 14 measured steps against load per pod",
               "modelRefused": "Saturated",
               "band": {
-                "lo": 0.12267715387235048,
-                "hi": 220.68253392479332,
-                "spread": 41.41330690713733,
+                "lo": 0.8934749465404899,
+                "hi": 30.300463685139498,
+                "spread": 4.823491523549192,
                 "coverage": 0.8,
-                "calibration": "own-fit"
+                "calibration": "class",
+                "clusters": 13
               }
             }
           },
@@ -3928,11 +4603,12 @@
               "reason": "the model refused it (Saturated); read off the source's own 14 measured steps against load per pod",
               "modelRefused": "Saturated",
               "band": {
-                "lo": 0.15868436655930215,
-                "hi": 249.85636263567346,
-                "spread": 38.680591318744554,
+                "lo": 1.0527691925828124,
+                "hi": 37.66096017530864,
+                "spread": 4.981073099855376,
                 "coverage": 0.8,
-                "calibration": "own-fit"
+                "calibration": "class",
+                "clusters": 13
               }
             }
           },
@@ -3967,7 +4643,14 @@
               "value": 0.010769715956615349,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.006675460009863984,
+                "hi": 0.017375099485996102,
+                "spread": 0.6133294096139432,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.01216451232367092,
@@ -3997,7 +4680,14 @@
               "value": 0.013158390086100563,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.009763584374895416,
+                "hi": 0.017733572324440963,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.014491682070240295,
@@ -4032,7 +4722,14 @@
               "value": 0.017880932881228485,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.013267732279204133,
+                "hi": 0.024098146840371495,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.013131873348064265,
@@ -4066,7 +4763,14 @@
               "value": 0.019873981430742562,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.014746583228987026,
+                "hi": 0.0267841798860299,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.014307399869498711,
@@ -4128,7 +4832,14 @@
               "value": 1.1274425312368561,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.8302335942085372,
+                "hi": 1.5310470090692203,
+                "spread": 0.35798230654789265,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 5.191248875490726,
@@ -4168,7 +4879,14 @@
               "value": 0.9230985456864044,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.6216865305507325,
+                "hi": 1.3706440194119958,
+                "spread": 0.484829572982159,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 5
+              }
             }
           },
           "bound": 4.825171252665341,
@@ -4212,7 +4930,14 @@
               "value": 2.0407861784158965,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 1.367159343320741,
+                "hi": 3.0463224688186763,
+                "spread": 0.4927200610420144,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 6.923578893881183,
@@ -4256,7 +4981,14 @@
               "value": 2.4370732102341828,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 1.5536357281881394,
+                "hi": 3.8228561073113494,
+                "spread": 0.5686258792956016,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 7.811178664460332,
@@ -4292,7 +5024,14 @@
               "value": 0.010769715956615349,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.006675460009863984,
+                "hi": 0.017375099485996102,
+                "spread": 0.6133294096139432,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.0116954354713378,
@@ -4322,7 +5061,14 @@
               "value": 0.013158390086100563,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.009763584374895416,
+                "hi": 0.017733572324440963,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.014379157427937916,
@@ -4357,7 +5103,14 @@
               "value": 0.017880932881228485,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.013267732279204133,
+                "hi": 0.024098146840371495,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.018875831485587583,
@@ -4391,7 +5144,14 @@
               "value": 0.019873981430742562,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.014746583228987026,
+                "hi": 0.0267841798860299,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.019437915742793792,
@@ -4454,7 +5214,14 @@
               "value": 0.7015429398130526,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.5166068338522282,
+                "hi": 0.9526828995497186,
+                "spread": 0.35798230654789265,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.796643244271256,
@@ -4494,7 +5261,14 @@
               "value": 0.6692412065490898,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.450719206248683,
+                "hi": 0.9937091349423499,
+                "spread": 0.484829572982159,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.756017098432453,
@@ -4537,7 +5311,14 @@
               "value": 0.9958014554090853,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.6671052941527108,
+                "hi": 1.4864528093039766,
+                "spread": 0.4927200610420144,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 1.1526862934812714,
@@ -4575,7 +5356,14 @@
               "value": 1.120781339388645,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.7144988197516777,
+                "hi": 1.7580866139966154,
+                "spread": 0.5686258792956016,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 1.3101657838141472,
@@ -4605,7 +5393,14 @@
               "value": 0.010769715956615349,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.006675460009863984,
+                "hi": 0.017375099485996102,
+                "spread": 0.6133294096139432,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.010964291180476869,
@@ -4635,7 +5430,14 @@
               "value": 0.013158390086100563,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.009763584374895416,
+                "hi": 0.017733572324440963,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.015,
@@ -4670,7 +5472,14 @@
               "value": 0.017880932881228485,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.013267732279204133,
+                "hi": 0.024098146840371495,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "inRegion": false,
@@ -4698,7 +5507,14 @@
               "value": 0.019873981430742562,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.014746583228987026,
+                "hi": 0.0267841798860299,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "inRegion": false,
@@ -4753,7 +5569,14 @@
               "value": 0.6997014087407881,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.5152507550112999,
+                "hi": 0.9501821329366252,
+                "spread": 0.35798230654789265,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.7939653543211347,
@@ -4793,7 +5616,14 @@
               "value": 0.6682212897670577,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.4500323147692901,
+                "hi": 0.9921947323424078,
+                "spread": 0.484829572982159,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 5
+              }
             }
           },
           "bound": 0.7544998460807354,
@@ -4836,7 +5666,14 @@
               "value": 0.9917992169775325,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.6644241226886125,
+                "hi": 1.4804785877081243,
+                "spread": 0.4927200610420144,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 1.1459653847636875,
@@ -4874,7 +5711,14 @@
               "value": 1.1150699055090147,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.7108577770052741,
+                "hi": 1.7491275110051416,
+                "spread": 0.5686258792956016,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 5
+              }
             }
           },
           "bound": 1.3009333231382305,
@@ -4904,7 +5748,14 @@
               "value": 0.010769715956615349,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.006675460009863984,
+                "hi": 0.017375099485996102,
+                "spread": 0.6133294096139432,
+                "coverage": 0.8,
+                "calibration": "class",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.010966679067381005,
@@ -4934,7 +5785,14 @@
               "value": 0.013158390086100563,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.009763584374895416,
+                "hi": 0.017733572324440963,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "measured": 0.015,
@@ -4969,7 +5827,14 @@
               "value": 0.017880932881228485,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.013267732279204133,
+                "hi": 0.024098146840371495,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "inRegion": false,
@@ -4997,7 +5862,14 @@
               "value": 0.019873981430742562,
               "unit": "s",
               "source": "model",
-              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
+              "band": {
+                "lo": 0.014746583228987026,
+                "hi": 0.0267841798860299,
+                "spread": 0.34770076038202014,
+                "coverage": 0.8,
+                "calibration": "pooled",
+                "clusters": 7
+              }
             }
           },
           "inRegion": false,

@@ -150,3 +150,21 @@ func TestStatisticName(t *testing.T) {
 	assert.Equal(t, "p90", StatisticName(0.9))
 	assert.Equal(t, "p95", StatisticName(0.95))
 }
+
+// The shipped envelope carries the bands the fallback study calibrated
+// (release-tools ttft/fallback-results.md): a P/D TTFT trend at p90 reads
+// its own class's cell, on five recording clusters or more, and no cell is
+// shipped for a near-knee figure, which had too few.
+func TestEnvelope_TheShippedEstimateBands(t *testing.T) {
+	e := DefaultEnvelope()
+	require.NotEmpty(t, e.EstimateBands)
+	r, ok := e.EstimateBand(EstimateTrend, "", EstimateTTFT, "p90", map[string]string{AxisRole: "pd"})
+	require.True(t, ok)
+	assert.GreaterOrEqual(t, r.Clusters, MinCalibrationClusters)
+	assert.Positive(t, r.Q)
+	for _, r := range e.EstimateBands {
+		assert.NotEqual(t, EstimateNearKnee, r.Source, "no near-knee cell had five clusters")
+		assert.GreaterOrEqual(t, r.Clusters, MinCalibrationClusters)
+		assert.InDelta(t, EstimateCoverage, r.Coverage, 1e-12)
+	}
+}
