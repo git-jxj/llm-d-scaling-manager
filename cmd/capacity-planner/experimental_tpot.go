@@ -91,7 +91,10 @@ func decodeSeriesFrom(open learnreplay.Source, res *whatifapi.Resolved) error {
 	if p := res.Inputs.Fleet.Prefill; p != nil {
 		v.Prefill = p.Variant
 	}
-	cycles, err := learnreplay.DecodeSeriesFrom(open, learnreplay.StateQuery{Namespace: res.Inputs.Namespace, ModelID: res.Inputs.Model}, v)
+	// No planner flag turns a decode-series switch off: the planner's
+	// switches as they are (learnreplay.PlannerSwitches).
+	cycles, err := learnreplay.DecodeSeriesFrom(open, learnreplay.Options{},
+		learnreplay.StateQuery{Namespace: res.Inputs.Namespace, ModelID: res.Inputs.Model}, v)
 	if err != nil {
 		return err
 	}
