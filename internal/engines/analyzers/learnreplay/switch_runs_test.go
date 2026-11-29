@@ -1332,7 +1332,18 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// states, not the replay, so no learner golden moves (the planner's
 	// backtest goldens do). Its unit tests hold it.
 	saturation.SwitchBacktestStepOutputDispersion: nil,
-	saturation.SwitchPrefillVPFloorServed:         nil,
+	// The expert review's B3: the planner's sequence axis, and the prefill
+	// share of an aggregated variant priced on it. Planner-only, off from
+	// the constructor and listed off in the planner; no analyzer reads them,
+	// so no learner golden moves. Their unit tests hold them (heldBy).
+	saturation.SwitchITLSequenceAxis:           nil,
+	saturation.SwitchITLAggregatedPrefillShare: nil,
+	saturation.SwitchPrefillVPFloorServed:      nil,
+	// The expert review's ml-stats F3: the ITL line weighted by what each
+	// reading is a mean over. Planner-only, off from the constructor and
+	// listed off in the planner, so no learner golden moves. Its unit
+	// tests hold it (heldBy).
+	saturation.SwitchITLLineRowWeighted: nil,
 	// The planner's V_P on a fleet that never queued (served peak as a
 	// lower bound). Planner-only, off; the controller's replays never run
 	// it, so no learner golden moves. Its unit tests hold it.
@@ -2031,6 +2042,15 @@ var heldBy = map[string][]heldTest{
 		{"../../../signals/prefill", "TestMedianOverhead_TheTypicalMinuteNotTheLeast"},
 		{"../saturation", "TestPrefillAMedianOverhead_ThroughAnalyze"},
 	},
+	saturation.SwitchITLLineRowWeighted: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../../../signals/itl", "TestFitWeighted_EqualWeightsAreFit"},
+		{"../../../signals/itl", "TestFit_WeighsReadingsByTheirTokens"},
+		{"../../../signals/itl", "TestTracker_RowWeightedLineFollowsTheBusyReadings"},
+		{"../../../signals/itl", "TestSequenceLine_RowWeightedFollowsTheBusyGroups"},
+		{"../../../signals/itl", "TestSequenceLine_RowWeightedOnEqualGroupsIsTheLine"},
+		{"../saturation", "TestITLLineRowWeighted_ThroughAnalyze"},
+	},
 	saturation.SwitchITLHoldSteadySlope: {
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
 		{"../../../signals/itl", "TestTracker_ASteadySlopeHoldsThroughARampDown"},
@@ -2094,6 +2114,20 @@ var heldBy = map[string][]heldTest{
 		{"../../../signals/whatif", "TestDecode_TheClusteredFillStopsAtTheFullBatch"},
 		{"../../../../cmd/capacity-planner", "TestDecodeBurst_TheStatedCa2OnTheSwitch"},
 		{".", "TestDecodeSwitches_EachSetsOnlyItsOwnField"},
+	},
+	saturation.SwitchITLSequenceAxis: {
+		{"../saturation", "TestITLSequenceAxis_OffFromTheConstructor"},
+		{"../../../../cmd/capacity-planner", "TestSequenceAxis_PricesAnAggregatedFleetUnderTheBand"},
+		{"../../../../cmd/capacity-planner", "TestSequenceAxis_LeavesAFillBoundFleetAsItWas"},
+		{"../../../signals/itl", "TestSequenceLine_RecoversTheLineAndRefusesWhatDoesNotIdentifyIt"},
+		{"../../../signals/whatif", "TestChooseSequenceAxis"},
+		{".", "TestPlannerSwitches_TheSequenceAxisIsListedOff"},
+	},
+	saturation.SwitchITLAggregatedPrefillShare: {
+		{"../saturation", "TestITLSequenceAxis_OffFromTheConstructor"},
+		{"../../../signals/itl", "TestSequenceLine_DeflatedRecoversTheDecodeStep"},
+		{"../../../signals/whatif", "TestPrefillShare_StretchesAtTheRateItPrices"},
+		{".", "TestNoteSequences_KeepsThePerTokenITLAndTheAggregatedPrefill"},
 	},
 	saturation.SwitchBacktestStepOutputDispersion: {
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},

@@ -552,6 +552,9 @@ type SaturationAnalyzer struct {
 	// itlHoldSteadySlope SwitchITLHoldSteadySlope: off from the
 	// constructor, planner-only (learnreplay.PlannerSwitches).
 	prefillFBusyMinutes, itlHoldSteadySlope bool
+	// itlLineRowWeighted is SwitchITLLineRowWeighted: off from the
+	// constructor, planner-only (learnreplay.PlannerSwitches).
+	itlLineRowWeighted bool
 	// prefillFPooledMinutes is SwitchPrefillFPooledMinutes: off from the
 	// constructor, planner-only (learnreplay.PlannerSwitches).
 	prefillFPooledMinutes bool
@@ -588,6 +591,11 @@ type SaturationAnalyzer struct {
 	// (learnreplay.PlannerSwitches), and never read here (the planner's
 	// backtest prices each step's output spread).
 	backtestStepOutputDispersion bool
+	// itlSequenceAxis is SwitchITLSequenceAxis, and itlAggregatedPrefillShare
+	// SwitchITLAggregatedPrefillShare: off from the constructor, listed off
+	// in the planner (learnreplay.PlannerSwitches), and never read here (the planner
+	// fits and prices the line by sequences, itl_sequence_axis.go).
+	itlSequenceAxis, itlAggregatedPrefillShare bool
 	// prefillVPFloorServed is SwitchPrefillVPFloorServed: off from the
 	// constructor, planner-only (learnreplay.PlannerSwitches).
 	prefillVPFloorServed bool

@@ -138,9 +138,11 @@ func (a *SaturationAnalyzer) WithRecorder(rec *learnrec.Recorder) *SaturationAna
 // SwitchPrefillALowLoadByRate, SwitchPrefillAMedianOverhead,
 // SwitchITLAdaptiveBandFloor,
 // SwitchITLHoldSteadySlope, SwitchITLLineAtFloor, SwitchITLBandIntercept, SwitchMoEBusiestRank,
+// SwitchITLLineRowWeighted,
 // SwitchITLBatchTerm, SwitchTPOTRatioCensored,
 // SwitchDecodeResidencePull, SwitchDecodeBurstFill,
-// SwitchBacktestStepOutputDispersion, SwitchK2DecodeBudgetAtComputedPrompt, SwitchDecodeLandedNeedsABound,
+// SwitchBacktestStepOutputDispersion, SwitchITLSequenceAxis, SwitchITLAggregatedPrefillShare,
+// SwitchK2DecodeBudgetAtComputedPrompt, SwitchDecodeLandedNeedsABound,
 // SwitchK2BatchAtITLTarget,
 // SwitchITLBaselineFromFloor, SwitchITLFloorBaselineHeld,
 // SwitchITLOneSidedAtCap,
@@ -333,6 +335,9 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// held, not refitted on every reading (itl.Admission.HoldsSteadySlope).
 		// Off from the constructor.
 		SwitchITLHoldSteadySlope: &a.itlHoldSteadySlope,
+		// The planner's ITL line weighted by what each point is a mean over
+		// (itl_line_row_weighted.go). Off from the constructor.
+		SwitchITLLineRowWeighted: &a.itlLineRowWeighted,
 		// Issue llm-d-incubation/llm-d-scaling-manager#312: a data-parallel
 		// MoE engine's line read at its busiest rank (moe_busiest_rank.go).
 		// Off from the constructor.
@@ -365,6 +370,11 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// (backtest_step_dispersion.go). Off from the constructor; the
 		// analyzer does not read it.
 		SwitchBacktestStepOutputDispersion: &a.backtestStepOutputDispersion,
+		// The planner's sequence axis and the prefill share of an
+		// aggregated variant priced on it (itl_sequence_axis.go). Off from
+		// the constructor; the analyzer does not read them.
+		SwitchITLSequenceAxis:           &a.itlSequenceAxis,
+		SwitchITLAggregatedPrefillShare: &a.itlAggregatedPrefillShare,
 		// Issue llm-d-incubation/llm-d-scaling-manager#201: a decode's
 		// derived k2 charges its budget the prompt it computes
 		// (decode_budget.go), and a landed request is a decode's backlog
