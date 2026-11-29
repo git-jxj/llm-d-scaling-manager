@@ -126,7 +126,7 @@ func fleetFor(ctx context.Context, pr Pricer, k Knobs) (Fleet, error) {
 	if err != nil {
 		return nil, err
 	}
-	if t := TimingOf(ctx); t != nil {
+	if t := timingOf(ctx); t != nil {
 		if tf, ok := fl.(TimedFleet); ok {
 			return tf.WithTiming(t), nil
 		}

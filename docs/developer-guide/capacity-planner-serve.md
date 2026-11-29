@@ -393,8 +393,11 @@ stage, not to a stage of its own:
   returns before its stage opens, so the check names no `corners`;
 - everything a report prices, which is `report`.
 
-The header costs little. Measured with a scratch benchmark on a trivial handler,
-idle, the wrapper adds about 0.9 µs, 14 allocations and 750 B per request (the
+The day plan, backtest, predict and compare routes name no stage of their own:
+what they price outside the stages above is `other`.
+
+The header costs little. Measured once, approximately, with a benchmark on a
+trivial handler that is not in the tree, idle, the wrapper adds about 0.9 µs, 14 allocations and 750 B per request (the
 `Timing`, its two maps, the context value and the header's formatting): under 1%
 of the cheapest real request, `GET /v1/sources` at about 0.1 ms. A stage costs
 161 ns and 2 allocations with a `Timing`, and 3.5 ns with none (the CLI). The
@@ -421,7 +424,8 @@ go test ./cmd/capacity-planner -run '^$' -bench PageSession -benchtime 1x -v -ti
 | `TestCaching` | The same scenario is the same id and bytes; a rate move prices no curve and no limit; a target move prices limits only. |
 | `TestTimingChargesEachStageItsOwnTime`, `TestServerTimingOnEveryResponse` | Each stage is charged its own time alone, and every response, errors and the page included, carries a `Server-Timing` whose entries sum to its total. |
 | `TestServerTimingNamesTheWaitOfASharedOpen` (`internal/whatifapi`) | Opens of one source at once share one resolve: each caller that waited names `wait` once, for at least the time the call was held, the caller that ran it names none, and each caller's entries still sum to its total. |
-| `TestServerTimingAccountsForTheHandler`, `TestPageSessionCountsMatchTheHooks` | On a golden, an open and a plan name their stages, the total is within 5% of the handler's time and `other` under 5% of it; the page session's curve and limit counts are `TestCaching`'s hooks. |
+| `TestServerTimingNamesTheWaitOfASharedPlan` (`internal/whatifapi`) | The same on a plan two requests ask at once: the one that joined names `wait` and no `plan`, the one that priced names `plan` and no `wait`. |
+| `TestServerTimingAccountsForTheHandler`, `TestPageSessionCountsMatchTheHooks` | On a golden, an open, a plan and a reopen name their stages, their entries sum to the total, and the total is no more than the caller's time; an open and a plan of 50 ms or more also leave `other` under a quarter of the total, with the total at least half the caller's time (`-v` logs each margin); the page session's curve and limit counts are `TestCaching`'s hooks. |
 | `TestBucketEdgesPriceTheirOwnLines`, `TestBucketTargetsFollowTheEdges`, `TestServeBucketEdges` | A plan's edges give one line per edge, named by it and priced at it, the CLI's fleet at every curve point on the goldens' worked fleet; the limits do not move; bucket targets name the plan's buckets. |
 | `TestDefaultBucketEdgesAreNoEdges`, `TestBucketEdgesKeyTheScenario` | The default edges asked are the plan with none, byte for byte; other edges are another `scenarioId`, priced on their own. |
 | `TestSharedEdgeIsCached`, `TestLRUBoundedInBytes` | An edge two plans share is priced once; the plan and size caches drop the least used responses past their bytes. |

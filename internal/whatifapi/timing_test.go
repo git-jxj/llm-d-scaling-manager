@@ -70,12 +70,12 @@ func TestTimingNilIsANoOp(t *testing.T) {
 	tm.Add(StageWait, time.Second)
 	assert.True(t, tm.clock().IsZero())
 	StageOf(context.Background(), StageCurves)()
-	assert.Nil(t, TimingOf(context.Background()))
+	assert.Nil(t, timingOf(context.Background()))
 }
 
-// timedPost is post with the response's Server-Timing read, and the time
+// timedRequest is a request with the response's Server-Timing read, and the time
 // the handler took as the caller saw it.
-func timedPost(t *testing.T, h http.Handler, method, path string, body []byte) (int, map[string]apitest.Timing, time.Duration) {
+func timedRequest(t *testing.T, h http.Handler, method, path string, body []byte) (int, map[string]apitest.Timing, time.Duration) {
 	t.Helper()
 	req := httptest.NewRequest(method, path, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
@@ -105,18 +105,11 @@ func TestServerTimingOnEveryResponse(t *testing.T) {
 		{http.MethodGet, "/v1/nothing", "", http.StatusNotFound},
 		{http.MethodGet, "/", "", http.StatusOK},
 	} {
-		code, got, wall := timedPost(t, h, c.method, c.path, []byte(c.body))
+		code, got, wall := timedRequest(t, h, c.method, c.path, []byte(c.body))
 		assert.Equal(t, c.status, code, "%s %s", c.method, c.path)
 		require.Contains(t, got, StageTotal, "%s %s", c.method, c.path)
 		require.Contains(t, got, StageOther, "%s %s", c.method, c.path)
-		sum := 0.0
-		for name, e := range got {
-			if name != StageTotal {
-				sum += e.Ms
-			}
-		}
-		// Each entry is rounded to the microsecond.
-		assert.InDelta(t, got[StageTotal].Ms, sum, 0.001*float64(len(got)), "%s %s", c.method, c.path)
+		sumsToTotal(t, got, c.method+" "+c.path)
 		assert.LessOrEqual(t, got[StageTotal].Ms, float64(wall.Microseconds())/1000+0.001, "%s %s", c.method, c.path)
 	}
 }
@@ -127,14 +120,14 @@ func TestServerTimingNamesThePlansStages(t *testing.T) {
 	h, curves, limits := counted(t)
 	id := inputsOf(t, h)
 	body := []byte(`{"inputsId": "` + id + `", "traffic": {"classes": {"critical": {"rate": 4}}}}`)
-	code, got, _ := timedPost(t, h, http.MethodPost, "/v1/plan", body)
+	code, got, _ := timedRequest(t, h, http.MethodPost, "/v1/plan", body)
 	require.Equal(t, http.StatusOK, code)
 	assert.Equal(t, 1, *curves)
 	assert.Equal(t, apitest.Timing{Ms: got[StageCurves].Ms, Calls: 1}, got[StageCurves])
 	assert.Equal(t, 1, got[StageLimits].Calls)
 	assert.Equal(t, 1, got[StagePlan].Calls)
 
-	code, got, _ = timedPost(t, h, http.MethodPost, "/v1/plan", body)
+	code, got, _ = timedRequest(t, h, http.MethodPost, "/v1/plan", body)
 	require.Equal(t, http.StatusOK, code)
 	assert.NotContains(t, got, StageCurves, "a cached plan priced curves")
 	assert.NotContains(t, got, StageLimits, "a cached plan priced limits")
@@ -202,14 +195,77 @@ func TestServerTimingNamesTheWaitOfASharedOpen(t *testing.T) {
 			assert.Equal(t, 1, w.Calls, headers[i])
 			assert.GreaterOrEqual(t, w.Ms, float64(held.Microseconds())/1000, "the wait is shorter than the call was held: %s", headers[i])
 		}
-		sum := 0.0
-		for name, e := range got {
-			if name != StageTotal {
-				sum += e.Ms
-			}
-		}
-		// Each entry is rounded to the microsecond.
-		assert.InDelta(t, got[StageTotal].Ms, sum, 0.001*float64(len(got)), headers[i])
+		sumsToTotal(t, got, headers[i])
 	}
 	assert.Equal(t, n-1, waited, "every caller but the one that ran the open names wait, and that one does not")
+}
+
+// A plan two requests ask at once is priced once: the one that joined names
+// wait once, for at least the time the pricing was held, the one that priced
+// it names none, and each one's entries still add up to its total. The wait
+// is one instrumentation (flight.doFor) for every flight; this pins it on a
+// second one.
+func TestServerTimingNamesTheWaitOfASharedPlan(t *testing.T) {
+	const held = 20 * time.Millisecond
+	r := &stubResolver{}
+	s := New(Config{Resolver: r, WhatifSchema: "schema-v3"})
+	h := s.Handler()
+	id := inputsOf(t, h)
+	req := PlanRequest{InputsID: id, Traffic: &Traffic{Classes: &Classes{Critical: &ClassRate{Rate: f64(4)}}}}
+	e, _ := s.inputs.get(id)
+	sc, err := scenarioOf(&e.doc, req)
+	require.NoError(t, err)
+	key := contentID("scenario", sc)
+	body, err := json.Marshal(req)
+	require.NoError(t, err)
+
+	r.gate = make(chan struct{})
+	const n = 2
+	codes := make([]int, n)
+	headers := make([]string, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() {
+			rq := httptest.NewRequest(http.MethodPost, "/v1/plan", bytes.NewReader(body))
+			rq.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, rq)
+			codes[i], headers[i] = rec.Code, rec.Header().Get("Server-Timing")
+		})
+	}
+	require.Eventually(t, func() bool { return s.planFlight.waiters(key) == n-1 }, 10*time.Second, time.Millisecond,
+		"the plans did not join one flight")
+	time.Sleep(held)
+	close(r.gate)
+	wg.Wait()
+
+	waited := 0
+	for i := range n {
+		require.Equal(t, http.StatusOK, codes[i], headers[i])
+		got, _, err := apitest.ParseServerTiming(headers[i])
+		require.NoError(t, err, headers[i])
+		if w, ok := got[StageWait]; ok {
+			waited++
+			assert.Equal(t, 1, w.Calls, headers[i])
+			assert.GreaterOrEqual(t, w.Ms, float64(held.Microseconds())/1000, "the wait is shorter than the plan was held: %s", headers[i])
+			assert.NotContains(t, got, StagePlan, "the plan that waited priced: %s", headers[i])
+		} else {
+			assert.Contains(t, got, StagePlan, "the plan that ran names no plan stage: %s", headers[i])
+		}
+		sumsToTotal(t, got, headers[i])
+	}
+	assert.Equal(t, n-1, waited, "the plan that joined names wait, and the one that priced does not")
+}
+
+// sumsToTotal holds a header's entries to its total: each is rounded to the
+// microsecond.
+func sumsToTotal(t *testing.T, got map[string]apitest.Timing, msg string) {
+	t.Helper()
+	sum := 0.0
+	for name, e := range got {
+		if name != StageTotal {
+			sum += e.Ms
+		}
+	}
+	assert.InDelta(t, got[StageTotal].Ms, sum, 0.001*float64(len(got)), msg)
 }

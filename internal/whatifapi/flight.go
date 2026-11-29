@@ -73,7 +73,7 @@ func (f *flight[V]) waiters(key string) int {
 // live (a Pricer's own timeout) would otherwise run fn forever. The time a
 // caller waited on another's call is its Timing's StageWait.
 func (f *flight[V]) doFor(ctx context.Context, key string, fn func() (V, error)) (V, error) {
-	t := TimingOf(ctx)
+	t := timingOf(ctx)
 	for {
 		start := t.clock()
 		v, shared, err := f.doShared(key, fn)

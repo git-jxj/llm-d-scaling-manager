@@ -105,21 +105,21 @@ func newTiming(now func() time.Time) *Timing {
 // timingKey is the context key of a request's Timing.
 type timingKey struct{}
 
-// TimingOf is the Timing a request's context carries, nil for none.
-func TimingOf(ctx context.Context) *Timing {
+// timingOf is the Timing a request's context carries, nil for none.
+func timingOf(ctx context.Context) *Timing {
 	t, _ := ctx.Value(timingKey{}).(*Timing)
 	return t
 }
 
-// WithTiming is ctx carrying t.
-func WithTiming(ctx context.Context, t *Timing) context.Context {
+// withTiming is ctx carrying t.
+func withTiming(ctx context.Context, t *Timing) context.Context {
 	return context.WithValue(ctx, timingKey{}, t)
 }
 
 // StageOf starts the stage name on ctx's Timing and returns the call that
 // ends it: defer whatifapi.StageOf(ctx, name)().
 func StageOf(ctx context.Context, name string) func() {
-	return TimingOf(ctx).Stage(name)
+	return timingOf(ctx).Stage(name)
 }
 
 // Stage starts the stage name and returns the call that ends it. Ending a
@@ -228,7 +228,7 @@ func ms(d time.Duration) string {
 func timed(next http.Handler, now func() time.Time) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t := newTiming(now)
-		next.ServeHTTP(&timingWriter{ResponseWriter: w, t: t}, r.WithContext(WithTiming(r.Context(), t)))
+		next.ServeHTTP(&timingWriter{ResponseWriter: w, t: t}, r.WithContext(withTiming(r.Context(), t)))
 	})
 }
 

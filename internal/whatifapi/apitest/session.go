@@ -132,6 +132,10 @@ func (s *session) do(name, method, path string, body any) (int, map[string]any) 
 // two up and back, the assumption moved, size mode, and the source opened
 // again. Requests run one at a time. A request that fails stops the
 // session where the page would stop: the steps up to it are returned.
+//
+// The order is copied by hand from planner.js's start, loadInputs, plan and
+// execAnswers, and no test pins the two: a change to the page's requests
+// there is a change here.
 func PageSession(h http.Handler, inputs map[string]any) ([]Step, error) {
 	s := &session{h: h}
 	s.do("sources", http.MethodGet, "/v1/sources", nil)

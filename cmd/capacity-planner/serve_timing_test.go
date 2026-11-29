@@ -35,25 +35,47 @@ func timedAPIPost(t *testing.T, h http.Handler, path string, body any) (int, []b
 	return rec.Code, rec.Body.Bytes(), got, wall
 }
 
-// accountsFor holds a response's stages to the handler's time: the stages
-// and other sum to the total, the total is within 5% of the time the caller
-// saw, and the stages named leave less than 5% of it to other. Under 20 ms
-// the 5% is a millisecond.
+// timedFloor is the shortest response accountsFor holds to a ratio: below
+// it, a goroutine pause on a slow runner is a large share of the time.
+const timedFloor = 50 * time.Millisecond
+
+// accountsFor holds a response's stages to the handler's time. Its
+// structure is exact on any machine: every entry ran once or more and took
+// no negative time, the stages and other sum to the total (each entry
+// rounded to the microsecond, so a stage counted twice or charged past its
+// parent breaks it), and the total, timed inside the handler, is no more
+// than the time the caller saw. A response of timedFloor or more is also
+// held to two generous ratios: the stages named leave other under a quarter
+// of the total, and the total is at least half the caller's time. A shorter
+// one (a reopen's lookup) is held to the structure alone. The margins are
+// logged.
 func accountsFor(t *testing.T, what string, got map[string]apitest.Timing, wall time.Duration) {
 	t.Helper()
+	require.Contains(t, got, whatifapi.StageTotal, what)
+	require.Contains(t, got, whatifapi.StageOther, what)
 	total := got[whatifapi.StageTotal].Ms
 	sum := 0.0
 	for name, e := range got {
-		if name != whatifapi.StageTotal {
-			sum += e.Ms
+		assert.GreaterOrEqual(t, e.Ms, 0.0, "%s: %s took negative time", what, name)
+		if name == whatifapi.StageTotal || name == whatifapi.StageOther {
+			continue
 		}
+		assert.GreaterOrEqual(t, e.Calls, 1, "%s: %s names no call", what, name)
+		sum += e.Ms
 	}
-	assert.InDelta(t, total, sum, 0.001*float64(len(got)), "%s: the stages do not sum to the total", what)
+	other := got[whatifapi.StageOther].Ms
+	rounding := 0.001 * float64(len(got))
+	assert.InDelta(t, total, sum+other, rounding, "%s: the stages (%.3f ms) and other (%.3f ms) do not sum to the total %.3f ms (%v)",
+		what, sum, other, total, got)
 	ms := float64(wall.Microseconds()) / 1000
-	slack := max(0.05*ms, 1)
-	assert.InDelta(t, ms, total, slack, "%s: total %.3f ms against %.3f ms in the handler", what, total, ms)
-	assert.Less(t, got[whatifapi.StageOther].Ms, max(0.05*total, 1), "%s: other is %.3f of %.3f ms: a stage is not named (%v)",
-		what, got[whatifapi.StageOther].Ms, total, got)
+	assert.LessOrEqual(t, total, ms+0.001, "%s: total %.3f ms is more than the %.3f ms the caller saw", what, total, ms)
+	t.Logf("%s: total %.3f ms, caller %.3f ms (gap %.3f ms), stages %.3f ms, other %.3f ms (%.1f%%), sum off by %.3f ms",
+		what, total, ms, ms-total, sum, other, 100*other/max(total, 0.001), sum+other-total)
+	if wall < timedFloor {
+		return
+	}
+	assert.Less(t, other, 0.25*total, "%s: other is %.3f of %.3f ms: a stage is not named (%v)", what, other, total, got)
+	assert.GreaterOrEqual(t, total, 0.5*ms, "%s: total %.3f ms is under half the %.3f ms the caller saw", what, total, ms)
 }
 
 // A source opened on a golden names its passes, and a plan on it its
