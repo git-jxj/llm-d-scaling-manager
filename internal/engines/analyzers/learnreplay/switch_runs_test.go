@@ -1307,6 +1307,11 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// orders lands. Planner-only, as the switches above.
 	saturation.SwitchQueueDrainFluidAfterStart: nil,
 
+	// Expert review E5: every admitted start kept, for the day plan's lead.
+	// Planner-only, off; it keeps a copy and moves no analyzer output, so
+	// no learner golden moves. Its unit tests hold it.
+	saturation.SwitchStartKeepsAdmittedStarts: nil,
+
 	// llm-d-incubation/llm-d-scaling-manager#307: the bands carry the
 	// pinned line's intercept error. Planner-only, off; read by the
 	// planner's bands, not the replay's learners, so no learner golden
@@ -1811,6 +1816,15 @@ var heldBy = map[string][]heldTest{
 		{"../../../signals/prefill", "TestImbalance_TooFewBusyMinutesTakeTheBusiest"},
 		{"../../../signals/prefill", "TestImbalance_BusyIsComputedTokensNotRequests"},
 		{"../saturation", "TestPrefillFBusyMinutes_LightMinutesThroughAnalyze"},
+	},
+	saturation.SwitchStartKeepsAdmittedStarts: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../saturation", "TestStartKeepsAdmitted_TheQuantileOfAdmittedStarts"},
+		{"../saturation", "TestStartKeepsAdmitted_OffKeepsNothing"},
+		{"../saturation", "TestStartKeepsAdmitted_AConfirmedChangeRestarts"},
+		{".", "TestPlannerSwitches_TheStartLeadIsRead"},
+		{"../../../whatifapi", "TestDayPlanLead_TermsAddDetectionP90AndWarmUp"},
+		{"../../../whatifapi", "TestDayPlanLead_NoTermsIsTheStartAlone"},
 	},
 	saturation.SwitchQueueDrainFluidAfterStart: {
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},

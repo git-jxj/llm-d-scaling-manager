@@ -230,7 +230,32 @@ type DayLead struct {
 type RoleLead struct {
 	Seconds float64 `json:"seconds"`
 	Source  string  `json:"source"`
+	// Terms is what a lead from the source's start is made of, where the
+	// source read its other terms (RoleInfo.StartLead); absent otherwise.
+	Terms *LeadTerms `json:"terms,omitempty"`
 }
+
+// LeadTerms is a source's lead taken apart: Seconds is Detection plus
+// Start plus WarmUp.
+type LeadTerms struct {
+	// DetectionSeconds is the controller's optimize interval.
+	DetectionSeconds float64 `json:"detectionSeconds"`
+	// StartSeconds is the start the lead waits on: the p90 of the role's
+	// admitted starts, never under the start the source sizes on
+	// (RoleInfo.StartSeconds), and StartStatistic "p90" where the p90 is
+	// it, else "estimate".
+	StartSeconds   float64 `json:"startSeconds"`
+	StartStatistic string  `json:"startStatistic"`
+	// WarmUpSeconds is how long a new replica waits Ready before its
+	// reading counts.
+	WarmUpSeconds float64 `json:"warmUpSeconds"`
+}
+
+// The start a source's lead waits on (LeadTerms.StartStatistic).
+const (
+	leadStartP90      = "p90"
+	leadStartEstimate = "estimate"
+)
 
 // DayLeads is each role's scale-up lead time as the plan took it.
 type DayLeads struct {
@@ -848,17 +873,39 @@ func dayQuestionOfRequest(req DayPlanRequest) (*dayQuestion, error) {
 }
 
 // leadOf is a role's lead: the one asked, else the start time the source
-// learned for the role, else none.
+// learned for the role, else none. Where the source read the lead's other
+// terms (RoleInfo.StartLead), a lead from its start is the detection delay
+// plus the start's p90 (never under the start) plus the warm-up
+// (leadTermsOf).
 func leadOf(asked RoleLead, role *RoleInfo) RoleLead {
+	var l RoleLead
 	switch {
 	case asked.Source == LeadFromRequest:
 		return asked
 	case role != nil && role.StartSeconds != nil && *role.StartSeconds > 0 && role.StartSeeded:
-		return RoleLead{Seconds: *role.StartSeconds, Source: LeadSeeded}
+		l = RoleLead{Seconds: *role.StartSeconds, Source: LeadSeeded}
 	case role != nil && role.StartSeconds != nil && *role.StartSeconds > 0:
-		return RoleLead{Seconds: *role.StartSeconds, Source: LeadLearned}
+		l = RoleLead{Seconds: *role.StartSeconds, Source: LeadLearned}
+	default:
+		return RoleLead{Source: LeadNone}
 	}
-	return RoleLead{Source: LeadNone}
+	if role.StartLead != nil {
+		l.Terms = leadTermsOf(l.Seconds, role.StartLead)
+		l.Seconds = l.Terms.DetectionSeconds + l.Terms.StartSeconds + l.Terms.WarmUpSeconds
+	}
+	return l
+}
+
+// leadTermsOf is the lead's terms on a start of start seconds: the larger
+// of start and the p90 of the admitted starts, between the detection delay
+// and the warm-up.
+func leadTermsOf(start float64, info *StartLeadInfo) *LeadTerms {
+	t := &LeadTerms{DetectionSeconds: max(info.DetectionSeconds, 0), StartSeconds: start, StartStatistic: leadStartEstimate,
+		WarmUpSeconds: max(info.WarmUpSeconds, 0)}
+	if p := info.StartP90Seconds; p != nil && *p > start {
+		t.StartSeconds, t.StartStatistic = *p, leadStartP90
+	}
+	return t
 }
 
 // dayScenarioOf is the scenario a day plan prices on in: req's SLO, mix,
@@ -2302,10 +2349,22 @@ func leadWords(l RoleLead) string {
 	switch l.Source {
 	case LeadFromRequest:
 		return fmt.Sprintf("%.0f s asked", l.Seconds)
-	case LeadLearned:
-		return fmt.Sprintf("%.0f s learned", l.Seconds)
-	case LeadSeeded:
-		return fmt.Sprintf("%.0f s, a ScaledObject's seed", l.Seconds)
+	case LeadLearned, LeadSeeded:
+		start := "learned"
+		if l.Source == LeadSeeded {
+			start = "a ScaledObject's seed"
+		}
+		if t := l.Terms; t != nil {
+			if t.StartStatistic == leadStartP90 {
+				start = "the p90 of the starts learned"
+			}
+			return fmt.Sprintf("%.0f s: %.0f s to detect, %.0f s to start (%s), %.0f s to warm up", l.Seconds,
+				t.DetectionSeconds, t.StartSeconds, start, t.WarmUpSeconds)
+		}
+		if l.Source == LeadSeeded {
+			return fmt.Sprintf("%.0f s, %s", l.Seconds, start)
+		}
+		return fmt.Sprintf("%.0f s %s", l.Seconds, start)
 	}
 	return "none known"
 }

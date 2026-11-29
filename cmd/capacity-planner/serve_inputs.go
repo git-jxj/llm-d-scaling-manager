@@ -45,8 +45,10 @@ func inputsDoc(f *answerFlags, st *learnreplay.State, pv *pricedVariant, ps *lea
 		doc.Fleet.Prefill = &whatifapi.RoleInfo{Variant: ps.Variant, Replicas: ps.Pods, GPUsPerReplica: variantGPUs(st, ps.Variant),
 			Engine: engineInfo(variantState(st, ps.Variant))}
 		doc.Fleet.Prefill.StartSeconds, doc.Fleet.Prefill.StartSeeded = roleStart(st, domain.RolePrefill)
+		doc.Fleet.Prefill.StartLead = roleStartLead(st, domain.RolePrefill)
 	}
 	doc.Fleet.Decode.StartSeconds, doc.Fleet.Decode.StartSeeded = roleStart(st, domain.RoleDecode)
+	doc.Fleet.Decode.StartLead = roleStartLead(st, domain.RoleDecode)
 	doc.Observed = observedOf(pv, pf)
 	doc.Policy = policyOf(f, st, pf)
 	doc.Terms = termsOf(f, st, pv, pf)
@@ -71,6 +73,24 @@ func roleStart(st *learnreplay.State, role string) (*float64, bool) {
 		}
 	}
 	return nil, false
+}
+
+// roleStartLead is the other terms of role's scale-up lead the replay read
+// (learnreplay.State.StartLead), the aggregated role's p90 where role has
+// none, as roleStart reads the start; nil where the replay read none.
+func roleStartLead(st *learnreplay.State, role string) *whatifapi.StartLeadInfo {
+	l := st.StartLead
+	if l == nil {
+		return nil
+	}
+	info := &whatifapi.StartLeadInfo{DetectionSeconds: l.DetectionSeconds, WarmUpSeconds: l.WarmUpSeconds}
+	for _, r := range []string{role, domain.RoleBoth} {
+		if p, ok := l.RoleStartQuantileSeconds[r]; ok && p > 0 {
+			info.StartP90Seconds = &p
+			break
+		}
+	}
+	return info
 }
 
 // figure is an answered figure in unit.

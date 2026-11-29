@@ -287,6 +287,12 @@ type SaturationAnalyzer struct {
 	startSamples    map[string]startSample
 	startAdmittedAt map[string]time.Time
 	startRestored   map[string]struct{}
+	// startKeepsAdmitted is SwitchStartKeepsAdmittedStarts (start_lead.go):
+	// planner-only, off from the constructor; a replay turns it on
+	// (SetSwitchesForReplay, learnreplay.PlannerSwitches). startAdmitted is,
+	// per start key, every start it admitted while on.
+	startKeepsAdmitted bool
+	startAdmitted      map[string][]float64
 	// startSeedWarned is, per start key, the seed its first measured start
 	// was logged as contradicting (StartSeedContradictedMessage), so the
 	// warning is once per key and seed. Working state: a restart may log it
@@ -869,6 +875,7 @@ func NewSaturationAnalyzer(store *capacity.Store) *SaturationAnalyzer {
 		startSamples:           make(map[string]startSample),
 		startAdmittedAt:        make(map[string]time.Time),
 		startRestored:          make(map[string]struct{}),
+		startAdmitted:          make(map[string][]float64),
 		startSeedWarned:        make(map[string]float64),
 		startCycles:            make(map[string][]learn.Report),
 		startLogged:            make(map[string]startLogged),

@@ -1229,17 +1229,19 @@ alone. A higher `--ttft` sizes them.
   near its mean. It is the default; see "The p95 less counting noise as the default" under
   `at-replicas` above.
   `--bucket 15m` sets the bucket.
-- **Scale-up lead.** A replica must be Ready when its bucket starts, so it
-  starts one start time before. The plan takes each role's start time from
-  the recording (the start learner's slowest measured variant of the role;
-  `fleet.<role>.startSeconds` in the inputs), or `--lead 90s` (both roles),
+- **Scale-up lead.** A replica must be Ready, and past its warm-up, when its
+  bucket starts, so it starts one lead before. The plan takes each role's
+  lead from the recording: the controller's interval (the delay before it
+  acts), plus the 90th percentile of the role's measured starts (never less
+  than the start the controller sizes on), plus the minute a new replica
+  waits before its readings count (`fleet.<role>.startSeconds` and
+  `fleet.<role>.startLead` in the inputs). Or set it: `--lead 90s` (both roles),
   `--lead prefill=3m,decode=90s`. With a lead, the `held` column is the
   fleet held in the hour: each role's most need over a bucket and every
   bucket that starts within the role's lead after it ends. The summary
   adds the held replica-hours: each scale-up's replicas counted from one
-  lead before their bucket. On the sample (start times 67 and 68 s) the
-  21:00 hour needs 1 + 1 but holds 1 + 2, for the 22:00 rise; the held
-  decode replica-hours are 1.86 against 1.75 needed. The verdicts still
+  lead before their bucket. On the sample, starts of 67 and 68 s give leads
+  of 142 and 143 s (15 s to detect, the start, 60 s to warm up). The verdicts still
   judge the need. With no start time learned and none asked, nothing is
   held ahead, and a note says so.
 - **Shape.** Each bucket is priced at its own observed prompt and output

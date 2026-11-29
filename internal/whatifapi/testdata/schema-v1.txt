@@ -617,6 +617,10 @@ inputs.fleet.decode.engine.vllmVersion string
 inputs.fleet.decode.engine.vllmVersionFrom string
 inputs.fleet.decode.gpusPerReplica number
 inputs.fleet.decode.replicas number
+inputs.fleet.decode.startLead object
+inputs.fleet.decode.startLead.detectionSeconds number
+inputs.fleet.decode.startLead.startP90Seconds number
+inputs.fleet.decode.startLead.warmUpSeconds number
 inputs.fleet.decode.startSeconds number
 inputs.fleet.decode.startSeeded boolean
 inputs.fleet.decode.variant string
@@ -650,6 +654,10 @@ inputs.fleet.prefill.engine.vllmVersion string
 inputs.fleet.prefill.engine.vllmVersionFrom string
 inputs.fleet.prefill.gpusPerReplica number
 inputs.fleet.prefill.replicas number
+inputs.fleet.prefill.startLead object
+inputs.fleet.prefill.startLead.detectionSeconds number
+inputs.fleet.prefill.startLead.startP90Seconds number
+inputs.fleet.prefill.startLead.warmUpSeconds number
 inputs.fleet.prefill.startSeconds number
 inputs.fleet.prefill.startSeeded boolean
 inputs.fleet.prefill.variant string

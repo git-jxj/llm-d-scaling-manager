@@ -232,7 +232,7 @@ func TestZServer_DrawsKeepTheMean(t *testing.T) {
 	// The shape's tail is heavy: 40000 draws hold its mean to about 2 %.
 	assert.InDelta(t, z.Mean(lb), mean, 0.025*z.Mean(lb))
 	router := z.other(lb) + z.render(lb)
-	assert.Greater(t, sampleQuantile(d, 0.95), z.Mean(lb)+router, "the router part is drawn on the shape's tail")
+	assert.Greater(t, SampleQuantile(d, 0.95), z.Mean(lb)+router, "the router part is drawn on the shape's tail")
 	assert.Equal(t, d, z.draws(l, shape))
 }
 
