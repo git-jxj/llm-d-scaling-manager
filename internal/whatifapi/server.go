@@ -118,6 +118,11 @@ type Config struct {
 	// MinTPOTDistFitSteps. The CLI's serve sets it with
 	// --tpot-dist-min-fit-steps.
 	TPOTDistMinFitSteps int
+	// Estimates puts an estimate beside every TTFT and TPOT figure a plan
+	// or a backtest that does not say asks for (Figure.Estimate): the CLI's
+	// serve sets it from slo.SwitchLatencyEstimates in
+	// learnreplay.PlannerSwitches. No figure moves.
+	Estimates bool
 }
 
 // DefaultPlanBudget is the plan budget a server has when its Config names
@@ -216,6 +221,8 @@ type Server struct {
 	minFitWindow            time.Duration
 	// remainderServer is Config.RankMixtureRemainderServer.
 	remainderServer bool
+	// estimates is Config.Estimates.
+	estimates bool
 	// tpotMinFitSteps is Config.TPOTDistMinFitSteps.
 	tpotMinFitSteps int
 }
@@ -283,7 +290,7 @@ func New(c Config) *Server {
 		longDeadline: LongRequestDeadline, ttftModel: c.TTFTModel, tpotModel: c.TPOTModel, noStratified: c.NoRankMixtureStratified,
 		kvHold: c.RankMixtureKVHold, remainderSpread: c.RankMixtureRemainderSpread, minFitWindow: c.RankMixtureMinFitWindow,
 		remainderServer: c.RankMixtureRemainderServer,
-		tpotMinFitSteps: c.TPOTDistMinFitSteps}
+		tpotMinFitSteps: c.TPOTDistMinFitSteps, estimates: c.Estimates}
 }
 
 // stratified is whether the rank mixture is priced with stratified service

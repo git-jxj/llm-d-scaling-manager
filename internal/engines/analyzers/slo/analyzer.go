@@ -253,6 +253,10 @@ type Analyzer struct {
 	// (learnreplay.PlannerSwitches).
 	v2EmptyGateAbstains bool
 	v2HeldOutFoldSpread bool
+	// latencyEstimates is SwitchLatencyEstimates (latency_estimates.go):
+	// off from the constructor; the planner's replay turns it on
+	// (learnreplay.PlannerSwitches). Analyze does not read it.
+	latencyEstimates bool
 	// kvOutputDispersion is SwitchKVPerRequestOutputDispersion (issue ev-shindin/llm-scaling-manager#276,
 	// output_dispersion.go): on from the constructor; a replay turns it off
 	// (SetSwitchesForReplay).

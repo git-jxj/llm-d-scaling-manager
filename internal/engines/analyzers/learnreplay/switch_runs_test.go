@@ -207,6 +207,11 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	// moves; their unit tests hold them (heldBy).
 	slo.SwitchV2EmptyGateAbstains: nil,
 	slo.SwitchV2HeldOutFoldSpread: nil,
+	// The capacity planner's latency estimates beside its figures. Analyze
+	// never reads it: only the planner's answers carry an estimate, and no
+	// golden replay prices one. No golden moves; its unit tests hold it
+	// (heldBy).
+	slo.SwitchLatencyEstimates: nil,
 	// ev-shindin/llm-scaling-manager#495's one slow pod (mu_slow_pod.go), four switches, measured each
 	// alone against all off:
 	//
@@ -2281,6 +2286,14 @@ var heldBy = map[string][]heldTest{
 	slo.SwitchV2EmptyGateAbstains: {
 		{"../slo", "TestModelLearners_AnEmptyGateAbstainsWithTheSwitch"},
 		{"../slo", "TestModelLearners_AnEmptyGateWithNoFitInUse"},
+	},
+	// The first holds it off from the constructor and on for the planner;
+	// the others run a backtest and a plan with it off and on, and assert
+	// both.
+	slo.SwitchLatencyEstimates: {
+		{"../slo", "TestLatencyEstimates_OffFromTheConstructor"},
+		{"../../../whatifapi", "TestBacktestEstimates_OnlyWithTheSwitch"},
+		{"../../../whatifapi", "TestPlanEstimates_OnlyWithTheSwitch"},
 	},
 	slo.SwitchV2HeldOutFoldSpread: {
 		{"../slo", "TestModelLearners_TheFoldSpreadSwitchReachesTheFit"},

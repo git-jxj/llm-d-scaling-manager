@@ -415,6 +415,13 @@ func (p *planner) plan(ctx context.Context) (*PlanResponse, error) {
 	out.Limits.Fleet.Figure = p.e.tpotModel.mark(k, 0, out.Limits.Fleet.Figure)
 	out.Limits.Fleet.WithoutHeadroom = p.e.tpotModel.mark(k, 0, out.Limits.Fleet.WithoutHeadroom)
 	validatePlan(out, k, fl.Class(), cs, rate)
+	if p.s.estimates {
+		knee := 0.0
+		if cs.kneeOK {
+			knee = cs.lowerKnee
+		}
+		p.estimate(out, k, rate, shareOf(rate, knee))
+	}
 	out.Marginal = p.marginal(le, ls.Fleet)
 	if sc.Views.AllTrafficPerBucket {
 		if out.TTFT.PerBucket, err = p.perBucket(ctx, k, le, rate); err != nil {

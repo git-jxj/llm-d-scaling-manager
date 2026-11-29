@@ -85,6 +85,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.65, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.65, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.19798779336645128,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.2224463640369256,
@@ -120,6 +126,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (p50, measured mean, p90, p95)",
               "outside": "p50, measured mean, p90, p95"
+            },
+            "estimate": {
+              "value": 0.17520791012294074,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.19759867192152486,
@@ -159,6 +171,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.65, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.65, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.35409242279255637,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.40471597292133166,
@@ -198,6 +216,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.65, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.65, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.4217342924080048,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.4822978969671513,
@@ -227,6 +251,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt 2021 tokens, measured 800 to 1250)",
               "outside": "prompt 2021 tokens, measured 800 to 1250"
+            },
+            "estimate": {
+              "value": 0.010769715956615349,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.010835162774926079,
@@ -251,6 +281,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.013158390086100563,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.015,
@@ -280,6 +316,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.017880932881228485,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.019,
@@ -308,6 +350,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.019873981430742562,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.0195,
@@ -364,6 +412,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.7, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.7, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.19826907898696772,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.22285387843166748,
@@ -399,6 +453,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (p50, measured mean, p90, p95)",
               "outside": "p50, measured mean, p90, p95"
+            },
+            "estimate": {
+              "value": 0.17233593080573384,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.1945780655611714,
@@ -438,6 +498,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.7, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.7, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.3655401261463581,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.4179409648653941,
@@ -477,6 +543,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.7, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.7, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.44034366200094244,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.5028855263899223,
@@ -507,6 +579,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt 2021 tokens, measured 800 to 1250)",
               "outside": "prompt 2021 tokens, measured 800 to 1250"
+            },
+            "estimate": {
+              "value": 0.010769715956615349,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.010824707155704017,
@@ -531,6 +609,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.013158390086100563,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.015,
@@ -560,6 +644,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.017880932881228485,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.019,
@@ -588,6 +678,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.019873981430742562,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.019499999999999997,
@@ -644,6 +740,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.45, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.45, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.25357765656959463,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.2849138120447421,
@@ -679,6 +781,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (p50, measured mean, p90, p95)",
               "outside": "p50, measured mean, p90, p95"
+            },
+            "estimate": {
+              "value": 0.2368688804651221,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.266187643253072,
@@ -718,6 +826,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.45, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.45, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.3981671933305587,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.4540531558515343,
@@ -757,6 +871,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.45, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.45, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.45593003342324256,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.5219864156992281,
@@ -781,6 +901,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt 2708 tokens, measured 800 to 1250)",
               "outside": "prompt 2708 tokens, measured 800 to 1250"
+            },
+            "estimate": {
+              "value": 0.010769715956615349,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.010886541546685124,
@@ -805,6 +931,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.013158390086100563,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.015,
@@ -834,6 +966,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.017880932881228485,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.019000000000000003,
@@ -862,6 +1000,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.019873981430742562,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "inRegion": false,
@@ -912,6 +1056,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.35, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.35, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.3688848397141614,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.4179209823576975,
@@ -947,6 +1097,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (p50, measured mean, p90, p95)",
               "outside": "p50, measured mean, p90, p95"
+            },
+            "estimate": {
+              "value": 0.34859039478848397,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.3941812258184507,
@@ -986,6 +1142,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.35, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.35, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.5430735039320421,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.6278449811384007,
@@ -1025,6 +1187,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.35, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.35, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.6152556211660271,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.7157371349423204,
@@ -1049,6 +1217,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt 4001 tokens, measured 800 to 1250)",
               "outside": "prompt 4001 tokens, measured 800 to 1250"
+            },
+            "estimate": {
+              "value": 0.010769715956615349,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.010894581835095236,
@@ -1073,6 +1247,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.013158390086100563,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.015,
@@ -1102,6 +1282,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.017880932881228485,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.019,
@@ -1130,6 +1316,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.019873981430742562,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "inRegion": false,
@@ -1180,6 +1372,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.35, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.35, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.3670561566501788,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.4152610540756083,
@@ -1215,6 +1413,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (p50, measured mean, p90, p95)",
               "outside": "p50, measured mean, p90, p95"
+            },
+            "estimate": {
+              "value": 0.34752289458277247,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.3924485528151509,
@@ -1254,6 +1458,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.35, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.35, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.539261483454551,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.621593835921119,
@@ -1293,6 +1503,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.35, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.35, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.6094527655764219,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.707603353955333,
@@ -1317,6 +1533,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt 4001 tokens, measured 800 to 1250)",
               "outside": "prompt 4001 tokens, measured 800 to 1250"
+            },
+            "estimate": {
+              "value": 0.010769715956615349,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.010893663853853982,
@@ -1341,6 +1563,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.013158390086100563,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.015,
@@ -1370,6 +1598,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.017880932881228485,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.019000000000000003,
@@ -1398,6 +1632,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.019873981430742562,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "inRegion": false,
@@ -1448,6 +1688,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.45, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.45, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.4405655349319266,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.499064760171724,
@@ -1483,6 +1729,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (p50, measured mean, p90, p95)",
               "outside": "p50, measured mean, p90, p95"
+            },
+            "estimate": {
+              "value": 0.4091908070164315,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.4639479659416588,
@@ -1522,6 +1774,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.45, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.45, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.7056953182712882,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.8122991588658454,
@@ -1560,6 +1818,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.45, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.45, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.8121347296794756,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.9385711581298973,
@@ -1584,6 +1848,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt 4863 tokens, measured 800 to 1250)",
               "outside": "prompt 4863 tokens, measured 800 to 1250"
+            },
+            "estimate": {
+              "value": 0.010769715956615349,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.010922634336636827,
@@ -1608,6 +1878,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.013158390086100563,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.015,
@@ -1637,6 +1913,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.017880932881228485,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.019000000000000003,
@@ -1665,6 +1947,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.019873981430742562,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "inRegion": false,
@@ -1715,6 +2003,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.35, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.35, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.5352231197773439,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.6086590691667129,
@@ -1750,6 +2044,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (p50, measured mean, p90, p95)",
               "outside": "p50, measured mean, p90, p95"
+            },
+            "estimate": {
+              "value": 0.5043376341510638,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.57249157976691,
@@ -1789,6 +2089,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.35, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.35, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.7948588785668178,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.9229571064959081,
@@ -1828,6 +2134,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.35, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.35, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.9044819762113645,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 1.054906169440449,
@@ -1852,6 +2164,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt 5911 tokens, measured 800 to 1250)",
               "outside": "prompt 5911 tokens, measured 800 to 1250"
+            },
+            "estimate": {
+              "value": 0.010769715956615349,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.010930059890002878,
@@ -1876,6 +2194,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.013158390086100563,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.015,
@@ -1905,6 +2229,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.017880932881228485,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.019000000000000003,
@@ -1933,6 +2263,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.019873981430742562,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "inRegion": false,
@@ -1983,6 +2319,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.35, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.35, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.5298296044796302,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.600795725034162,
@@ -2018,6 +2360,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (p50, measured mean, p90, p95)",
               "outside": "p50, measured mean, p90, p95"
+            },
+            "estimate": {
+              "value": 0.5012020070794796,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.5673746187659898,
@@ -2057,6 +2405,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.35, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.35, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.7836313370253788,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.9045232183026573,
@@ -2096,6 +2450,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.35, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.35, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.8869359803493784,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 1.0309972765834319,
@@ -2120,6 +2480,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt 5911 tokens, measured 800 to 1250)",
               "outside": "prompt 5911 tokens, measured 800 to 1250"
+            },
+            "estimate": {
+              "value": 0.010769715956615349,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.010916320084805307,
@@ -2144,6 +2510,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.013158390086100563,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.015,
@@ -2173,6 +2545,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.017880932881228485,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.019000000000000003,
@@ -2201,6 +2579,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.019873981430742562,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "inRegion": false,
@@ -2250,6 +2634,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.609451354994746,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.6916120648949682,
@@ -2284,6 +2674,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (p50, measured mean, p90, p95)",
               "outside": "p50, measured mean, p90, p95"
+            },
+            "estimate": {
+              "value": 0.5815361198355848,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.6565008546320494,
@@ -2322,6 +2718,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.8636653017348097,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.9992252395990993,
@@ -2354,6 +2756,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.9716493632678007,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 1.1352945629309872,
@@ -2378,6 +2786,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (output 32 tokens, measured 160 to 250)",
               "outside": "output 32 tokens, measured 160 to 250"
+            },
+            "estimate": {
+              "value": 0.010769715956615349,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.01096636755633774,
@@ -2402,6 +2816,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.013158390086100563,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.015,
@@ -2431,6 +2851,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.017880932881228485,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "inRegion": false,
@@ -2453,6 +2879,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.019873981430742562,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "inRegion": false,
@@ -2502,6 +2934,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.7057037908363407,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.8026840749775797,
@@ -2536,6 +2974,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (p50, measured mean, p90, p95)",
               "outside": "p50, measured mean, p90, p95"
+            },
+            "estimate": {
+              "value": 0.6715645856675095,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.7594757414890393,
@@ -2573,6 +3017,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 1.004740860687093,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 1.167678108569381,
@@ -2605,6 +3055,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 1.1338490710836824,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 1.3303322426465265,
@@ -2629,6 +3085,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (output 32 tokens, measured 160 to 250)",
               "outside": "output 32 tokens, measured 160 to 250"
+            },
+            "estimate": {
+              "value": 0.010769715956615349,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.010958205356031373,
@@ -2653,6 +3115,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.013158390086100563,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.015,
@@ -2682,6 +3150,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.017880932881228485,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "inRegion": false,
@@ -2704,6 +3178,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.019873981430742562,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "inRegion": false,
@@ -2753,6 +3233,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.7029511048378662,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.7986718957663996,
@@ -2787,6 +3273,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (p50, measured mean, p90, p95)",
               "outside": "p50, measured mean, p90, p95"
+            },
+            "estimate": {
+              "value": 0.6700414716568504,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.7571894369347004,
@@ -2824,6 +3316,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.9987988792247484,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 1.1576911601046507,
@@ -2856,6 +3354,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 1.1250093920669793,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 1.3169487927857695,
@@ -2880,6 +3384,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (output 32 tokens, measured 160 to 250)",
               "outside": "output 32 tokens, measured 160 to 250"
+            },
+            "estimate": {
+              "value": 0.010769715956615349,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.010949576918926136,
@@ -2904,6 +3414,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.013158390086100563,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.015,
@@ -2933,6 +3449,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.017880932881228485,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "inRegion": false,
@@ -2955,6 +3477,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.019873981430742562,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "inRegion": false,
@@ -3006,6 +3534,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 2.215339467162323,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 11.393436724167085,
@@ -3039,6 +3573,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (p50, measured mean, p90, p95)",
               "outside": "p50, measured mean, p90, p95"
+            },
+            "estimate": {
+              "value": 1.6891741419957333,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 11.699766355140188,
@@ -3076,6 +3616,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 4.710002441074639,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 17.71590909090909,
@@ -3113,6 +3659,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 5.899190719991934,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 18.857954545454543,
@@ -3142,6 +3694,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (output 10 tokens, measured 160 to 250)",
               "outside": "output 10 tokens, measured 160 to 250"
+            },
+            "estimate": {
+              "value": 0.010769715956615349,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.011950214385999186,
@@ -3166,6 +3724,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.013158390086100563,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.01453784830738139,
@@ -3195,6 +3759,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.017880932881228485,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.012521123652431021,
@@ -3223,6 +3793,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.019873981430742562,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.0134345440961285,
@@ -3258,6 +3834,20 @@
             "refused": {
               "reason": "Saturated",
               "detail": "4.13 r/s at or above the prefill knee 4.082 r/s"
+            },
+            "estimate": {
+              "value": 3.240537234953334,
+              "unit": "s",
+              "source": "trend",
+              "reason": "the model refused it (Saturated); read off the source's own 14 measured steps against load per pod",
+              "modelRefused": "Saturated",
+              "band": {
+                "lo": 0.07975744944507772,
+                "hi": 131.66270541725655,
+                "spread": 39.62990049832049,
+                "coverage": 0.8,
+                "calibration": "own-fit"
+              }
             }
           },
           "measured": 11.556810666080093,
@@ -3270,6 +3860,20 @@
             "refused": {
               "reason": "Saturated",
               "detail": "4.13 r/s at or above the prefill knee 4.082 r/s"
+            },
+            "estimate": {
+              "value": 3.171416692166723,
+              "unit": "s",
+              "source": "trend",
+              "reason": "the model refused it (Saturated); read off the source's own 14 measured steps against load per pod",
+              "modelRefused": "Saturated",
+              "band": {
+                "lo": 0.06526246119540191,
+                "hi": 154.1143813936081,
+                "spread": 47.594806785959314,
+                "coverage": 0.8,
+                "calibration": "own-fit"
+              }
             }
           },
           "measured": 12.167577413479053,
@@ -3286,6 +3890,20 @@
             "refused": {
               "reason": "Saturated",
               "detail": "4.13 r/s at or above the prefill knee 4.082 r/s"
+            },
+            "estimate": {
+              "value": 5.2031437776821114,
+              "unit": "s",
+              "source": "trend",
+              "reason": "the model refused it (Saturated); read off the source's own 14 measured steps against load per pod",
+              "modelRefused": "Saturated",
+              "band": {
+                "lo": 0.12267715387235048,
+                "hi": 220.68253392479332,
+                "spread": 41.41330690713733,
+                "coverage": 0.8,
+                "calibration": "own-fit"
+              }
             }
           },
           "measured": 17.923875432525953,
@@ -3302,6 +3920,20 @@
             "refused": {
               "reason": "Saturated",
               "detail": "4.13 r/s at or above the prefill knee 4.082 r/s"
+            },
+            "estimate": {
+              "value": 6.296689498113523,
+              "unit": "s",
+              "source": "trend",
+              "reason": "the model refused it (Saturated); read off the source's own 14 measured steps against load per pod",
+              "modelRefused": "Saturated",
+              "band": {
+                "lo": 0.15868436655930215,
+                "hi": 249.85636263567346,
+                "spread": 38.680591318744554,
+                "coverage": 0.8,
+                "calibration": "own-fit"
+              }
             }
           },
           "measured": 18.961937716262973,
@@ -3330,6 +3962,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (output 7 tokens, measured 160 to 250)",
               "outside": "output 7 tokens, measured 160 to 250"
+            },
+            "estimate": {
+              "value": 0.010769715956615349,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.01216451232367092,
@@ -3354,6 +3992,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.013158390086100563,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.014491682070240295,
@@ -3383,6 +4027,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.017880932881228485,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.013131873348064265,
@@ -3411,6 +4061,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.019873981430742562,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.014307399869498711,
@@ -3467,6 +4123,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 1.1274425312368561,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 5.191248875490726,
@@ -3501,6 +4163,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (p50, measured mean, p90, p95)",
               "outside": "p50, measured mean, p90, p95"
+            },
+            "estimate": {
+              "value": 0.9230985456864044,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 4.825171252665341,
@@ -3539,6 +4207,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 2.0407861784158965,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 6.923578893881183,
@@ -3577,6 +4251,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 2.4370732102341828,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 7.811178664460332,
@@ -3607,6 +4287,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (output 7 tokens, measured 160 to 250)",
               "outside": "output 7 tokens, measured 160 to 250"
+            },
+            "estimate": {
+              "value": 0.010769715956615349,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.0116954354713378,
@@ -3631,6 +4317,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.013158390086100563,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.014379157427937916,
@@ -3660,6 +4352,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.017880932881228485,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.018875831485587583,
@@ -3688,6 +4386,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.019873981430742562,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.019437915742793792,
@@ -3745,6 +4449,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.7015429398130526,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.796643244271256,
@@ -3779,6 +4489,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (p50, measured mean, p90, p95)",
               "outside": "p50, measured mean, p90, p95"
+            },
+            "estimate": {
+              "value": 0.6692412065490898,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.756017098432453,
@@ -3816,6 +4532,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.9958014554090853,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 1.1526862934812714,
@@ -3848,6 +4570,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 1.120781339388645,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 1.3101657838141472,
@@ -3872,6 +4600,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (output 25 tokens, measured 160 to 250)",
               "outside": "output 25 tokens, measured 160 to 250"
+            },
+            "estimate": {
+              "value": 0.010769715956615349,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.010964291180476869,
@@ -3896,6 +4630,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.013158390086100563,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.015,
@@ -3925,6 +4665,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.017880932881228485,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "inRegion": false,
@@ -3947,6 +4693,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.019873981430742562,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "inRegion": false,
@@ -3996,6 +4748,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.6997014087407881,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.7939653543211347,
@@ -4030,6 +4788,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (p50, measured mean, p90, p95)",
               "outside": "p50, measured mean, p90, p95"
+            },
+            "estimate": {
+              "value": 0.6682212897670577,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 0.7544998460807354,
@@ -4067,6 +4831,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 0.9917992169775325,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 1.1459653847636875,
@@ -4099,6 +4869,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (prompt cv 0.3, measured 0.0462 to 0.0721)",
               "outside": "prompt cv 0.3, measured 0.0462 to 0.0721"
+            },
+            "estimate": {
+              "value": 1.1150699055090147,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "bound": 1.3009333231382305,
@@ -4123,6 +4899,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (output 26 tokens, measured 160 to 250)",
               "outside": "output 26 tokens, measured 160 to 250"
+            },
+            "estimate": {
+              "value": 0.010769715956615349,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.010966679067381005,
@@ -4147,6 +4929,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.013158390086100563,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "measured": 0.015,
@@ -4176,6 +4964,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.017880932881228485,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "inRegion": false,
@@ -4198,6 +4992,12 @@
               "validated": false,
               "label": "OUTSIDE VALIDATED REGION (TPOT percentiles: never scored against a client)",
               "outside": "TPOT percentiles: never scored against a client"
+            },
+            "estimate": {
+              "value": 0.019873981430742562,
+              "unit": "s",
+              "source": "model",
+              "reason": "no band: fewer than 5 recording clusters calibrate one for it"
             }
           },
           "inRegion": false,

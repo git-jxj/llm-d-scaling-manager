@@ -437,6 +437,46 @@ type Figure struct {
 	// steeper moves it 1.25x or more, or saturates, is flagged
 	// DecodeLoopGain. Absent otherwise.
 	LoopGain *LoopGain `json:"loopGain,omitempty"`
+	// Estimate is a latency figure's estimate, on a TTFT or a TPOT a plan
+	// prices at its rate or a backtest prices at a step, where estimates
+	// are on (Config.Estimates, slo.SwitchLatencyEstimates): the figure's
+	// own value with a calibrated band, or, where the model refused, a
+	// value from another source and why each one above refused. It moves
+	// nothing: a refused figure stays refused, with no value of its own.
+	Estimate *Estimate `json:"estimate,omitempty"`
+}
+
+// Estimate is a latency figure's estimate: Value, in Unit, read from
+// Source (whatif.EstimateModel, EstimateTrend, EstimateBound, or
+// EstimateNone where nothing could read one, with no value), a bound's
+// side where it is one, Reason (why each source above Source refused, and
+// what the value rests on), the model's refusal reason where it refused
+// (ModelRefused), and Band, the value's calibrated band, where one is
+// known.
+type Estimate struct {
+	Value        *float64      `json:"value,omitempty"`
+	Unit         string        `json:"unit,omitempty"`
+	Source       string        `json:"source"`
+	Bound        string        `json:"bound,omitempty"`
+	Reason       string        `json:"reason,omitempty"`
+	ModelRefused string        `json:"modelRefused,omitempty"`
+	Band         *EstimateBand `json:"band,omitempty"`
+}
+
+// EstimateBand is an estimate's band: Lo to Hi (Hi absent: open above, a
+// bound from below), Spread the share it reaches either side of the value
+// (e^q - 1, the "±" printed), Coverage the share of held-out measured
+// figures it is calibrated to hold, and Calibration what it was calibrated
+// on (EstimateCalibratedClass, EstimateCalibratedPooled, or
+// EstimateCalibratedOwnFit, the source's own trend steps left out one at a
+// time), over Clusters recording clusters where calibrated.
+type EstimateBand struct {
+	Lo          float64  `json:"lo"`
+	Hi          *float64 `json:"hi,omitempty"`
+	Spread      float64  `json:"spread"`
+	Coverage    float64  `json:"coverage"`
+	Calibration string   `json:"calibration"`
+	Clusters    int      `json:"clusters,omitempty"`
 }
 
 // LoopGain is whatif.LoopGain on the wire: the loop gain at the figure's
