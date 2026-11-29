@@ -113,8 +113,9 @@ so each must keep up with all of it), and on the total otherwise.
   draining: `lambda` falls, the replicas keep completing out of the queue,
   and the trust drops to 0, so the whole engine queue stays charged as
   resident KV and the `localQueueBacklog` cap is bypassed. Measured on run 10
-  of the GPU-sharing experiment: one model read 4 646 459 tokens against a
-  supply of 164 805 a minute after its load fell from 18 to 2 req/s, and the
+  of the GPU-sharing experiment: one model read 4 456 609 tokens against a
+  supply of 164 485 at 08:51:15, a minute after its load fell from 18 to
+  2 req/s, and the
   floor stayed silent for twelve minutes. With the switch
   `floor-trust-on-shrinking-queue` on (off in the controller, on in the
   planner), a role whose backlog only fell over `BacklogGrowthLookback`, by

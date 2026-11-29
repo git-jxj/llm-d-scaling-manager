@@ -143,6 +143,63 @@ func TestFloorTrustOnShrinkingQueue_AStepUpStillDoesNotSwap(t *testing.T) {
 	growingQueueKeepsDemandWith(t, map[string]bool{SwitchQueuePricedAsDrain: true, SwitchFloorTrustOnShrinkingQueue: true}, true)
 }
 
+// The case a full trust could under-order: a step UP whose scale-out has just
+// landed. Four replicas each complete mu (18.4 req/s in all), the true
+// arrivals are 15 req/s, and the router's lambda still lags at 6. The old
+// queue on p0 falls by what the role completes over what arrives, 51 a
+// cycle, so backlogShrank reads true and the trust goes to 1 from the second
+// cycle on. The standing drain price holds the role at what it completes
+// plus its signed growth, 18.4 - 3.4 = 15 req/s: never under 15 / mu
+// replicas, so the trusted lambda of 6 does not release a replica the
+// arrivals need. On whole-node shapes that replica is a node.
+func TestFloorTrustOnShrinkingQueue_AStepUpWithALandedScaleOutHoldsTheArrivals(t *testing.T) {
+	const arrivals, lambda, replicas = 15.0, 6.0, 4
+	completes := replicas * stepDownMu
+	drain := int(math.Round((completes - arrivals) * 15))
+	a := NewSaturationAnalyzer(capacity.NewStore())
+	require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchFloorTrustOnShrinkingQueue: true}))
+	clock := time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC)
+	a.now = func() time.Time { return clock }
+	q := 2000
+	for i := range 6 {
+		var rows []domain.ReplicaMetrics
+		var rcs []capacity.ReplicaCapacity
+		occupancy := 0.0
+		for p := range replicas {
+			pod := fmt.Sprintf("p%d", p)
+			queue := 0
+			if p == 0 {
+				queue = q
+			}
+			rows = append(rows, domain.ReplicaMetrics{PodName: pod, VariantName: "v", RequestRate: stepDownMu, RequestRateKnown: true,
+				RunningRequests: 32, RunningRequestsKnown: true, AvgServiceTime: 32 / stepDownMu, QueueLength: queue})
+			charge := float64(queue) * stepDownPerReq
+			rcs = append(rcs, capacity.ReplicaCapacity{VariantName: "v", PodName: pod, QueueLength: queue,
+				LocalQueueDemand: int64(charge), SaturatedThroughput: stepDownMu, SaturatedThroughputSamples: 2})
+			occupancy += stepDownP + float64(int64(charge))
+		}
+		in := makeAnalyzerInput(rows, nil)
+		in.ArrivalRate = lambda
+		vcs := []domain.VariantCapacity{{VariantName: "v", Role: domain.RoleDecode, ReplicaCount: replicas, PerReplicaCapacity: stepDownP}}
+		var lines []string
+		logger := funcr.New(func(_, args string) { lines = append(lines, args) }, funcr.Options{})
+		got := a.applyThroughputFloor(in, in.Config.(*config.ScalingPolicy), rcs, vcs, occupancy, nil, nil, 0, false, logger)
+		t.Logf("cycle %d, queue %d: demand %.2f replicas, occupancy %.2f, need %.2f", i+1, q, got/stepDownP,
+			occupancy/stepDownP, arrivals/stepDownMu)
+		if i > 0 {
+			shrank := false
+			for _, l := range lines {
+				shrank = shrank || (strings.Contains(l, `"backlogShrank"=true`) && strings.Contains(l, `"floorTrust"=1`))
+			}
+			assert.True(t, shrank, "cycle %d: the shrink is read and lambda trusted in full: %q", i+1, lines)
+			assert.GreaterOrEqual(t, got/stepDownP, arrivals/stepDownMu,
+				"cycle %d: demand holds the true arrivals, not the lagging lambda", i+1)
+		}
+		q -= drain
+		clock = clock.Add(15 * time.Second)
+	}
+}
+
 // backlogShrank: a queue that only falls, by more than
 // BacklogGrowthMinRequests, is shrinking; a standing queue, its jitter, a
 // growing queue and a fall within the band are not.

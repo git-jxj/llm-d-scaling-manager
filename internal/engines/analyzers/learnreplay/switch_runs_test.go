@@ -1763,6 +1763,7 @@ var heldBy = map[string][]heldTest{
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
 		{"../saturation", "TestFloorTrustOnShrinkingQueue_AStepDownPricesTheDrain"},
 		{"../saturation", "TestFloorTrustOnShrinkingQueue_AStepUpStillDoesNotSwap"},
+		{"../saturation", "TestFloorTrustOnShrinkingQueue_AStepUpWithALandedScaleOutHoldsTheArrivals"},
 		{"../saturation", "TestBacklogShrank"},
 	},
 	// llm-d-incubation/llm-d-scaling-manager#302: the first holds both off

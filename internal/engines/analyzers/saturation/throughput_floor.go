@@ -1438,6 +1438,12 @@ func shrinkingTrust(trust float64, shrank bool, lambda, completed float64) float
 // standing queue's jitter is not monotone (160, 161, 160, 161 and 100, 106
 // alternating, TestThroughputFloor_AQueueJitterDoesNotFlipTheSwap), so it
 // never reads as shrinking; a queue that only ever falls does.
+//
+// Two readings are enough: on a fresh memo (a restart, a new model) one fall
+// of more than BacklogGrowthMinRequests reads as shrinking with no history
+// behind it. That is bounded, not trusted blind: the standing drain price
+// still holds the role at what it completes plus its signed growth
+// (TestFloorTrustOnShrinkingQueue_AStepUpWithALandedScaleOutHoldsTheArrivals).
 func (a *SaturationAnalyzer) backlogShrank(namespace, modelID string, t tuning) map[string]bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
