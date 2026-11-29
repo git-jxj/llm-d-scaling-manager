@@ -212,6 +212,13 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	// golden replay prices one. No golden moves; its unit tests hold it
 	// (heldBy).
 	slo.SwitchLatencyEstimates: nil,
+	// The planner's default TTFT recipe in the v2 TTFT learner: v2nl-line,
+	// the KV-deferral hold and the remainder spread. Only a refit of the v2
+	// learners reads them, and no golden replay refits one. No golden
+	// moves; their unit tests and the parity test hold them (heldBy).
+	slo.SwitchV2NLLine:          nil,
+	slo.SwitchV2KVHold:          nil,
+	slo.SwitchV2RemainderSpread: nil,
 	// ev-shindin/llm-scaling-manager#495's one slow pod (mu_slow_pod.go), four switches, measured each
 	// alone against all off:
 	//
@@ -2348,6 +2355,23 @@ var heldBy = map[string][]heldTest{
 		{"../slo", "TestModelLearners_TheFoldSpreadSwitchReachesTheFit"},
 		{"../../../signals/whatif", "TestRankMixtureHeldOutFoldSpread_NoScoredP90SetsTheSpread"},
 		{"../../../signals/whatif", "TestRankMixtureHeldOutFoldSpread_TheWindowFitDispatches"},
+	},
+	// The first runs each switch off from the constructor and on and
+	// asserts the fit is asked for its field alone; the second fits the
+	// three on against the planner's main view on a recording.
+	slo.SwitchV2NLLine: {
+		{"../slo", "TestModelLearners_ThePlannerRecipeReachesTheFit"},
+		{"../../../../cmd/capacity-planner", "TestV2Parity_TheNLLineRecipeAgreesOnTheRecording"},
+	},
+	slo.SwitchV2KVHold: {
+		{"../slo", "TestModelLearners_ThePlannerRecipeReachesTheFit"},
+		{"../../../../cmd/capacity-planner", "TestV2Parity_TheNLLineRecipeAgreesOnTheRecording"},
+	},
+	slo.SwitchV2RemainderSpread: {
+		{"../slo", "TestModelLearners_ThePlannerRecipeReachesTheFit"},
+		{"../slo", "TestModelLearners_TheProcessingHistogramIsKeptOnlyForTheSpread"},
+		{"../../../../cmd/capacity-planner", "TestV2Parity_TheNLLineRecipeAgreesOnTheRecording"},
+		{"../../../../cmd/capacity-planner", "TestV2Parity_TheRemainderSpreadReadsTheHistogram"},
 	},
 	// It runs the switch on and off through Analyze and asserts both.
 	saturation.SwitchITLClearsOnNewRevision: {
