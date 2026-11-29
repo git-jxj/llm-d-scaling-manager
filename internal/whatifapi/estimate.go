@@ -140,6 +140,40 @@ func (ts *trendSet) attach(s *BacktestStep) {
 	}
 }
 
+// attachReport sets every TTFT and TPOT figure of the report r's tables
+// (each row's TTFT statistics, TPOT mean and percentile, and its summary
+// cell's TTFT and TPOT) its estimate, at the row's rate on the report's
+// fleet, as a plan's at its rate: a row's TTFT at its share of the fleet
+// knee (ReportRow.ShareOfKnee) or more of whatif.NearKneeShare is a
+// near-knee one. A figure at a statistic the trends do not read is left
+// with the model's own estimate where it priced, and says so where not.
+func (ts *trendSet) attachReport(r *ReportResponse) {
+	prefill, decode := r.Fleet.Prefill, r.Fleet.Decode
+	set := func(f *Figure, family, stat string, rate, share float64) {
+		q, err := parseStatistic("", stat)
+		if err != nil {
+			return
+		}
+		x, ok := loadPerPod(family, ts.pd, rate, prefill, decode)
+		f.Estimate = ts.estimate(*f, family, q, x, ok, prefill, share)
+	}
+	for i := range r.Shapes {
+		for j := range r.Shapes[i].Table {
+			row := &r.Shapes[i].Table[j]
+			share := shareOrZero(row.ShareOfKnee)
+			for k := range row.TTFT {
+				set(&row.TTFT[k].Figure, whatif.EstimateTTFT, row.TTFT[k].Statistic, row.Rate, share)
+			}
+			set(&row.TPOTMean, whatif.EstimateTPOT, statisticMean, row.Rate, 0)
+			if p := row.TPOTPercentile; p != nil {
+				set(&p.Figure, whatif.EstimateTPOT, p.Statistic, row.Rate, 0)
+			}
+			set(&row.Cell.TTFT.Figure, whatif.EstimateTTFT, row.Cell.TTFT.Statistic, row.Rate, share)
+			set(&row.Cell.TPOT.Figure, whatif.EstimateTPOT, row.Cell.TPOT.Statistic, row.Rate, 0)
+		}
+	}
+}
+
 // estimate is f's estimate, a figure of family at statistic q, at load per
 // pod x (xOK false where the fleet has no pod of the role) on a fleet of
 // prefill pods: f's own value where the model priced it, else the trend's,

@@ -1982,6 +1982,7 @@ reportRequest.assume.routerHop number
 reportRequest.assume.routerWait string
 reportRequest.assume.tpotRatio number
 reportRequest.assume.vp number
+reportRequest.estimates boolean
 reportRequest.fleet object
 reportRequest.fleet.decode number
 reportRequest.fleet.prefill number

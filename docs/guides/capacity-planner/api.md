@@ -359,12 +359,19 @@ The full key list is pinned in
 
 ### Latency estimates
 
-The TTFT and TPOT at a plan's rate, and every TTFT and TPOT of a backtest
-step, carry an `estimate`. It says what the latency is likely to be even where
-the model refused the figure. The figure itself does not change: a refused
-figure stays refused, and nothing the planner sizes or scores reads the
-estimate. The server's `serve` turns estimates on; a backtest request can turn
-them off with `"estimates": false`.
+The TTFT and TPOT at a plan's rate, every TTFT and TPOT of a backtest step,
+and every TTFT and TPOT of a report's tables (each row's and its `cell`'s)
+carry an `estimate`. It says what the latency is likely to be even where the
+model refused the figure. The figure itself does not change: a refused figure
+stays refused, and nothing the planner sizes, scores or judges reads the
+estimate. The server's `serve` turns estimates on; a backtest or a report
+request can turn them off with `"estimates": false`.
+
+A TTFT at 0.85 or more of the fleet knee (a plan's rate, a backtest step's
+`kneeShare`, a report row's `shareOfKnee`) is `model-near-knee`. No shipped band is
+calibrated for it, so it is a bound from below: `bound` is `atLeast`, `value`
+is the figure's no-queue floor, there is no `band`, and `reason` starts "near
+an uncertain knee". Show it as "≥ value", never as a point or with a "±".
 
 | Key | What it is |
 | --- | --- |
@@ -476,6 +483,7 @@ Every field but `inputsId` has a default.
 | `tpotStatistic` | `p90` | The TPOT percentile printed beside the mean; `mean` for the mean alone. |
 | `assume` | none | As for a plan: `vp`, `a`, `promptCV`, `routerHop`, `tpotRatio`, `itlB`, `itlBFromFloor`, `flowControl`, `routerWait`, `loadAwareRouter`. |
 | `spare` | `0` | Replicas of each role added to a verdict's `needed` fleet, 0 to 64 (the CLI's `--spare`): `needed.withSpare`. |
+| `estimates` | the server's (on with `serve`) | Puts an `estimate` beside every TTFT and TPOT figure of each shape's `table`, its `cell`'s included ([latency estimates](#latency-estimates)). `false` leaves them out. No figure or verdict moves either way. |
 
 The answer:
 
