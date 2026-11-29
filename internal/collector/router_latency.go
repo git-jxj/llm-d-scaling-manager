@@ -55,12 +55,18 @@ func (c *ReplicaMetricsCollector) CollectRouterLatency(
 
 // CollectPredictionLatency is the router's latency as the slo analyzer's v2
 // models fit on it (docs/proposals/predicted-latency-in-controller.md): the
-// slo analyzer's three queries, the TTFT _sum and _count, and the TPOT
-// histogram, through the cycle's memo, so a model the slo analyzer or a
-// recording reads too costs nothing more. It is its own reading, never
-// handed to an analyzer: CollectRouterLatency answers them as it did before.
-// A failed query only it sent is counted under slo_model_inputs. Nil as
-// CollectRouterLatency is nil.
+// slo analyzer's three queries, the TTFT _sum and _count, the TPOT
+// histogram, and the router's request-processing histogram with its _sum and
+// _count, through the cycle's memo, so a model the slo analyzer or a
+// recording reads too costs nothing more. The processing histogram is what
+// the v2nl-line TTFT model's remainder spread draws the router's remainder
+// from (slo.SwitchV2RemainderSpread, whatif.RankMixtureSwitches
+// RemainderSpread), as the capacity planner reads it from a recording
+// (whatif.FitCycleOf); without it the spread would silently price the
+// remainder's line. Nothing else the v2 models fit reads it. It is its own
+// reading, never handed to an analyzer: CollectRouterLatency answers them as
+// it did before. A failed query only it sent is counted under
+// slo_model_inputs. Nil as CollectRouterLatency is nil.
 func (c *ReplicaMetricsCollector) CollectPredictionLatency(
 	ctx context.Context,
 	modelID, namespace string,
@@ -72,14 +78,27 @@ func (c *ReplicaMetricsCollector) CollectPredictionLatency(
 		registration.QuerySLORouterTTFTSum,
 		registration.QuerySLORouterTTFTCount,
 		registration.QuerySLORouterTPOTBuckets,
+		registration.QuerySLORouterProcessingBuckets,
+		registration.QuerySLORouterProcessingSum,
+		registration.QuerySLORouterProcessingCount,
 	}
 	typeOf := func(q string) string {
-		if q == registration.QuerySLORouterTPOTBuckets && !c.RecordsTTFTInputs() {
+		if !c.RecordsTTFTInputs() && slices.Contains(predictionOnlyQueries, q) {
 			return constants.QueryTypeSLOModelInputs
 		}
 		return routerQueryType(q)
 	}
 	return c.collectRouterLatency(ctx, modelID, namespace, queries, typeOf)
+}
+
+// predictionOnlyQueries is the router queries CollectPredictionLatency asks
+// that, outside a recording, nothing else asks: a failure of one is the v2
+// models', counted under slo_model_inputs.
+var predictionOnlyQueries = []string{
+	registration.QuerySLORouterTPOTBuckets,
+	registration.QuerySLORouterProcessingBuckets,
+	registration.QuerySLORouterProcessingSum,
+	registration.QuerySLORouterProcessingCount,
 }
 
 // collectRouterLatency issues queries for one model through the cycle's
