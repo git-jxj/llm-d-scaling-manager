@@ -198,8 +198,7 @@ type clRun struct {
 	overSLO       int // cycles over the objective
 	readyCycles   int // replica-cycles Ready
 	restarted     bool
-	restoredFrom  bool    // the restarted engine found the old one's snapshot
-	carried       float64 // requests a release handed from removed replicas to the survivors
+	restoredFrom  bool // the restarted engine found the old one's snapshot
 	// line is the decode line the controller's own ITL tracker holds at the
 	// end, refitted from its steady window (lineN readings), and lineSE its
 	// slope's OLS standard error; lineSource is the learner's source.
@@ -314,6 +313,26 @@ type clReplica struct {
 	readySince time.Time
 	weight     float64
 	queue      float64 // requests waiting on it
+}
+
+// clCarry hands the queues of the removed replicas to the survivors, by
+// weight, as the router re-sends them, and returns how many requests it
+// handed. With no survivor weight the queue is lost and it returns 0.
+func clCarry(survivors, removed []*clReplica) float64 {
+	carried, w := 0.0, 0.0
+	for _, p := range removed {
+		carried += p.queue
+	}
+	for _, p := range survivors {
+		w += p.weight
+	}
+	if !(carried > 0) || !(w > 0) {
+		return 0
+	}
+	for _, p := range survivors {
+		p.queue += carried * p.weight / w
+	}
+	return carried
 }
 
 // runClosedLoop drives sc to its last cycle.
@@ -542,28 +561,16 @@ func runClosedLoop(t *testing.T, sc clScenario) clRun {
 				}
 			}
 			// Then the newest Ready ones. Their queue goes back to the
-			// router, which hands it to the survivors by weight.
-			carried := 0.0
-			for _, p := range pods[len(pods)-drop:] {
-				carried += p.queue
-			}
+			// router, which hands it to the Ready survivors.
+			removed := pods[len(pods)-drop:]
 			pods = pods[:len(pods)-drop]
-			if carried > 0 {
-				w := 0.0
-				for _, p := range pods {
-					if p.readyAt <= c {
-						w += p.weight
-					}
-				}
-				for _, p := range pods {
-					if p.readyAt <= c && w > 0 {
-						p.queue += carried * p.weight / w
-					}
-				}
-				if w > 0 {
-					res.carried += carried
+			var survivors []*clReplica
+			for _, p := range pods {
+				if p.readyAt <= c {
+					survivors = append(survivors, p)
 				}
 			}
+			clCarry(survivors, removed)
 		}
 	}
 	res.learnedLine(e)
@@ -654,11 +661,6 @@ func TestClosedLoopHarness_NegativeControls(t *testing.T) {
 	if len(shipped.pairs) > clShippedPairBound {
 		t.Errorf("shipped: %d pairs, more than the bound %d", len(shipped.pairs), clShippedPairBound)
 	}
-	// It releases past the knee, so the released replicas' queues must
-	// reach the survivors, not vanish.
-	if !(mutated.carried > 0) {
-		t.Errorf("without the window no queue was carried over a release (%d cycles past the knee)", mutated.saturated)
-	}
 	if len(mutated.pairs) < 10 || len(mutated.pairs) < 5*len(shipped.pairs) {
 		t.Errorf("without the window %d pairs, want at least 10 and five times the shipped %d",
 			len(mutated.pairs), len(shipped.pairs))
@@ -668,6 +670,29 @@ func TestClosedLoopHarness_NegativeControls(t *testing.T) {
 	f := runClosedLoop(t, frozen)
 	if len(f.releases) != 0 || len(f.pairs) != 0 {
 		t.Errorf("frozen: %d releases and %d pairs, want none", len(f.releases), len(f.pairs))
+	}
+}
+
+// A released replica's queue reaches the survivors by weight: 6 over
+// weights 1 and 2 is 2 and 4. With no survivor, or nothing queued, nothing
+// moves. (A run does not show it: without the window the noisy case releases
+// only on empty queues, so the carry is tested here, directly.)
+func TestClosedLoopHarness_ARemovedQueueReachesTheSurvivors(t *testing.T) {
+	a, b := &clReplica{weight: 1}, &clReplica{weight: 2}
+	if got := clCarry([]*clReplica{a, b}, []*clReplica{{weight: 1, queue: 6}}); got != 6 {
+		t.Errorf("carried %v, want 6", got)
+	}
+	if math.Abs(a.queue-2) > 1e-9 || math.Abs(b.queue-4) > 1e-9 {
+		t.Errorf("survivors hold %v and %v, want 2 and 4", a.queue, b.queue)
+	}
+	// The negative cases: an empty queue moves nothing, and with no
+	// survivor nothing is carried.
+	c := &clReplica{weight: 1, queue: 1}
+	if got := clCarry([]*clReplica{c}, []*clReplica{{weight: 1}}); got != 0 || c.queue != 1 {
+		t.Errorf("an empty queue carried %v and left %v, want 0 and 1", got, c.queue)
+	}
+	if got := clCarry(nil, []*clReplica{{weight: 1, queue: 6}}); got != 0 {
+		t.Errorf("with no survivor carried %v, want 0", got)
 	}
 }
 
