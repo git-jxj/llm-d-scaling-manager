@@ -686,6 +686,32 @@ stops at its next figure and is a 503, with no `Retry-After`:
 
 A cold plan of the worked recording takes under 20 s.
 
+## Where a request's time went
+
+Every response from the API's routes, errors and the page included, has a
+`Server-Timing` header. A request refused by authentication or by the loopback
+check has none. Your browser's developer tools show it under each request's
+timing:
+
+```text
+Server-Timing: curves;dur=812.400;desc="n=1", limits;dur=95.100;desc="n=1", plan;dur=40.300;desc="n=1", other;dur=0.600, total;dur=948.400
+```
+
+- Each entry is one stage's own time in milliseconds, and `n=` is how often it
+  ran. A stage inside another is not counted twice, so the entries add up to
+  `total`.
+- `total` is the request's time in the server, up to the response's header.
+  `other` is the part of it that no stage named.
+- A cached answer names no pricing stage. `wait` means the request waited on
+  another request doing the same work (an open, a plan, a size, a curve set or
+  a limit entry) and was answered its result.
+- The header holds only fixed stage names and numbers: no source, recording,
+  namespace or model name.
+- It costs about a microsecond a request.
+
+The stages, and what each covers, are listed in the
+[developer guide](../../developer-guide/capacity-planner-serve.md#where-a-requests-time-goes-server-timing).
+
 ## In a container
 
 The release image's entry point is `capacity-planner`, and its default command

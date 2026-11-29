@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -64,6 +65,10 @@ type servedSources struct {
 	// onOpen, when set, is called with a recording's path after the path is
 	// checked and before the file is opened: a test's hook to swap the file.
 	onOpen func(path string)
+	// hashes bounds the versions hashed at once (SourceVersion), made once
+	// by hashOnce.
+	hashes   versionSlots
+	hashOnce sync.Once
 }
 
 // apiError is a CLI error as the API's: a usage or input error is the
@@ -87,6 +92,10 @@ func (s *servedSources) Resolve(ctx context.Context, req whatifapi.InputsRequest
 		routerWaitInPrefill: plannerRouterWaitInPrefill, psOnsets: whatif.DefaultPSOnsets, chargeDecodeGate: whatif.DefaultChargeDecodeGate, imbalanceAcrossCounts: plannerImbalanceAcrossCounts, loadAwareRouter: whatif.DefaultPlannerLoadAwareRouter}
 
 	s.replay.apply(&f)
+	// Every reader of the source reads the replay's own pass: the check and
+	// the replay are the only two.
+	f.readSeries = &learnreplay.SeriesWant{Latency: true, Mixture: s.rankMixture || req.TTFTModel != "",
+		Decode: s.tpotDistribution || req.TPOTModel != ""}
 	src := whatifapi.SourceRequest{Kind: whatifapi.SourcePrometheus}
 	if req.Source != nil {
 		src = *req.Source
@@ -124,7 +133,9 @@ func (s *servedSources) Resolve(ctx context.Context, req whatifapi.InputsRequest
 	default:
 		return nil, whatifapi.InputErrorf("source.kind %q, want %s or %s", src.Kind, whatifapi.SourcePrometheus, whatifapi.SourceRecording)
 	}
+	endSource := whatifapi.StageOf(ctx, whatifapi.StageSource)
 	name, data, err := f.recordingSource(ctx)
+	endSource()
 	if err != nil {
 		return nil, hidePath(apiError(err), hide, info.Name)
 	}
@@ -145,7 +156,9 @@ func (s *servedSources) Resolve(ctx context.Context, req whatifapi.InputsRequest
 	res, err := s.resolved(ctx, &f, st, data, info)
 	var serr error
 	if err == nil {
-		serr = s.experimentalSeries(data, res, req.TTFTModel != "", req.TPOTModel != "")
+		endV2 := whatifapi.StageOf(ctx, whatifapi.StageV2Series)
+		serr = s.experimentalSeries(data, f.seriesSet, res, req.TTFTModel != "", req.TPOTModel != "")
+		endV2()
 		res.TPOTModel = req.TPOTModel
 	}
 	// The series, and the experimental models' after it, are the last
@@ -167,21 +180,22 @@ func (s *servedSources) Resolve(ctx context.Context, req whatifapi.InputsRequest
 
 // experimentalSeries reads, where serve prices every backtest with an
 // experimental model (--experimental-ttft=v2, --experimental-tpot=v2), the
-// cycles that model reads and the engines' flags it takes, in a pass of
-// their own over data: the CLI's backtest reads the same (rankMixture,
-// tpotDistribution). Neither changes the inputs' content id. ttftModel and
-// tpotModel say the request asked for the experimental TTFT or TPOT model
-// (whatifapi.InputsRequest.TTFTModel, TPOTModel), which read the same
-// series.
-func (s *servedSources) experimentalSeries(data *recordingSource, res *whatifapi.Resolved, ttftModel, tpotModel bool) error {
+// cycles that model reads and the engines' flags it takes: the CLI's
+// backtest reads the same (rankMixture, tpotDistribution). Neither changes
+// the inputs' content id. ttftModel and tpotModel say the request asked for
+// the experimental TTFT or TPOT model (whatifapi.InputsRequest.TTFTModel,
+// TPOTModel), which read the same series. The cycles are the ones the
+// replay's own pass collected (set), and are read in a pass of their own
+// over data only where set does not hold them.
+func (s *servedSources) experimentalSeries(data *recordingSource, set *learnreplay.SeriesSet, res *whatifapi.Resolved, ttftModel, tpotModel bool) error {
 	if s.rankMixture || ttftModel {
-		if err := rankMixtureFrom(data.open, res); err != nil {
+		if err := rankMixtureOf(set, data.open, res); err != nil {
 			return err
 		}
 		res.Engine.PrefillSlots = prefillSlotsOf(res)
 	}
 	if s.tpotDistribution || tpotModel {
-		if err := decodeSeriesFrom(data.open, res); err != nil {
+		if err := decodeSeriesOf(set, data.open, res); err != nil {
 			return err
 		}
 		res.Engine.DecodeSlots, res.Engine.SpecTokens = decodeEngineOf(res)
@@ -386,7 +400,9 @@ func (s *servedSources) resolved(ctx context.Context, f *answerFlags, st *learnr
 	if q.q == 0 {
 		q = ttftQuestion{q: 0.9}
 	}
+	endFleets := whatifapi.StageOf(ctx, whatifapi.StageFleets)
 	fleets, err := f.ttftFleets(st, q, variants)
+	endFleets()
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -397,7 +413,9 @@ func (s *servedSources) resolved(ctx context.Context, f *answerFlags, st *learnr
 	}
 	content := strings.Join([]string{hex.EncodeToString(sum[:]), st.Namespace, st.ModelID, strconv.Itoa(st.Cycle), prefill,
 		variants[0].state.Variant, f.prefillVariant, f.variant}, "\x00")
-	series, latency, err := seriesAndLatencyOf(data.open, st, learnreplay.SeriesVariants{Prefill: prefill, Decode: variants[0].state.Variant})
+	endSeries := whatifapi.StageOf(ctx, whatifapi.StageSeries)
+	series, latency, err := f.seriesAndLatency(data.open, st, learnreplay.SeriesVariants{Prefill: prefill, Decode: variants[0].state.Variant})
+	endSeries()
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -455,7 +473,9 @@ func (s *servedSources) resolved(ctx context.Context, f *answerFlags, st *learnr
 		res.Inputs.ExperimentalTTFT = true
 		res.Content += "\x00" + experimentalTTFTFlag
 	}
+	endCosts := whatifapi.StageOf(ctx, whatifapi.StageCosts)
 	f.fitCachedCosts(ctx, ps, res, pricer)
+	endCosts()
 	res.Bytes = heapEstimate(sizeOf(pricer) + sizeOf(series) + sizeOf(latency) + sizeOf(res.Inputs))
 	return res, nil
 }
@@ -662,6 +682,16 @@ func (sf *servedFleet) WithTPOTRatio(r whatifapi.ModelRatio) whatifapi.Fleet {
 	c.ratio = resolvedRatio{ratio: whatif.TPOTRatio{Value: r.Value}, flags: append([]whatif.Flag{r.Flag}, r.More...)}
 	c.model = &r
 	c.assumed = append(slices.Clone(sf.assumed), r.Assumed)
+	return &c
+}
+
+// WithTiming is sf charging the corners of its bands to t
+// (whatifapi.TimedFleet). Only the timing differs: every figure is the same.
+func (sf *servedFleet) WithTiming(t *whatifapi.Timing) whatifapi.Fleet {
+	pf := *sf.pf
+	pf.timing = t
+	c := *sf
+	c.pf = &pf
 	return &c
 }
 

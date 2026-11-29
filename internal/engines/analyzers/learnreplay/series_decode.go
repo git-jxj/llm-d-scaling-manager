@@ -45,7 +45,7 @@ func DecodeSeriesFrom(src Source, opts Options, q StateQuery, v SeriesVariants) 
 			return true, nil
 		}
 		var d saturation.AnalyzeEvent
-		if err := ev.DecodeData(&d); err != nil {
+		if err := decodeData(ev, &d); err != nil {
 			return false, fmt.Errorf("learnreplay: seq %d %s: %w", ev.Seq, ev.Kind, err)
 		}
 		in, err := decodeInput(d.Input)

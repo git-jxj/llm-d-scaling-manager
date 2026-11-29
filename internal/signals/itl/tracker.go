@@ -442,7 +442,7 @@ func (t *Tracker) Observe(key, variant string, rows []domain.ReplicaMetrics, adm
 			// Add drops nothing the cases above let through but a k above a
 			// full cache, which the collector never reports; counted as
 			// above the band all the same.
-			if w.add(Observation{K: k, ITLSec: rm.AvgITL, Timestamp: now, settling: settling, pod: rm.PodName}) {
+			if w.add(Observation{K: k, ITLSec: rm.AvgITL, Timestamp: now, settling: settling, pod: rm.PodName, tokens: adm.readingTokens(rm)}) {
 				r.AboveBand++
 			} else {
 				r.Offered++
@@ -452,7 +452,7 @@ func (t *Tracker) Observe(key, variant string, rows []domain.ReplicaMetrics, adm
 				}
 				switch {
 				case steady:
-					sw.add(Observation{K: k, ITLSec: rm.AvgITL, Timestamp: now, pod: rm.PodName})
+					sw.add(Observation{K: k, ITLSec: rm.AvgITL, Timestamp: now, pod: rm.PodName, tokens: adm.readingTokens(rm)})
 				case settling:
 					r.Unsteady++
 					r.Settling++

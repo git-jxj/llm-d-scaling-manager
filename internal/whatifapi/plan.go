@@ -215,7 +215,9 @@ func (p *planner) curves(ctx context.Context, k Knobs, fl Fleet) (*curveSet, err
 		if p.s.onCurves != nil {
 			p.s.onCurves()
 		}
+		endCurves := StageOf(ctx, StageCurves)
 		cs, err := priceCurves(ctx, fl, p.sc.TPOT != nil, p.e.doc.Fleet.Prefill != nil)
+		endCurves()
 		if err != nil {
 			return nil, err
 		}
@@ -273,6 +275,7 @@ func (p *planner) priceLimits(ctx context.Context, k Knobs, fl Fleet) (*limitEnt
 	if p.s.onLimits != nil {
 		p.s.onLimits()
 	}
+	defer StageOf(ctx, StageLimits)()
 	tpot := p.tpotTarget()
 	le := &limitEntry{set: fl.Limits(sc.TTFT.Target, tpot, sc.Headroom)}
 	for i, add := range []func(*Knobs){func(k *Knobs) { k.Prefill++ }, func(k *Knobs) { k.Decode++ }} {
@@ -281,7 +284,7 @@ func (p *planner) priceLimits(ctx context.Context, k Knobs, fl Fleet) (*limitEnt
 		}
 		kk := k
 		add(&kk)
-		more, err := p.e.pricer.Fleet(kk)
+		more, err := fleetFor(ctx, p.e.pricer, kk)
 		if err != nil {
 			return nil, err
 		}
@@ -296,7 +299,7 @@ func (p *planner) priceLimits(ctx context.Context, k Knobs, fl Fleet) (*limitEnt
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			bf, err := p.e.pricer.Fleet(bucketKnobs(k, b))
+			bf, err := fleetFor(ctx, p.e.pricer, bucketKnobs(k, b))
 			if err != nil {
 				return nil, err
 			}
@@ -328,7 +331,7 @@ func (p *planner) plan(ctx context.Context) (*PlanResponse, error) {
 	if err != nil {
 		return nil, err
 	}
-	fl, err := p.e.pricer.Fleet(k)
+	fl, err := fleetFor(ctx, p.e.pricer, k)
 	if err != nil {
 		return nil, err
 	}
@@ -648,7 +651,7 @@ func (p *planner) perBucket(ctx context.Context, k Knobs, le *limitEntry, rate f
 	window, known := p.contextWindow()
 	for _, b := range buckets {
 		kb := bucketKnobs(k, b)
-		fl, err := p.e.pricer.Fleet(kb)
+		fl, err := fleetFor(ctx, p.e.pricer, kb)
 		if err != nil {
 			return nil, err
 		}

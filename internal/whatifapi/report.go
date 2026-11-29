@@ -664,7 +664,9 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 	if !s.readLongJSON(w, r, &req, maxBody) {
 		return
 	}
+	endReport := StageOf(r.Context(), StageReport)
 	out, err := s.report(r.Context(), req)
+	endReport()
 	if err != nil {
 		writeErr(w, err)
 		return

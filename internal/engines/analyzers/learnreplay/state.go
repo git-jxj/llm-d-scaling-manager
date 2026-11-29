@@ -101,6 +101,14 @@ type State struct {
 	// its KV per request at that spread, not the fit's
 	// (saturation.SwitchBacktestStepOutputDispersion).
 	StepOutputDispersion bool
+	// SequenceAxis says a decode variant whose fill cannot carry its line
+	// is priced from its line by running sequences where that is the axis
+	// (VariantState.SequenceLine, whatif.ChooseSequenceAxis,
+	// saturation.SwitchITLSequenceAxis), and AggregatedPrefillShare that an
+	// aggregated variant so priced reads its line with the prefill share
+	// taken out and stretched at the rate priced
+	// (saturation.SwitchITLAggregatedPrefillShare, whatif.PrefillShare).
+	SequenceAxis, AggregatedPrefillShare bool
 	// Prefill is each prefill variant at the cycle, by name, as a TTFT
 	// question reads it (state_ttft.go).
 	Prefill []PrefillState
@@ -301,6 +309,10 @@ type VariantState struct {
 	// with none: under the line's least fill (itl.DefaultMinObservableK), no
 	// line by fill is fitted (issue llm-d-incubation/llm-d-scaling-manager#512).
 	MaxFill float64
+	// SequenceLine is the variant's line by its running sequences
+	// (state_sequence_line.go), read with saturation.SwitchITLSequenceAxis
+	// on; the zero value otherwise, and for a prefill variant.
+	SequenceLine itl.SequenceLine
 }
 
 // MeasuredShape is the shape a variant served over the cycles it had
@@ -597,6 +609,26 @@ type shapeSample struct {
 // 120 per rank, 0.034 ms per sequence) to read it, so a recording of one
 // shape cannot. A replay turns it on by name.
 //
+// Three planner-only switches are listed off, so that one list names them
+// (issue llm-d-incubation/llm-d-scaling-manager#561):
+//
+//   - saturation.SwitchITLSequenceAxis: a decode line by the running
+//     sequences where the fill cannot carry it (the batch cap binds before
+//     the KV). On the 2026-11-28 DEV score the aggregated MoE day it was
+//     built for moved but missed its pre-registered bar, and six Qwen3-32B
+//     knee jobs changed their at-replicas self-check, so it is held off.
+//   - saturation.SwitchITLAggregatedPrefillShare: the prefill share of an
+//     aggregated step priced on that line. It acts only through the
+//     sequence axis, so it does nothing while the axis is off.
+//   - saturation.SwitchITLLineRowWeighted: the full ITL line weighted, each
+//     reading by its replica's generation token rate over its window, where
+//     every reading carries one (itl.Admission.RowWeighted). The pinned
+//     fit is not changed. The line by sequences weights each group's mean
+//     by its readings (itl.SequenceReadings.Fit). On the same score
+//     no class passed (every lab and client cell is anecdotal under rule
+//     A1), and pooled over every job the fill line's TTFT and TPOT tails
+//     (p90, p95) read worse beyond the noise floor.
+//
 // Two controller switches, on from their constructor, are turned off here:
 //
 //   - saturation.SwitchITLBaselineFromFloor: a decode line with no full fit
@@ -638,6 +670,9 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchBacktestStepOutputDispersion: true,
 		saturation.SwitchQueueDrainFluidAfterStart:    true,
 		saturation.SwitchITLBandIntercept:             true,
+		saturation.SwitchITLSequenceAxis:              false,
+		saturation.SwitchITLAggregatedPrefillShare:    false,
+		saturation.SwitchITLLineRowWeighted:           false,
 		saturation.SwitchITLBaselineFromFloor:         false,
 		saturation.SwitchITLFloorBaselineHeld:         false,
 	}, PackageSLO: {
@@ -698,19 +733,52 @@ func StateFrom(ctx context.Context, src Source, opts Options, q StateQuery) (*St
 // would answer at each, from one pass. A cycle at or past q's, or below 1,
 // is not read; a nil also reads none.
 func StatesFrom(ctx context.Context, src Source, opts Options, q StateQuery, also func(cycle int) []int) (*State, map[int]*State, error) {
+	st, early, _, err := StatesRead(ctx, src, opts, q, also, ReadOptions{})
+	return st, early, err
+}
+
+// ReadOptions is what StatesRead reads beside the states, or has read
+// already.
+type ReadOptions struct {
+	// Models is the model q names counted in a pass the caller made over the
+	// same recording (ModelCounter), nil to count them in a pass of its own.
+	Models *ModelCounter
+	// Series, when set, has the replay collect, in its own pass, every
+	// series a plan of the model may read (SeriesSet).
+	Series *SeriesWant
+}
+
+// StatesRead is StatesFrom, with the model counted where ro.Models counted
+// it, and with ro.Series every series of the model read in the replay's own
+// pass (SeriesSet), each line decoded once for every reader; the set is nil
+// without ro.Series. With both, the recording is read once.
+func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, also func(cycle int) []int,
+	ro ReadOptions) (*State, map[int]*State, *SeriesSet, error) {
 	if q.Cycle < 0 {
-		return nil, nil, queryErrorf("cycle %d, want 1 or more, or 0 for the last", q.Cycle)
+		return nil, nil, nil, queryErrorf("cycle %d, want 1 or more, or 0 for the last", q.Cycle)
 	}
-	ns, model, total, err := resolveModel(src, q)
+	models := ro.Models
+	if models == nil {
+		models = NewModelCounter(q)
+		if err := scan(src, models.observe); err != nil {
+			return nil, nil, nil, err
+		}
+	}
+	ns, model, total, err := models.Model()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
+	}
+	var set *SeriesSet
+	if ro.Series != nil {
+		set = newSeriesSet(ns, model, *ro.Series)
+		opts.series = set
 	}
 	cycle := q.Cycle
 	if cycle == 0 {
 		cycle = total
 	}
 	if cycle > total {
-		return nil, nil, queryErrorf("cycle %d asked for, and the recording holds %d of %s/%s", cycle, total, ns, model)
+		return nil, nil, nil, queryErrorf("cycle %d asked for, and the recording holds %d of %s/%s", cycle, total, ns, model)
 	}
 	early := map[int]bool{}
 	if also != nil {
@@ -729,6 +797,7 @@ func StatesFrom(ctx context.Context, src Source, opts Options, q StateQuery, als
 		below                    map[string]belowBand
 		ratios                   map[string]float64
 		maxFill                  map[string]float64
+		sequences                map[string]itl.SequenceLine
 	}
 	snaps := map[int]*snap{}
 	opts.Mode = Normal
@@ -766,6 +835,10 @@ func StatesFrom(ctx context.Context, src Source, opts Options, q StateQuery, als
 	acceptedAtMostK := opts.Switches[PackageSLO][slo.SwitchSpecAcceptedAtMostK]
 	stepSpread := opts.Switches[PackageSaturation][saturation.SwitchBacktestStepOutputDispersion]
 	stepBudgetPrompts := opts.Switches[PackageSaturation][saturation.SwitchStepBudgetPromptReading]
+	seqAxis := opts.Switches[PackageSaturation][saturation.SwitchITLSequenceAxis]
+	lines.seqAxis = seqAxis
+	rowWeighted := opts.Switches[PackageSaturation][saturation.SwitchITLLineRowWeighted]
+	prefillShare := seqAxis && opts.Switches[PackageSaturation][saturation.SwitchITLAggregatedPrefillShare]
 	ttft.prefixAttention = opts.Switches[PackageSLO][slo.SwitchTTFTPrefixAttention]
 	ttft.computedHit = opts.Switches[PackageSLO][slo.SwitchTTFTComputedHit]
 	ttft.tierLoad = opts.Switches[PackageSLO][slo.SwitchTTFTTierLoad]
@@ -785,10 +858,9 @@ func StatesFrom(ctx context.Context, src Source, opts Options, q StateQuery, als
 		if ev.Kind != saturation.KindAnalyze {
 			return false
 		}
-		// The replay applied the event before asking: its data decoded in
-		// full there, so the input alone is read here.
-		raw, _ := learnrec.Raw(ev.Data).Member("Input")
-		in, err := decodeInput(raw)
+		// The replay applied the event before asking: its input is the one
+		// it decoded there.
+		_, in, err := r.analyzedOf(ev)
 		if err != nil {
 			stateErr = err
 			return true
@@ -883,7 +955,7 @@ func StatesFrom(ctx context.Context, src Source, opts Options, q StateQuery, als
 			}
 			sn := &snap{st: s, windows: len(windows), engine: len(engine), arrived: len(arrivals),
 				rows: map[string][]whatif.LineRow{}, fit: map[string][]whatif.LineRow{}, below: map[string]belowBand{}, ratios: map[string]float64{},
-				maxFill: map[string]float64{}}
+				maxFill: map[string]float64{}, sequences: map[string]itl.SequenceLine{}}
 			for _, v := range s.Variants {
 				sn.rows[v.Variant] = slices.Clone(lines.rows(v.Variant))
 				v.ReadingsFrom, v.ReadingsTo = cyclesSpanned(v.LineReadings, cycleAt)
@@ -893,25 +965,27 @@ func StatesFrom(ctx context.Context, src Source, opts Options, q StateQuery, als
 				sn.below[v.Variant] = belowBand{itlSec: itlSec, fill: fill, least: least, byCount: byCount}
 				sn.ratios[v.Variant] = lines.busiestRatio(v.Variant)
 				sn.maxFill[v.Variant] = lines.maxFill[v.Variant]
+				sn.sequences[v.Variant] = lines.sequenceLineOf(v.Variant, seqAxis, rowWeighted)
 			}
 			snaps[n] = sn
 		}
 		return false
 	}
-	// resolveModel read every line: the recording reads.
+	// The model's count read every line: the recording reads.
 	if _, err := replayFrom(ctx, src, opts); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	if stateErr != nil {
-		return nil, nil, fmt.Errorf("learnreplay: %w", stateErr)
+		return nil, nil, nil, fmt.Errorf("learnreplay: %w", stateErr)
 	}
 	if st == nil {
-		return nil, nil, fmt.Errorf("learnreplay: the replay ended after %d of the %d cycles of %s/%s", n, cycle, ns, model)
+		return nil, nil, nil, fmt.Errorf("learnreplay: the replay ended after %d of the %d cycles of %s/%s", n, cycle, ns, model)
 	}
 	st.FirstAt, st.TPOTWindows, st.EngineTPOTWindows, st.Cycles = firstAt, windows, engine, total
 	st.ArrivalRates, st.ServingReplicas = arrivals, servingUpTo(serving, len(arrivals))
 	st.CycleTimes, st.TPOTRatioCensored, st.DecodeResidencePull, st.DecodeBurstFill = times, censored, residence, burst
 	st.StepOutputDispersion = stepSpread
+	st.SequenceAxis, st.AggregatedPrefillShare = seqAxis, prefillShare
 	for i := range st.Variants {
 		st.Variants[i].ReadingsFrom, st.Variants[i].ReadingsTo = cyclesSpanned(st.Variants[i].LineReadings, cycleAt)
 		st.Variants[i].LineRows = lines.rows(st.Variants[i].Variant)
@@ -920,6 +994,7 @@ func StatesFrom(ctx context.Context, src Source, opts Options, q StateQuery, als
 		st.Variants[i].BelowBandLeastSequences, st.Variants[i].BelowBandByCount = lines.belowBandLeastSequences(st.Variants[i].Variant)
 		st.Variants[i].BusiestRankRatio = lines.busiestRatio(st.Variants[i].Variant)
 		st.Variants[i].MaxFill = lines.maxFill[st.Variants[i].Variant]
+		st.Variants[i].SequenceLine = lines.sequenceLineOf(st.Variants[i].Variant, seqAxis, rowWeighted)
 		st.Variants[i].liftToFloor(lineAtFloor && st.disaggregated())
 		st.Variants[i].BandIntercept = bandIntercept
 	}
@@ -935,6 +1010,7 @@ func StatesFrom(ctx context.Context, src Source, opts Options, q StateQuery, als
 		s.ServingReplicas = servingUpTo(serving, sn.arrived)
 		s.TPOTRatioCensored, s.DecodeResidencePull, s.DecodeBurstFill = censored, residence, burst
 		s.StepOutputDispersion = stepSpread
+		s.SequenceAxis, s.AggregatedPrefillShare = seqAxis, prefillShare
 		s.CycleTimes = slices.Clone(times[:sn.arrived])
 		for i := range s.Variants {
 			s.Variants[i].ReadingsFrom, s.Variants[i].ReadingsTo = cyclesSpanned(s.Variants[i].LineReadings, cycleAt)
@@ -945,12 +1021,13 @@ func StatesFrom(ctx context.Context, src Source, opts Options, q StateQuery, als
 			s.Variants[i].BelowBandLeastSequences, s.Variants[i].BelowBandByCount = b.least, b.byCount
 			s.Variants[i].BusiestRankRatio = sn.ratios[s.Variants[i].Variant]
 			s.Variants[i].MaxFill = sn.maxFill[s.Variants[i].Variant]
+			s.Variants[i].SequenceLine = sn.sequences[s.Variants[i].Variant]
 			s.Variants[i].liftToFloor(lineAtFloor && s.disaggregated())
 			s.Variants[i].BandIntercept = bandIntercept
 		}
 		out[c] = s
 	}
-	return st, out, nil
+	return st, out, set, nil
 }
 
 // resolveModel is the model q names and how many saturation cycles the
@@ -958,24 +1035,62 @@ func StatesFrom(ctx context.Context, src Source, opts Options, q StateQuery, als
 // them. It reads every line, so a recording that does not read is
 // learnrec.Read's error.
 func resolveModel(src Source, q StateQuery) (ns, model string, cycles int, err error) {
-	counts := map[[2]string]int{}
-	err = scan(src, func(ev learnrec.RawEvent) (bool, error) {
-		if ev.Kind != saturation.KindAnalyze {
-			return true, nil
-		}
-		id, err := analyzedModel(ev.Data)
-		if err != nil {
-			return false, fmt.Errorf("learnreplay: seq %d %s: %w", ev.Seq, ev.Kind, err)
-		}
-		if q.ModelID != "" && id.ModelID != q.ModelID || q.Namespace != "" && id.Namespace != q.Namespace {
-			return true, nil
-		}
-		counts[[2]string{id.Namespace, id.ModelID}]++
-		return true, nil
-	})
-	if err != nil {
+	c := NewModelCounter(q)
+	if err := scan(src, c.observe); err != nil {
 		return "", "", 0, err
 	}
+	return c.Model()
+}
+
+// ModelCounter counts the saturation cycles of the models a query names,
+// from the Analyze events of a recording read in a pass of the caller's
+// (Observe), for resolveModel's answer (Model): a reader that reads every
+// line anyway, such as one that sums them, counts them in the same pass.
+type ModelCounter struct {
+	q      StateQuery
+	counts map[[2]string]int
+	// err is the first event that did not read; the count stops there.
+	err error
+}
+
+// NewModelCounter is a counter of the models q names.
+func NewModelCounter(q StateQuery) *ModelCounter {
+	return &ModelCounter{q: q, counts: map[[2]string]int{}}
+}
+
+// Observe counts ev, the next event of the recording, in order.
+func (c *ModelCounter) Observe(ev learnrec.RawEvent) {
+	_, _ = c.observe(ev)
+}
+
+// observe is Observe as scan calls it: false, with the event's error, once
+// an Analyze event does not read.
+func (c *ModelCounter) observe(ev learnrec.RawEvent) (bool, error) {
+	if c.err != nil {
+		return false, c.err
+	}
+	if ev.Kind != saturation.KindAnalyze {
+		return true, nil
+	}
+	id, err := analyzedModel(ev.Data)
+	if err != nil {
+		c.err = fmt.Errorf("learnreplay: seq %d %s: %w", ev.Seq, ev.Kind, err)
+		return false, c.err
+	}
+	if c.q.ModelID != "" && id.ModelID != c.q.ModelID || c.q.Namespace != "" && id.Namespace != c.q.Namespace {
+		return true, nil
+	}
+	c.counts[[2]string{id.Namespace, id.ModelID}]++
+	return true, nil
+}
+
+// Model is the model the query names and how many saturation cycles the
+// recording holds of it (resolveModel), or the error an event met.
+func (c *ModelCounter) Model() (ns, model string, cycles int, err error) {
+	if c.err != nil {
+		return "", "", 0, c.err
+	}
+	q, counts := c.q, c.counts
 	keys := make([]string, 0, len(counts))
 	for k, c := range counts {
 		ns, model, cycles = k[0], k[1], c
