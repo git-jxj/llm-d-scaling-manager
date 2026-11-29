@@ -908,6 +908,22 @@ over-read `E` over-states the token rate, the direction that under-orders,
 which is why a count above it is withheld rather than clamped. On an SGLang
 engine (`domain.ITLStep.PerToken`) every row is read as it is.
 
+The bound and its rounding allowance are one rule, `domain.AcceptedOverMax`
+(`domain.AcceptedRoundingAllowance`). A count within the allowance is read as
+read, not held at `num_speculative_tokens`.
+
+The v2 TPOT model's decode cycle (`whatif.DecodeCycleAcceptedAtMost`) and the
+planner's line rows (`learnreplay` `rowSequences`) read `E` by the same rule
+under `spec-accepted-at-most-k`. They read `E` as read
+(`domain.ReplicaMetrics.AcceptedPerStep` at 0), not held at k as the step
+budget holds it. Over `num_speculative_tokens` by more than the allowance,
+the row gives no token time, and its sequence count falls back to the running
+gauge. The switch is on in the planner (`learnreplay.PlannerSwitches`) and off
+from the slo analyzer's constructor, where such a row is still read as it is.
+These two and the ITL line are the readers of the rule. The planner's TTFT
+decode term reads a speculating row's count on its own
+(`prefill/decode_term.go`), outside it.
+
 A withheld reading counts as `noITL` in `itl-window`, which an idle replica
 reads too, so `noteITLWithheld` logs `itl-withheld` with the reason once when
 a variant's readings start being withheld or the reasons change (the

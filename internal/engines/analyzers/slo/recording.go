@@ -108,7 +108,8 @@ func (a *Analyzer) SlopeHoldFor() time.Duration { return a.slopeHoldFor }
 // SwitchTTFTDecodeGateCharge, SwitchTTFTImbalanceAcrossCounts,
 // SwitchTTFTLowLoadDecodeTTFT, SwitchTTFTHopUnqueued, SwitchTTFTHopWindowMeans,
 // SwitchTTFTDecodeSpeculatingHeld, SwitchTTFTJointInputs,
-// SwitchTTFTPromptSupport, SwitchKVPerRequestOutputDispersion, SwitchV2Inputs,
+// SwitchTTFTPromptSupport, SwitchSpecAcceptedAtMostK,
+// SwitchKVPerRequestOutputDispersion, SwitchV2Inputs,
 // SwitchV2EmptyGateAbstains and SwitchV2HeldOutFoldSpread; a name it
 // does not know is an error, and sets nothing. Never called on a production
 // path; a test holds that.
@@ -226,6 +227,10 @@ func (a *Analyzer) switchFields() map[string]*bool {
 		// A speculating decode row held for D, planner-only, off by default
 		// (ttft.go).
 		SwitchTTFTDecodeSpeculatingHeld: &a.ttftDecodeSpeculatingHeld,
+		// A decode row's accepted drafts per step read against k where the
+		// v2 TPOT model reads it, a row over k withheld, off by default
+		// (spec_accepted.go).
+		SwitchSpecAcceptedAtMostK: &a.specAcceptedAtMostK,
 		// The router hop read on its windows' means, planner-only, off by
 		// default (ttft.go).
 		SwitchTTFTHopWindowMeans: &a.ttftHopWindowMeans,

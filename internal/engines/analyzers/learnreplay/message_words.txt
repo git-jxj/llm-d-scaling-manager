@@ -168,6 +168,7 @@ Data
 DataParallelRanks
 Datastore
 Decode
+DecodeChecked
 DecodeEngineMeasured
 DecodeLoopGain
 DecodeOnsetUnchecked
@@ -3345,6 +3346,7 @@ source
 spaces
 spare
 spec
+spec-accepted-at-most-k
 spec-accepted-per-step
 spec.fallback
 speculates

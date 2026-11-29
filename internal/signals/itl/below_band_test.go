@@ -23,7 +23,7 @@ func TestBelowBandFloor(t *testing.T) {
 	for i := range BelowBandWindow + 5 {
 		ev.KeepBelowBand(Observation{K: 0.05, ITLSec: float64(i)}, 0)
 	}
-	if kept := ev.BelowBandReadings(); len(kept) != BelowBandWindow || kept[0].ITLSec != 5 {
+	if kept, _ := ev.BelowBand(); len(kept) != BelowBandWindow || kept[0].ITLSec != 5 {
 		t.Errorf("kept %d from %g, want the latest %d", len(kept), kept[0].ITLSec, BelowBandWindow)
 	}
 	p, ok := belowBandPoint([]Observation{{K: 0.01, ITLSec: 0.001}, {K: 0.02, ITLSec: 0.012}, {K: 0.03, ITLSec: 0.013},

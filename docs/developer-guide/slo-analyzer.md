@@ -24,6 +24,12 @@ hands the optimizer `namedResults[0]`, saturation's.
 | `internal/metrics` (`slo_metrics.go`) | `PublishSLO`, `SweepSLO`, `DeleteSLOModel` |
 | `internal/engines/steadystate` | the engine's calls into it (below) |
 
+The v2 TPOT model's decode cycle reads a row's accepted drafts per step
+against `num_speculative_tokens` under `spec-accepted-at-most-k`
+(`spec_accepted.go`). It is off from the constructor and on in the planner.
+The rule it shares with the ITL line is on
+[the saturation analyzer's page](saturation-analyzer.md#itl-per-accepted-token-speculative-decoding).
+
 The TTFT pricing's switches, each a `TTFTFleet` field and a replay switch:
 
 - `ProcessorSharing` (`slo-ttft-processor-sharing`, on): the prefill pods and

@@ -58,7 +58,7 @@ func evidenceRun(t *testing.T, seed uint64, n, pruneEvery int) {
 			ref = mainPrune(ref, now)
 			ev.PruneBelowBand(now)
 		}
-		if got := ev.BelowBandReadings(); !slices.Equal(got, ref) {
+		if got, _ := ev.BelowBand(); !slices.Equal(got, ref) {
 			t.Fatalf("seed %d cycle %d: %d readings, want main's %d", seed, i, len(got), len(ref))
 		}
 		for _, lo := range []float64{0.05, 0.10, DefaultMinObservableK, math.Inf(1)} {
@@ -105,8 +105,8 @@ func TestEvidence_PruneKeepsSequencesWithTheirReadings(t *testing.T) {
 		ev.KeepBelowBand(Observation{K: 0.05, ITLSec: 0.012, Timestamp: later.Add(time.Duration(i) * time.Second)}, 16)
 	}
 	ev.PruneBelowBand(later.Add(time.Minute))
-	if n := len(ev.BelowBandReadings()); n != 40 {
-		t.Fatalf("premise: %d readings kept, want the 40 new ones", n)
+	if got, _ := ev.BelowBand(); len(got) != 40 {
+		t.Fatalf("premise: %d readings kept, want the 40 new ones", len(got))
 	}
 	least, byCount := ev.BelowBandByCount()
 	if least != 4 {
@@ -127,7 +127,7 @@ func TestEvidence_NilReadsNoFloor(t *testing.T) {
 	if least, m := ev.BelowBandByCount(); least != 0 || m != (Model{}) {
 		t.Errorf("by count %g %+v from no evidence", least, m)
 	}
-	if ev.BelowBandReadings() != nil {
+	if readings, sequences := ev.BelowBand(); readings != nil || sequences != nil {
 		t.Error("readings from no evidence")
 	}
 }

@@ -73,11 +73,14 @@ func (e *Evidence) BelowBandByCount() (least float64, byCount Model) {
 	return BelowBandByCount(e.below, e.belowSequences)
 }
 
-// BelowBandReadings is a copy of the readings below the band, oldest first;
-// nil on a nil Evidence.
-func (e *Evidence) BelowBandReadings() []Observation {
+// BelowBand is a copy of the readings below the band, oldest first, and of
+// the sequences each ran, index for index; both nil on a nil Evidence. It is
+// for tests and diagnostics outside the package: the estimates are read by
+// BelowBandFloor and BelowBandByCount. The planner's tests in learnreplay
+// read both through it.
+func (e *Evidence) BelowBand() (readings []Observation, sequences []float64) {
 	if e == nil {
-		return nil
+		return nil, nil
 	}
-	return append([]Observation(nil), e.below...)
+	return append([]Observation(nil), e.below...), append([]float64(nil), e.belowSequences...)
 }
