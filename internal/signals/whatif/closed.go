@@ -79,6 +79,11 @@ type Decode struct {
 	// every fill (itlAt). The zero value prices Line alone. The capacity
 	// planner sets it from a term it fitted; the controller never does.
 	Batch BatchTerm
+	// Prefill is the prefill share of an aggregated replica's GPU time
+	// (PrefillShare): Line is then the decode step's own, and every price at
+	// a rate reads it stretched by 1/(1 - rho) at that rate. The zero value
+	// prices Line as it is, as the controller does.
+	Prefill PrefillShare
 }
 
 // BelowBand is how a Decode reads its line at a fill under the band's bottom.
@@ -187,7 +192,7 @@ func OnDefaultB(tier string, line itl.Model) bool {
 // neither is read below the band.
 func MeasuredIntercept(tier string, line itl.Model) bool {
 	switch tier {
-	case TierOLS:
+	case TierOLS, TierBySequences:
 		return true
 	case TierPinnedB, TierHeld, TierAboveBand:
 		return math.Abs(line.B-itl.DefaultBaselineSec) > defaultBTolerance*itl.DefaultBaselineSec
@@ -477,6 +482,9 @@ func KneeRate(d Decode) Result {
 	if u := d.check(); u != nil {
 		return *u
 	}
+	if !d.Prefill.IsZero() {
+		return d.shareKneeAnswer()
+	}
 	return d.kneeAnswer()
 }
 
@@ -502,6 +510,9 @@ func checkRate(rate float64) *Unanswerable {
 func FillAtRate(d Decode, rate float64) Result {
 	if u := d.check(); u != nil {
 		return *u
+	}
+	if !d.Prefill.IsZero() {
+		return d.shareFillAtRate(rate)
 	}
 	return d.fillAtRate(rate)
 }
@@ -696,6 +707,9 @@ func RateForTPOT(d Decode, q RateQuery) Result {
 	if u := d.check(); u != nil {
 		return *u
 	}
+	if !d.Prefill.IsZero() {
+		return d.shareRateForTPOT(q)
+	}
 	t := q.Target
 	if !Finite(t.Seconds) || !(t.Seconds > 0) {
 		return refuse(InvalidInput, fmt.Sprintf("TPOT target %g s", t.Seconds))
@@ -836,6 +850,9 @@ func SLOAtReplicas(d Decode, q ReplicasQuery) DecodeSLO {
 	}
 	if u := d.check(); u != nil {
 		return every(DecodeSLO{KneeRate: *u}, *u)
+	}
+	if !d.Prefill.IsZero() {
+		return d.shareSLOAtReplicas(q)
 	}
 	out := DecodeSLO{KneeRate: d.kneeAnswer()}
 	knee := d.kneeRate()

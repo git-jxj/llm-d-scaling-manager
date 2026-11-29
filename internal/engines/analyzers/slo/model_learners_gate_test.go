@@ -14,17 +14,16 @@ import (
 
 // emptyGateFits has the refit fit a TTFT model whose held-out folds scored no
 // step and a TPOT model whose self-check folds scored none, both otherwise
-// passing, and records the switches the TTFT fit was asked with.
-func emptyGateFits(t *testing.T) *[]whatif.RankMixtureSwitches {
-	t.Helper()
-	origTTFT, origTPOT := fitMixtureWindow, fitTPOTWindow
-	t.Cleanup(func() { fitMixtureWindow, fitTPOTWindow = origTTFT, origTPOT })
+// passing, and records the switches the TTFT fit was asked with. The fits
+// are a's own (Analyzer.fitMixtureWindow), so no other analyzer's refit
+// reads them.
+func emptyGateFits(a *Analyzer) *[]whatif.RankMixtureSwitches {
 	var asked []whatif.RankMixtureSwitches
-	fitMixtureWindow = func(_ []whatif.FitCycle, _ time.Duration, _ int, _ float64, sw whatif.RankMixtureSwitches) whatif.MixtureWindowFit {
+	a.fitMixtureWindow = func(_ []whatif.FitCycle, _ time.Duration, _ int, _ float64, sw whatif.RankMixtureSwitches) whatif.MixtureWindowFit {
 		asked = append(asked, sw)
 		return pricedMixture()
 	}
-	fitTPOTWindow = func([]whatif.FitCycle, time.Duration, int, int, string, int) whatif.TPOTWindowFit {
+	a.fitTPOTWindow = func([]whatif.FitCycle, time.Duration, int, int, string, int) whatif.TPOTWindowFit {
 		return pricedTPOT()
 	}
 	return &asked
@@ -61,7 +60,6 @@ func refitWithAFitInUse(t *testing.T, a *Analyzer, clk *clocktesting.FakePassive
 // SwitchV2EmptyGateAbstains it does not pass, and the fit in use is held as
 // after any refit that does not pass.
 func TestModelLearners_AnEmptyGateAbstainsWithTheSwitch(t *testing.T) {
-	emptyGateFits(t)
 	t0 := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
 
 	assert.False(t, New(nil, nil).v2EmptyGateAbstains, "off from the constructor")
@@ -70,6 +68,7 @@ func TestModelLearners_AnEmptyGateAbstainsWithTheSwitch(t *testing.T) {
 	for _, on := range []bool{false, true} {
 		clk := clocktesting.NewFakePassiveClock(t0)
 		a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
+		emptyGateFits(a)
 		if on {
 			require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchV2EmptyGateAbstains: true}))
 		}
@@ -106,9 +105,9 @@ func TestModelLearners_TheFoldSpreadSwitchReachesTheFit(t *testing.T) {
 	assert.Contains(t, ReplaySwitchNames(), SwitchV2HeldOutFoldSpread)
 	t0 := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
 	for _, on := range []bool{false, true} {
-		asked := emptyGateFits(t)
 		clk := clocktesting.NewFakePassiveClock(t0)
 		a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
+		asked := emptyGateFits(a)
 		require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchV2HeldOutFoldSpread: on}))
 		refitWithAFitInUse(t, a, clk, t0)
 		require.NotEmpty(t, *asked)
@@ -127,11 +126,11 @@ func TestModelLearners_TheFoldSpreadSwitchReachesTheFit(t *testing.T) {
 // The window spans more than MinSpreadFitWindow, so the reason is not
 // window-short.
 func TestModelLearners_AnEmptyGateWithNoFitInUse(t *testing.T) {
-	emptyGateFits(t)
 	t0 := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
 	for _, on := range []bool{false, true} {
 		clk := clocktesting.NewFakePassiveClock(t0)
 		a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
+		emptyGateFits(a)
 		require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchV2EmptyGateAbstains: on}))
 		in, router := modelInputsCycle()
 		in.ArrivalRate = 2
@@ -188,8 +187,11 @@ func TestModelLearners_AnEmptyGateWithNoFitInUse(t *testing.T) {
 // whatif test holds the fold code itself; this one holds the learner's
 // wiring of the two switches together.
 func TestModelLearners_BothSwitchesInstallAFitWhoseFoldsScored(t *testing.T) {
-	asked := emptyGateFits(t)
-	fitMixtureWindow = func(_ []whatif.FitCycle, _ time.Duration, _ int, _ float64, sw whatif.RankMixtureSwitches) whatif.MixtureWindowFit {
+	t0 := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
+	clk := clocktesting.NewFakePassiveClock(t0)
+	a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
+	asked := emptyGateFits(a)
+	a.fitMixtureWindow = func(_ []whatif.FitCycle, _ time.Duration, _ int, _ float64, sw whatif.RankMixtureSwitches) whatif.MixtureWindowFit {
 		*asked = append(*asked, sw)
 		f := pricedMixture()
 		if sw.HeldOutFoldSpread {
@@ -197,9 +199,6 @@ func TestModelLearners_BothSwitchesInstallAFitWhoseFoldsScored(t *testing.T) {
 		}
 		return f
 	}
-	t0 := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
-	clk := clocktesting.NewFakePassiveClock(t0)
-	a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
 	require.NoError(t, a.SetSwitchesForReplay(map[string]bool{
 		SwitchV2EmptyGateAbstains: true, SwitchV2HeldOutFoldSpread: true}))
 	w := refitWithAFitInUse(t, a, clk, t0)

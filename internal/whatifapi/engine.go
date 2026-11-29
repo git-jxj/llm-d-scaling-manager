@@ -111,6 +111,29 @@ type Pricer interface {
 	Fleet(k Knobs) (Fleet, error)
 }
 
+// TimedFleet is a Fleet that can charge the pricing of its figures' bands,
+// at the corners of V_P and f, to a request's Timing (StageCorners).
+type TimedFleet interface {
+	Fleet
+	// WithTiming is the fleet charging its corners to t.
+	WithTiming(t *Timing) Fleet
+}
+
+// fleetFor is pr's fleet at k, charging its corners to ctx's Timing where
+// it can.
+func fleetFor(ctx context.Context, pr Pricer, k Knobs) (Fleet, error) {
+	fl, err := pr.Fleet(k)
+	if err != nil {
+		return nil, err
+	}
+	if t := timingOf(ctx); t != nil {
+		if tf, ok := fl.(TimedFleet); ok {
+			return tf.WithTiming(t), nil
+		}
+	}
+	return fl, nil
+}
+
 // Knobs is what changes the fleet a scenario prices: the replica counts, the
 // traffic's lengths, the statistics asked, and every assumed term. The rate
 // and the targets are not knobs: one fleet prices every rate and target.
