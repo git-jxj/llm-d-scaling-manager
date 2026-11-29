@@ -148,6 +148,7 @@ targets, here about 11 r/s, so 6 r/s holds.
 | `POST /v1/compare` | A prediction file scored against the same window measured: [predict and compare](#predict-and-compare). |
 | `GET /v1/sources` | What the server reads: whether it reads a Prometheus, the namespaces it may read and the default one, and the file names in `--recordings` (sorted, at most 1000, `recordingsTruncated` true past that). A listed file that is not a learner recording is refused when loaded. Every user the API answers sees all of these. With `--allow-upload`, also the uploads (first, newest first), `uploads[]` with each one's `fileName`, `bytes` and `uploadedAt`, and `upload.maxBytes`. |
 | `POST /v1/recordings` | Uploads a recording, with `--allow-upload` only: [Upload a recording](#upload-a-recording). |
+| `GET /v1/replay`, `POST /v1/replay` | With `--replay` only (a 404 without it): the replay cursor, and a move of it: [replay mode](#replay-mode). |
 | `GET /` | The page, with its files under `/page/`. |
 
 Any other path is a 404.
@@ -179,6 +180,10 @@ Any other path is a 404.
 | `--rank-mixture-remainder-server` | With `--experimental-ttft=v2nl-line` and `--rank-mixture-remainder-spread` only (a usage error without them): the variant's remainder server, on for every backtest and source priced with the variant whose request sends `rankMixtureRemainderSpread` (or takes it from the server) and does not set `rankMixtureRemainderServer` ([accuracy](accuracy.md)). Changes the `inputsId`. |
 | `--rank-mixture-min-fit-window D` | The shortest fit window the rank mixture (v2 or v2nl-line) prices from, wherever it prices: asked by `--experimental-ttft`, by a request, or chosen by the class table; needs no model flag. A request that names one overrides it (`rankMixtureMinFitWindow`). Default `12h`, under which the model abstains. Lower it (`2h`) to fit the model on a lab recording; every TTFT it prices from a window under 12 h is flagged `RankMixtureShortFitWindow`. Changes the `inputsId`. |
 | `--tpot-dist-min-fit-steps N` | The fewest five-minute fit steps the TPOT distribution fits on, wherever it prices: asked by `--experimental-tpot`, by a request, or chosen by the class table; needs no model flag. A request that names one overrides it (`tpotDistMinFitSteps`). Default 24 (two hours), at least 4. Lower it (8) to fit the distribution on a lab recording; every percentile it prices from fewer than 24 steps is flagged `TPOTDistributionShortFit`. Changes the `inputsId`. |
+| `--replay NAME` | Plays the recording NAME (a file name in `--recordings`) back as if it were live: [replay mode](#replay-mode). The server reads it at its snapshots once, when it starts. |
+| `--replay-snapshots N` | With `--replay`: how many snapshots, evenly spaced by cycle, the last cycle the last of them. Default 48, at most 400. Each is a state held in memory, and the inputs kept grow past 16 to hold them all. |
+| `--replay-window D` | With `--replay`: the window the Live graphs draw, ending at the cursor. Default `6h`. |
+| `--replay-start D` | With `--replay`: where the cursor starts, past the first cycle. Default `--replay-window`. |
 | `--experimental-tpot=v2` | Every backtest that names no `tpotModel` is priced with `renewal-lognormal`, and every source is loaded as if it asked for `tpotModel` `renewal-lognormal` (the main view's TPOT p90 and p95). `=v2-mix` does the same with `renewal-lognormal-per-length`, the per-length mixture. Experimental, not validated. See [The v2 TPOT curve](page-and-commands.md#the-v2-tpot-curve). Not given, each source takes the TPOT model its class earns; `=off` serves the classic percentiles over that table. |
 
 No request can name a host or a file path: the Prometheus URL is a flag, and a
@@ -635,6 +640,35 @@ A measured percentile needs 50 requests in the step at p50, 100 at p90 and
 ```bash
 curl -s http://127.0.0.1:8080/v1/backtest -H 'Content-Type: application/json' -d '{
   "inputsId": "'"$ID"'", "split": "60%", "step": "5m"}' | jq -r '.verdict, .excluded'
+```
+
+## Replay mode
+
+`serve --replay NAME` plays the recording NAME back as if it were live (the
+page's side: [replay a recording](page-and-commands.md#replay-a-recording-as-if-it-were-live)).
+When the server starts, it reads the recording once and keeps its state at
+each snapshot. `GET /v1/replay` reads the cursor. `POST /v1/replay` moves it
+and answers the same.
+
+| Key | What it is |
+| --- | --- |
+| `status` | `warming` while the recording is read (`warmingSeconds` so far), `ready`, or `failed` (`detail` says why). |
+| `cycle`, `totalCycles`, `at` | The cursor's cycle t, from 1, of all, and its time. `firstAt` and `lastAt` are the recording's. |
+| `speed`, `paused` | Recorded seconds a wall second, and whether the cursor stands: a speed of 0, or the last cycle reached. |
+| `step`, `snapshots` | The cycles between two snapshots, and the cycles they are at. |
+| `windowSeconds` | The window the Live graphs draw, ending at `at`. |
+| `figuresCycle`, `figuresAt` | The newest snapshot at or before t that is held: the figures at t. 0 before the first. |
+| `inputs` | The `POST /v1/inputs` body that reads it. Sent as it is, it is a lookup. It is the snapshot's cycle with `selfCheck` false, so its answer is the one a direct request at that cycle gets. |
+| `fitInputs` | The snapshot at the window's earlier edge, for a backtest that fits on it and tests `inputs` (`testInputsId`). Absent while the window reaches before the first snapshot. |
+| `resolving`, `resolved` | A snapshot dropped from the cache and being read again, and how many are held. |
+
+A move sets any of `speed` (0 pauses, at most 600), `seekCycle` (from 1;
+past the last is the last) and `seekAt` (RFC 3339). A seek comes first, and
+the cursor keeps its speed. While the recording warms, a move is a 400.
+
+```bash
+curl -s http://127.0.0.1:8080/v1/replay -H 'Content-Type: application/json' -d '{"seekCycle": 2000, "speed": 60}' |
+  jq '{cycle, totalCycles, at, figuresCycle}'
 ```
 
 ## The self-check
