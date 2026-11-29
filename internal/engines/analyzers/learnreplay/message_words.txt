@@ -729,6 +729,8 @@ assumed
 assumes
 at
 atCap
+atLeast
+atMost
 attainment
 attempted
 attention
@@ -1037,6 +1039,7 @@ counted
 counter
 counting
 counts
+coverage
 covers
 crash-loop
 crash-looping
@@ -1378,6 +1381,7 @@ fallback.replicas
 fallbackSource
 falls
 false
+family
 fbgemm_fp8
 fell
 few
@@ -2118,6 +2122,7 @@ lowerBounds
 lowered
 lowering
 lowers
+lowest
 m
 m-prefill
 m_d
@@ -2230,6 +2235,7 @@ mla
 mode
 model
 model-config
+model-near-knee
 modelAvgInputTokens
 modelAvgOutputTokens
 modelCount
@@ -2336,6 +2342,7 @@ namespaces
 nan
 narrow
 near-k_sat
+near-knee
 nearest
 nearly
 need
@@ -3297,6 +3304,7 @@ slo-itl-rollout-guard
 slo-itl-tier-hysteresis
 slo-itl-waits-after-controller-restart
 slo-kv-per-request-output-dispersion
+slo-latency-estimates
 slo-model
 slo-tpot
 slo-transient
@@ -3648,6 +3656,7 @@ transients
 transitional
 treated
 treating
+trend
 tried
 trigger
 true

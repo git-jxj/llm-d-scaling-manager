@@ -455,6 +455,12 @@ type shapeSample struct {
 //   - slo.SwitchV2HeldOutFoldSpread: each v2 TTFT fold fitted, spread
 //     included, as the learner would fit its steps alone, as the planner's
 //     own main view scores them (whatif.DefaultRankMixtureHeldOutFoldSpread).
+//   - slo.SwitchLatencyEstimates: every TTFT and TPOT figure the planner is
+//     asked for carries an estimate beside it, with a source, a reason and
+//     a calibrated band: the model's figure, else the source's measured
+//     trend against load per pod, else that trend as a bound past the load
+//     measured. No figure moves. Off from the controller's constructor:
+//     the controller still refuses and holds.
 //     Today the planner's replay runs no v2 learner (slo.SwitchV2Inputs is
 //     off and its goldens observe none), so neither moves a golden; they are
 //     listed so that one
@@ -683,6 +689,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		slo.SwitchTTFTImbalanceAcrossCounts: whatif.DefaultPlannerImbalanceAcrossCounts,
 		slo.SwitchV2EmptyGateAbstains:       true,
 		slo.SwitchV2HeldOutFoldSpread:       whatif.DefaultRankMixtureHeldOutFoldSpread,
+		slo.SwitchLatencyEstimates:          true,
 	}}
 }
 
