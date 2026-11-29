@@ -250,8 +250,7 @@ func (sw rankMixtureSwitches) options(slots int) whatif.RankMixtureOptions {
 func (sw rankMixtureSwitches) shared() whatif.RankMixtureSwitches {
 	return whatif.RankMixtureSwitches{FitSteps: sw.fitSteps, Stratified: sw.stratified, NLLine: sw.nlLine,
 		KVHold: sw.kvHold, RemainderSpread: sw.remainderSpread, RemainderServer: sw.remainderServer, MinFitWindow: sw.minFitWindow,
-		HeldOutFoldSpread: whatif.DefaultRankMixtureHeldOutFoldSpread,
-		IdentSpread: sw.identSpread}
+		HeldOutFoldSpread: whatif.DefaultRankMixtureHeldOutFoldSpread, IdentSpread: sw.identSpread}
 }
 
 // stratifiedOf is a request's rankMixtureStratified: the value where it
