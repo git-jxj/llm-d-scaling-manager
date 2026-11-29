@@ -18,6 +18,12 @@ const PANEL_STATS = ["mean", "p50", "p90", "p95"];
 // PANEL_NOT_YET is what a piece the server does not serve yet says.
 const PANEL_NOT_YET = "not yet available";
 
+// PANEL_NEAR_KNEE is the estimate source of a TTFT the planner priced near
+// its knee (Figure.estimate.source), and PANEL_NEAR_KNEE_WORDS what the
+// panel says beside it: such a TTFT is a bound from below, "≥ x".
+const PANEL_NEAR_KNEE = "model-near-knee";
+const PANEL_NEAR_KNEE_WORDS = "near an uncertain knee";
+
 // PANEL_MODEL_NAMES are the models' short names, as the panel prints them.
 const PANEL_MODEL_NAMES = {
   "rank-mixture-nl-line": "v2nl-line", "rank-mixture": "v2",
@@ -50,7 +56,7 @@ function panelProvenance(fig, kind, ctx) {
   const sel = ctx.models ? ctx.models[kind] : null;
   const info = kind === "ttft" ? ctx.ttftModel : ctx.tpotModel;
   const out = {model: "classic", why: "", value: null, unit: fig.unit || "s", source: "", reason: "", band: null, bandFrom: "",
-    fallback: false, bound: ""};
+    fallback: false, bound: "", nearKnee: false, boundBand: null};
   if (flags.includes(panelV2Flag(kind))) {
     out.model = panelModelName((sel && sel.model) || (info && info.model) || (kind === "ttft" ? "rank-mixture" : "renewal-lognormal"));
   }
@@ -58,6 +64,19 @@ function panelProvenance(fig, kind, ctx) {
   else if (out.model === "classic" && info && info.abstained) out.why = "the experimental model abstained: " + info.abstained;
   else out.why = "why this model: " + PANEL_NOT_YET;
   const est = fig.estimate || null;
+  if (est && est.bound && est.value != null) {
+    // A bound is shown as a bound, never as a point or with a "±": its
+    // value is the bound (a near-knee TTFT's no-queue floor, not the
+    // figure's value), and its band reaches one side only.
+    out.value = est.value;
+    out.source = est.source;
+    out.bound = est.bound;
+    out.nearKnee = est.source === PANEL_NEAR_KNEE;
+    out.fallback = fig.value == null;
+    out.reason = est.reason || est.modelRefused || (fig.refused ? fig.refused.reason : "");
+    if (est.band) out.boundBand = est.bound === "atLeast" ? {side: "lo", v: est.band.lo} : {side: "hi", v: est.band.hi};
+    return out;
+  }
   if (fig.value != null) {
     out.value = fig.value;
     out.source = est && est.source ? est.source : out.model;
@@ -100,9 +119,18 @@ function panelFigureText(p) {
   if (p.value == null) {
     return {value: "no figure", band: "", source: p.model, note: p.reason + "; a fallback figure is " + PANEL_NOT_YET};
   }
+  if (p.bound) {
+    // A bound: "≥ x" or "≤ x", and the one side its band reaches, never a "±".
+    const reach = p.boundBand && p.boundBand.v != null && isFinite(p.boundBand.v)
+      ? (p.boundBand.side === "lo" ? "may read down to " : "may read up to ") + panelSec(p.boundBand.v) : "";
+    const band = p.nearKnee ? "(" + PANEL_NEAR_KNEE_WORDS + (reach ? "; " + reach : "") + ")" : reach ? "(" + reach + ")" : "(a bound: no band)";
+    const value = (p.bound === "atLeast" ? "≥ " : "≤ ") + panelSec(p.value);
+    const source = p.fallback ? p.source + " (fallback)" : p.model + " via " + p.source;
+    const note = p.fallback ? "the model refused: " + p.reason : p.reason || p.why;
+    return {value, band, source, note};
+  }
   const band = p.band != null ? "±" + panelPct(p.band) : "band " + PANEL_NOT_YET;
-  const bound = p.bound === "below" ? "at least " : p.bound === "above" ? "at most " : "";
-  const value = (p.fallback ? "≈ " : "") + bound + panelSec(p.value);
+  const value = (p.fallback ? "≈ " : "") + panelSec(p.value);
   const source = p.fallback ? p.source + " (fallback)" : p.source === p.model ? p.model : p.model + " via " + p.source;
   const note = p.fallback ? "the model refused: " + p.reason : p.why;
   return {value, band, source, note};
@@ -112,7 +140,7 @@ function panelFigureText(p) {
 function panelFigureHTML(p) {
   const t = panelFigureText(p);
   const cls = p.value == null ? "pfig refused" : p.fallback ? "pfig fallback" : "pfig";
-  return `<span class="${cls}" data-model="${esc(p.model)}" data-source="${esc(p.source)}"><b>${esc(t.value)}</b>` +
+  return `<span class="${cls}" data-model="${esc(p.model)}" data-source="${esc(p.source)}"${p.bound ? ` data-bound="${esc(p.bound)}"` : ""}><b>${esc(t.value)}</b>` +
     (t.band ? ` <span class="pband">${esc(t.band)}</span>` : "") +
     ` <span class="psrc">${esc(t.source)}</span><span class="pwhy">${esc(t.note)}</span></span>`;
 }

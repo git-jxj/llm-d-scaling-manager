@@ -295,7 +295,11 @@ Each predicted figure says three things beside its value:
 
 Where the model refuses a figure, the page shows the fallback figure the
 server gives in its place, marked ≈, with the reason the model refused and
-its wider band. Until the server gives fallback figures, a refused figure
+its wider band. A figure the server gives as a bound shows as one: "≥ x"
+or "≤ x", with the one side its band reaches, never a "±". A TTFT near an
+uncertain knee is such a bound: the page shows "≥ x (near an uncertain
+knee)", where x is the TTFT with no queue, not the model's own figure.
+Until the server gives fallback figures, a refused figure
 shows its reason and says the fallback is not yet available. It never shows
 a bare "no result".
 

@@ -33,6 +33,24 @@ function check(name, ok, detail) {
   else failures.push(name + (detail === undefined ? "" : ": " + detail));
 }
 const near = (a, b, tol) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
+// expectedBand is the band a predicted figure's fields say the panel shows,
+// by the server's field contract (Figure.estimate, api.md): a bound none,
+// a point's estimate band.spread from band.calibration, else the span over
+// V_P and f where the figure carries sensitivity. Null where none applies.
+function expectedBand(f) {
+  if (!f) return null;
+  const e = f.estimate;
+  if (e && e.bound && e.value != null) return {band: null, bound: e.bound};
+  if (f.value != null && e && e.band && e.band.spread != null) return {band: e.band.spread, from: e.band.calibration || "calibrated"};
+  if (f.value != null && f.sensitivity) return {from: /V_P/};
+  return null;
+}
+// bandMatches says the provenance p shows the band want names.
+function bandMatches(p, want) {
+  if (want.bound) return p.band == null && p.bound === want.bound;
+  if (want.from instanceof RegExp) return p.band > 0 && want.from.test(p.bandFrom);
+  return p.band === want.band && p.bandFrom === want.from;
+}
 const series = m => [...m.matchAll(/data-series="([^"]+)"/g)].map(x => x[1]);
 const domain = m => (/data-t0="([^"]+)" data-t1="([^"]+)"/.exec(m) || []).slice(1).join("/");
 
@@ -78,7 +96,39 @@ try {
   }
   const now = panelLatencyNow(live, "ttft", "p90", panelCtx(bt, null));
   check("the latest judged step's TTFT p90", now && now.prov.value != null, JSON.stringify(now));
-  check("its band is the span over V_P and f", now && now.prov.band > 0 && /V_P/.test(now.prov.bandFrom), now && now.prov.bandFrom);
+  // Its band follows the field contract (api.md, latency estimates), not a
+  // byte of the golden: a golden written with estimates on carries the
+  // server's band, one written with them off the span over V_P and f.
+  let nowFig = null;
+  for (let i = live.latency.length - 1; i >= 0 && !nowFig; i--) {
+    const p = live.latency[i].ttft.p90;
+    if (p && !live.latency[i].excluded) nowFig = p.predicted;
+  }
+  const want = expectedBand(nowFig);
+  check("the latest step's band is what its fields say", now && want && bandMatches(now.prov, want), JSON.stringify({want, got: now && now.prov}));
+  // Each case of the contract, whatever the golden holds: the same figure
+  // with no estimate, with a point's, and near the knee.
+  const bare0 = JSON.parse(JSON.stringify(nowFig || {}));
+  delete bare0.estimate;
+  const vpf = panelProvenance(bare0, "ttft", {});
+  check("with no estimate, its band is the span over V_P and f", bare0.sensitivity && vpf.band > 0 && /V_P/.test(vpf.bandFrom), JSON.stringify(vpf));
+  const pt = panelProvenance({...bare0, estimate: {value: bare0.value, source: "model", band: {lo: 0.5, hi: 2, factor: 1.4, spread: 0.4, coverage: 0.8, calibration: "untested"}}}, "ttft", {});
+  check("with a point's estimate, its band is the server's", pt.band === 0.4 && pt.bandFrom === "untested" && panelFigureText(pt).band === "±40 %", JSON.stringify(pt));
+  const knee = {...bare0, value: 1.82, floor: 0.93, estimate: {value: 0.93, unit: "s", source: "model-near-knee", bound: "atLeast",
+    reason: "near an uncertain knee (at 0.85 or more of the knee the model's queue term is not reliable); no band calibrated for it: at least its no-queue floor"}};
+  const kp = panelProvenance(knee, "ttft", {});
+  const kt = panelFigureText(kp);
+  const kh = panelFigureHTML(kp);
+  check("a near-knee TTFT is at least its floor", kt.value === "≥ 930 ms" && kt.band === "(near an uncertain knee)", JSON.stringify(kt));
+  check("reads ≥ x (near an uncertain knee)", (kt.value + " " + kt.band) === "≥ 930 ms (near an uncertain knee)", kt.value + " " + kt.band);
+  check("never a point or a ±", !/±/.test(kh) && !/1\.82/.test(kh) && kp.band == null && /data-bound="atLeast"/.test(kh), kh);
+  check("and is no fallback: the model priced it", !kp.fallback && /model-near-knee/.test(kt.source), JSON.stringify(kt));
+  const past = panelFigureText(panelProvenance({refused: {reason: "Saturated"},
+    estimate: {value: 3.1, source: "bound", bound: "atLeast", reason: "past the load measured", band: {lo: 2.2, factor: 1.4, coverage: 0.8, calibration: "pooled"}}}, "ttft", {}));
+  check("a trend's bound from below reaches down only", past.value === "≥ 3.10 s" && past.band === "(may read down to 2.20 s)", JSON.stringify(past));
+  const under = panelFigureText(panelProvenance({refused: {reason: "Saturated"},
+    estimate: {value: 0.4, source: "bound", bound: "atMost", band: {lo: 0, hi: 0.6, factor: 1.5, coverage: 0.8, calibration: "pooled"}}}, "ttft", {}));
+  check("a bound from above reads ≤ and up only", under.value === "≤ 400 ms" && under.band === "(may read up to 600 ms)", JSON.stringify(under));
 
   // Every figure names its model and source, and never reads a bare "no result".
   const classic = panelProvenance({value: 0.02, unit: "s", band: {lo: 0.018, hi: 0.023}}, "tpot", {});
