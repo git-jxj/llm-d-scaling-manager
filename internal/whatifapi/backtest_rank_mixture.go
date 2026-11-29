@@ -351,7 +351,7 @@ func (rq *rankMixtureQ) price(cycles []whatif.MixtureCycle, at time.Time, stepSe
 		chk.BusiestRho = slices.Max(c.Rho)
 	}
 	flags := append(append([]whatif.Flag{whatif.RankMixtureTTFT}, rq.report.ShortFlags()...), c.Flags(stepSeconds)...)
-	if rq.report.FitTopRate > 0 && rate > rq.report.FitTopRate {
+	if rq.report.FitTopRate > 0 && rate > rq.report.FitTopRate*(1+1e-9) {
 		flags = append(flags, whatif.RankMixtureLoadExtrapolated)
 	}
 	qs := []float64{}

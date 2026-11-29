@@ -2,7 +2,6 @@ package whatif
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 )
@@ -122,9 +121,11 @@ func (r RankMixtureReport) Window() time.Duration {
 	return MinSpreadFitWindow
 }
 
-// ShortFlags is the flags every figure the model prices carries for its fit
-// window: RankMixtureShortFitWindow where the window was under the default,
-// none otherwise.
+// ShortFlags is the flags every figure the model prices carries for what
+// its fit window did not identify, not only for the window's length:
+// RankMixtureShortFitWindow where the window was under the default, and
+// RankMixtureSpreadUnidentified where the identifiability rule priced the
+// spread at 1. None otherwise.
 func (r RankMixtureReport) ShortFlags() []Flag {
 	var out []Flag
 	if r.ShortFitWindow {
@@ -430,7 +431,7 @@ func (rq *RankMixtureFitted) Identified() *RankMixtureFitted {
 	if r.SpreadDefaulted {
 		why = append(why, fmt.Sprintf("spread not calibrated (fit window under %s)", r.Window()))
 	}
-	if !r.SpreadUnidentified && (r.Spread >= MaxSpread || slices.ContainsFunc(r.FoldSpread, func(s float64) bool { return s >= MaxSpread })) {
+	if !r.SpreadUnidentified && spreadUnsolved(r.Spread, false, r.FoldSpread) {
 		why = append(why, fmt.Sprintf("spread not identified (a self-check fold's p90 ratio does not reach 1 at any spread up to %g)",
 			MaxSpread))
 	}

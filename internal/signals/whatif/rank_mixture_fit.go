@@ -523,8 +523,9 @@ type RankMixtureFit struct {
 }
 
 // spreadUnsolved says the spread s the folds gave is the bisection's bound,
-// not a solution: the pooled spread at its bound, or a fold's at MaxSpread
-// (the check RankMixtureFitted.Identified makes).
+// not a solution: the pooled spread at its bound, or a fold's at MaxSpread.
+// RankMixtureFitted.Identified makes the same check on the report, which
+// keeps no atBound.
 func spreadUnsolved(s float64, atBound bool, folds []float64) bool {
 	return atBound || s >= MaxSpread || slices.ContainsFunc(folds, func(f float64) bool { return f >= MaxSpread })
 }
