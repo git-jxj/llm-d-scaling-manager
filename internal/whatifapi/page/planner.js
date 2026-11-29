@@ -18,15 +18,20 @@ const FLAG_WORDS = {
   ExperimentalTTFT: ["Priced with the experimental TTFT model (experimentalTTFT, --experimental-ttft): processor sharing by engine config, router hop from window means, prefill speed raised to the served work. For demonstration, not validated, so every figure on it is outside the validated region.", "the default model: leave experimentalTTFT off"],
   RankMixtureTTFT: ["Priced with the experimental rank-mixture TTFT model (--experimental-ttft=v2): limited processor sharing per prefill rank, mixed over the ranks' measured shares, a fitted KV-deferral wait and a cost per prompt token. Not validated, so every figure reads outside the validated region.", "a validated run of the model"],
   RankMixtureAbstained: ["The experimental rank-mixture model was asked for and abstained: one of its identifiability checks failed, so this TTFT is the planner's own.", "a fit window that identifies the model: 12 h or more, prompts that spread, each rank's own rate and max-num-seqs recorded"],
+  RankMixtureShortFitWindow: ["The experimental TTFT model was fitted on a window shorter than 12 hours, because the minimum was lowered (--rank-mixture-min-fit-window): its own checks read fewer hours and loads than the default asks.", "a recording of 12 hours or more"],
   LimitedPSHeavyTraffic: ["A prefill rank's utilization is above 0.9, where the limited processor sharing approximation is not taken to hold.", "fewer requests a rank, or more ranks"],
   RelaxationLong: ["The busiest prefill rank takes more than a tenth of the step to settle, so the step's rate is not one it ran at steadily.", "a longer step, or a lighter load"],
   KVDeferralOutside: ["The ranks' utilization is outside the range the KV-deferral wait was fitted over.", "a fit window that covers this load"],
-  TPOTDistribution: ["Priced with the experimental per-request TPOT distribution (backtest --experimental-tpot=v2): lognormal around the planner's mean TPOT, spread by the decode replicas' differences and by how few speculative steps a short request takes. Not validated, so every figure reads outside the validated region.", "a validated run of the model"],
+  RemainderRestPastFit: ["Most of the router's remainder is a part no series measures, and this rate is past the fit window's top: that part is a line read over the fit window's loads only.", "a fit window that covers this load"],
+  TPOTDistribution: ["Priced with the experimental per-request TPOT distribution (--experimental-tpot=v2): lognormal around the planner's mean TPOT, spread by the decode replicas' differences and by how few speculative steps a short request takes. Not validated, so every figure reads outside the validated region.", "a validated run of the model"],
+  TPOTDistributionShortFit: ["The experimental TPOT distribution was fitted on fewer than 24 five-minute steps, because the minimum was lowered (--tpot-dist-min-fit-steps): its renewal coefficient and self-check folds read fewer steps than the default asks.", "a fit window of two hours or more"],
   TPOTDistributionAbstained: ["The experimental TPOT distribution was asked for and did not price: max-num-seqs was not read, sequences would wait for a slot, the fit window was too short, or its spread was not identified. This percentile is the planner's own.", "a fit window of two hours or more with the router's TPOT histogram, the decode pods' output lengths and max-num-seqs recorded"],
   VPFromPlateau: ["V_P comes from the occupancy plateau, with no queue: experimental (prefillVPPlateau, --prefill-vp-plateau) and never validated, so every figure on it is outside the validated region.", "a window where a prefill pod queues for compute"],
   VPAboveSlopeBound: ["V_P is above what the low-load fit allows: one of the two readings is wrong.", "more low-load readings, or a busy-minutes reading of V_P"],
   VPScaledToPrompt: ["V_P was read at another prompt length and rescaled along the fitted curve.", "a V_P reading at this prompt length"],
   VPShapeMoved: ["V_P was read at a prompt length far from this one and held: on longer prompts it over-promises.", "a V_P reading at this prompt length"],
+  PrefixHitAtCount: ["The prefix-cache hit was measured at another prefill pod count. With fewer pods each pod's cache holds less of the shared prompts, so the hit is priced lower, at a safe floor, and each request computes more prompt tokens.", "a recording at this prefill pod count"],
+  PrefixHitHeld: ["The prefix-cache hit was measured at fewer prefill pods and is kept as it was. With more pods each pod's cache holds more of the shared prompts, so the real hit is likely higher and the capacity shown is likely low.", "a recording at this prefill pod count"],
   VPPromptNotCovered: ["The prefill speed was learned at different prompt lengths, more than 1.2 times away from this one: no TTFT is priced from it, and the knee is outside the validated region.", "a V_P reading at this prompt length"],
   AssumedImbalance: ["The load imbalance f between prefill pods is assumed, not learned.", "a window with per-pod prefill load"],
   AssumedPromptSpread: ["The prompt-length spread (cv) is assumed, not read from a histogram.", "a prompt-length histogram (recorder R1)"],
@@ -60,6 +65,7 @@ const FLAG_WORDS = {
   TierUnstable: ["Resamples fit the ITL line at another tier and move the answer by more than 5%.", "more steady readings"],
   LineNearGate: ["The ITL line sits near the tracker's gate; the answer does not care which side (informational).", "nothing"],
   ExtrapolatedFill: ["The fill is above the highest fill the ITL line was read at: extrapolated.", "readings at higher load"],
+  ExtrapolatedBelowFloor: ["Each replica runs fewer sequences than any reading of the floor below the band ran: the figure is held to that floor extended down to this count, an extrapolation.", "readings at this light a load"],
   AssumedShape: ["Priced at a prompt or output length you set, not the measured one.", "price at the current mix"],
   ExtrapolatedShape: ["The request shape is outside the prompt and output lengths the source saw: the figures extrapolate the learned lines past the traffic they were fitted on.", "a source that served this shape"],
   DecodeOnly: ["The prefill side is not priced: the report judged decode alone, gives no fleet rate at the SLO, and never calls the fleet over-provisioned.", "a learned or assumed prefill speed (--assume-vp)"],
@@ -76,6 +82,7 @@ const FLAG_WORDS = {
   ITLBatchTerm: ["The decode ITL was read as the line plus a term that grows with the batch per engine rank past a roofline, fitted on the line's residuals over the running request counts.", "a recording whose rows cannot tell the term from the line's slope"],
   VPFromEarlierInWindow: ["V_P is a peak under a prefill queue read earlier in the recording than the 6 hours the controller keeps; the assumed line says when. It is a lower bound.", "a prefill queue in the last 6 hours"],
   KneeAtServedWork: ["The prefill knee rests on a lower bound of V_P and was raised to the rate the prefill pods' sustained computed-token work serves at the prompt priced: the knee is at least that rate.", "a V_P learned under a prefill queue, or --assume-vp"],
+  ServedWorkUnsteady: ["The prefill knee rests on a lower bound of V_P and was not raised: the prefill pods served at this count only with their backlog growing, which is not a rate they hold.", "five minutes at this prefill count with the prefill backlog steady"],
   VPAtServedWork: ["V_P was raised for the TTFT with a prefill knee floored at the prefill pods' sustained work: the TTFT is priced from the V_P that knee rests on, still a lower bound.", "a V_P learned under a prefill queue, or --assume-vp"],
   PSByEngineConfig: ["The prefill queue was priced as processor sharing because the prefill engine's flags say it shares its steps: chunked prefill with several prompts at once.", "slo-ttft-ps-by-engine off, or flags that say otherwise"],
   PSSlotsExceeded: ["At this rate the busiest prefill pod likely holds more prompts than it runs at once, so the price is the larger of processor sharing's and first come's.", "a rate further under the knee"],
@@ -100,7 +107,8 @@ const FLAG_WORDS = {
   SGLangNoMixedChunk: ["An aggregated SGLang pod without --enable-mixed-chunk: a prefill step stalls every running sequence.", "--enable-mixed-chunk"],
   ExtensibleKVCache: ["vLLM's extensible KV cache: the KV capacity read at start-up can grow while the engine runs.", "--no-enable-extensible-kv-cache, or a recording of the grown cache"],
   DefaultBatchCapBelowRelease: ["The batch cap priced is the parser's default of 256, but this vLLM release runs 1024 on this accelerator: the decode figures can ask for up to 4 times too many replicas.", "--max-num-seqs on the engine, or --batch-cap"],
-  BatchBeyondFit: ["The shape's KV per request is under half that of the rows the ITL line was read on, and the batch priced is past the largest they held: ITL also rises with batch tokens, which the line does not carry across shapes.", "a recording at this shape"],
+  DecodeLoopGain: ["The KV fill this load holds feeds the decode ITL back into itself (the loop gain), so a slope 5% off moves this TPOT by a quarter or more: the figure is priced all the same, but it rests on the slope.", "a lower load, or a recording measured at this load"],
+  BatchBeyondFit: ["At this load a decode pod runs more sequences than the most the rows its ITL line was fitted on held: ITL also rises with the batch, which the line does not carry, so TPOT may read low and the decode knee high. The figure is priced all the same.", "a recording that runs this many sequences a pod"],
 };
 
 // BUCKET_NOTE is what the per-bucket lines are, every time they are drawn.
@@ -215,16 +223,25 @@ function shapeOf(p) {
 // the rest are counted there and listed in the flags drawer. UnvalidatedTTFT
 // is the banner, on every TTFT figure.
 const SHOWN_FLAGS = new Set(["AboveFlowControlOnset", "FlowControlWaitPriced", "SpreadBeyondProcessorSharing", "HeldByDecodeAdmission",
-  "AssumedTPOTRatio", "AssumedVP", "AssumedA", "AssumedShape", "AssumedPromptSpread", "AssumedImbalance", "AssumedArrivalCV2"]);
+  "AssumedTPOTRatio", "AssumedVP", "AssumedA", "AssumedShape", "AssumedPromptSpread", "AssumedImbalance", "AssumedArrivalCV2",
+  "BatchBeyondFit"]);
 
 // flagChips is a figure's flags: the ones that change its trust by name,
 // with their words on hover, and how many more the drawer lists.
 function flagChips(f) {
   const flags = (f && f.flags) || [];
   const shown = flags.filter(n => SHOWN_FLAGS.has(n)), rest = flags.filter(n => !SHOWN_FLAGS.has(n) && n !== "UnvalidatedTTFT");
-  return shown.map(n => `<span class="chip flagged" title="${esc((FLAG_WORDS[n] || [n])[0])}">${esc(n)}</span>`).join(" ") +
+  return shown.map(n => `<span class="chip flagged" title="${esc(flagTitle(n, f))}">${esc(n)}</span>`).join(" ") +
     // The rest are in the Flags drawer: no "+N more" chip beside a figure.
     "";
+}
+
+// flagTitle is a flag's words on hover, with the batches a BatchBeyondFit
+// figure carries.
+function flagTitle(n, f) {
+  const words = (FLAG_WORDS[n] || [n])[0], b = f && f.batchBeyondFit;
+  if (n !== "BatchBeyondFit" || !b) return words;
+  return batchFitWords(b, "this load") + ". " + words;
 }
 
 // setStatus writes the status line, which a screen reader announces. While
@@ -248,10 +265,20 @@ async function api(method, path, body, signal) {
     }
     const resp = await fetch(path, opt);
     let doc = null;
-    try { doc = await resp.json(); } catch (e) { doc = null; }
+    // A body not JSON reads as none; one cut off by the signal is the abort.
+    try { doc = await resp.json(); } catch (e) {
+      if (e.name === "AbortError") throw e;
+      doc = null;
+    }
     const wait = retryDelay(resp.status, resp.headers.get("Retry-After"), attempt);
     if (wait >= 0) {
-      await new Promise(r => setTimeout(r, wait));
+      // The wait before a retry ends at the abort, not after it.
+      await new Promise((resolve, reject) => {
+        const aborted = () => { clearTimeout(t); reject(new DOMException("aborted", "AbortError")); };
+        const t = setTimeout(resolve, wait);
+        if (signal && signal.aborted) aborted();
+        else if (signal) signal.addEventListener("abort", aborted, {once: true});
+      });
       continue;
     }
     if (!resp.ok) {
@@ -418,7 +445,7 @@ async function loadInputs() {
 
 // PLAN_FIGURES are the elements a plan fills: the limits, the bars, the +1
 // steps, the points at the rate, the charts and the tables.
-const PLAN_FIGURES = ["fleet", "fleetn", "chosen", "bars", "barsdesc", "limits", "marginal", "ratenote", "limitsfor",
+const PLAN_FIGURES = ["fleet", "fleetn", "chosen", "bars", "barsdesc", "limits", "marginal", "ratenote", "concnote", "limitsfor",
   "ttftat", "tpotat", "rationote", "ttftchart", "ttftlegend", "ttftpoints", "buckettable",
   "tpotchart", "tpotlegend", "tpotpoints", "curvetable", "flags", "flagcount"];
 
@@ -539,18 +566,30 @@ function setInputs(inputs) {
   el("rstatus").textContent = "";
   state.inputs = inputs;
   // The executive panel's questions are asked again for every inputs loaded.
-  if (state.exec && state.exec.abort) state.exec.abort.abort();
+  execAbort(state.exec);
+  clearTimeout(execTimer);
   state.exec = {};
   progress("");
   el("exec").hidden = true;
   el("trustchip").hidden = true;
+  // A day plan of the inputs before is dropped, a run of them cancelled.
+  dayCancel(true);
   state.day = null;
+  state.dayAsked = state.dayReq = state.dayCancelled = null;
+  state.reportUsed = null;
+  state.vpOpened = false;
+  el("daystale").hidden = true;
   el("dayout").hidden = true;
   el("dayrun").disabled = !inputs.fleet.prefill;
+  // The bucket starts where the window cuts into no more than
+  // DAY_BUCKETS_AIMED of them, unless one was picked that still fits.
+  el("daystep").value = dayStepFor(state.dayStepPicked);
   el("dayrun").title = inputs.fleet.prefill ? "" : "A day plan sizes a P/D fleet: the source has no prefill variant";
   state.bt = null;
   el("btout").hidden = true;
-  el("btrun").disabled = !inputs.fleet.prefill;
+  el("btrun").disabled = el("btstart").disabled = !inputs.fleet.prefill;
+  // Nothing is checked at load: the check view says so and offers the check.
+  el("btnotrun").hidden = !inputs.fleet.prefill;
   el("btrun").title = inputs.fleet.prefill ? "" : "A backtest prices a P/D fleet: the source has no prefill variant";
   const loaded = inputs.source && inputs.source.name;
   const others = (state.sources ? state.sources.recordings : []).filter(n => n !== loaded).map(n => `<option>${esc(n)}</option>`).join("");
@@ -569,7 +608,7 @@ function setInputs(inputs) {
   state.k = {
     prefill: inputs.fleet.prefill ? Math.max(1, inputs.fleet.prefill.replicas) : 0,
     decode: Math.max(1, inputs.fleet.decode.replicas),
-    rate: null,
+    rate: null, concurrency: null,
     ttftStat: ttft.statistic, ttftTarget: ttft.seconds, ttftDefault: !p.ttft,
     tpotStat: tpot.statistic, tpotTarget: tpot.seconds, tpotDefault: !p.tpot,
     ratio: null, headroom: p.headroom || 0.85,
@@ -595,6 +634,8 @@ function setInputs(inputs) {
   el("pnow").textContent = inputs.fleet.prefill ? "now " + inputs.fleet.prefill.replicas : "no prefill variant";
   el("dnow").textContent = "now " + inputs.fleet.decode.replicas;
   el("ratio").value = "";
+  el("ratio").dataset.learned = "";
+  refreshBoxes();
   showSource(inputs);
   showInputs(inputs);
   syncControls();
@@ -620,6 +661,7 @@ function showLearned(inputs) {
   let refused = false;
   for (const a of ASSUMABLE) {
     el("a-" + a.box).value = "";
+    el("a-" + a.box).dataset.learned = "";
     // A line refused for any other reason (NoLine) has no B to state.
     const t = inputs.terms.find(x => x.name === a.term) ||
       (a.refusedAs && inputs.terms.find(x => x.name === a.refusedAs && x.refused && x.refused.reason === "PinnedDefaultB"));
@@ -631,12 +673,90 @@ function showLearned(inputs) {
       refused = true;
     } else if (t) {
       text = "learned " + fmtNum(t.value * a.scale);
+      // The box shows the learned value, muted: it is the source's, not
+      // an assumption, and is not sent (refreshBoxes).
+      el("a-" + a.box).dataset.learned = String(learnedShown(t.value * a.scale));
     }
     el("l-" + a.box).textContent = text;
   }
   if (inputs.terms.some(x => x.name === "prefill" && x.refused)) refused = true;
+  // A V_P from the served peak alone is a lower bound: the prefill pods never
+  // queued, so prefill's limit is unknown and a day plan sizes decode alone.
+  // The box opens and says so: a stated V_P is what prices prefill.
+  if (vpLowerBound(inputs)) {
+    const vp = inputs.terms.find(x => x.name === "vp");
+    el("l-vp").textContent = `learned ${fmtNum(vp.value)}, only a lower bound: the prefill pods never queued, so the real speed is likely higher ` +
+      "and prefill's limit is unknown. The box shows it but sends nothing: type a V_P to size prefill.";
+    refused = true;
+  }
+  el("a-lar").checked = false;
   el("assumebox").open = refused;
   el("assumecount").textContent = "none typed";
+}
+
+// learnedShown is a learned value as its box shows it: whole above 100, else
+// four significant digits. The box sends nothing while it holds it, so the
+// server prices the exact value.
+function learnedShown(x) {
+  return Math.abs(x) >= 100 ? Math.round(x) : Number(x.toPrecision(4));
+}
+
+// markBox shows whose value a box holds: "learned" or "lowerBound" (the
+// source's, muted, not sent), "assumed" (typed, flagged and sent), or ""
+// (empty, or nothing learned). Where a learned value exists and the box
+// holds another, "Use learned" puts it back.
+function markBox(id, how) {
+  const box = el(id), learned = box.dataset.learned;
+  box.classList.toggle("learned", how === "learned" || how === "lowerBound");
+  const tag = el("t-" + id);
+  tag.textContent = {learned: "learned", lowerBound: "lower bound", assumed: "assumed"}[how] || "";
+  tag.className = "tag" + (how ? " " + how : "");
+  el("r-" + id).hidden = !(how === "assumed" && learned !== undefined && learned !== "");
+}
+
+// refreshBoxes puts in each box whose value the source learned either the
+// value typed (an assumption, sent) or the learned one (not sent), and says
+// which. A box being edited keeps what is in it, but its tag says whose value
+// is used now (a spinner or Enter commits with the box still focused); it is
+// refilled when it loses focus.
+function refreshBoxes() {
+  const k = state.k, inputs = state.inputs;
+  if (!k || !inputs) return;
+  const active = document.activeElement;
+  const put = (id, typed) => {
+    const box = el(id), learned = box.dataset.learned;
+    const how = typed != null ? "assumed" : !learned ? "" : id === "a-vp" && vpLowerBound(inputs) ? "lowerBound" : "learned";
+    if (box !== active) box.value = typed != null ? String(typed) : learned || "";
+    markBox(id, how);
+  };
+  for (const a of ASSUMABLE) put("a-" + a.box, k.assume[a.key] != null ? Number((k.assume[a.key] * a.scale).toPrecision(6)) : null);
+  const observed = val(inputs.observed.outputTokens);
+  el("outtok").dataset.learned = observed != null ? String(Math.round(observed)) : "";
+  put("outtok", k.outputTokens != null && (observed == null || Math.abs(k.outputTokens - observed) >= 0.5) ? Math.round(k.outputTokens) : null);
+  put("ratio", k.ratio != null ? k.ratio : null);
+}
+
+// typedOrLearned reads a box a source learned a value for: null where it
+// is empty or holds the learned value (the source's stands), else the
+// number typed. An emptied box shows the learned value again. Two learned
+// values are not the source's when typed: a V_P that is only a lower bound
+// (typed, it is your statement, and prices prefill), and an R_q learned at
+// another percentile than the one asked now.
+function typedOrLearned(id) {
+  const box = el(id), raw = box.value;
+  let learned = box.dataset.learned;
+  if (id === "a-vp" && vpLowerBound(state.inputs)) learned = "";
+  if (id === "ratio" && box.dataset.learnedAt !== state.k.tpotStat) learned = "";
+  if (raw === "" || (learned && +raw === +learned)) return null;
+  return +raw;
+}
+
+// vpLowerBound says the inputs' V_P is a lower bound alone: learned from the
+// highest rate a pod served, queued or not (source served-peak, or flagged
+// VPLowerBound), never from a pod that held a queue.
+function vpLowerBound(inputs) {
+  const vp = (inputs.terms || []).find(x => x.name === "vp");
+  return !!vp && !vp.refused && (/served-peak/.test(vp.source || "") || (vp.flags || []).includes("VPLowerBound"));
 }
 
 function fillStats(id, stats, current) {
@@ -644,15 +764,106 @@ function fillStats(id, stats, current) {
   el(id).innerHTML = all.map(s => `<option${s === current ? " selected" : ""}>${esc(s)}</option>`).join("");
 }
 
-// slider sets a target's slider around v (ms): from a twentieth of it to four
-// times it; the number box takes any value.
-function slider(id, v, step) {
+// A target's slider is on a log scale: its value is log10 of the target in
+// ms, in steps of SLIDER_STEP (about 2.3%), so 50 ms and 50 s are equally
+// easy to reach and a tenfold range is the same length anywhere.
+const SLIDER_STEP = 0.01;
+
+// sliderMs is the target, in ms, a target's slider stands at, rounded to the
+// box's step (1 ms for TTFT, 0.1 ms for TPOT).
+function sliderMs(id, step) {
+  const ms = Math.pow(10, +el(id).value);
+  return Math.max(step, Math.round(ms / step) * step);
+}
+
+// setSlider puts a target's slider at v (ms) and says the value in words for
+// a screen reader. The browser snaps the position to the step: the position
+// it took is kept, so a release where it stands keeps v exactly
+// (sliderTarget).
+function setSlider(id, v) {
+  el(id).value = Math.log10(v);
+  el(id).dataset.pos = el(id).value;
+  el(id).dataset.ms = v;
+  el(id).setAttribute("aria-valuetext", fmtSec(v / 1000));
+}
+
+// sliderTarget is the target, in ms, a released slider sets: the one it was
+// put at where it was not moved, else where it stands.
+function sliderTarget(id, step) {
   const r = el(id);
-  r.min = Math.max(step, v / 20);
-  r.max = v * 4;
-  r.step = step;
-  r.value = v;
+  return r.dataset.pos !== undefined && r.value === r.dataset.pos ? +r.dataset.ms : sliderMs(id, step);
+}
+
+// slider sets a target's slider around v (ms) and the floor (ms, or null):
+// from a twentieth of the lower to ten times the higher, so every position
+// past the floor is one the slider reaches. The number box takes any value.
+// max is set before value: a value set first is clamped to the old range.
+// min is a whole number of steps, and a range snaps its value to min plus
+// whole steps, so a typed 150 stands near 150, not at it: setSlider keeps the
+// target it was put at, so touching the slider without moving it keeps 150.
+function slider(id, v, step, floor) {
+  const r = el(id), lo = floor > 0 ? Math.min(v, floor) : v, hi = floor > 0 ? Math.max(v, floor) : v;
+  r.step = SLIDER_STEP;
+  r.min = Number((Math.floor(Math.log10(Math.max(step, lo / 20)) / SLIDER_STEP) * SLIDER_STEP).toFixed(2));
+  r.max = Number((Math.ceil(Math.log10(hi * 10) / SLIDER_STEP) * SLIDER_STEP).toFixed(2));
+  setSlider(id, v);
   el(id + "box").value = Number(v.toFixed(step < 1 ? 1 : 0));
+}
+
+// fitSlider re-derives a target's slider when the target or the floor (ms)
+// lies outside its range: a value the browser would clamp to the range's end
+// is a target the next touch of the slider would replace.
+function fitSlider(id, v, step, floor) {
+  // Compared in the slider's own log units, within half a step: the end of
+  // the slider, rounded to the box's step, is inside it.
+  const r = el(id), tol = SLIDER_STEP / 2;
+  const outside = x => x > 0 && (r.min === "" || r.max === "" || Math.log10(x) < +r.min - tol || Math.log10(x) > +r.max + tol);
+  if (outside(v) || outside(floor)) slider(id, v, step, floor);
+  else setSlider(id, v);
+}
+
+// FLOOR_MARGIN is how far above the floor a page default is raised: a
+// target at the floor itself is met only with no load at all.
+const FLOOR_MARGIN = 1.5;
+
+// readableUp is the least of 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8 times a power
+// of ten that is at least ms, and at least step.
+function readableUp(ms, step) {
+  if (!(ms > step)) return step;
+  const p = Math.pow(10, Math.floor(Math.log10(ms)));
+  for (const m of [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) {
+    if (m * p >= ms * (1 - 1e-9)) return Number((m * p).toPrecision(6));
+  }
+  return 10 * p;
+}
+
+// raiseDefaults raises a target the page set (no policy objective, no link,
+// not yours) that sits under FLOOR_MARGIN times the floor the plan priced to
+// a readable value above it, once a load, and says so (k.ttftRaised,
+// k.tpotRaised, renderAtTarget). A policy's or your target is never moved:
+// under the floor it is flagged. It is true when a target was raised.
+function raiseDefaults() {
+  const k = state.k;
+  let raised = false;
+  for (const [id, step] of [["ttft", 1], ["tpot", 0.1]]) {
+    const floor = targetFloor(id), was = k[id + "Target"] * 1000;
+    if (!k[id + "Default"] || k[id + "Raised"] || floor == null || was >= floor * FLOOR_MARGIN) continue;
+    const v = readableUp(floor * FLOOR_MARGIN, step);
+    k[id + "Raised"] = {from: was, floor, to: v};
+    k[id + "Target"] = v / 1000;
+    slider(id, v, step, floor);
+    raised = true;
+  }
+  return raised;
+}
+
+// targetFloor is the plan's floor for a target's slider ("ttft" or "tpot"),
+// in ms: the least latency any load gives at the statistic priced; null
+// with no plan or no floor.
+function targetFloor(id) {
+  const p = state.plan;
+  const f = !p ? null : id === "ttft" ? val(p.ttft && p.ttft.line && p.ttft.line.floor) : val(p.tpot && p.tpot.floor);
+  return f != null ? f * 1000 : null;
 }
 
 function showSource(inputs) {
@@ -759,6 +970,7 @@ function applyLink() {
   k.edges = le.edges;
   state.linkNote = le.note;
   for (const a of ASSUMABLE) if (num(a.key) != null) k.assume[a.key] = num(a.key);
+  if (g("loadAwareRouter") === "1") k.assume.loadAwareRouter = true;
   if (num("max") != null) k.maxRep = Math.min(64, Math.max(1, Math.round(num("max"))));
   k.sizeLow = g("low") === "1";
   // A scenario opened in the other mode switches the question. The
@@ -783,6 +995,9 @@ function applyLink() {
   el("bucketedges").value = k.edges;
   el("ratio").value = k.ratio != null ? k.ratio : "";
   for (const a of ASSUMABLE) if (k.assume[a.key] != null) el("a-" + a.box).value = Number((k.assume[a.key] * a.scale).toPrecision(6));
+  el("a-lar").checked = !!k.assume.loadAwareRouter;
+  // A value the link carries is typed: an assumption, as before.
+  refreshBoxes();
   showTyped();
   syncControls();
 }
@@ -830,6 +1045,7 @@ function linkParams() {
   if (k.priceAs !== "mix") p.set("priceAs", k.priceAs);
   if (k.outputTokens != null) p.set("out", Math.round(k.outputTokens));
   for (const a of ASSUMABLE) if (k.assume[a.key] != null) p.set(a.key, k.assume[a.key]);
+  if (k.assume.loadAwareRouter) p.set("loadAwareRouter", "1");
   if (k.perBucket) p.set("perBucket", "1");
   if (k.edges) p.set("edges", k.edges);
   return p;
@@ -864,7 +1080,10 @@ function planRequest() {
   if (k.decode !== inputs.fleet.decode.replicas) fleet.decode = k.decode;
   if (Object.keys(fleet).length) req.fleet = fleet;
   const traffic = {};
-  if (k.rate != null) traffic.classes = {critical: {rate: k.rate}};
+  // A concurrency typed is a rate only on a given fleet: a plan translates
+  // it, and a size, whose fleet is the answer, takes the rate it gave.
+  if (k.concurrency != null && state.mode !== "size") traffic.classes = {critical: {concurrency: k.concurrency}};
+  else if (k.rate != null) traffic.classes = {critical: {rate: k.rate}};
   const mix = {};
   const bucket = inputs.observed.buckets.find(b => b.name === k.priceAs);
   if (bucket) mix.promptTokens = bucket.upperTokens;
@@ -880,6 +1099,18 @@ function planRequest() {
   // text (scenario.js), so it reads back.
   const edges = parseEdges(k.edges).edges;
   if (k.perBucket && edges.length) req.bucketEdges = edges;
+  return req;
+}
+
+// growthSizeRequest is the size the panel asks for a grown load: the plan's
+// scenario at that rate, the fleet the answer, the bound the size mode's.
+function growthSizeRequest(rate) {
+  const req = planRequest();
+  delete req.fleet;
+  delete req.views;
+  delete req.bucketEdges;
+  req.maxReplicas = {prefill: state.k.maxRep, decode: state.k.maxRep};
+  req.traffic = Object.assign({}, req.traffic, {classes: {critical: {rate}}});
   return req;
 }
 
@@ -919,6 +1150,8 @@ function enterPlan() {
 let planTimer = null;
 function schedule(ms) {
   reportStale();
+  // A common control changed with the day plan on screen plans it again.
+  if (dayStale()) dayAgain();
   clearTimeout(planTimer);
   planTimer = setTimeout(plan, ms);
 }
@@ -983,6 +1216,9 @@ async function plan() {
         renderRefusal();
         renderFlags();
         renderCompare();
+        // The panel's report and growth are the targets', not the fleet's.
+        execKnobs();
+        renderExec();
       }
       writeLink();
       clearInterval(ticker);
@@ -996,7 +1232,7 @@ async function plan() {
     if (stale()) return;
     state.plan = out;
     state.priceFailed = false;
-    if (state.k.rate == null) state.k.rate = out.limits.chosen.rate;
+    if (state.k.rate == null || state.k.concurrency != null) state.k.rate = out.limits.chosen.rate;
     render();
     writeLink();
     setStatus(`Updated in ${Math.round(performance.now() - t0)} ms.`);
@@ -1109,11 +1345,25 @@ function fitRateSlider(knee) {
 function render() {
   const p = state.plan;
   syncControls();
+  // The targets' sliders reach the floor this plan priced, and the targets.
+  fitSlider("ttft", state.k.ttftTarget * 1000, 1, targetFloor("ttft"));
+  fitSlider("tpot", state.k.tpotTarget * 1000, 0.1, targetFloor("tpot"));
+  // A page default under the floor is raised above it, and priced again.
+  if (raiseDefaults()) schedule(0);
+  // Prefill unpriced for a V_P that is only a lower bound: the assumptions
+  // open, once a load, at the box that prices it.
+  const pk = p.ttft.markers.prefillKnee;
+  if (!state.vpOpened && pk && pk.refused && pk.refused.reason === "NoPrefillCapacity" &&
+      (pk.refused.flags || []).includes("VPLowerBound") && state.k.assume.vp == null) {
+    el("assumebox").open = true;
+    state.vpOpened = true;
+  }
   el("banner").textContent = p.banner;
   el("bannerbox").hidden = !p.banner;
   renderNotice(p.flags, p.banner);
   fitRateSlider(lowerKnee(p.ttft.markers));
   el("ratenote").textContent = rateNote(p.limits.chosen.rateSource);
+  el("concnote").textContent = concurrencyNote(p.limits.chosen, lowerKnee(p.ttft.markers));
   el("limitsfor").textContent = `(at ${shapeOf(p)})`;
   renderSize();
   renderAtTarget();
@@ -1124,6 +1374,7 @@ function render() {
   renderFlags();
   renderCompare();
   renderRefusal();
+  execKnobs();
   renderExec();
   startExecutive();
 }
@@ -1283,11 +1534,11 @@ function renderAtTarget() {
     if (v == null) return `<span class="miss">not known at ${rate}: ${esc(fig && fig.refused ? plainReasonWord(fig.refused) : "not estimated")}</span>`;
     return `<span class="${v <= target ? "ok" : "miss"}">${fmtSec(v)} at ${rate}, ${v <= target ? "meets it" : "misses"}.</span>`;
   };
-  el("ttftat").innerHTML = at(p.ttft.line.atRate.figure, p.ttft.line.target) + (state.k.ttftDefault ? ' <span class="hint">The policy sets no TTFT target: this one is the page\'s. Set yours.</span>' : "");
-  el("tpotat").innerHTML = p.tpot ? at(p.tpot.atRate.figure, p.tpot.target) + (state.k.tpotDefault ? ' <span class="hint">The policy sets no TPOT target: this one is the page\'s. Set yours.</span>' : "") : "";
-  const set = [];
-  if (state.k.ttftDefault) set.push(`TTFT ${PAGE_TTFT.statistic} ${fmtSec(PAGE_TTFT.seconds)}`);
-  if (state.k.tpotDefault) set.push(`TPOT ${PAGE_TPOT.statistic} ${fmtSec(PAGE_TPOT.seconds)}`);
+  el("ttftat").innerHTML = at(p.ttft.line.atRate.figure, p.ttft.line.target) + targetNote("ttft", "TTFT", PAGE_TTFT, p.ttft.line.target);
+  el("tpotat").innerHTML = p.tpot ? at(p.tpot.atRate.figure, p.tpot.target) + targetNote("tpot", "TPOT", PAGE_TPOT, p.tpot.target) : "";
+  const k = state.k, set = [];
+  if (k.ttftDefault) set.push(`TTFT ${k.ttftStat} ${fmtSec(k.ttftTarget)}`);
+  if (k.tpotDefault) set.push(`TPOT ${k.tpotStat} ${fmtSec(k.tpotTarget)}`);
   el("pagetargets").textContent = set.length ? `Targets set by the page, not the policy: ${set.join(", ")}. Set your own above.` : "";
   // The answer panel's SLO line says it once; the controls prompt for yours.
   el("pagetargets").hidden = true;
@@ -1296,6 +1547,33 @@ function renderAtTarget() {
   if (ratio && ratio.refused) note = "R_q is not learned (" + ratio.refused.reason + "): type a ratio, or pick the mean.";
   else if (ratio && ratio.value != null) note = `R_q ${fmtNum(ratio.value)} (${ratio.source || "?"})`;
   el("rationote").textContent = note;
+  // The R_q the plan priced, where it is the source's and not typed, is
+  // the ratio box's learned value.
+  // It is remembered with its percentile: a ratio typed later at another
+  // percentile is not that one's learned value.
+  if (state.k.ratio == null) {
+    el("ratio").dataset.learned = val(ratio) != null ? String(Number(val(ratio).toPrecision(3))) : "";
+    el("ratio").dataset.learnedAt = state.k.tpotStat;
+  }
+  refreshBoxes();
+}
+
+// targetNote is what the page says under a target: whose it is, why a page
+// default was raised above the floor, and a target under the floor, which no
+// load meets, whoever set it.
+function targetNote(id, name, page, target) {
+  const k = state.k, floor = targetFloor(id), r = k[id + "Raised"];
+  let s = "";
+  if (floor != null && target * 1000 < floor) {
+    s += ` <span class="miss">Under this model's floor (${esc(fmtSec(floor / 1000))}): no load meets it.</span>`;
+  }
+  if (k[id + "Default"] && r) {
+    s += ` <span class="hint">The policy sets no ${name} target, and the page's ${esc(fmtSec(page.seconds))} is ${r.from < r.floor ? "under" : "close to"} this model's floor ` +
+      `(${esc(fmtSec(r.floor / 1000))}): it starts at ${esc(fmtSec(r.to / 1000))}, about ${FLOOR_MARGIN} times the floor. Set yours.</span>`;
+  } else if (k[id + "Default"]) {
+    s += ` <span class="hint">The policy sets no ${name} target: this one is the page's. Set yours.</span>`;
+  }
+  return s;
 }
 
 // aboveCap marks a rate the target allows past the operating-point cap: the
@@ -1569,7 +1847,7 @@ function renderTTFT() {
   const scored = state.bt ? btVerdictCard(state.bt, t.statistic, state.k.tpotStat)[0] : null;
   el("ttftcap").textContent = buckets.length ? BUCKET_NOTE : !t.model ? "" :
     scored && scored.chip.startsWith(`TTFT ${t.statistic} `) ? `${t.model.label}: held-out ${scored.chip} (Check the planner).` :
-    ttftModelNote(Object.assign({}, t.model, {rightEnd: "", measuredUpTo: null})) + (t.statistic !== "mean" ? ` The full check, at TTFT ${t.statistic}, is in Check the planner.` : "");
+    ttftModelNote(Object.assign({}, t.model, {rightEnd: "", measuredUpTo: null})) + (t.statistic !== "mean" ? " " + (state.bt ? `The check in Check the planner gave no TTFT ${t.statistic} score.` : fullCheckNotRun(t.statistic)) : "");
   chart(el("ttftchart"), {W: 640, H: 340, xmax, ymax, series, target: t.line.target, belowFloor, floor: belowFloor ? floor : null,
     rate, dots, markers, knee, kneeLB: pkLB && knee === ps.value, onset, pinTarget, clip: "clip-ttft", ytitle: `TTFT ${t.statistic}`});
   el("ttftlegend").innerHTML = legend(series, onset != null);
@@ -1580,8 +1858,12 @@ function renderTTFT() {
     `<div>Floor: ${figText(t.line.floor, fmtSec)}</div>`;
 }
 
+// TPOT_CAP is the TPOT figure's caption, as the page is served.
+const TPOT_CAP = "Time per output token on the decode replicas, for the mix.";
+
 function renderTPOT() {
   const p = state.plan, t = p.tpot;
+  el("tpotcap").textContent = TPOT_CAP + (t && t.model ? " " + tpotModelNote(t.model) : "");
   if (!t) {
     el("tpottitle").textContent = "TPOT";
     el("tpotchart").innerHTML = "";
@@ -1593,7 +1875,12 @@ function renderTPOT() {
   const lk = lowerKnee(p.ttft.markers);
   const xmax = Math.max(lk != null ? lk * 1.2 : 10, rate * 1.1, pinXmax());
   const floor = val(t.floor);
-  const series = [{cls: "c-mix", name: `TPOT ${t.statistic}`, pts: pts(t.curve), band: true}];
+  // Priced by the experimental TPOT model, the line is solid up to the
+  // highest load measured and dashed beyond it, as the TTFT line is.
+  const line = measuredSplit(pts(t.curve));
+  const label = t.model && t.model.priced ? t.model.label + ", " : "";
+  const series = [{cls: "c-mix", name: `${label}TPOT ${t.statistic}`, pts: line.measured, band: true}];
+  if (line.beyond.length) series.push({cls: "c-mix", extra: " extrap", pts: line.beyond, band: true, name: `extrapolated (${t.model.beyond})`});
   const dots = [];
   const a = state.pin && state.pin.plan.tpot;
   let pinTarget = null;
@@ -2111,6 +2398,8 @@ function wire() {
     if (!ready()) return;
     state.dragging = true;
     k().rate = +el("rate").value;
+    k().concurrency = null;
+    el("concbox").value = "";
     el("ratebox").value = Number(k().rate.toFixed(2));
     if (state.mode !== "size") schedule(100);
   };
@@ -2147,17 +2436,43 @@ function wire() {
   };
   el("ratebox").onchange = () => {
     const v = +el("ratebox").value;
-    if (ready() && v > 0) { k().rate = v; schedule(0); }
+    if (ready() && v > 0) { k().rate = v; k().concurrency = null; el("concbox").value = ""; schedule(0); }
+  };
+  // A concurrency typed prices at the rate that holds it on the fleet shown;
+  // cleared, the rate it gave stays.
+  el("concbox").onchange = () => {
+    if (!ready()) return;
+    const v = +el("concbox").value;
+    k().concurrency = el("concbox").value !== "" && v > 0 ? Math.min(v, MAX_CONCURRENCY) : null;
+    schedule(0);
   };
   // A target prices on release: it reprices the limits, which takes up to
   // seconds on a TTFT fleet.
   // A target or statistic you set is yours, no longer the page's default.
+  // The box is authoritative: a value typed outside the slider's range
+  // re-derives the range around it (fitSlider), never clamps it.
   const target = (id, scale) => {
-    el(id).oninput = () => { el(id + "box").value = Number((+el(id).value).toFixed(scale < 1 ? 1 : 0)); };
-    el(id).onchange = () => { if (ready()) { k()[id + "Target"] = +el(id).value / 1000; k()[id + "Default"] = false; schedule(0); } };
+    el(id).oninput = () => {
+      const v = sliderMs(id, scale);
+      el(id + "box").value = Number(v.toFixed(scale < 1 ? 1 : 0));
+      el(id).setAttribute("aria-valuetext", fmtSec(v / 1000));
+    };
+    el(id).onchange = () => {
+      if (!ready()) return;
+      const v = sliderTarget(id, scale);
+      k()[id + "Target"] = v / 1000;
+      k()[id + "Default"] = false;
+      setSlider(id, v);
+      schedule(0);
+    };
     el(id + "box").onchange = () => {
       const v = +el(id + "box").value;
-      if (ready() && v > 0) { k()[id + "Target"] = v / 1000; k()[id + "Default"] = false; el(id).value = v; schedule(0); }
+      if (ready() && v > 0) {
+        k()[id + "Target"] = v / 1000;
+        k()[id + "Default"] = false;
+        fitSlider(id, v, scale, targetFloor(id));
+        schedule(0);
+      }
     };
   };
   target("ttft", 1);
@@ -2173,8 +2488,9 @@ function wire() {
   };
   el("ratio").onchange = () => {
     if (!ready()) return;
-    const v = +el("ratio").value;
-    k().ratio = el("ratio").value === "" || !(v > 0) ? null : v;
+    const v = typedOrLearned("ratio");
+    k().ratio = v == null || !(v > 0) ? null : v;
+    refreshBoxes();
     showTyped();
     schedule(0);
   };
@@ -2184,19 +2500,63 @@ function wire() {
   };
   el("priceas").onchange = () => { if (ready()) { k().priceAs = el("priceas").value; schedule(0); } };
   el("outtok").onchange = () => {
-    const v = +el("outtok").value;
-    if (ready() && v > 0) { k().outputTokens = v; schedule(0); }
+    if (!ready()) return;
+    const v = typedOrLearned("outtok");
+    if (v == null) k().outputTokens = val(state.inputs.observed.outputTokens);
+    else if (v > 0) k().outputTokens = v;
+    refreshBoxes();
+    schedule(0);
   };
+  // A box that shows a learned value sends nothing until it is edited: then
+  // the value typed is an assumption, flagged and sent. Emptied, or set back
+  // to the learned value (Use learned), the source's stands again.
   for (const a of ASSUMABLE) {
-    el("a-" + a.box).onchange = () => {
+    const id = "a-" + a.box;
+    el(id).onchange = () => {
       if (!ready()) return;
-      const raw = el("a-" + a.box).value, v = +raw;
-      if (raw === "" || !(v >= 0)) delete k().assume[a.key];
+      const v = typedOrLearned(id);
+      if (v == null || !(v >= 0)) delete k().assume[a.key];
       else k().assume[a.key] = v / a.scale;
+      refreshBoxes();
       showTyped();
       schedule(0);
     };
+    el("r-" + id).onclick = () => {
+      if (!ready()) return;
+      delete k().assume[a.key];
+      refreshBoxes();
+      showTyped();
+      schedule(0);
+      el(id).focus();
+    };
   }
+  el("r-outtok").onclick = () => {
+    if (!ready()) return;
+    k().outputTokens = val(state.inputs.observed.outputTokens);
+    refreshBoxes();
+    schedule(0);
+    el("outtok").focus();
+  };
+  el("r-ratio").onclick = () => {
+    if (!ready()) return;
+    k().ratio = null;
+    refreshBoxes();
+    showTyped();
+    schedule(0);
+    el("ratio").focus();
+  };
+  // A box committed while focused (Enter, the spinner) is refilled once it
+  // loses focus: emptied, it shows the learned value again.
+  for (const id of [...ASSUMABLE.map(a => "a-" + a.box), "outtok", "ratio"]) el(id).onblur = () => setTimeout(refreshBoxes, 0);
+  // The router's balancing is stated, not typed: assume.loadAwareRouter,
+  // sent only when ticked, so the server's default (off) stands otherwise.
+  el("a-lar").onchange = () => {
+    if (!ready()) return;
+    if (el("a-lar").checked) k().assume.loadAwareRouter = true;
+    else delete k().assume.loadAwareRouter;
+    showTyped();
+    schedule(0);
+  };
   el("perbucket").onchange =() => { if (ready()) { k().perBucket = el("perbucket").checked; syncControls(); schedule(0); } };
   el("bucketedges").onchange = () => {
     if (!ready()) return;
@@ -2232,7 +2592,11 @@ function wire() {
   el("srcform").onsubmit = e => { e.preventDefault(); loadInputs(); };
   el("upload").onclick = uploadRecording;
   el("dayrun").onclick = runDay;
+  el("daycancel").onclick = dayCancel;
+  el("daystep").onchange = () => { state.dayStepPicked = el("daystep").value; dayStale(); };
+  el("daysize").onchange = dayStale;
   el("btrun").onclick = runBacktest;
+  el("btstart").onclick = checkAccuracy;
   el("bprun").onclick = runPredict;
   el("bcrun").onclick = runCompare;
   const btStale = () => { if (state.bt) el("btout").classList.add("stale"); };
@@ -2249,62 +2613,175 @@ function wire() {
 // ---- The answer: the executive panel and the refusal card ----
 
 // startExecutive runs, once per inputs loaded and after the first plan, the
-// two questions the executive panel needs beyond the plan: the fleet judged
-// at the traffic's own shape with the load grown (POST v1/report), then the
-// planner checked on the source's held-out last half (POST v1/backtest), each
-// in the background, with the progress bar saying which is running. An
-// answer for inputs since replaced is dropped.
+// questions the executive panel needs beyond the plan: the fleet judged at
+// the traffic's own shape (POST v1/report) and the fleet +25% and +50% of
+// its busiest load needs (POST v1/size, execAnswers), in the background,
+// with the progress bar saying which is running. The report and the sizes
+// are asked again when the SLO, shape or assumed terms change (execKnobs).
+// The planner's check on the source (POST v1/backtest) is never run here:
+// it runs only when asked (checkAccuracy, or Run under Check the planner).
+// An answer for inputs since replaced, or for knobs since changed, is
+// dropped.
 async function startExecutive() {
   const x = state.exec;
   if (!x || x.started || !state.inputs || !state.plan) return;
   x.started = true;
-  const id = state.inputs.inputsId, mine = () => state.exec === x && state.inputs && state.inputs.inputsId === id;
-  const plan = planRequest();
   x.reportPending = true;
-  // With the server's held-out check at load, the headline needs no check of
-  // its own: the full one runs when Check the planner is opened.
-  const held = state.inputs.ttftModel && state.inputs.ttftModel.heldOut;
-  x.btPending = !!state.inputs.fleet.prefill && !(held && held.steps > 0);
-  renderExec();
-  const steps = x.btPending ? 2 : 1;
-  try {
-    progress(`Judging the fleet at your busiest load (1 of ${steps})`, 1 / (steps + 1), () => x.abort && x.abort.abort());
-    x.abort = new AbortController();
-    x.report = await api("POST", "v1/report", execReportRequest(id, plan), x.abort.signal);
-  } catch (e) {
-    x.reportError = e.message;
+  x.growthPending = true;
+  const sig = execSigs();
+  x.rSig = sig.r;
+  x.gSig = sig.g;
+  await execAnswers(x);
+}
+
+// execSigs is what the panel's report (r) and growth sizes (g) ask beyond
+// the inputs: the SLO, headroom and assumed terms, and for the sizes the
+// shape and the bound too. Neither carries the rate or the fleet on screen.
+function execSigs() {
+  return {r: JSON.stringify(execReportRequest(state.inputs.inputsId, planRequest())), g: JSON.stringify(growthSizeRequest(0))};
+}
+
+// execKnobs re-asks, debounced, whichever of the report and the growth sizes
+// the knobs just changed. The rows it re-asks read as updating from now on:
+// an answer in flight for the old knobs is cancelled and dropped.
+let execTimer = null;
+function execKnobs() {
+  const x = state.exec;
+  if (!x || !x.started || !state.inputs || !state.plan) return;
+  const sig = execSigs();
+  const r = sig.r !== x.rSig, g = sig.g !== x.gSig;
+  if (!r && !g) return;
+  x.rSig = sig.r;
+  x.gSig = sig.g;
+  x.gen = (x.gen || 0) + 1;
+  if (x.ansAbort) x.ansAbort.abort();
+  if (r) x.reportPending = true;
+  if (g) x.growthPending = true;
+  // Growth that will not be sized says why at once, never "Sizing".
+  if (x.growthPending) {
+    x.growth = null;
+    x.growthMissing = growthMissingFor(state.inputs, state.plan);
+    if (x.growthMissing) x.growthPending = false;
   }
-  if (!mine()) return;
-  x.reportPending = false;
-  // Prefill's bound may rise to the load the report judged at: the bars and
-  // the charts show it as the panel does.
-  if (x.report) {
-    renderLimits();
-    renderTTFT();
-    renderTPOT();
+  clearTimeout(execTimer);
+  execTimer = setTimeout(() => execAnswers(x), 400);
+}
+
+// execAnswers asks what the panel has pending: the report, then the growth
+// sizes, one after the other. A later call (execKnobs) or a load supersedes
+// it; its answers are then dropped.
+async function execAnswers(x) {
+  if (state.exec !== x || !state.inputs) return;
+  const gen = x.gen = (x.gen || 0) + 1;
+  if (x.ansAbort) x.ansAbort.abort();
+  const ctl = x.ansAbort = new AbortController();
+  const id = state.inputs.inputsId;
+  const live = () => state.exec === x && x.gen === gen && state.inputs && state.inputs.inputsId === id;
+  const plan = planRequest();
+  const askReport = !!x.reportPending;
+  // Growth is sized where prefill's limit is priced: by the default model,
+  // or the experimental one where it is on; and for a P/D fleet, the one
+  // POST /v1/size sizes. Else the row says what is missing, with no request.
+  if (x.growthPending) {
+    x.growth = null;
+    x.growthMissing = growthMissingFor(state.inputs, state.plan);
+    if (x.growthMissing) x.growthPending = false;
   }
+  const askGrowth = !!x.growthPending;
   renderExec();
-  if (x.btPending) {
+  if (askReport) {
+    execProgress(x, "ans", "Judging the fleet at your busiest load");
+    x.reportError = null;
+    let report = null;
     try {
-      progress(`Checking the planner on your held-out hours (2 of ${steps}): fitting, then pricing each step`, 2 / (steps + 1), () => x.abort && x.abort.abort());
-      x.abort = new AbortController();
-      x.bt = await api("POST", "v1/backtest", {inputsId: id, split: "50%", step: "5m"}, x.abort.signal);
+      report = await api("POST", "v1/report", execReportRequest(id, plan), ctl.signal);
     } catch (e) {
-      x.btError = e.message;
+      if (!live()) return;
+      x.reportError = e.name === "AbortError" ? "cancelled" : e.message;
     }
-    if (!mine()) return;
-    x.btPending = false;
-    // The check on the page's own tab shows the same run until you run another.
-    if (x.bt && !state.bt) {
-      state.bt = x.bt;
-      el("btsplit").value = "50";
-      el("btsplitout").textContent = "50%";
-      renderBacktest();
+    if (!live()) return;
+    // A report that failed keeps the busiest load the last one measured (no
+    // SLO enters it) but not its verdict, which was for other targets.
+    x.report = report || (x.report ? Object.assign({}, x.report, {shapes: []}) : null);
+    x.reportPending = false;
+    // Prefill's bound may rise to the load the report judged at: the bars and
+    // the charts show it as the panel does.
+    if (report) {
+      renderLimits();
+      renderTTFT();
+      renderTPOT();
     }
+    renderExec();
   }
-  x.abort = null;
-  progress("");
+  if (askGrowth) {
+    // The fleet +25% and +50% of the busiest load needs, sized one after the
+    // other at the panel's SLO and shape. A cancel stops both.
+    const seen = x.report && x.report.load && x.report.load.rate ? x.report.load.rate.value : null;
+    if (seen == null) {
+      x.growthMissing = "Not sized: the busiest load was not judged.";
+    } else {
+      const growth = [];
+      for (const g of [1.25, 1.5]) {
+        execProgress(x, "ans", `Sizing the fleet for ${Math.round((g - 1) * 100)}% more traffic`);
+        let size = null, err = null;
+        try {
+          size = await api("POST", "v1/size", growthSizeRequest(g * seen), ctl.signal);
+        } catch (e) {
+          if (!live()) return;
+          if (e.name === "AbortError") {
+            x.growthMissing = "Not sized: cancelled.";
+            break;
+          }
+          err = e.message;
+        }
+        if (!live()) return;
+        growth.push({x: g, rate: g * seen, need: growthNeed(size, err)});
+      }
+      if (!x.growthMissing) x.growth = growth;
+    }
+    x.growthPending = false;
+  }
+  x.ansAbort = null;
+  execProgress(x, "ans", "");
   renderExec();
+}
+
+// growthMissingFor is why the panel sizes no growth for these inputs and
+// plan, in words, or "" where it sizes it.
+function growthMissingFor(inputs, plan) {
+  if (!inputs.fleet.prefill) return GROWTH_NO_PD;
+  const pr = plan.limits.prefill;
+  const v2 = !!(plan.ttft && plan.ttft.model && plan.ttft.model.priced);
+  return !v2 && !!pr && !!pr.refused && pr.refused.reason === "NoPrefillCapacity" ? GROWTH_NO_PREFILL : "";
+}
+
+// execProgress shows what the panel is asking: the report and the sizes
+// (ans). Cancel stops them.
+function execProgress(x, task, text) {
+  x.prog = Object.assign({}, x.prog, {[task]: text});
+  if (state.exec !== x) return;
+  progress(x.prog.ans || "", null, () => {
+    if (x.ansAbort) x.ansAbort.abort();
+  });
+}
+
+// execAbort cancels everything the panel is asking, on a new load.
+function execAbort(x) {
+  if (!x) return;
+  if (x.ansAbort) x.ansAbort.abort();
+}
+
+// checkAccuracy is "Check accuracy on this recording", on the panel and on
+// Check the planner: it opens Check the planner and runs the check there on
+// this recording, at the split set (half, unless changed), whichever test
+// the tab had picked.
+function checkAccuracy() {
+  showView("check");
+  if (el("btothermode").checked) {
+    el("btsplitmode").checked = true;
+    el("btsplitmode").onchange();
+  }
+  if (!el("btrun").disabled) runBacktest();
 }
 
 // renderExec draws the executive panel and the trust chip from execView, as
@@ -2314,8 +2791,9 @@ function renderExec() {
   if (!x || !state.inputs || !state.plan || !state.k) return;
   // The check on the Check tab, where it ran, is the one score the panel,
   // the header chip and the check view quote.
-  const v = execView({inputs: state.inputs, plan: state.plan, report: x.report, bt: x.bt || state.bt, k: state.k,
-    reportPending: x.reportPending, btPending: x.btPending});
+  const v = execView({inputs: state.inputs, plan: state.plan, report: x.report, bt: state.bt, k: state.k,
+    reportPending: x.reportPending, reportError: x.reportError, btPending: x.btPending,
+    growth: x.growth, growthPending: x.growthPending, growthMissing: x.growthMissing});
   const dl = el("execlines");
   dl.replaceChildren();
   for (const l of v.lines) {
@@ -2323,7 +2801,8 @@ function renderExec() {
     // A badge only where a row is not an estimate: the note below says so.
     if (l.badge) dt.appendChild(textNode("span", l.badge, "badge " + (l.badge === EXEC_BADGES.measured ? "b-measured" : "b-checked")));
     dl.appendChild(dt);
-    const dd = textNode("dd", l.text);
+    // A row being asked again reads as updating, never as the answer.
+    const dd = textNode("dd", l.text, l.updating ? "updating" : "");
     if (l.small) dd.appendChild(textNode("span", " " + l.small, "hint"));
     // A row's detail sits in its drawer, closed.
     if (l.more && l.more.length) {
@@ -2337,7 +2816,9 @@ function renderExec() {
     for (const a of l.actions || []) {
       const b = textNode("button", a.label, "execact");
       b.type = "button";
-      b.onclick = a.act === "usevp" ? () => useVP(a.vp) : busierWindow;
+      b.onclick = a.act === "usevp" ? () => useVP(a.vp) : a.act === "check" ? checkAccuracy : busierWindow;
+      // A check already running is not asked for twice.
+      if (a.act === "check") b.disabled = el("btrun").disabled;
       dd.appendChild(b);
     }
     dl.appendChild(dd);
@@ -2375,8 +2856,8 @@ function renderRefusal() {
 const VIEWS = ["answer", "day", "check", "right"];
 
 // showView shows one view and selects its tab; focus moves to the tab when
-// asked (a keyboard move). Opening Check the planner runs the check of the
-// source's last half once, if no check is on screen.
+// asked (a keyboard move). Opening Check the planner runs nothing: the
+// check runs when asked.
 function showView(name, focus) {
   for (const v of VIEWS) {
     const on = v === name;
@@ -2385,10 +2866,10 @@ function showView(name, focus) {
     el("tab-" + v).tabIndex = on ? 0 : -1;
   }
   if (focus) el("tab-" + name).focus();
-  // The panel's own check of the last half, still running, lands here too:
-  // a second one would ask the server the same question twice.
-  const execCheck = state.exec && state.exec.btPending;
-  if (name === "check" && !state.bt && !execCheck && state.inputs && state.inputs.fleet.prefill && !el("btrun").disabled) runBacktest();
+  // A day plan for knobs since changed is planned again when its view opens.
+  if (name === "day" && !state.dayBusy && !el("dayrun").disabled && dayStale() && state.dayCancelled !== JSON.stringify(dayRequest())) runDay();
+  // Any other view drops a pending re-plan of the day.
+  if (name !== "day") clearTimeout(dayTimer);
 }
 
 // wireTabs makes the tab list work by click and by arrow keys, Home and End.
@@ -2421,6 +2902,8 @@ function useVP(given) {
   if (!state.k || !(vp > 0)) return;
   state.k.assume.vp = vp;
   el("a-vp").value = String(Math.round(vp));
+  // Its box is tagged assumed, no longer the lower bound it showed.
+  refreshBoxes();
   showTyped();
   schedule(0);
 }
@@ -2518,9 +3001,14 @@ function progress(text, share, cancel) {
 // source, testing another recording) and draws predicted against measured.
 async function runBacktest() {
   if (!state.inputs) return;
-  const inputsId = state.inputs.inputsId, t0 = performance.now();
-  el("btrun").disabled = true;
+  const inputsId = state.inputs.inputsId, t0 = performance.now(), x = state.exec;
+  // A run for inputs since replaced can end while a newer run is on: it then
+  // leaves the buttons and the stale mark to the newer one.
+  const run = state.btRun = (state.btRun || 0) + 1;
+  el("btrun").disabled = el("btstart").disabled = true;
   el("btout").classList.add("stale");
+  // The panel's Accuracy row says the check is running, not that none ran.
+  if (x) { x.btPending = true; renderExec(); }
   setStatus("Checking the planner: fitting, then pricing each step of the test (seconds to a minute)...");
   try {
     const req = {inputsId, step: el("btstep").value};
@@ -2543,8 +3031,11 @@ async function runBacktest() {
   } catch (e) {
     setStatus("Could not check the planner: " + e.message, true);
   } finally {
-    el("btrun").disabled = !(state.inputs && state.inputs.fleet.prefill);
-    el("btout").classList.remove("stale");
+    if (state.btRun === run) {
+      el("btrun").disabled = el("btstart").disabled = !(state.inputs && state.inputs.fleet.prefill);
+      el("btout").classList.remove("stale");
+    }
+    if (x) { x.btPending = false; if (state.exec === x) renderExec(); }
   }
 }
 
@@ -2629,6 +3120,7 @@ async function runCompare() {
 function renderBacktest() {
   const bt = state.bt;
   el("btout").hidden = false;
+  el("btnotrun").hidden = true;
   const k = state.k || {};
   const card = el("btverdict");
   card.replaceChildren();
@@ -2724,28 +3216,181 @@ function dayRequest() {
   }
   req.step = el("daystep").value;
   if (el("daysize").value) req.sizeFor = el("daysize").value;
+  // Inputs resolved with an experimental model are priced with it, as the
+  // Answer view prices them: the day plan matches it.
+  const m = state.inputs;
+  if ((m.ttftModel && m.ttftModel.model) || (m.tpotModel && m.tpotModel.model)) req.experimentalModels = true;
   return req;
 }
 
-// runDay asks the day plan and draws it.
+// runDay asks the day plan and draws it. The request it answers is kept
+// (state.dayAsked), so a knob changed since marks it stale (dayStale).
 async function runDay() {
-  if (!state.inputs || !state.k) return;
+  // One day plan runs at a time: a second ask while one runs, from the
+  // button or from the view opening, shows the run already going.
+  if (!state.inputs || !state.k || state.dayBusy) return;
   const inputsId = state.inputs.inputsId, t0 = performance.now();
+  const req = dayRequest();
   el("dayrun").disabled = true;
+  state.dayBusy = true;
+  state.dayCancelled = null;
+  const abort = state.dayAbort = new AbortController();
   el("dayout").classList.add("stale");
-  setStatus("Planning the day: each bucket sized on its own (seconds)...");
+  setStatus("Planning the day: each bucket sized on its own (seconds to minutes)...");
+  const stop = dayProgress(req, t0);
   try {
-    const out = await api("POST", "v1/dayplan", dayRequest());
+    const out = await api("POST", "v1/dayplan", req, abort.signal);
+    // An answer that lands after Cancel, or after a new load, is not drawn.
+    if (abort.signal.aborted) throw new DOMException("cancelled", "AbortError");
     if (!state.inputs || inputsId !== state.inputs.inputsId) return;
     state.day = out;
+    state.dayAsked = JSON.stringify(req);
+    state.dayReq = req;
+    // A refusal is remembered only until a plan is answered: a knob moved
+    // back to the refused request asks it again.
+    state.dayFailed = null;
     renderDay();
     setStatus(`Planned ${out.buckets.length} buckets in ${((performance.now() - t0) / 1000).toFixed(1)} s; ${out.searched} fleets priced.`);
   } catch (e) {
-    setStatus("Could not plan the day: " + e.message, true);
+    if (e.name === "AbortError") {
+      // Cancelled: not asked again by itself until a knob changes. A run a
+      // new load cancelled says nothing, even a load of the same inputs:
+      // the load speaks, and its day plan is asked as any other.
+      if (!abort.byLoad && state.inputs && inputsId === state.inputs.inputsId) {
+        setStatus("Day plan cancelled.");
+        state.dayCancelled = JSON.stringify(req);
+      }
+    } else {
+      setStatus("Could not plan the day: " + e.message, true);
+      // Only a request the server did not answer is remembered as refused: a
+      // plan answered and then not drawn is no reason to stop asking.
+      if (state.dayAsked !== JSON.stringify(req)) state.dayFailed = JSON.stringify(req);
+    }
   } finally {
+    // Cancel goes with the progress: a keyboard on it moves to Plan the day.
+    const onCancel = document.activeElement === el("daycancel");
+    stop();
+    state.dayAbort = null;
+    state.dayBusy = false;
     el("dayrun").disabled = !(state.inputs && state.inputs.fleet.prefill);
-    el("dayout").classList.remove("stale");
+    if (onCancel) el(el("dayrun").disabled ? "tab-day" : "dayrun").focus();
+    // A knob changed while it ran: the view on screen plans again.
+    if (dayStale()) dayAgain();
   }
+}
+
+// dayBuckets is how many buckets a day plan of step cuts the source's
+// window into, or null where the window is not known. The server aligns
+// buckets to the step in UTC (bucketize), from the first cycle's bucket to
+// the last's, and so does this.
+function dayBuckets(step) {
+  const s = state.inputs && state.inputs.source, d = dayStepSeconds(step) * 1000;
+  if (!s || !s.firstAt || !s.lastAt || !d) return null;
+  const a = Date.parse(s.firstAt), b = Date.parse(s.lastAt);
+  if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return null;
+  return Math.floor(b / d) - Math.floor(a / d) + 1;
+}
+
+// dayStepSeconds is a bucket's length ("5m", "1h") in seconds, or 0.
+function dayStepSeconds(step) {
+  const m = /^(\d+)(s|m|h)$/.exec(step || "");
+  return m ? +m[1] * {s: 1, m: 60, h: 3600}[m[2]] : 0;
+}
+
+// DAY_STEPS are the bucket lengths the page offers a day plan, and
+// DAY_BUCKETS_AIMED the most buckets the step it starts at cuts the window
+// into: each bucket is sized on its own, so a day of 5-minute buckets (289)
+// takes minutes. The server's default (5m) stands where it stays under; the
+// server sizes up to maxDayPlanBuckets (3000) on any step asked.
+const DAY_STEPS = ["5m", "15m", "1h"];
+const DAY_BUCKETS_AIMED = 300;
+// DAY_BUCKETS_MAX is the server's maxDayPlanBuckets: a step picked that
+// cuts the window into more is refused (the server counts one bucket over,
+// so the page keeps under it).
+const DAY_BUCKETS_MAX = 3000;
+
+// dayStepFor is the step a day plan starts at on the loaded window: the
+// step picked, where there is one and the server sizes its buckets, or else
+// the finest of DAY_STEPS that cuts the window into DAY_BUCKETS_AIMED
+// buckets or fewer.
+function dayStepFor(picked) {
+  if (picked) {
+    const n = dayBuckets(picked);
+    if (n == null || n < DAY_BUCKETS_MAX) return picked;
+  }
+  for (const s of DAY_STEPS) {
+    const n = dayBuckets(s);
+    if (n == null || n <= DAY_BUCKETS_AIMED) return s;
+  }
+  return DAY_STEPS[DAY_STEPS.length - 1];
+}
+
+// dayProgress shows, in the Day plan view, that a plan runs: how many
+// buckets, when it started and the seconds since, with Cancel. The server
+// reports no share done, so the time is all it says. The first line is
+// announced; the seconds are not. It returns the function that hides it.
+function dayProgress(req, t0) {
+  const n = dayBuckets(req.step);
+  const started = new Date().toISOString().slice(11, 19);
+  // Shown first, then written: a live region hidden when its text changes
+  // is not announced.
+  el("dayprogress").hidden = false;
+  el("dayprogtext").textContent = `Planning the day: ${n != null ? n + " buckets of " + req.step + ", " : ""}each sized on its own, ` +
+    `started ${started} UTC.`;
+  const tick = () => { el("dayprogtime").textContent = `${Math.round((performance.now() - t0) / 1000)} s so far; a day of 5-minute buckets takes minutes.`; };
+  tick();
+  const timer = setInterval(tick, 1000);
+  return () => {
+    clearInterval(timer);
+    el("dayprogress").hidden = true;
+    el("dayprogtext").textContent = "";
+  };
+}
+
+// dayCancel stops the day plan running: its request is aborted, and the
+// button is free again. byLoad is a new load cancelling it, which the run
+// does not remember as a plan cancelled.
+function dayCancel(byLoad) {
+  if (!state.dayAbort) return;
+  state.dayAbort.byLoad = byLoad === true;
+  state.dayAbort.abort();
+}
+
+// dayAgain plans a stale day plan again, after a pause for the knob still
+// moving, when its view is the one shown: a plan the server just refused is
+// not asked again until a knob changes.
+let dayTimer = null;
+function dayAgain() {
+  clearTimeout(dayTimer);
+  dayTimer = setTimeout(() => {
+    if (el("view-day").hidden || state.dayBusy || el("dayrun").disabled || !dayStale()) return;
+    const asked = JSON.stringify(dayRequest());
+    if (state.dayFailed === asked || state.dayCancelled === asked) return;
+    runDay();
+  }, 400);
+}
+
+// dayStale marks the day plan on screen stale when the request the knobs ask
+// now is not the one it answers: the targets, headroom, assumed terms,
+// stated lengths, bucket or rate statistic changed. It says what the plan
+// used and asks for a re-run; it is true when stale.
+function dayStale() {
+  const asked = state.inputs && state.k ? JSON.stringify(dayRequest()) : null;
+  const stale = !!(state.day && asked && asked !== state.dayAsked);
+  el("dayout").classList.toggle("stale", stale || !!state.dayBusy);
+  el("daystale").hidden = !stale;
+  // A plan cancelled is not asked again by itself: the note does not say it is.
+  const again = state.dayCancelled === asked ? "you cancelled the plan for them: press Plan the day to plan it." :
+    "this view plans the day again when it is shown, or press Plan the day.";
+  el("daystale").textContent = stale ? `The knobs changed since this plan, which used ${dayUsedText(state.dayReq)}: ${again}` : "";
+  return stale;
+}
+
+// dayUsedText is the SLO and headroom a day plan request asks for.
+function dayUsedText(req) {
+  if (!req) return "";
+  return `TTFT ${sloText(req.slo.ttft.statistic, req.slo.ttft.target)}, TPOT ${sloText(req.slo.tpot.statistic, req.slo.tpot.target)}, ` +
+    `safety margin ${req.headroom}`;
 }
 
 // renderDay draws the day plan: the summary, the three charts on one time
@@ -2765,6 +3410,9 @@ function renderDay() {
   el("daybuckets").innerHTML = dayBucketsTable(d);
   el("daynotes").innerHTML = d.notes.map(n => `<li>${esc(n)}</li>`).join("") + `<li>${esc(d.banner)}</li>`;
   el("dayhead").textContent = dayHeadline(d);
+  el("daymodels").textContent = dayModelsText(d);
+  el("daymodels").hidden = !el("daymodels").textContent;
+  el("dayused").textContent = state.dayReq ? `Sized for ${dayUsedText(state.dayReq)}.` : "";
   exportsRow(el("dayexports"), "dayplan", [["CSV", "text/csv", () => dayHoursCSV(d)], ["JSON", "application/json", () => JSON.stringify(d, null, 2) + "\n"]]);
   dayHover(svg, g);
 }
@@ -2852,7 +3500,14 @@ function reportStale() {
   state.reportGen = (state.reportGen || 0) + 1;
   if (el("rresult").hidden && !state.reportBusy) return;
   el("rresult").hidden = true;
-  el("rstatus").textContent = "The knobs changed: judge the fleet again.";
+  el("rstatus").textContent = reportChangedText();
+}
+
+// reportChangedText asks for the fleet to be judged again, naming the
+// targets the hidden answer was judged at.
+function reportChangedText() {
+  return state.reportUsed ? `The knobs changed since the fleet was judged at ${state.reportUsed}: judge the fleet again.` :
+    "The knobs changed: judge the fleet again.";
 }
 
 // reportToken names the question on screen: the inputs and every change
@@ -2898,6 +3553,8 @@ async function runReport() {
     // An answer to a question since changed is dropped.
     if (!reportCurrent(token, reportToken())) return;
     renderReport(r);
+    state.reportUsed = dayUsedText({slo: plan.slo, headroom: plan.headroom});
+    el("rused").textContent = `Judged at ${state.reportUsed}.`;
     el("rstatus").textContent = judgedText(r);
     el("rverdicts").focus();
   } catch (e) {
@@ -2910,7 +3567,7 @@ async function runReport() {
   } finally {
     state.reportBusy = false;
     el("rrun").removeAttribute("aria-disabled");
-    if (!reportCurrent(token, reportToken())) el("rstatus").textContent = "The knobs changed: judge the fleet again.";
+    if (!reportCurrent(token, reportToken())) el("rstatus").textContent = reportChangedText();
   }
 }
 

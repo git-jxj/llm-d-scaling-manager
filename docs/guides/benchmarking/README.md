@@ -299,10 +299,10 @@ is in its notes on the
 [Releases page](https://github.com/llm-d-incubation/llm-d-scaling-manager/releases):
 
 ```bash
-git checkout v0.12.4
-export IMG=ghcr.io/llm-d-incubation/llm-d-scaling-manager:v0.12.4
-# or the exact build
-export IMG=ghcr.io/llm-d-incubation/llm-d-scaling-manager@sha256:dcca9e445c234283b894b51b8fbce1e52b769f562d1ee10ee706adb0f4c0ab6a
+CONTROLLER_VERSION=v0.13.1
+CONTROLLER_IMAGE=ghcr.io/llm-d-incubation/llm-d-scaling-manager@sha256:a61b2dcec9d0e4c6de1a6c5cb7aad1e5705e748f3646bf8ab7b88d25abb213d3
+git checkout "$CONTROLLER_VERSION"
+export IMG="$CONTROLLER_IMAGE"
 ```
 
 `:main` is rebuilt on every push to `main`, so two runs against it a day apart

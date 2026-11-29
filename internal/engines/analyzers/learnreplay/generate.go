@@ -130,7 +130,12 @@ type CaptureVariant struct {
 	Role        string
 	Accelerator string
 	GpuCount    int
-	Params      capacity.EngineParams
+	// AcceleratorMiB is the memory of one of the variant's GPUs in MiB, as
+	// its nodes' nvidia.com/gpu.memory label states it; 0 where
+	// kube-state-metrics gives none. Recorded for the reader of the capture;
+	// Generate does not read it.
+	AcceleratorMiB int `learnrec:"omitzero"`
+	Params         capacity.EngineParams
 }
 
 // CaptureCycle is one model's cycle at one step: the input every analyzer

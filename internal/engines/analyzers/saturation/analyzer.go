@@ -544,10 +544,17 @@ type SaturationAnalyzer struct {
 	// SwitchPlannerCapAtStepBudget (step_budget_cap.go): both off from the
 	// constructor; the second is planner-only.
 	muAtStepBudget, plannerCapAtStepBudget bool
+	// stepBudgetPromptReading is SwitchStepBudgetPromptReading: off from the
+	// constructor, on in the planner (learnreplay.PlannerSwitches), and never
+	// read here (the planner reads the step-budget class).
+	stepBudgetPromptReading bool
 	// prefillFBusyMinutes is SwitchPrefillFBusyMinutes, and
 	// itlHoldSteadySlope SwitchITLHoldSteadySlope: off from the
 	// constructor, planner-only (learnreplay.PlannerSwitches).
 	prefillFBusyMinutes, itlHoldSteadySlope bool
+	// prefillFPooledMinutes is SwitchPrefillFPooledMinutes: off from the
+	// constructor, planner-only (learnreplay.PlannerSwitches).
+	prefillFPooledMinutes bool
 	// moeBusiestRank is SwitchMoEBusiestRank (moe_busiest_rank.go): off
 	// from the constructor, planner-only.
 	moeBusiestRank bool
@@ -563,6 +570,10 @@ type SaturationAnalyzer struct {
 	// planner-only; the analyzer accepts it for the planner's replay
 	// (learnreplay.StatesFrom reads it) and reads it nowhere.
 	itlLineAtFloor bool
+	// itlBandIntercept is SwitchITLBandIntercept: off from the
+	// constructor, planner-only; the analyzer accepts it for the planner's
+	// replay (learnreplay.StatesFrom reads it) and reads it nowhere.
+	itlBandIntercept bool
 	// tpotRatioCensored is SwitchTPOTRatioCensored: off from the
 	// constructor, and never read here (the planner reads R_q).
 	tpotRatioCensored bool
@@ -572,6 +583,11 @@ type SaturationAnalyzer struct {
 	// decodeBurstFill is SwitchDecodeBurstFill: off from the constructor,
 	// and never read here (the planner prices the fill a request sees).
 	decodeBurstFill bool
+	// backtestStepOutputDispersion is SwitchBacktestStepOutputDispersion:
+	// off from the constructor, on in the planner
+	// (learnreplay.PlannerSwitches), and never read here (the planner's
+	// backtest prices each step's output spread).
+	backtestStepOutputDispersion bool
 	// prefillVPFloorServed is SwitchPrefillVPFloorServed: off from the
 	// constructor, planner-only (learnreplay.PlannerSwitches).
 	prefillVPFloorServed bool
@@ -593,6 +609,17 @@ type SaturationAnalyzer struct {
 	// prefillVPLoneRate is SwitchPrefillVPLoneRate: off from the
 	// constructor, planner-only (learnreplay.PlannerSwitches).
 	prefillVPLoneRate bool
+	// prefillVPServiceLine is SwitchPrefillVPServiceLine: off from the
+	// constructor, so the controller and its slo analyzer never read it;
+	// planner-only (learnreplay.PlannerSwitches).
+	prefillVPServiceLine bool
+	// prefillFLoadCurve is SwitchPrefillFLoadCurve: off from the
+	// constructor, planner-only (the capacity planner's
+	// --prefill-f-load-curve).
+	prefillFLoadCurve bool
+	// prefillHitAtCount is SwitchPrefillHitAtCount: off from the
+	// constructor, planner-only; the analyzer holds it for the name.
+	prefillHitAtCount bool
 	// itlAdaptiveFloor is SwitchITLAdaptiveBandFloor (itl_band_floor.go):
 	// off from the constructor, planner-only. itlFills is each model's
 	// decode engine fills over the horizon, and itlBandFloors the floor
@@ -641,6 +668,10 @@ type SaturationAnalyzer struct {
 	// queue_drain.go): on from the constructor; a replay turns it off
 	// (SetSwitchesForReplay).
 	queuePricedAsDrain bool
+	// queueDrainFluid is SwitchQueueDrainFluidAfterStart (queueing review
+	// F7, queue_drain.go): planner-only, off from the constructor; a replay
+	// turns it on (SetSwitchesForReplay, learnreplay.PlannerSwitches).
+	queueDrainFluid bool
 	// prefillKeepsPrompts is SwitchPrefillKeepsRouterPrompts
 	// (llm-d-incubation/llm-d-scaling-manager#51, throughput_floor.go): on
 	// from the constructor; a replay turns it off (SetSwitchesForReplay).

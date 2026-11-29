@@ -49,17 +49,19 @@ function btV2Mark(p) {
 }
 
 // btInBucket is whether the TPOT distribution's p90 or p95 at a step lies
-// in the measured one's histogram bucket, in words, or "".
+// in the measured one's joint bracket (the router's TPOT histogram and,
+// above their first edge, the decode engines'), in words, or "".
 function btInBucket(step, key, stat) {
   const d = key === "tpot" && step.tpotDistribution;
   const v = d && (stat === "p90" ? d.p90Inside : stat === "p95" ? d.p95Inside : undefined);
   if (v == null) return "";
-  return v ? " (in the measured bucket)" : " (not in the measured bucket)";
+  return v ? " (in the measured bracket)" : " (not in the measured bracket)";
 }
 
 // btV2Lines are the experimental models' standing, a sentence each: what
 // they price and that it is experimental, or why they abstained; and for
-// TPOT, how often its p90 and p95 landed in the measured bucket.
+// TPOT, how often its p90 and p95 landed in the measured joint bracket, and
+// under or over it.
 function btV2Lines(bt) {
   const out = [];
   const m = bt.rankMixture;
@@ -74,8 +76,9 @@ function btV2Lines(bt) {
     const t = d.test;
     if (!d.abstained && t && t.steps > 0) {
       const own = v => v == null ? "" : ` (the planner's own: ${v})`;
-      out.push(`TPOT v2 predicted p90 in the measured bucket at ${t.p90Inside} of ${t.steps} steps${own(t.defaultP90Inside)}, ` +
-        `p95 at ${t.p95Inside}${own(t.defaultP95Inside)}.`);
+      out.push(`TPOT v2 predicted p90 in the measured joint bracket at ${t.p90Inside} of ${t.steps} steps${own(t.defaultP90Inside)}, ` +
+        `under it at ${t.p90Below || 0} and over at ${t.p90Above || 0}; p95 at ${t.p95Inside}${own(t.defaultP95Inside)}, ` +
+        `under at ${t.p95Below || 0} and over at ${t.p95Above || 0}.`);
     }
   }
   return out;
@@ -340,6 +343,7 @@ function btLegend() {
     `<span>${sw("c-1")}p90 predicted</span><span>${dot("dot c-1")}p90 measured</span>` +
     `<span>${box("btbucket c-1")}p90 measured somewhere in a bucket too wide to place it</span><span>${box("btunres")}one bucket too wide, at many steps</span>` +
     `<span>${dot("dot bt-within")}measured within 20%</span><span>${dot("dot bt-low")}more than 20% over the prediction</span><span>${dot("dot bt-high")}more than 20% under it</span>` +
+    `<span>${dot("dot bt-apart")}priced from a lower bound of V_P, read high or at most 20% low: scored apart</span>` +
     `<span>${box("btband")}the planner's own range for p90</span><span>${box("btgrey")}not judged</span>` +
     `<span>${box("btsat")}no figure: the planner calls the fleet overloaded</span><span>&#9650; predicted above the axis</span>`;
 }
@@ -353,11 +357,11 @@ function btStepAt(bt, t) {
   return null;
 }
 
-// btPred is a point's prediction in words: "at most" before a TTFT priced
-// from a lower bound of V_P (predicted.upperBound), whose ratio is scored
-// only where the fleet measured more than 20% over it (unscored upperBound).
+// btPred is a point's prediction in words. A TTFT priced from a lower bound
+// of V_P (unscored vpLowerBound) is neither a point nor a bound (#515): it
+// reads as its figure, and is scored apart.
 function btPred(p) {
-  return (p.predicted.upperBound ? "at most " : "") + btFmt(p.predicted.value);
+  return btFmt(p.predicted.value);
 }
 
 // btTipHTML is the tooltip of one step: its inputs, why it was not judged,
@@ -370,7 +374,7 @@ function btTipHTML(bt, s) {
     for (const p of s[key] || []) {
       const pred = p.predicted.value != null ? btPred(p) : p.predicted.refused && p.predicted.refused.reason === "Saturated" ?
         "no figure (overloaded)" : "no figure (" + (p.predicted.refused ? p.predicted.refused.reason : "-") + ")";
-      const held = p.unscored === "upperBound" ? " (an upper bound the fleet measured under: consistent, not scored)" : "";
+      const held = p.unscored === "vpLowerBound" ? " (priced from a lower bound of V_P: neither a point nor a bound, scored apart)" : "";
       h += `<br>${key.toUpperCase()} ${esc(p.statistic)}: predicted ${esc(pred)}, measured ${esc(btMeasured(p))}${esc(held)}` +
         `${esc(btInBucket(s, key, p.statistic))}${esc(btV2Mark(p))}`;
     }
@@ -412,7 +416,7 @@ function btStepTable(bt, failingOnly) {
     `<th colspan="3" class="grp">TTFT, predicted vs measured</th><th colspan="3" class="grp">TPOT, predicted vs measured</th><th rowspan="2">judged</th></tr><tr>` +
     ["ttft", "tpot"].map(k => stats.map(st => `<th>${k.toUpperCase()} ${st}</th>`).join("")).join("") + `</tr></thead><tbody>`;
   for (const s of steps) {
-    h += `<tr><td>${esc(s.start.slice(11, 16))}</td><td>${esc(s.rate.toFixed(2))}</td><td>${s.prefill} + ${s.decode}</td>`;
+    h += `<tr><td>${esc(s.start.slice(11, 16))}${btBatchChip(s)}</td><td>${esc(s.rate.toFixed(2))}</td><td>${s.prefill} + ${s.decode}</td>`;
     for (const k of ["ttft", "tpot"]) {
       for (const st of stats) {
         const c = btCell(s, k, st);
@@ -425,20 +429,42 @@ function btStepTable(bt, failingOnly) {
   return h + "</tbody></table>";
 }
 
+// batchFitWords is a BatchBeyondFit figure's two batches in words, of what
+// (this load, this step): a pod's, or an engine rank's on a pod of several
+// (batchBeyondFit.ranks).
+function batchFitWords(b, what) {
+  const unit = b.ranks > 1 ? "an engine rank" : "a pod";
+  return `The decode line was fitted on up to ${b.fitted} sequences ${unit}; ${what} runs about ${b.priced}`;
+}
+
+// btBatchChip is the warning a step whose decode runs more sequences than
+// the fit's ITL line was fitted on carries beside its time (BatchBeyondFit),
+// "" for any other.
+function btBatchChip(s) {
+  const b = s.batchBeyondFit;
+  if (!b) return "";
+  const words = batchFitWords(b, "this step") + ", so its TPOT may read low and the decode knee high.";
+  return ` <span class="chip flagged" title="${esc(words)}">BatchBeyondFit</span>`;
+}
+
 // ---- The check, read first: the verdict card, the notice, the step table ----
 
 // BT_UNSCORED is why a statistic was not scored at a step, in words.
 const BT_UNSCORED = {fewRequests: "too few measured requests", aboveHistogram: "measured above the histogram's top bucket",
   refused: "no figure", notMeasured: "not measured", notComparable: "measured as another figure than the one predicted",
   unsettled: "the load had not settled", burst: "a burst near the knee", unresolvable: "the measured bucket is too wide to place it",
-  upperBound: "an upper bound the fleet measured under"};
+  vpLowerBound: "priced from a lower bound of V_P, neither a point nor a bound: scored apart"};
 
 // btPointClass is how a point's measured figure stands against its
 // prediction: "within" 20%, "low" (predicted more than 20% under, or
 // measured above the histogram), "high" (more than 20% over), "unresolved"
-// (in a bucket too wide to place it); null where nothing was measured.
+// (in a bucket too wide to place it), "apart" (priced from a lower bound of
+// V_P and read high or at most 20% low, unscored vpLowerBound: no point, so
+// never within, low or high; one read more than 20% low is "low", a miss);
+// null where nothing was measured.
 function btPointClass(p) {
   if (!p) return null;
+  if (p.unscored === "vpLowerBound") return "apart";
   if (p.aboveHistogram) return "low";
   if (p.measuredBucket && (p.unscored || p.ratio == null)) return "unresolved";
   if (p.ratio == null) return null;
@@ -476,9 +502,9 @@ function btCell(s, key, stat) {
     return {text: `${btPred(p)} vs ${btFmt(p.measuredBucket.lo)}-${btFmt(p.measuredBucket.hi)} \u2248${d}`, cls, title};
   }
   if (p.measured == null) return {text: btPred(p) + " vs -" + d, cls, title};
-  const mark = cls === "within" ? "✓" : cls === "unresolved" ? "≈" : "✗";
+  const mark = cls === "within" ? "✓" : cls === "unresolved" ? "≈" : cls === "apart" ? "v" : "✗";
   const off = p.ratio != null ? ` ${Math.round(Math.abs(p.ratio - 1) * 100)}%` : "";
-  return {text: `${p.predicted.upperBound ? "≤ " : ""}${btPair(p.predicted.value, p.measured)} ${mark}${off}${d}`, cls, title};
+  return {text: `${btPair(p.predicted.value, p.measured)} ${mark}${off}${d}`, cls, title};
 }
 
 // btFailing reports whether a judged step has a scored statistic outside 20%.
@@ -501,7 +527,16 @@ function btPrimary(scores, stat) {
 // within 20% of measured, and the range tested.
 function btVerdictCard(bt, ttftStat, tpotStat) {
   const lines = [];
-  const one = (name, sc) => {
+  const one = (name, sc, scores) => {
+    // Every step priced from a lower bound of V_P and read high or at most
+    // 20% low: no point, but the steps scored apart say how it read.
+    const apart = !sc && (scores || []).find(x => x.vpLowerBound && x.vpLowerBound.steps > 0);
+    if (apart) {
+      const a = apart.vpLowerBound;
+      return {chip: `${name} ${apart.statistic}: ${a.steps} apart, ${a.under} under`, cls: a.under * 2 > a.steps ? "low" : "unresolved",
+        text: `${name} ${apart.statistic} was priced from a lower bound of V_P at every step it scored, neither a point nor a bound: ` +
+          `scored apart, it read under the measured figure in ${a.under} of ${a.steps} steps (median ratio ${a.bias != null ? a.bias.toFixed(2) : "-"}).`};
+    }
     if (!sc) return {chip: `${name}: not scored`, text: `${name} was not scored at any step: the step table says why.`, cls: "unresolved"};
     const a = sc.all, n = Math.round((a.within || 0) * a.steps);
     const lean = a.bias == null ? "" : a.bias < 0.97 ? `; it reads ${Math.round((1 - a.bias) * 100)}% low` : a.bias > 1.03 ? `; it reads ${Math.round((a.bias - 1) * 100)}% high` : "; no lean";
@@ -510,7 +545,7 @@ function btVerdictCard(bt, ttftStat, tpotStat) {
       text: `${name} ${sc.statistic}: within 20% of measured in ${n} of ${a.steps} steps scored${lean}.`};
   };
   const tt = btPrimary(bt.summary.ttft, ttftStat);
-  lines.push(one("TTFT", tt));
+  lines.push(one("TTFT", tt, bt.summary.ttft));
   // The header quotes the mean's score: so does the card, beside the target's.
   const tm = btPrimary(bt.summary.ttft, "mean");
   if (tt && tm && tm !== tt) lines.push(one("TTFT", tm));
@@ -565,7 +600,14 @@ function btUnscoredList(bt) {
   for (const key of ["ttft", "tpot"]) {
     for (const sc of (bt.summary && bt.summary[key]) || []) {
       const parts = Object.entries(sc.unscored || {}).filter(([, n]) => n > 0).map(([why, n]) => `${n} ${BT_UNSCORED[why] || why}`);
-      if (parts.length) out.push(`${key.toUpperCase()} ${sc.statistic}: not scored in ${parts.join(", ")}.`);
+      let line = parts.length ? `${key.toUpperCase()} ${sc.statistic}: not scored in ${parts.join(", ")}.` : "";
+      // Scored apart: how many read under what was measured, never hidden.
+      const a = sc.vpLowerBound;
+      if (a) {
+        line += ` Of the ${a.steps} priced from a lower bound of V_P, ${a.under} read under the measured figure` +
+          `${a.low ? `, ${a.low} of them more than 20% (scored as misses)` : ""} (median ratio ${a.bias != null ? a.bias.toFixed(2) : "-"}).`;
+      }
+      if (line) out.push(line);
     }
   }
   return out;

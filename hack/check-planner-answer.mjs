@@ -61,9 +61,9 @@ try {
     tpot: [{statistic: "mean", value: 0.016}, {statistic: "p90", bucket: {lo: 0.01, hi: 0.02}}, {statistic: "p95", bucket: {lo: 0.01, hi: 0.02}}]};
   const withHour = Object.assign(copy(inputs), {measured: measuredHour,
     ttftModel: {heldOut: {statistic: "mean", within: 130, steps: 144, medianRatio: 0.94, rateFrom: 10, rateTo: 20, prefill: 3, decode: 6}}});
-  const v = execView({inputs: withHour, plan: refusedPlan, report, k});
+  const v = execView({inputs: withHour, plan: refusedPlan, report, k, growthPending: true});
   check("the panel opens on the fleet today", v.lines[0].label === "Fleet today" && v.lines[0].text.startsWith("3 prefill + 6 decode: 9 pods, 72 GPUs (8 per pod)."), v.lines[0].text);
-  check("one busiest load, its statistic named, the peak small", /The busiest load \(p95 of 1-minute cycles\): [0-9.]+ r\/s\.$/.test(v.lines[0].text) && /^peak /.test(v.lines[0].small),
+  check("one busiest load, its statistic named, the peak small", /The busiest load \(p95 less counting noise of 1-minute cycles\): [0-9.]+ r\/s\.$/.test(v.lines[0].text) && /^peak /.test(v.lines[0].small),
     v.lines[0].text + " | " + v.lines[0].small);
   check("at most seven rows, in order", v.lines.map(l => l.label).join() === "Fleet today,Verdict,Decode,Prefill,TTFT / TPOT,+25% / +50% traffic,Accuracy",
     v.lines.map(l => l.label).join());
@@ -107,9 +107,44 @@ try {
   check("estimates carry no badge, and a note says so", v.lines.filter(l => !l.badge).map(l => l.label).join() === "Verdict,Decode,Prefill,+25% / +50% traffic" && v.note === "Rows are estimates unless marked.",
     v.lines.map(l => l.label + ":" + l.badge).join(","));
   check("the accuracy is checked on your data", line("Accuracy").badge === EXEC_BADGES.checked);
-  check("the quick check says where the SLO's percentile is scored", line("Accuracy").text.includes("The full check, at TTFT p90, is in Check the planner."), line("Accuracy").text);
+  check("the quick check says the full check at the SLO's percentile has not run", line("Accuracy").text.includes("The full check, at TTFT p90, has not been run yet: Check accuracy on this recording runs it."), line("Accuracy").text);
+  check("and offers it", JSON.stringify(line("Accuracy").actions) === JSON.stringify([{act: "check", label: "Check accuracy on this recording"}]), JSON.stringify(line("Accuracy").actions));
   check("the SLO used says a default is the page's", v.slo.includes("the page's default: set yours"), v.slo);
-  check("growth not sized yet says pending", /^Pending/.test(line("+25% / +50% traffic").text));
+  check("growth being sized says so", line("+25% / +50% traffic").text === "Sizing the fleet for +25% and +50% of the busiest load...", line("+25% / +50% traffic").text);
+  // Under the default model, a prefill it cannot price: the row says what is
+  // missing, plainly, with no code.
+  const GROWTH_NO_PREFILL = vm.runInContext("GROWTH_NO_PREFILL", ctx);
+  const missing = execView({inputs, plan: refusedPlan, report, k, growthMissing: GROWTH_NO_PREFILL}).lines.find(l => l.label === "+25% / +50% traffic");
+  check("growth not sizable says what is missing", missing && missing.text.startsWith("Not sized: prefill's limit is not measured, so no fleet can be sized for more traffic.") &&
+    !/[A-Z][a-z]+[A-Z]|--/.test(missing.text), missing && missing.text);
+  // Each size in the panel's words.
+  const gn = ctx.growthNeed;
+  const answer = (lim, gpus) => ({rate: 30, maxReplicas: {prefill: 16, decode: 16}, answer: {fleet: {prefill: 6, decode: 12}, gpus, limit: lim}});
+  check("a size reads N prefill + M decode (G GPUs)", gn(answer({value: 31}, 288)) === "6 prefill + 12 decode (288 GPUs)", gn(answer({value: 31}, 288)));
+  check("no GPUs stated, none said", gn(answer({value: 31})) === "6 prefill + 12 decode");
+  check("an extrapolated limit is marked", gn(answer({value: 31, extrapolated: true}, 288)) === "6 prefill + 12 decode (288 GPUs), extrapolated past the tested range");
+  check("a lower-bound limit is marked, the right way round", gn(answer({value: 31, flags: ["VPLowerBound"]}, 288)) === "6 prefill + 12 decode (288 GPUs), prefill's limit is a lower bound, so fewer prefill may do");
+  check("both marks, in one line", gn(answer({value: 31, extrapolated: true, flags: ["VPLowerBound"]}, 288)) ===
+    "6 prefill + 12 decode (288 GPUs), prefill's limit is a lower bound, so fewer prefill may do; extrapolated past the tested range");
+  check("a V_P the user stated is priced as given, unmarked", gn(answer({value: 31, flags: ["VPLowerBound", "AssumedVP"]}, 288)) === "6 prefill + 12 decode (288 GPUs)");
+  const unmet = (reason, role) => ({rate: 30, maxReplicas: {prefill: 16, decode: 16}, unmet: {refused: {reason, detail: "x"}, role}});
+  check("a size refused for prefill's capacity says so plainly", gn(unmet("NoPrefillCapacity", "prefill")) === "not sized: prefill's limit is not measured");
+  check("a size past the bound names the role and the bound", gn(unmet("ReplicaBoundReached", "decode")) === "no decode count up to 16 replicas a role serves it", gn(unmet("ReplicaBoundReached", "decode")));
+  check("a size under the floor says why, in words", gn(unmet("TargetBelowFloor", "prefill")) === "not sized: the TTFT target is below this model's floor at any fleet", gn(unmet("TargetBelowFloor", "prefill")));
+  check("another refusal names the role and its reason", gn(unmet("Saturated", "fleet")) === "no fleet up to 16 replicas a role serves it (overloaded)", gn(unmet("Saturated", "fleet")));
+  // One refusal for both rates is said once, with no "at the same SLO".
+  const floorNeed = gn(unmet("TargetBelowFloor", "prefill"));
+  const both = execView({inputs, plan: refusedPlan, report, k, growth: [{x: 1.25, rate: 25, need: floorNeed}, {x: 1.5, rate: 30, need: floorNeed}]}).lines.find(l => l.label === "+25% / +50% traffic").text;
+  // A grown rate above the tested range is marked, as the TTFT row marks it.
+  const past = execView({inputs: withHour, plan: refusedPlan, report, k, growth: [{x: 1.25, rate: 25, need: "6 prefill + 12 decode (288 GPUs)"},
+    {x: 1.5, rate: 30, need: "7 prefill + 12 decode (304 GPUs), extrapolated past the tested range"}]}).lines.find(l => l.label === "+25% / +50% traffic").text;
+  check("a grown rate above the tested range is marked once", past === "+25% (25 r/s): 6 prefill + 12 decode (288 GPUs), extrapolated above the tested 20 r/s; " +
+    "+50% (30 r/s): 7 prefill + 12 decode (304 GPUs), extrapolated past the tested range, at the same SLO.", past);
+  check("one refusal for both rates is said once", both === "+25% (25 r/s) and +50% (30 r/s): not sized: the TTFT target is below this model's floor at any fleet.", both);
+  check("a failed request says so", gn(null, "boom") === "not sized (the request failed)");
+  for (const s of [unmet("NoPrefillCapacity", "prefill"), unmet("TargetBelowFloor", "fleet"), unmet("ReplicaBoundReached", "decode")]) {
+    check(`no code in "${gn(s)}"`, !/NoPrefillCapacity|TargetBelowFloor|ReplicaBoundReached/.test(gn(s)));
+  }
   const grown = execView({inputs, plan: refusedPlan, report, k, growth: [{x: 1.25, rate: 25, need: "6 prefill + 12 decode"}, {x: 1.5, rate: 30, need: "at least 14 decode (prefill not sized)"}]});
   check("growth wired in reads each need", grown.lines.find(l => l.label === "+25% / +50% traffic").text.startsWith("+25% (25 r/s): 6 prefill + 12 decode; +50% (30 r/s): at least 14 decode"));
   // With the page's own check, the panel quotes its score at the SLO's
@@ -127,8 +162,28 @@ try {
   const held = v;
   const pending = execView({inputs, plan: refusedPlan, k, reportPending: true, btPending: true});
   check("a panel still asking says so", pending.lines.some(l => /^Checking/.test(l.text)));
+  check("a check running is not offered again", pending.lines.every(l => !(l.actions || []).some(a => a.act === "check")));
+  // The page's check runs only when asked: before it, with no quick check
+  // from the server, the panel says plainly that nothing was checked and
+  // offers the check; it shows no score, no checked badge and no chip
+  // quoting one.
+  const unchecked = execView({inputs, plan: refusedPlan, report, k});
+  const notRun = unchecked.lines.find(l => l.label === "Accuracy");
+  check("before a check, the accuracy says it has not run", !!notRun && notRun.text.startsWith("Not checked yet: the planner has not been checked on this recording."), notRun && notRun.text);
+  check("and shows no score", !!notRun && !/within 20%|\d+ of \d+/.test(notRun.text), notRun && notRun.text);
+  check("and no checked badge", !!notRun && notRun.badge === "", notRun && notRun.badge);
+  check("and offers the check", !!notRun && JSON.stringify(notRun.actions) === JSON.stringify([{act: "check", label: "Check accuracy on this recording"}]), notRun && JSON.stringify(notRun.actions));
+  check("the header chip says not checked", unchecked.trust === "Accuracy not checked yet", unchecked.trust);
+  const selfChecked = execView({inputs: Object.assign(copy(inputs), {selfCheck: {line: "Self-check: tested on the last 12 h of this recording."}}), plan: refusedPlan, report, k});
+  const sc = selfChecked.lines.find(l => l.label === "Accuracy");
+  check("the server's self-check shows, with the full check offered", !!sc && sc.text.startsWith("Self-check:") && (sc.actions || []).some(a => a.act === "check"), sc && sc.text);
+  check("and the chip says the full check has not run", selfChecked.trust === "Self-check only: full accuracy check not run yet", selfChecked.trust);
+  const running = execView({inputs: withHour, plan: refusedPlan, report, k, btPending: true}).lines.find(l => l.label === "Accuracy");
+  check("with the server's quick check, a check running says so, not that none ran", running.text.includes("The full check, at TTFT p90, is running.") && !running.text.includes("has not been run"), running.text);
+  const aggOnly = Object.assign(copy(inputs), {fleet: {decode: inputs.fleet.decode}});
+  check("a fleet with no prefill, which the check cannot price, is offered no check", !execView({inputs: aggOnly, plan: refusedPlan, report, k}).lines.some(l => l.label === "Accuracy"));
   // The first screen speaks plainly.
-  for (const l of v.lines.concat(held.lines)) {
+  for (const l of v.lines.concat(held.lines, unchecked.lines)) {
     const bad = FIRST_SCREEN_BANNED.find(re => re.test(l.text));
     check(`"${l.label}" uses no planner symbol`, !bad, `${bad} in ${l.text}`);
   }
@@ -184,6 +239,16 @@ try {
     ["forms stack on a phone", /@media \(max-width: 640px\)[\s\S]*\.source form, \.reportform, \.row[^{]*\{ flex-direction: column;/]]) {
     check(name, re.test(sheet));
   }
+  // Every control grid of more than one column outside a media query stacks
+  // under 1000 px: a more specific selector (.controls.common) outranks the
+  // media query's .controls and keeps its columns on a phone.
+  const bare = sheet.replace(/\/\*[\s\S]*?\*\//g, "");
+  const narrow = (/@media \(max-width: 1000px\) \{([^}]*\})/.exec(bare) || [])[1] || "";
+  const stacked = new Set(((/([^{]*)\{ grid-template-columns: 1fr; \}/.exec(narrow) || [])[1] || "").split(",").map(x => x.trim()));
+  const grids = [...bare.replace(/@media[^{]*\{([^{}]*\{[^}]*\})*[^}]*\}/g, "").matchAll(/([^{}]*\.controls[^{}]*)\{[^}]*grid-template-columns:\s*([^;]+);/g)]
+    .filter(m => m[2].trim().split(/\s+/).length > 1).map(m => m[1].trim());
+  check("the control grids read", grids.length >= 2, grids.join(" | "));
+  for (const sel of grids) check(`${sel} stacks under 1000 px`, stacked.has(sel), [...stacked].join(", "));
 } catch (e) {
   failures.push("threw: " + (e && e.stack || e));
 }

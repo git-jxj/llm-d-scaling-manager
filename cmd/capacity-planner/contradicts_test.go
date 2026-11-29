@@ -201,7 +201,8 @@ func TestReport_ContradictsOnlyAtTheShapePriced(t *testing.T) {
 	assert.Empty(t, r.contradicted(2, 2, base), "a second decode variant served")
 
 	// A cycle lighter than the shape priced, within 20%, has a knee higher
-	// by that much: 5.2 r/s at OL 820 is 4.3 r/s at OL 1000, under 1.25x 4.
+	// by at least that much: 5.2 r/s at OL 820 is under 4.3 r/s at OL 1000
+	// (4.0, with the shorter output's KV), under 1.25x 4.
 	r = contradictsReporter(cycles(10, 22), 5.2, 2, 2)
 	for _, i := range cycles(10, 22) {
 		r.st.Variants[1].ShapeSeries[i].OutputTokens = 820
@@ -278,9 +279,10 @@ func TestAtReplicas_Q32HotCyclesOfAnotherShapeDoNotContradict(t *testing.T) {
 	v := rep.Shapes[0].Verdict
 	assert.NotContains(t, v.Summary, contradictsWords)
 	assert.Equal(t, whatifapi.VerdictNotJudged, v.Verdict, v.Summary)
-	// 4.2, not the 4.04 V_P gives: the knee is raised to the work the
-	// prefill pods sustained (KneeAtServedWork).
-	assert.Contains(t, v.Summary, "2.9x a prefill knee of at least 4.2 r/s: "+lowerBoundKneeWords)
+	// 4.1, not the 4.04 V_P gives: the knee is raised to the work the
+	// prefill pods sustained over five minutes with their backlog steady
+	// (KneeAtServedWork); a two-minute peak read 4.2 (#477).
+	assert.Contains(t, v.Summary, "2.9x a prefill knee of at least 4.1 r/s: "+lowerBoundKneeWords)
 }
 
 // On the ols-sweep the load's cycles ran at about 1000/500 while the shape

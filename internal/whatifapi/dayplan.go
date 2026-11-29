@@ -1,8 +1,10 @@
 package whatifapi
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"slices"
@@ -40,6 +42,10 @@ type SeriesSample struct {
 	OutputTokens            float64
 	PrefixHitRate           float64
 	HasShape                bool
+	// OutputTokensSquared is the decode rows' bound on E[O^2], weighted as
+	// OutputTokens is (learnreplay.CycleSample); 0 unless every row read
+	// one. A backtest step's output spread is read from it.
+	OutputTokensSquared float64
 	// OtherPods is the serving pods of prefill and decode variants other
 	// than the priced ones.
 	OtherPods int
@@ -64,6 +70,11 @@ type SeriesSample struct {
 	// PrefillNotServing and DecodeNotServing are the priced variants'
 	// replicas asked for and not serving (learnreplay.CycleSample).
 	PrefillNotServing, DecodeNotServing int
+	// DecodeKVBusiest and DecodeKVMean are the priced decode pods' KV fill,
+	// the busiest pod's and their mean, over DecodeKVPods pods
+	// (learnreplay.CycleSample): what DecodeKVSpreadOf reads.
+	DecodeKVBusiest, DecodeKVMean float64
+	DecodeKVPods                  int
 }
 
 // The day plan's defaults and bounds.
@@ -134,7 +145,8 @@ const (
 // The flags a day plan adds to a bucket, beside the planner's own.
 const (
 	// FlagWindowShape is a bucket priced at the inputs' shape: its cycles
-	// read no lengths of their own.
+	// read no lengths of their own, or the plan prices with the
+	// experimental models, which are fitted at that shape.
 	FlagWindowShape = "WindowShape"
 	// FlagExtrapolated is a bucket priced at a stated shape outside the
 	// lengths the window's buckets observed.
@@ -183,7 +195,7 @@ type DayPlanRequest struct {
 	Step string `json:"step,omitempty"`
 	// SizeFor is the rate of a bucket the fleet is sized for: "mean", "p95",
 	// "p95-modulation" (the p95 less counting noise) or "max" of its cycles'
-	// rates; default p95. A bucket of fewer than MinPercentileCycles cycles
+	// rates; default p95-modulation (#295). A bucket of fewer than MinPercentileCycles cycles
 	// asked for its p95 or its p95 less counting noise is sized for its mean.
 	SizeFor string `json:"sizeFor,omitempty"`
 	// Lead is each role's scale-up lead time asked, seconds: how long before
@@ -194,6 +206,14 @@ type DayPlanRequest struct {
 	// MinRequests is the fewest requests a bucket must hold to be sized;
 	// default 30.
 	MinRequests *float64 `json:"minRequests,omitempty"`
+	// ExperimentalModels prices the plan with the experimental TTFT and TPOT
+	// models its inputs were resolved with (InputsRequest.TTFTModel and
+	// TPOTModel, or a server started with --experimental-ttft=v2 or
+	// --experimental-tpot=v2), as a plan and a size on those inputs are
+	// priced: a bucket's limit, its need and the fleet it had. Off, the plan
+	// is the planner's own, whatever the inputs carry. Inputs resolved with
+	// no experimental model are refused.
+	ExperimentalModels bool `json:"experimentalModels,omitempty"`
 }
 
 // DayLead is each role's scale-up lead time, seconds; a role left out takes
@@ -259,6 +279,13 @@ type DayPlanResponse struct {
 	Summary DaySummary   `json:"summary"`
 	// Searched is how many fleets the day plan priced.
 	Searched int `json:"searched"`
+	// TTFTModel and TPOTModel are the experimental models the plan was
+	// asked to price with (DayPlanRequest.ExperimentalModels), as the
+	// inputs fitted them, an abstention included; absent where the plan is
+	// the planner's own. A bucket a model priced carries its flag
+	// (RankMixtureTTFT, TPOTDistribution) on its limit.
+	TTFTModel *TTFTModelInfo `json:"ttftModel,omitempty"`
+	TPOTModel *TPOTModelInfo `json:"tpotModel,omitempty"`
 	// Notes are what the plan does not price, in words.
 	Notes []string `json:"notes"`
 	// Gaps is how much of the source's span its cycles cover; absent with
@@ -297,6 +324,10 @@ type DayShape struct {
 	OutputTokens  *float64 `json:"outputTokens,omitempty"`
 	PrefixHitRate *float64 `json:"prefixHitRate,omitempty"`
 	Source        string   `json:"source"`
+	// Model is the shape the experimental models read for the bucket, over
+	// a window around it, where the plan is asked for them and a model
+	// prices a target it asks (dayplan_shape.go); absent otherwise.
+	Model *DayModelShape `json:"model,omitempty"`
 }
 
 // neededWhat names what a size's needed fleet is the fewest of: GPUs where
@@ -532,7 +563,7 @@ type DayCounts struct {
 // handleDayPlan is POST /v1/dayplan.
 func (s *Server) handleDayPlan(w http.ResponseWriter, r *http.Request) {
 	var req DayPlanRequest
-	if !readJSON(w, r, &req) {
+	if !s.readLongJSON(w, r, &req, maxBody) {
 		return
 	}
 	body, err := s.dayPlan(r.Context(), req)
@@ -593,6 +624,17 @@ func DayPlan(ctx context.Context, res *Resolved, req DayPlanRequest, whatifSchem
 	doc := res.Inputs
 	doc.InputsID = contentID("inputs", res.Content)
 	e := &inputsEntry{id: doc.InputsID, doc: doc, pricer: res.Pricer, series: res.Series, latency: res.Latency}
+	if req.ExperimentalModels {
+		// The models are fitted on the source as POST /v1/inputs fits them:
+		// each one the source was resolved for (Resolved.Mixture, Decode),
+		// and read each bucket's own shape from the same series.
+		o := res.TTFTModel
+		if o.Model == "" {
+			o = TTFTModelOptions{Model: string(whatif.QueueRankMixture), Stratified: whatif.DefaultRankMixtureStratified}
+		}
+		withModels(e, res, o)
+		e.mixture, e.decode, e.engine = res.Mixture, res.Decode, res.Engine
+	}
 	req.InputsID = e.id
 	q, err := dayQuestionOf(e, req)
 	if err != nil {
@@ -611,8 +653,90 @@ func DayPlan(ctx context.Context, res *Resolved, req DayPlanRequest, whatifSchem
 	return out, nil
 }
 
+// modelNotes names the experimental models out was asked to price with,
+// in out (TTFTModel, TPOTModel) and in words: how many sized buckets each
+// priced, by the flag it puts on a bucket's limit, and why the rest are the
+// planner's own. sized is the sized buckets' groups, by index. Nil where
+// none was asked.
+func (q *dayQuestion) modelNotes(out *DayPlanResponse, sized map[int]sizedBucket) []string {
+	m := q.models
+	if m == nil {
+		return nil
+	}
+	note := func(label, model string, flag whatif.Flag, abstained string, whyNot func(*dayGroup) string) string {
+		if abstained != "" {
+			return fmt.Sprintf("%s (%s) asked: it abstained on this source (%s), so the planner's own prices every bucket.", label, model, abstained)
+		}
+		// Why each sized bucket the model did not price is the planner's.
+		n, missed := 0, map[string]int{}
+		for i, s := range sized {
+			if b := out.Buckets[i]; b.Limit != nil && slices.Contains(b.Limit.Flags, string(flag)) {
+				n++
+				continue
+			}
+			missed[cmp.Or(whyNot(s.g), "it priced the fleet, but not the limit the bucket was sized on")]++
+		}
+		rest := ""
+		if len(missed) > 0 {
+			var why []string
+			for _, w := range slices.Sorted(maps.Keys(missed)) {
+				why = append(why, fmt.Sprintf("%s (%d)", w, missed[w]))
+			}
+			rest = " The rest are the planner's own: " + strings.Join(why, "; ") + "."
+		}
+		return fmt.Sprintf("%s (%s) priced %d of the %d sized buckets, flagged %s: where it prices TTFT or TPOT the planner refuses, the role is "+
+			"sized on it.%s It prices the source's own traffic, so a bucket sized at a stated shape or term is the planner's own. Not validated: every figure it sets reads OUTSIDE VALIDATED REGION.",
+			label, model, n, len(sized), flag, rest)
+	}
+	var notes []string
+	if m.ttft != nil {
+		info := m.ttft.info
+		out.TTFTModel = &info
+		notes = append(notes, note(info.Label, info.Model, whatif.RankMixtureTTFT, info.Abstained, func(g *dayGroup) string {
+			if q.noTTFT {
+				return "the plan prices no TTFT target"
+			}
+			return g.z.models.ttft.notPricedAt(probeKnobs(g))
+		}))
+	}
+	if m.tpot != nil {
+		info := m.tpot.info
+		out.TPOTModel = &info
+		notes = append(notes, note(TPOTModelLabel, info.Model, whatif.TPOTDistribution, info.Abstained, func(g *dayGroup) string {
+			if g.z.sc.TPOT == nil {
+				return "the plan prices no TPOT target"
+			}
+			return g.z.models.tpot.notPricedAt(probeKnobs(g))
+		}))
+	}
+	return notes
+}
+
+// probeKnobs is g's knobs at one replica a role, as the plan probes each
+// shape (group): what a model's notPricedAt reads for the group's buckets.
+func probeKnobs(g *dayGroup) Knobs {
+	k := g.z.k
+	k.Prefill, k.Decode = 1, 1
+	return k
+}
+
+// withModels fits on e the experimental models res was resolved for: the
+// TTFT model where it carries each cycle's rank mixture, the TPOT model
+// where it carries each cycle's decode, each as POST /v1/inputs fits it.
+func withModels(e *inputsEntry, res *Resolved, o TTFTModelOptions) {
+	if res.Mixture != nil {
+		e.ttftModel = fitMainMixture(&inputsEntry{doc: e.doc, series: res.Series, latency: res.Latency, mixture: res.Mixture, engine: res.Engine}, o.switches())
+	}
+	if res.Decode != nil {
+		e.tpotModel = fitMainTPOT(&inputsEntry{doc: e.doc, series: res.Series, latency: res.Latency, decode: res.Decode, engine: res.Engine}, res.TPOTModel, res.TPOTMinFitSteps)
+	}
+}
+
 // dayQuestion is a day plan's request checked against its inputs.
 type dayQuestion struct {
+	// models is the experimental models the plan prices with, nil for the
+	// planner's own (DayPlanRequest.ExperimentalModels).
+	models      *experimentalModels
 	e           *inputsEntry
 	sc          Scenario
 	k           Knobs
@@ -630,7 +754,7 @@ type dayQuestion struct {
 
 // key is what names the day plan's answer.
 func (q *dayQuestion) key() any {
-	return struct {
+	plain := struct {
 		Scenario    Scenario
 		Step        time.Duration
 		SizeFor     string
@@ -639,6 +763,15 @@ func (q *dayQuestion) key() any {
 		NoTTFT      bool
 		Lead        DayLeads
 	}{q.sc, q.step, q.sizeFor, q.minRequests, q.bound, q.noTTFT, q.lead}
+	if q.models == nil {
+		return plain
+	}
+	// A plan priced with the experimental models is another plan; the
+	// planner's own keeps the id it had.
+	return struct {
+		Plain  any
+		Models bool
+	}{plain, true}
 }
 
 // stated is what the plan states in place of what its source gave, named
@@ -671,7 +804,7 @@ func dayQuestionOfRequest(req DayPlanRequest) (*dayQuestion, error) {
 	if t := req.Traffic; t != nil && t.Classes != nil {
 		return nil, InputErrorf("traffic.classes: a day plan sizes each bucket for its own observed rate; give the mix and arrivalCV2 only")
 	}
-	q := &dayQuestion{step: DefaultDayPlanStep, minRequests: DefaultMinRequests, sizeFor: SizeForP95}
+	q := &dayQuestion{step: DefaultDayPlanStep, minRequests: DefaultMinRequests, sizeFor: SizeForP95Modulation}
 	if req.Step != "" {
 		d, err := time.ParseDuration(req.Step)
 		if err != nil || d < minDayPlanStep || d > maxDayPlanStep {
@@ -754,7 +887,7 @@ func dayScenarioOf(in *InputsResponse, id string, req DayPlanRequest) (sc Scenar
 	}
 	sc, err = scenarioOf(in, PlanRequest{InputsID: id, Fleet: &FleetKnob{Prefill: &one, Decode: &one},
 		Traffic: traffic, SLO: slo, Assume: req.Assume, Headroom: req.Headroom})
-	sc.Rate = nil
+	sc.Rate, sc.Concurrency = nil, nil
 	return sc, noTTFT, err
 }
 
@@ -771,6 +904,13 @@ func dayQuestionOf(e *inputsEntry, req DayPlanRequest) (*dayQuestion, error) {
 		return nil, err
 	}
 	q.e = e
+	if req.ExperimentalModels {
+		if q.models = e.models(); q.models == nil {
+			return nil, InputErrorf("experimentalModels: the inputs were resolved with no experimental model; resolve them with ttftModel %q or %q "+
+				"or tpotModel %q (or start the server with --experimental-ttft=v2 or =v2nl-line, or --experimental-tpot=v2)",
+				whatif.QueueRankMixture, whatif.QueueRankMixtureNLLine, whatif.TPOTRenewalLognormal)
+		}
+	}
 	q.lead = DayLeads{Prefill: leadOf(q.lead.Prefill, e.doc.Fleet.Prefill), Decode: leadOf(q.lead.Decode, &e.doc.Fleet.Decode)}
 	if q.sc, q.noTTFT, err = dayScenarioOf(&e.doc, e.id, req); err != nil {
 		return nil, err
@@ -921,6 +1061,15 @@ func shapeKnob(x float64) float64 {
 	return math.Round(math.Exp(math.Round(math.Log(x)/g) * g))
 }
 
+// readShape is k at lengths read from the source's own cycles, each on the
+// shape grid (shapeKnob): the prompt is the source's, not stated, so on a
+// P/D fleet the prefill pods' computed-token hit nets it
+// (Knobs.PromptTokensRead).
+func readShape(k Knobs, prompt, output float64) Knobs {
+	k.PromptTokens, k.OutputTokens, k.PromptTokensRead = shapeKnob(prompt), shapeKnob(output), true
+	return k
+}
+
 // bucketShape is the lengths samples read, weighted by rate (equally where
 // none carried one), and whether any read one.
 func bucketShape(samples []SeriesSample) (prompt, output, hit float64, ok bool) {
@@ -959,7 +1108,9 @@ func (q *dayQuestion) sizedRate(r *DayRate, samples []SeriesSample) (string, flo
 		for i, x := range samples {
 			rates[i] = x.Rate
 		}
-		m := ModulationP95(rates, r.Mean, r.P95)
+		// The bucket's readings overlap where they are closer than the
+		// rate's window: only the share of the noise they hold comes out.
+		m := ModulationP95Every(rates, r.Mean, r.P95, sampleStep(samples, 0).Seconds())
 		r.P95Modulation = &m
 		return SizeForP95Modulation, m
 	case q.sizeFor == SizeForMax:
@@ -1070,12 +1221,16 @@ func refusalHint(term string, reason whatif.Reason) string {
 // sizing: a TPOT term that refuses is dropped, a TTFT term that refuses
 // leaves decode sized alone, and a decode knee that refuses sizes nothing,
 // since then no rule bounds decode. Each refusal is added to refused once.
-func (q *dayQuestion) group(ctx context.Context, k Knobs, refused *[]DayRefusal) (*dayGroup, error) {
+func (q *dayQuestion) group(ctx context.Context, k Knobs, models *experimentalModels, refused *[]DayRefusal) (*dayGroup, error) {
 	add := func(r DayRefusal) { addRefusal(refused, r) }
 	sc := q.sc
 	g := &dayGroup{limits: map[int]whatif.Result{}}
+	// The sizer prices with the experimental models the plan was asked to
+	// (q.models, or those at a bucket's own shape), as a size on the same
+	// inputs does; nil is the planner's own, as decode's own limits are
+	// then too (decodeLimit).
 	newSizer := func() *sizer {
-		return &sizer{e: q.e, sc: sc, k: k, bound: q.bound, seen: map[FleetCounts]sizeEval{}, plain: map[FleetCounts]sizeEval{}}
+		return &sizer{e: q.e, sc: sc, k: k, bound: q.bound, models: models, seen: map[FleetCounts]sizeEval{}, plain: map[FleetCounts]sizeEval{}}
 	}
 	g.z = newSizer()
 	if q.noTTFT {
@@ -1189,6 +1344,7 @@ func (q *dayQuestion) decodeLimit(ctx context.Context, g *dayGroup, d int) (what
 	if err != nil {
 		return nil, err
 	}
+	fl = g.z.models.fleet(fl, k)
 	var r whatif.Result
 	if g.z.sc.TPOT != nil {
 		r, _, _ = fl.PlainLimits(g.z.sc.TTFT.Target, g.z.sc.TPOT.Target, g.z.sc.Headroom)
@@ -1231,6 +1387,13 @@ func (q *dayQuestion) sizeBucket(ctx context.Context, g *dayGroup, db *DayBucket
 			return nil
 		}
 		lim := figureOf(g.limits[d], unitRate, false)
+		if m := g.z.models; m != nil {
+			// A decode limit the TPOT model set past the highest load served
+			// says so, as a fleet's limit does (sizeBucket below).
+			k := g.z.k
+			k.Prefill, k.Decode = 1, d
+			lim = m.tpot.mark(k, 0, lim)
+		}
 		db.Status, db.Needed, db.Limit = BucketSized, &DayNeeded{Decode: d, AtLeast: true}, &lim
 		db.Flags = appendNew(db.Flags, lim.Flags...)
 		return q.hadVerdict(ctx, g, db, rate)
@@ -1264,6 +1427,9 @@ func (q *dayQuestion) sizeBucket(ctx context.Context, g *dayGroup, db *DayBucket
 	n := res.Answer.Fleet
 	p := n.Prefill
 	lim := figureOf(z.seen[n].fleet, unitRate, false)
+	// A limit an experimental model set past the highest load served says
+	// so, as a size's step does.
+	lim.Extrapolated = z.seen[n].extrapolated
 	db.Status, db.Needed, db.Limit = BucketSized, &DayNeeded{Prefill: &p, Decode: n.Decode}, &lim
 	db.Flags = appendNew(db.Flags, lim.Flags...)
 	return q.hadVerdict(ctx, g, db, rate)
@@ -1353,7 +1519,7 @@ func (q *dayQuestion) measuredTTFT(last time.Time, lat map[time.Time]LatencySamp
 		return nil
 	}
 	h, ok := histOf(l.Router.TTFTBuckets)
-	if !ok || h.total*measureWindowOf(l, MeasuredRouter) < minRequestsFor(stat) {
+	if !ok || h.Total*measureWindowOf(l, MeasuredRouter) < minRequestsFor(stat) {
 		return nil
 	}
 	if stat == 0 {
@@ -1362,11 +1528,11 @@ func (q *dayQuestion) measuredTTFT(last time.Time, lat map[time.Time]LatencySamp
 		}
 		return ptr(l.Router.TTFTSumRate / l.Router.TTFTCountRate)
 	}
-	v := h.quantile(stat)
+	v := h.Quantile(stat)
 	if !whatif.Finite(v) {
 		// Past the top bucket: the statistic is at least the top bound, which
 		// says it is over a target under that bound, and nothing of one above.
-		if t := h.top(); t > q.sc.TTFT.Target {
+		if t := h.Top(); t > q.sc.TTFT.Target {
 			return ptr(t)
 		}
 		return nil
@@ -1390,20 +1556,49 @@ func (q *dayQuestion) plan(ctx context.Context) (*DayPlanResponse, error) {
 		out.TTFT = &t
 	}
 	stated := !q.sc.Mix.Observed
+	// withModels prices each bucket with the experimental models, where a
+	// model prices a target the plan asks: at the bucket's own shape, where
+	// the TTFT model prices inside what its fit served (dayplan_shape.go),
+	// else at the window's, the one it was fitted at (WindowShape).
+	byTTFT, byTPOT := q.models.pricing(q.k, !q.noTTFT, q.sc.TPOT != nil)
+	withModels := !stated && (byTTFT || byTPOT)
+	// req is each bucket's requests, which a bucket's shape window is
+	// grown to hold.
+	var req []float64
+	if withModels && byTTFT {
+		req = make([]float64, len(buckets))
+		for i, b := range buckets {
+			if len(b.samples) > 0 {
+				req[i] = rateOf(b.samples).Mean * cycle * float64(len(b.samples))
+			}
+		}
+	}
 	var lo, hi [2]float64
-	groups := map[[2]float64]*dayGroup{}
-	groupFor := func(k Knobs) (*dayGroup, error) {
-		key := [2]float64{k.PromptTokens, k.OutputTokens}
+	// A group is one shape's sizing, shared by the buckets at it. A bucket
+	// the models price at its own shape is grouped by that shape too
+	// (model, bucketHists.key): buckets whose histograms agree on the 5% grid
+	// share the first one's, as buckets of nearly one observed shape share
+	// their planner's fleets; zero where the window's shape is priced.
+	type groupKey struct {
+		shape [2]float64
+		model [2]float64
+	}
+	groups := map[groupKey]*dayGroup{}
+	groupFor := func(k Knobs, models *experimentalModels, model [2]float64) (*dayGroup, error) {
+		key := groupKey{[2]float64{k.PromptTokens, k.OutputTokens}, model}
 		if g := groups[key]; g != nil {
 			return g, nil
 		}
-		g, err := q.group(ctx, k, &out.Refused)
+		g, err := q.group(ctx, k, models, &out.Refused)
 		if err != nil {
 			return nil, err
 		}
 		groups[key] = g
 		return g, nil
 	}
+	// shapes counts the buckets with the models by where their shape came
+	// from: their own, or the window's for a flag.
+	shapes := map[string]int{}
 	// sized is each sized bucket's group and rate, by its index: what the
 	// fleet that holds an hour is priced again at.
 	sized := map[int]sizedBucket{}
@@ -1418,7 +1613,7 @@ func (q *dayQuestion) plan(ctx context.Context) (*DayPlanResponse, error) {
 			lat[x.At] = q.e.latency[i]
 		}
 	}
-	for _, b := range buckets {
+	for bi, b := range buckets {
 		db := DayBucket{Start: b.start, Samples: len(b.samples), Shape: DayShape{Source: "window"}}
 		if len(b.samples) == 0 {
 			db.Status = BucketNoData
@@ -1440,6 +1635,7 @@ func (q *dayQuestion) plan(ctx context.Context) (*DayPlanResponse, error) {
 			db.Flags = append(db.Flags, FlagOtherVariantsServed)
 		}
 		k := q.k
+		models, model := q.models, [2]float64{}
 		if p, o, h, ok := bucketShape(b.samples); ok {
 			for i, v := range []float64{p, o} {
 				if lo[i] == 0 || v < lo[i] {
@@ -1448,8 +1644,32 @@ func (q *dayQuestion) plan(ctx context.Context) (*DayPlanResponse, error) {
 				hi[i] = max(hi[i], v)
 			}
 			db.Shape.PrefixHitRate = ptr(h)
-			if !stated {
-				k.PromptTokens, k.OutputTokens = shapeKnob(p), shapeKnob(o)
+			switch {
+			case withModels && db.Requests >= q.minRequests && r.Mean > 0:
+				var hs *bucketHists
+				if byTTFT {
+					var flag string
+					hs, flag = q.modelShapeOf(buckets, req, bi)
+					db.Shape.Model = &hs.shape
+					shapes[flag]++
+					if flag != "" {
+						db.Flags = append(db.Flags, FlagWindowShape, flag)
+						break
+					}
+				}
+				if hs != nil && hs.lengthsOK {
+					// The planner's terms at the shape the model reads: over
+					// the same window.
+					p, o = hs.lengths[0], hs.lengths[1]
+				}
+				k = readShape(k, p, o)
+				db.Shape.Source = "bucket"
+				db.Shape.PromptTokens, db.Shape.OutputTokens = ptr(p), ptr(o)
+				models, model = q.models.atBucket(hs), hs.key()
+			case withModels:
+				db.Flags = append(db.Flags, FlagWindowShape)
+			case !stated:
+				k = readShape(k, p, o)
 				db.Shape.Source = "bucket"
 				db.Shape.PromptTokens, db.Shape.OutputTokens = ptr(p), ptr(o)
 			}
@@ -1476,7 +1696,7 @@ func (q *dayQuestion) plan(ctx context.Context) (*DayPlanResponse, error) {
 		}
 		db.SizedFor, db.SizedRate = stat, ptr(rate)
 		db.MeasuredTTFT = q.measuredTTFT(b.samples[len(b.samples)-1].At, lat)
-		g, err := groupFor(k)
+		g, err := groupFor(k, models, model)
 		if err != nil {
 			return nil, err
 		}
@@ -1487,6 +1707,13 @@ func (q *dayQuestion) plan(ctx context.Context) (*DayPlanResponse, error) {
 			sized[len(out.Buckets)] = sizedBucket{g: g, rate: rate}
 		}
 		out.Buckets = append(out.Buckets, db)
+	}
+	switch {
+	case withModels && byTTFT:
+		out.Notes = append(out.Notes, modelShapeNote(shapes))
+	case withModels:
+		out.Notes = append(out.Notes, "With the experimental TPOT model, a bucket is priced at its own rate and its own request shape, the "+
+			"model's ratio at the window's output lengths around the planner's mean TPOT at the bucket's own.")
 	}
 	times := make([]time.Time, len(series))
 	for i, x := range series {
@@ -1561,7 +1788,7 @@ func (q *dayQuestion) plan(ctx context.Context) (*DayPlanResponse, error) {
 	}
 	what := q.sizeFor
 	if what == SizeForP95Modulation {
-		what = "p95 less counting noise (the p95 less a steady one-minute rate's Poisson spread, var - mean/60)"
+		what = "p95 less counting noise (the p95 less a steady one-minute rate's Poisson spread, var - share x mean/60, the share of it readings closer than a minute hold)"
 	}
 	out.Notes = append(out.Notes,
 		steady,
@@ -1593,6 +1820,7 @@ func (q *dayQuestion) plan(ctx context.Context) (*DayPlanResponse, error) {
 		out.Notes = append(out.Notes, "No TTFT target: the request asks none and the policy sets none, so prefill is not sized "+
 			"(PrefillNotPriced) and decode is sized alone, on "+how+". State one to size prefill: --ttft 2s@p90, or in the API slo.ttft.target.")
 	}
+	out.Notes = append(out.Notes, q.modelNotes(out, sized)...)
 	if q.noTTFT || slices.ContainsFunc(out.Refused, func(r DayRefusal) bool { return r.Term == termTTFT }) {
 		out.Notes = append(out.Notes, "Where prefill is not priced, decode is sized on its own limit alone: a lower bound (at least). "+
 			"The fleet's limit, which decode admission can hold down, is not priced.")

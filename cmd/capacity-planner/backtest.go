@@ -46,14 +46,53 @@ type backtestFlags struct {
 	flowControl                          string
 	routerWaitInPrefill, priceRouterWait bool
 	set                                  map[string]bool
+	// loadAwareRouter is --load-aware-router, as answerFlags' (answer.go):
+	// assume.loadAwareRouter.
+	loadAwareRouter bool
 	// vpPlateau is --prefill-vp-plateau, as answerFlags' (vp_plateau.go):
 	// both sides are read with V_P from the occupancy plateau.
 	vpPlateau bool
+	// hitAtCount is --prefill-hit-at-count, as answerFlags'
+	// (hit_at_count.go): both sides are read with the switch on.
+	hitAtCount bool
+	// vpServiceLine is --prefill-vp-service-line, as answerFlags'
+	// (vp_service_line.go): both sides are read with the switch on.
+	vpServiceLine bool
+	// fLoadCurve is --prefill-f-load-curve, as answerFlags'
+	// (f_load_curve.go): both sides are read with the switch on.
+	fLoadCurve bool
+	// decodeLoopGain is --decode-loop-gain, as answerFlags'
+	// (decode_loop_gain.go).
+	decodeLoopGain bool
 	// experimentalTTFT is --experimental-ttft, as answerFlags'
 	// (experimental_ttft.go): both sides are read with its switches on.
 	// rankMixtureTTFT is --experimental-ttft=v2 (experimental_ttft_v2.go),
 	// backtest's only.
 	experimentalTTFT, rankMixtureTTFT bool
+	// rankMixtureFitSteps is --rank-mixture-fit-steps: the rank mixture's
+	// fit-step fixes (whatifapi.BacktestRequest.RankMixtureFitSteps).
+	rankMixtureFitSteps bool
+	// rankMixtureStratified is --rank-mixture-stratified
+	// (whatifapi.BacktestRequest.RankMixtureStratified): nil is the
+	// default (whatif.DefaultRankMixtureStratified).
+	rankMixtureStratified *bool
+	// rankMixtureNLLine is --experimental-ttft=v2nl-line: the rank
+	// mixture's variant with Z measured part by part
+	// (whatif.QueueRankMixtureNLLine).
+	rankMixtureNLLine bool
+	// rankMixtureKVHold and rankMixtureRemainderSpread are
+	// --rank-mixture-kv-hold and --rank-mixture-remainder-spread, the
+	// variant's modes (whatifapi.BacktestRequest RankMixtureKVHold and
+	// RankMixtureRemainderSpread).
+	rankMixtureKVHold, rankMixtureRemainderSpread bool
+	// rankMixtureRemainderServer is --rank-mixture-remainder-server, the
+	// variant's remainder server on top of the spread
+	// (whatifapi.BacktestRequest.RankMixtureRemainderServer).
+	rankMixtureRemainderServer bool
+	// fitWindow is --rank-mixture-min-fit-window and tpotFit
+	// --tpot-dist-min-fit-steps (rank_mixture_fit.go).
+	fitWindow rankMixtureFit
+	tpotFit   tpotDistFit
 	// experimentalTPOT is --experimental-tpot (experimental_tpot.go),
 	// backtest's only.
 	experimentalTPOT string
@@ -68,10 +107,18 @@ func (f *backtestFlags) registerAssume(fs *flag.FlagSet) {
 	fs.StringVar(&f.assumeITLB, "assume-itl-b", "", "the decode line's intercept B (12ms), or floor for B from the floor read below the band, "+
 		"where the fit measured none (PinnedDefaultB); the slope is refitted through it (flagged AssumedITLB)")
 	fs.StringVar(&f.flowControl, "flow-control", "", "the router's flow control, on or off, in place of its inference from the fit's queue series (flagged as stated)")
-	fs.BoolVar(&f.routerWaitInPrefill, "router-wait-in-prefill", whatif.DefaultRouterWaitInPrefill, "as slo-to-rate's, on by default: take the router's wait past the prefill onset as inside the prefill price (router v1.0.0); =false for router v0.11.0")
+	fs.BoolVar(&f.routerWaitInPrefill, "router-wait-in-prefill", plannerRouterWaitInPrefill, "as slo-to-rate's, on by default: take the router's wait past the prefill onset as inside the prefill price (router v1.0.0); =false for router v0.11.0")
 	fs.BoolVar(&f.priceRouterWait, "price-router-wait", whatif.DefaultPriceRouterWait, "as slo-to-rate's: price the flow-control gate past the prefill onset as a stage (router v0.11.0); set, it turns the default --router-wait-in-prefill off")
+	fs.BoolVar(&f.loadAwareRouter, "load-aware-router", whatif.DefaultPlannerLoadAwareRouter, "as slo-to-rate's: state that the router "+
+		"balances prefill by load (llm-d's EPP queue scorer), so f is held to the load it was learned at, then falls to 1 at the pooled prefill knee; off by default")
 	fs.BoolVar(&f.vpPlateau, vpPlateauFlag, false, vpPlateauUsage)
-	fs.Var(experimentalTTFTValue{switches: &f.experimentalTTFT, v2: &f.rankMixtureTTFT}, experimentalTTFTFlag, experimentalTTFTV2Usage)
+	fs.BoolVar(&f.hitAtCount, hitAtCountFlag, false, hitAtCountUsage)
+	fs.BoolVar(&f.vpServiceLine, vpServiceLineFlag, false, vpServiceLineUsage)
+	fs.BoolVar(&f.fLoadCurve, fLoadCurveFlag, false, fLoadCurveUsage)
+	fs.BoolVar(&f.decodeLoopGain, decodeLoopGainFlag, false, decodeLoopGainUsage)
+	fs.Var(experimentalTTFTValue{switches: &f.experimentalTTFT, v2: &f.rankMixtureTTFT, nlLine: &f.rankMixtureNLLine}, experimentalTTFTFlag,
+		experimentalTTFTV2Usage+"; "+experimentalTTFTNLLineUsage)
+	fs.Var(optionalBool{&f.rankMixtureStratified, whatif.DefaultRankMixtureStratified}, rankMixtureStratifiedFlag, rankMixtureStratifiedUsage)
 }
 
 // parsed records the flags given, once fs is parsed, and lets the default
@@ -105,6 +152,20 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 	fs.Float64Var(&f.arrivalCV2, "arrival-cv2", 0, "the test's arrivals' Ca^2, when known; default Poisson (1), flagged")
 	fs.StringVar(&f.measured, "measured", whatifapi.MeasuredAuto, "the latency scored against: auto (the router's where recorded), router or engine")
 	f.registerAssume(fs)
+	// Backtest's only, as the rank mixture it changes: predict refuses
+	// --experimental-ttft=v2.
+	fs.BoolVar(&f.rankMixtureFitSteps, "rank-mixture-fit-steps", false, "with --experimental-ttft=v2, fit the KV-deferral lines and "+
+		"the prompt slopes only on steps whose busiest prefill rank is under utilization 0.9, and read the ranks' shares at the "+
+		"priced load (the fit steps of nearest rate) instead of the fit window's mean; off by default")
+	fs.BoolVar(&f.rankMixtureKVHold, "rank-mixture-kv-hold", false, "with --experimental-ttft=v2nl-line, read the fitted "+
+		"KV-deferral wait no further than the fit window's 95th percentile rank utilization: held past it, not extrapolated; "+
+		"off by default")
+	fs.BoolVar(&f.rankMixtureRemainderSpread, "rank-mixture-remainder-spread", false, "with --experimental-ttft=v2nl-line, draw "+
+		"the router's remainder from the router's measured request-processing time where the fit window recorded it "+
+		"(its line where not, as off); off by default")
+	fs.BoolVar(&f.rankMixtureRemainderServer, rankMixtureRemainderServerFlag, false, rankMixtureRemainderServerUsage)
+	f.fitWindow.registerWindow(fs)
+	f.tpotFit.register(fs)
 	fs.StringVar(&f.experimentalTPOT, experimentalTPOTFlag, "", experimentalTPOTUsage)
 	fs.BoolVar(&f.allowMismatch, "allow-config-mismatch", false, "price a test whose configuration differs from the fit's, with the difference as a caveat")
 	fs.StringVar(&f.output, "o", outputText, "output: text or json")
@@ -115,6 +176,27 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 	if f.output != outputText && f.output != outputJSON {
 		return usagef("-o %q, want text or json", f.output)
 	}
+	if f.rankMixtureFitSteps && !f.rankMixtureTTFT {
+		return usagef("--rank-mixture-fit-steps changes the fit of the rank mixture: give it with --experimental-ttft=v2")
+	}
+	if (f.rankMixtureKVHold || f.rankMixtureRemainderSpread) && !f.rankMixtureNLLine {
+		return usagef("--rank-mixture-kv-hold and --rank-mixture-remainder-spread are modes of the rank mixture's variant: " +
+			"give them with --experimental-ttft=v2nl-line")
+	}
+	if err := checkRemainderServer(f.rankMixtureRemainderServer, f.rankMixtureRemainderSpread, f.rankMixtureNLLine); err != nil {
+		return err
+	}
+	if err := f.fitWindow.check(f.rankMixtureTTFT, f.rankMixtureNLLine); err != nil {
+		return err
+	}
+	tpotModel, err := experimentalTPOTOf(f.experimentalTPOT)
+	if err != nil {
+		return err
+	}
+	if err := f.tpotFit.check(tpotModel != ""); err != nil {
+		return err
+	}
+	warnKVHoldAlone(warn, f.rankMixtureKVHold, f.rankMixtureRemainderSpread)
 	ctrllog.SetLogger(logr.Discard())
 	req, err := f.request()
 	if err != nil {
@@ -231,7 +313,12 @@ func (f *backtestFlags) rankMixture(req *whatifapi.BacktestRequest, testPath str
 	if !f.rankMixtureTTFT {
 		return nil
 	}
-	req.TTFTModel, req.PrefillSlots = string(whatif.QueueRankMixture), prefillSlotsOf(fit)
+	req.TTFTModel, req.PrefillSlots = rankMixtureModel(f.rankMixtureNLLine), prefillSlotsOf(fit)
+	req.RankMixtureFitSteps = f.rankMixtureFitSteps
+	req.RankMixtureStratified = f.rankMixtureStratified
+	req.RankMixtureKVHold, req.RankMixtureRemainderSpread = f.rankMixtureKVHold, f.rankMixtureRemainderSpread
+	req.RankMixtureRemainderServer = f.rankMixtureRemainderServer
+	req.RankMixtureMinFitWindow = f.fitWindow.windowField()
 	if err := withRankMixture(testPath, test, nil); err != nil {
 		return err
 	}
@@ -272,14 +359,14 @@ func (f *backtestFlags) request() (whatifapi.BacktestRequest, error) {
 // assume is the terms the --assume-* flags state, checked as an answer
 // checks them: V_P and a above 0, as before, and the rest where given.
 func (f *backtestFlags) assume() (whatifapi.Assume, error) {
-	a := whatifapi.Assume{FlowControl: f.flowControl}
+	a := whatifapi.Assume{FlowControl: f.flowControl, LoadAwareRouter: f.loadAwareRouter}
 	if err := a.CheckFlowControl(); err != nil {
 		return a, usagef("--flow-control %q, want on or off", f.flowControl)
 	}
 	switch {
 	case f.routerWaitInPrefill && f.priceRouterWait:
 		return a, usagef("--price-router-wait and --router-wait-in-prefill price the same wait two ways (router v0.11.0's gate, v1.0.0's): set one")
-	case f.priceRouterWait == whatif.DefaultPriceRouterWait && f.routerWaitInPrefill == whatif.DefaultRouterWaitInPrefill:
+	case f.priceRouterWait == whatif.DefaultPriceRouterWait && f.routerWaitInPrefill == plannerRouterWaitInPrefill:
 	case f.priceRouterWait:
 		a.RouterWait = whatifapi.RouterWaitGateStage
 	case f.routerWaitInPrefill:
@@ -330,8 +417,8 @@ var resolveBacktest = func(ctx context.Context, f *backtestFlags, path string, c
 func resolveCycles(ctx context.Context, f *backtestFlags, path string, cycle int, cycles *whatifapi.CycleSet, warn io.Writer) (*whatifapi.Resolved, error) {
 	src := &servedSources{warn: warn, recordings: filepath.Dir(path)}
 	in := whatifapi.InputsRequest{Model: f.model, PrefillVariant: f.prefillVariant, DecodeVariant: f.decodeVariant,
-		PrefillVPPlateau: f.vpPlateau, ExperimentalTTFT: f.experimentalTTFT,
-		Source: &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: filepath.Base(path), Cycle: cycle, Cycles: cycles}}
+		PrefillVPPlateau: f.vpPlateau, PrefillHitAtCount: f.hitAtCount, PrefillVPServiceLine: f.vpServiceLine, PrefillFLoadCurve: f.fLoadCurve, ExperimentalTTFT: f.experimentalTTFT,
+		DecodeLoopGain: f.decodeLoopGain, Source: &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: filepath.Base(path), Cycle: cycle, Cycles: cycles}}
 	res, err := src.Resolve(ctx, in)
 	if err != nil && whatifapi.IsInputError(err) {
 		return nil, usageError{err}
@@ -381,11 +468,12 @@ func seriesSamplesOf(cycles []learnreplay.CycleSample) []whatifapi.SeriesSample 
 	for i, c := range cycles {
 		out[i] = whatifapi.SeriesSample{At: c.At, Rate: c.ArrivalRate, RateKnown: c.RateKnown, Prefill: c.PrefillPods, Decode: c.DecodePods,
 			PrefillGPUs: c.PrefillGPUs, DecodeGPUs: c.DecodeGPUs, PromptTokens: c.PromptTokens, OutputTokens: c.OutputTokens,
-			PrefixHitRate: c.PrefixHitRate, HasShape: c.HasShape, OtherPods: c.OtherPods,
+			PrefixHitRate: c.PrefixHitRate, HasShape: c.HasShape, OutputTokensSquared: c.OutputTokensSquared, OtherPods: c.OtherPods,
 			PromptComputedRate: c.PromptComputedRate, PromptRequestRate: c.PromptRequestRate, PromptBuckets: c.PromptBuckets,
 			FlowControlSeries: c.FlowControlSeries, EngineRate: c.EngineRate, PrefillReplicas: c.PrefillReplicas,
 			DecodeReplicas: c.DecodeReplicas, RouterQueued: c.RouterQueued,
-			PrefillNotServing: c.PrefillNotServing, DecodeNotServing: c.DecodeNotServing}
+			PrefillNotServing: c.PrefillNotServing, DecodeNotServing: c.DecodeNotServing,
+			DecodeKVBusiest: c.DecodeKVBusiest, DecodeKVMean: c.DecodeKVMean, DecodeKVPods: c.DecodeKVPods}
 	}
 	return out
 }
@@ -427,7 +515,7 @@ func runConfigOf(st *learnreplay.State, decodeVariant, prefillVariant string) wh
 		if p == nil {
 			return
 		}
-		if w := engineOf(p); w != nil {
+		if w := engineOf(&v); w != nil {
 			add(name+" vLLM release", w.VLLMVersion)
 		}
 		unresolved := map[string]bool{}
@@ -478,17 +566,14 @@ func btMs(x *float64) string {
 
 // pointText is a step's statistic, predicted/measured, with * where the
 // prediction is inside the validated region, "overloaded" where it gave no
-// figure, calling the fleet overloaded, and "<=" before a prediction that is
-// an upper bound (whatifapi.Figure.UpperBound).
+// figure, calling the fleet overloaded, and "v" after a pair scored apart,
+// priced from a lower bound of V_P (whatifapi.UnscoredVPLowerBound).
 func pointText(ps []whatifapi.BacktestPoint, stat string) string {
 	for _, p := range ps {
 		if p.Statistic != stat {
 			continue
 		}
 		pred := btMs(p.Predicted.Value)
-		if p.Predicted.UpperBound {
-			pred = "<=" + pred
-		}
 		if r := p.Predicted.Refused; r != nil {
 			pred = "no figure"
 			if r.Reason == string(whatif.Saturated) {
@@ -498,6 +583,9 @@ func pointText(ps []whatifapi.BacktestPoint, stat string) string {
 		mark := ""
 		if p.InRegion {
 			mark = "*"
+		}
+		if p.Unscored == whatifapi.UnscoredVPLowerBound {
+			mark += "v"
 		}
 		meas := btMs(p.Measured)
 		switch {
@@ -581,8 +669,8 @@ func writeBacktestText(out io.Writer, bt *whatifapi.BacktestResponse) error {
 	}
 	b.WriteString("\neach step: predicted/measured (* inside the conditions our accuracy benchmarks cover; " +
 		"~ measured in a histogram bucket too wide to place it, scored only where the prediction falls outside it")
-	if anyUpperBound(bt.Steps) {
-		b.WriteString("; <= an upper bound, priced from a lower bound of V_P: scored only where the fleet measured more than 20% over it")
+	if anyApart(bt.Steps) {
+		b.WriteString("; v priced from a lower bound of V_P, neither a point nor a bound: scored apart unless read more than 20% low")
 	}
 	b.WriteString(")\n")
 	const layout = "%-16s %7s %5s  %-19s %-19s %-17s %-17s %s\n"
@@ -616,6 +704,19 @@ func writeBacktestText(out io.Writer, bt *whatifapi.BacktestResponse) error {
 			fmt.Fprintf(&b, sl, part.name+" "+sc.Statistic, strconv.Itoa(a.Steps), ratioText(a.Bias), shareText(a.Within), strconv.Itoa(a.Low),
 				factorText(a.MedianError), factorText(a.P90Error), shareText(a.Coverage), unscoredText(sc))
 		}
+	}
+	apartHead := false
+	for _, sc := range bt.Summary.TTFT {
+		a := sc.VPLowerBound
+		if a == nil {
+			continue
+		}
+		if !apartHead {
+			b.WriteString("\npriced from a lower bound of V_P (neither a point nor a bound; scored apart unless read more than 20% low, " +
+				"then a miss): steps, measured at or under the figure, measured over it, of those more than 20% over, median ratio\n")
+			apartHead = true
+		}
+		fmt.Fprintf(&b, "%-10s %3d %4d %4d %4d %6s\n", "TTFT "+sc.Statistic, a.Steps, a.AtOrOver, a.Under, a.Low, ratioText(a.Bias))
 	}
 	if region > 0 {
 		b.WriteString("\ninside the conditions our accuracy benchmarks cover: steps, median ratio, within 20%\n")
@@ -660,12 +761,12 @@ func writeBacktestText(out io.Writer, bt *whatifapi.BacktestResponse) error {
 	return err
 }
 
-// anyUpperBound says a step's prediction is an upper bound
-// (whatifapi.Figure.UpperBound).
-func anyUpperBound(steps []whatifapi.BacktestStep) bool {
+// anyApart says a step's TTFT pair was scored apart
+// (whatifapi.UnscoredVPLowerBound).
+func anyApart(steps []whatifapi.BacktestStep) bool {
 	for _, s := range steps {
 		for _, p := range s.TTFT {
-			if p.Predicted.UpperBound {
+			if p.Unscored == whatifapi.UnscoredVPLowerBound {
 				return true
 			}
 		}

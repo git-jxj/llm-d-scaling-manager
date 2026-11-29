@@ -87,6 +87,11 @@ type Options struct {
 	// (StateAt) reads its slo switches for its own windows too
 	// (PlannerSwitches), on any recording.
 	sloOptional bool
+	// series, when set, is given every saturation Analyze input of the
+	// recording, as decoded once for the replay (replayer.analyzedOf): those
+	// the replay applies, before it applies each, and, past the event the
+	// replay stops after, every one to the end (StatesRead).
+	series *SeriesSet
 }
 
 // build makes the analyzers and the store a recording's start describes.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strconv"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/learnreplay"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
@@ -22,22 +23,85 @@ import (
 // experimentalTTFTV2 is the flag's value that asks for the rank mixture.
 const experimentalTTFTV2 = "v2"
 
+// experimentalTTFTV2NLLine is the flag's value that asks for the rank
+// mixture's variant with Z measured part by part on v2's service line
+// (whatif.QueueRankMixtureNLLine), wherever =v2 is taken: backtest, serve
+// and at-replicas, each fitting and pricing it as backtest does
+// (whatifapi's fitRankMixtureSteps).
+const experimentalTTFTV2NLLine = "v2nl-line"
+
+// experimentalTTFTNLLineUsage is the help for =v2nl-line, on every command
+// that takes it.
+const experimentalTTFTNLLineUsage = "=v2nl-line prices with its variant that measures each part of the non-queue time on its own, " +
+	"calibrates nothing to the router and abstains unless its fit window prices itself (flagged the same)"
+
 // experimentalTTFTV2Usage is backtest's and predict's help for the flag: the
 // switches' (experimentalTTFTUsage), and =v2.
 const experimentalTTFTV2Usage = experimentalTTFTUsage + ". On backtest, =v2 instead prices TTFT with an experimental model: limited " +
 	"processor sharing per prefill rank, mixed over the ranks' measured traffic shares, with a fitted KV-deferral wait and a cost per " +
 	"prompt token, fitted on the fit window; every TTFT it prices is flagged RankMixtureTTFT and reads OUTSIDE VALIDATED REGION"
 
+// rankMixtureStratifiedFlag is the switch that prices the rank mixture with
+// stratified service moments (whatif.DefaultRankMixtureStratified), on by
+// default wherever =v2 prices.
+const rankMixtureStratifiedFlag = "rank-mixture-stratified"
+
+// rankMixtureStratifiedUsage is its help, the same on every command.
+const rankMixtureStratifiedUsage = "with --experimental-ttft=v2, read each prefill rank's mean service and its spread from the " +
+	"computed-token histogram itself, not from the rank's own random draws, so a figure moves far less with the draws; " +
+	"on by default, =false reads them from the draws"
+
+// optionalBool is a boolean flag that is nil until it is given, so that a
+// flags struct's zero value is the default (def), whatever it is: the
+// caller reads nil as def.
+type optionalBool struct {
+	p   **bool
+	def bool
+}
+
+// String is the value, def where none was given.
+func (v optionalBool) String() string {
+	if v.p == nil || *v.p == nil {
+		return strconv.FormatBool(v.def)
+	}
+	return strconv.FormatBool(**v.p)
+}
+
+// Set reads one value.
+func (v optionalBool) Set(s string) error {
+	b, err := strconv.ParseBool(s)
+	if err != nil {
+		return err
+	}
+	*v.p = &b
+	return nil
+}
+
+// IsBoolFlag lets the flag stand without a value: alone it is true.
+func (v optionalBool) IsBoolFlag() bool { return true }
+
+// stratifiedOr is a --rank-mixture-stratified given, or the default.
+func stratifiedOr(given *bool) bool {
+	if given == nil {
+		return whatif.DefaultRankMixtureStratified
+	}
+	return *given
+}
+
 // experimentalTTFTValue is --experimental-ttft where it also takes =v2: alone,
 // true or v1 it sets *switches (the TTFT model's switches), v2 sets *v2,
 // false neither.
 type experimentalTTFTValue struct {
 	switches, v2 *bool
+	// nlLine, where set, takes =v2nl-line: v2 and nlLine both true.
+	nlLine *bool
 }
 
 // String is the value.
 func (v experimentalTTFTValue) String() string {
 	switch {
+	case v.v2 != nil && *v.v2 && v.nlLine != nil && *v.nlLine:
+		return experimentalTTFTV2NLLine
 	case v.v2 != nil && *v.v2:
 		return experimentalTTFTV2
 	case v.switches != nil && *v.switches:
@@ -55,8 +119,16 @@ func (v experimentalTTFTValue) Set(s string) error {
 		*v.switches, *v.v2 = false, false
 	case experimentalTTFTV2:
 		*v.switches, *v.v2 = false, true
+	case experimentalTTFTV2NLLine:
+		if v.nlLine == nil {
+			return fmt.Errorf("--%s=%s is backtest's, serve's, at-replicas' and day-plan's", experimentalTTFTFlag, s)
+		}
+		*v.switches, *v.v2 = false, true
 	default:
 		return fmt.Errorf("want --%s, --%s=false or --%s=%s", experimentalTTFTFlag, experimentalTTFTFlag, experimentalTTFTFlag, experimentalTTFTV2)
+	}
+	if v.nlLine != nil {
+		*v.nlLine = s == experimentalTTFTV2NLLine
 	}
 	return nil
 }
@@ -80,19 +152,12 @@ func withRankMixture(path string, res *whatifapi.Resolved, keep *whatifapi.Cycle
 // rankMixtureFrom is withRankMixture on a source already open: a recording
 // file or a captured window, as serve reads it.
 func rankMixtureFrom(open learnreplay.Source, res *whatifapi.Resolved) error {
-	v := learnreplay.SeriesVariants{Decode: res.Inputs.Fleet.Decode.Variant}
-	if p := res.Inputs.Fleet.Prefill; p != nil {
-		v.Prefill = p.Variant
-	}
-	cycles, err := learnreplay.MixtureSeriesFrom(open, learnreplay.StateQuery{Namespace: res.Inputs.Namespace, ModelID: res.Inputs.Model}, v)
+	cycles, err := learnreplay.MixtureSeriesFrom(open, learnreplay.StateQuery{Namespace: res.Inputs.Namespace, ModelID: res.Inputs.Model},
+		fleetVariants(res))
 	if err != nil {
 		return err
 	}
-	if len(cycles) != len(res.Series) {
-		return fmt.Errorf("the rank mixture read %d cycles of the recording and the series %d", len(cycles), len(res.Series))
-	}
-	res.Mixture = cycles
-	return nil
+	return setMixture(res, cycles)
 }
 
 // prefillSlotsOf is K, the prompts a prefill rank runs at once, as the
@@ -104,35 +169,63 @@ func prefillSlotsOf(res *whatifapi.Resolved) int {
 	if !ok || res.Inputs.Fleet.Prefill == nil {
 		return 0
 	}
-	params := variantParams(s.st, res.Inputs.Fleet.Prefill.Variant)
-	if params == nil {
-		return 0
-	}
-	k := int(params.ExplicitMaxNumSeqs())
-	if k > 0 && !params.ChunkedPrefillEnabled {
-		return 1
-	}
-	return k
+	return variantParams(s.st, res.Inputs.Fleet.Prefill.Variant).PrefillSlots()
 }
 
-// rankMixtureReport prices rep's TTFT tables with the experimental
-// rank-mixture model (--experimental-ttft=v2), fitted on the recording read
-// again with its per-rank series, as serve's POST /v1/report does.
-func (f *answerFlags) rankMixtureReport(ctx context.Context, rep *whatifapi.ReportResponse, q whatifapi.ReportQuery) error {
+// experimentalReport prices rep's tables with the experimental models
+// asked: the TTFT with the rank-mixture model (--experimental-ttft=v2) or
+// its variant (=v2nl-line), the
+// TPOT p90 and p95 with the per-request TPOT distribution
+// (--experimental-tpot=v2), each fitted on the recording read again with
+// the series it reads, as serve's POST /v1/report does.
+func (f *answerFlags) experimentalReport(ctx context.Context, rep *whatifapi.ReportResponse, q whatifapi.ReportQuery) error {
 	cycle, err := f.cycleNumber()
 	if err != nil {
 		return err
 	}
+	req := whatifapi.InputsRequest{Model: f.model, PrefillVariant: f.prefillVariant, DecodeVariant: f.variant, PrefillVPPlateau: f.vpPlateau,
+		PrefillHitAtCount: f.hitAtCount, PrefillVPServiceLine: f.vpServiceLine, PrefillFLoadCurve: f.fLoadCurve, DecodeLoopGain: f.decodeLoopGain, Source: &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: filepath.Base(f.recording), Cycle: cycle}}
+	if f.rankMixtureTTFT {
+		req.TTFTModel = rankMixtureModel(f.rankMixtureNLLine)
+	}
+	if f.tpotDistribution {
+		req.TPOTModel = f.tpotModel
+	}
 	src := &servedSources{warn: f.warn, recordings: filepath.Dir(f.recording)}
-	res, err := src.Resolve(ctx, whatifapi.InputsRequest{Model: f.model, PrefillVariant: f.prefillVariant, DecodeVariant: f.variant,
-		PrefillVPPlateau: f.vpPlateau, TTFTModel: string(whatif.QueueRankMixture),
-		Source: &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: filepath.Base(f.recording), Cycle: cycle}})
+	res, err := src.Resolve(ctx, req)
 	if err != nil {
 		if whatifapi.IsInputError(err) {
 			return usageError{err}
 		}
 		return err
 	}
-	rep.TTFTModel = whatifapi.ApplyTTFTModel(res, rep, q)
+	if f.rankMixtureTTFT {
+		rep.TTFTModel = whatifapi.ApplyTTFTModel(res, rep, q,
+			f.rankMixtureFit.options(req.TTFTModel, stratifiedOr(f.rankMixtureStratified)))
+	}
+	if f.tpotDistribution {
+		rep.TPOTModel = whatifapi.ApplyTPOTModel(res, rep, q, f.tpotFit.steps())
+	}
 	return nil
+}
+
+// rankMixtureModel is the experimental TTFT model --experimental-ttft=v2
+// asks for (whatif.QueueRankMixture), or =v2nl-line where nlLine
+// (whatif.QueueRankMixtureNLLine): the name a backtest's, a source's and a
+// server's request carry (whatifapi BacktestRequest.TTFTModel,
+// InputsRequest.TTFTModel, Config.TTFTModel).
+func rankMixtureModel(nlLine bool) string {
+	if nlLine {
+		return string(whatif.QueueRankMixtureNLLine)
+	}
+	return string(whatif.QueueRankMixture)
+}
+
+// rankMixtureValue is the --experimental-ttft value the answer was asked
+// with, v2 or v2nl-line, for its messages.
+func (f *answerFlags) rankMixtureValue() string {
+	if f.rankMixtureNLLine {
+		return experimentalTTFTV2NLLine
+	}
+	return experimentalTTFTV2
 }

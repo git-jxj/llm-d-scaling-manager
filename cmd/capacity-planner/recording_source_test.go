@@ -43,7 +43,8 @@ func resolveRecording(src *servedSources, name string) (*whatifapi.Resolved, err
 // a rename with the same size and time, it is the file's identity that
 // moved. Through the API, nothing is cached under the stale id: the next
 // request reads the file as it now is, the id a new server gives it. Each
-// rewrite lands as the first pass (the check) opens, and as the second: one
+// rewrite lands as the first pass (the check) opens, and as the second (the
+// replay, which every other reader reads beside, and the last): one
 // under the check reads short or mixed, and the error is the change, not the
 // bytes it left (before, the check's own error, such as "not a learner
 // recording", for a file overwritten with gzip bytes).
@@ -83,6 +84,10 @@ func TestResolveRefusesARecordingChangedWhileRead(t *testing.T) {
 	}
 }
 
+// servePasses is how many passes the server reads a recording in: the
+// check, and the replay (answerFlags.readSeries).
+const servePasses = 2
+
 // changedAt is TestResolveRefusesARecordingChangedWhileRead for one rewrite,
 // made as pass at opens. readable is a rewrite every later pass reads to its
 // end: the change is then met only after the last.
@@ -103,7 +108,7 @@ func changedAt(t *testing.T, plain []byte, rewrite func(t *testing.T, path strin
 	assert.Equal(t, "rec.jsonl: the file changed while it was read: read it again once it is written", err.Error())
 	assert.True(t, whatifapi.IsInputError(err), "%T", err)
 	if at > 1 && readable {
-		assert.Greater(t, passes, at, "the change was met before the last pass")
+		assert.Equal(t, servePasses, passes, "the change was met before the last pass")
 	}
 
 	// Through the API: a 400, then the file as it now is.

@@ -28,7 +28,7 @@ const LINK_NUMBERS = new Set(["cycle", "prefill", "decode", "rate", "ttft", "tpo
   "vp", "a", "promptCV", "routerHop", "itlB"]);
 const LINK_NAMES = new Set(["recording", "namespace", "model", "prefillVariant", "decodeVariant", "priceAs"]);
 const STAT_WORD = /^(mean|p[0-9]{1,2}(\.[0-9]{1,3})?)$/;
-const LINK_WORDS = {mode: /^size$/, low: /^1$/, perBucket: /^1$/, ttftStat: STAT_WORD, tpotStat: STAT_WORD,
+const LINK_WORDS = {mode: /^size$/, low: /^1$/, perBucket: /^1$/, loadAwareRouter: /^1$/, ttftStat: STAT_WORD, tpotStat: STAT_WORD,
   edges: {test: edgesInLink}};
 
 // MAX_EDGES and MAX_EDGE are the server's limits on bucketEdges
@@ -325,8 +325,8 @@ function sameCurve(a, b) {
   return a.every((q, i) => near(q.x, b[i].x) && near(q.y, b[i].y));
 }
 
-// measuredSplit splits points ({x, y, extrapolated}) where the experimental
-// TTFT model's extrapolation starts: measured is drawn solid, up to and with
+// measuredSplit splits points ({x, y, extrapolated}) where an experimental
+// model's extrapolation starts: measured is drawn solid, up to and with
 // the last point at or under the highest load measured; beyond dashed, from
 // that point on, so that the two meet. With no point extrapolated beyond is
 // empty; with every point extrapolated measured is empty.
@@ -342,8 +342,20 @@ function measuredSplit(points) {
 // what the dashed part is; or, where the model did not price, why the
 // planner's own TTFT stands.
 function ttftModelNote(m) {
+  return modelNote(m, "TTFT");
+}
+
+// tpotModelNote is ttftModelNote for the TPOT figure (tpot.model): the
+// experimental TPOT model prices the percentile, never the mean.
+function tpotModelNote(m) {
+  return modelNote(m, "TPOT percentile");
+}
+
+// modelNote is an experimental model's note on the figure of what it
+// prices (ttftModelNote, tpotModelNote).
+function modelNote(m, what) {
   if (!m) return "";
-  if (!m.priced) return `${m.label}: not used here (${m.notPriced}); the planner's own TTFT is drawn.`;
+  if (!m.priced) return `${m.label}: not used here (${m.notPriced}); the planner's own ${what} is drawn.`;
   const parts = [m.label];
   // The evidence is the held-out score of the mean TTFT: it says so.
   if (m.evidence) parts.push("quick check, TTFT mean " + m.evidence);
@@ -499,17 +511,20 @@ function reportShapes(rows) {
   return out.length === 1 && out[0] === "load" ? [] : out;
 }
 
-// parseReportLoads reads the loads box: comma separated, each 80%, 5r/s or
-// seen. Empty is the server's default (50%, 80%, 100% and seen).
+// parseReportLoads reads the loads box: comma separated, each 80%, 5r/s,
+// 64c (a concurrency) or seen. Empty is the server's default (50%, 80%,
+// 100% and seen).
 function parseReportLoads(text) {
   const loads = String(text || "").split(",").map(s => s.trim()).filter(s => s);
   if (loads.length > MAX_REPORT_LOADS) return {loads: [], problem: `at most ${MAX_REPORT_LOADS} loads`};
   for (const l of loads) {
     if (l === "seen" || /^seen *[x×*] *[0-9]+(\.[0-9]+)?$/.test(l)) continue;
     const pct = /^([0-9]+(\.[0-9]+)?)%$/.exec(l), rate = /^([0-9]+(\.[0-9]+)?)r\/s$/.exec(l);
+    const conc = /^([0-9]+(\.[0-9]+)?)c$/.exec(l);
     if (pct && Number(pct[1]) > 0 && Number(pct[1]) <= 100) continue;
     if (rate && Number(rate[1]) > 0) continue;
-    return {loads: [], problem: `${l}: a load is a share of the knee (80%), a rate (5r/s) or seen`};
+    if (conc && Number(conc[1]) > 0 && Number(conc[1]) <= MAX_CONCURRENCY) continue;
+    return {loads: [], problem: `${l}: a load is a share of the knee (80%), a rate (5r/s), a concurrency (64c) or seen`};
   }
   return {loads, problem: ""};
 }
@@ -561,10 +576,10 @@ function reportRequest(o) {
 // REPORT_MARKS are a summary cell's marks: its class, and the word that says
 // it without colour. A rate past a prefill knee priced from a lower bound of
 // V_P is not judged, never saturated: the true knee may be higher. A TTFT
-// over its target priced from that lower bound is at most its figure, so its
-// miss is not known either.
+// over its target priced from that lower bound is not judged either: its V_P
+// terms can read it high, so its miss is not known. It is no bound (#515).
 const REPORT_MARKS = {met: ["met", "ok"], missed: ["missed", "MISS"], "missed at onset": ["missed", "MISS at onset"], saturated: ["saturated", "SAT"],
-  "past a lower-bound knee": ["unknown", "past prefill's lower-bound limit"], "at most, over target": ["unknown", "at most, over target: not known"],
+  "past a lower-bound knee": ["unknown", "past prefill's lower-bound limit"], "over target, V_P a lower bound": ["unknown", "over target from a lower bound of V_P: not known"],
   unknown: ["unknown", "?"], "no target": ["notarget", "no SLO"]};
 
 // REFUSAL_WORDS are the refusals a report shows most, in words.
@@ -639,13 +654,65 @@ function roundRate(r) {
 }
 
 // msText is a latency figure in words: "637 ms", or its refusal, short. A
-// TPOT (tpot true) read at the decode line's floor is marked as at most that,
-// and so is a TTFT priced from a lower bound of V_P (upperBound).
+// TPOT (tpot true) read at the decode line's floor is marked as at most that.
 function msText(f, tpot) {
   // A figure read at the band's bottom is the line's floor: the latency is at most it.
-  if (f && f.value != null) return ((tpot && isFloor(f)) || f.upperBound ? "≤" : "") + roundMs(f.value) + " ms";
+  if (f && f.value != null) return (tpot && isFloor(f) ? "≤" : "") + roundMs(f.value) + " ms";
   const reason = f && f.refused ? f.refused.reason : "";
   return reason === "Saturated" ? "saturated" : reason === "AboveDecodeOnset" ? "router-queued" : "-";
+}
+
+// MAX_CONCURRENCY is the largest concurrency a load may ask, as the server's
+// whatifapi.MaxConcurrency.
+const MAX_CONCURRENCY = 1048576;
+
+// concurrencyNumber is a mean concurrency as printed: one decimal under 10,
+// else whole requests (whatifapi.ConcurrencyNumber).
+function concurrencyNumber(x) {
+  return x < 10 ? x.toFixed(1) : x.toFixed(0);
+}
+
+// concurrencyShort is a row's mean concurrency for a summary cell: "~12 in
+// system", "unbounded" at or past the knee, "" where refused or absent.
+function concurrencyShort(c) {
+  if (!c) return "";
+  if (c.unbounded) return "in system: unbounded";
+  const v = c.fleet && c.fleet.value;
+  return v != null ? `~${concurrencyNumber(v)} in system` : "";
+}
+
+// concurrencyNote is what the page says under the rate of a plan: the
+// mean requests in the system there (Little's law), and where a concurrency
+// was typed, the rate it translates into, flagged where the fleet saturates
+// first. limit is the fleet's limit, r/s: a rate short of it is where the
+// time in the system is first refused, not the limit.
+function concurrencyNote(chosen, limit) {
+  const c = chosen && chosen.concurrency, from = chosen && chosen.fromConcurrency;
+  const parts = [];
+  if (from) {
+    const n = concurrencyNumber(from.concurrency), r = roundRate(from.rate);
+    if (from.atKnee && limit > 0 && from.rate < limit * (1 - 1e-6)) {
+      parts.push(`This fleet holds fewer than ${n} requests at any rate it prices: the rate is ${r} r/s, short of the limit, where its time in the system is first refused.`);
+    } else if (from.atKnee) {
+      parts.push(`${n} requests open saturate this fleet: it holds fewer below its limit, so the rate is the limit's ${r} r/s; more concurrency adds queueing, not throughput.`);
+    } else {
+      parts.push(`${n} requests in the system on average is ${r} r/s on this fleet.`);
+    }
+  }
+  if (c && c.unbounded) {
+    parts.push("Here requests queue without bound: no average holds.");
+  } else if (c && c.fleet && c.fleet.value != null) {
+    let s = `About ${concurrencyNumber(c.fleet.value)} requests in the system on average`;
+    const role = [];
+    if (c.routerQueue && c.routerQueue.value != null) role.push(`${concurrencyNumber(c.routerQueue.value)} held at the router`);
+    if (c.prefill && c.prefill.value != null) role.push(`${concurrencyNumber(c.prefill.value)} in prefill`);
+    if (c.decode && c.decode.value != null) {
+      role.push(`${concurrencyNumber(c.decode.value)} decoding` + (c.decodePerPod && c.decodePerPod.value != null ? ` (${concurrencyNumber(c.decodePerPod.value)} a decode pod)` : ""));
+    }
+    if (role.length) s += ` (${role.join(", ")})`;
+    parts.push(s + ".");
+  }
+  return parts.join(" ");
 }
 
 // rowFigures is a row's two latencies at the SLO's statistics: the TTFT at
@@ -745,6 +812,8 @@ function reportView(r) {
       const tpotMean = slo && slo.tpot && slo.tpot.statistic !== "mean" && f.tpot.statistic === "mean" && f.tpot.value != null ? " (mean)" : "";
       const parts = [`TTFT ${msText(f.ttft, false)}`, `TPOT ${msText(f.tpot, true)}${tpotMean}`];
       if (rate) parts.push(rate.trim());
+      const inSystem = concurrencyShort(row.concurrency);
+      if (inSystem) parts.push(inSystem);
       return {text: parts.join(" · ").replace(" · @", " @"), parts, cls: m[0], word: m[1]};
     }),
   }));
@@ -970,8 +1039,8 @@ function kneeLowerBound(f) {
 // screen and a report judged at the traffic's own shape (execReportRequest),
 // which the page asks after a load; the accuracy is the held-out check the
 // server ran at load (inputs.ttftModel.heldOut), else the page's own check
-// of the source's last half. Every string is plain text, put on the page as
-// text.
+// of the source's last half, which runs only when asked. Every string is
+// plain text, put on the page as text.
 
 // EXEC_BADGES are the trust badges of the panel's lines.
 const EXEC_BADGES = {measured: "Measured", checked: "Checked on your data", estimate: "Estimate"};
@@ -1226,7 +1295,11 @@ function execView(o) {
   const pk = m && m.prefillKnee ? m.prefillKnee : null;
   const ps = prefillAtLeastOf(plan, report);
   const pkv = ps.value, pkLB = ps.lb;
-  const shape = report && (report.shapes || [])[0];
+  // A report being asked again was for other targets: its verdict is not
+  // shown, and the row says it is updating.
+  const shape = !o.reportPending && report && (report.shapes || [])[0];
+  const rejudge = o.reportPending ? " Judging the fleet at these targets..." :
+    o.reportError ? ` The fleet was not judged at these targets (${o.reportError}).` : "";
 
   // The verdict: the constraint, in plain words, with the right size folded
   // in where it was judged.
@@ -1240,11 +1313,14 @@ function execView(o) {
     const v = shape && shape.verdict;
     if (v && v.verdict && v.verdict !== "NOT JUDGED") text += " " + execVerdict(f, v);
     else if (v && v.scope === "decode only") text += " " + execVerdict(f, v);
-    lines.push({label: "Verdict", badge: "", text});
+    else text += rejudge;
+    lines.push({label: "Verdict", badge: "", text, updating: !!o.reportPending});
   } else if (shape) {
     lines.push({label: "Verdict", badge: "", text: execVerdict(f, shape.verdict)});
   } else if (o.reportPending) {
-    lines.push({label: "Verdict", badge: "", text: "Judging the fleet at the busiest load..."});
+    lines.push({label: "Verdict", badge: "", text: "Judging the fleet at the busiest load...", updating: true});
+  } else if (o.reportError) {
+    lines.push({label: "Verdict", badge: "", text: rejudge.trim()});
   }
   if (dl != null) {
     lines.push({label: "Decode", badge: "",
@@ -1292,18 +1368,27 @@ function execView(o) {
       more: short ? [meas.text, predOnly, meas.note].filter(x => x) : []});
   }
 
-  // Growth: the fleet the load grown by a quarter and by a half needs. The
-  // sizing at those rates (o.growth: [{x, rate, need}], need in words) is
-  // wired in by the page where the server sizes it; until then the line says
-  // it is pending rather than show a fleet priced by another model.
+  // Growth: the fleet the load grown by a quarter and by a half needs, as
+  // the server sized it (o.growth: [{x, rate, need}], need in words, from
+  // growthNeed); or why it is not sized (o.growthMissing, in words).
   const growth = o.growth || [];
-  lines.push({label: "+25% / +50% traffic", badge: "",
-    text: growth.length ? growth.map(g => `+${Math.round((g.x - 1) * 100)}% (${roundRate(g.rate)} r/s): ${g.need}`).join("; ") + ", at the same SLO." :
-      "Pending: sizing at +25% and +50% of the busiest load comes with the next planner release."});
+  // One refusal for both rates is said once.
+  const pct = g => `+${Math.round((g.x - 1) * 100)}% (${roundRate(g.rate)} r/s)`;
+  const same = growth.length > 1 && growth.every(g => g.need === growth[0].need) && /^(not sized|no )/.test(growth[0].need);
+  // Sizes being asked again were for other targets: the row says it is
+  // sizing, never shows them.
+  const grownText = o.growthPending ? "Sizing the fleet for +25% and +50% of the busiest load..." :
+    same ? `${growth.map(pct).join(" and ")}: ${growth[0].need}.` :
+    growth.length ? growth.map(g => `${pct(g)}: ${g.need}${growthPast(g, testedTo)}`).join("; ") + ", at the same SLO." :
+    o.growthMissing || "";
+  if (grownText) lines.push({label: "+25% / +50% traffic", badge: "", text: grownText, updating: !!o.growthPending});
 
   // Accuracy: the page's own check where it ran, the one score the check
   // view shows, at the SLO's statistic; else the server's held-out mean.
+  // The page's check runs only when asked: until then the row says it has
+  // not run and offers it, never a score it does not have.
   let trust = "";
+  const ask = f.prefill && !o.btPending ? [{act: "check", label: EXEC_CHECK_LABEL}] : [];
   if (bt) {
     const a = execAccuracy(bt, k);
     lines.push({label: "Accuracy", text: a.text + (a.range ? " " + a.range.replace("Valid range", "Tested range") : ""), badge: EXEC_BADGES.checked});
@@ -1316,16 +1401,34 @@ function execView(o) {
     const range = held.rateFrom != null ? ` Tested range: ${fleet} at ${roundRate(held.rateFrom)}-${roundRate(held.rateTo)} r/s; outside that is an extrapolation.` : "";
     // The server's quick check is not the page's: its folds refit at 50%
     // and 75% of the window and score their own steps. Each is named.
-    const other = k.ttftStat !== st ? ` The full check, at TTFT ${k.ttftStat}, is in Check the planner.` : "";
+    const other = k.ttftStat === st ? "" : o.btPending ? ` The full check, at TTFT ${k.ttftStat}, is running.` : " " + fullCheckNotRun(k.ttftStat);
     lines.push({label: "Accuracy", badge: EXEC_BADGES.checked,
-      text: `Quick check on held-out steps of your traffic: TTFT ${st} within 20% in ${n} of ${held.steps} five-minute steps${lean}.${other}${range}`});
+      text: `Quick check on held-out steps of your traffic: TTFT ${st} within 20% in ${n} of ${held.steps} five-minute steps${lean}.${other}${range}`,
+      actions: ask});
     trust = `Quick check on your traffic: TTFT ${st} ${n}/${held.steps} within 20%`;
   } else if (o.btPending) {
     lines.push({label: "Accuracy", text: "Checking the planner on your held-out hours...", badge: EXEC_BADGES.checked});
   } else if (inputs.selfCheck && inputs.selfCheck.line) {
-    lines.push({label: "Accuracy", text: inputs.selfCheck.line, badge: EXEC_BADGES.checked});
+    lines.push({label: "Accuracy", text: inputs.selfCheck.line, badge: EXEC_BADGES.checked, actions: ask});
+    if (f.prefill) trust = "Self-check only: full accuracy check not run yet";
+  } else if (f.prefill) {
+    // No badge: nothing was checked.
+    lines.push({label: "Accuracy", badge: "", text: EXEC_NOT_CHECKED, actions: ask});
+    trust = "Accuracy not checked yet";
   }
   return {lines, slo: execSLO(k), trust, note: "Rows are estimates unless marked."};
+}
+
+// EXEC_CHECK_LABEL is the button that runs the page's check on the source.
+const EXEC_CHECK_LABEL = "Check accuracy on this recording";
+
+// EXEC_NOT_CHECKED is the Accuracy row before any check ran.
+const EXEC_NOT_CHECKED = "Not checked yet: the planner has not been checked on this recording. The check takes seconds to a minute and runs only when asked.";
+
+// fullCheckNotRun says the page's full check, at the SLO's TTFT statistic,
+// has not run.
+function fullCheckNotRun(stat) {
+  return `The full check, at TTFT ${stat}, has not been run yet: ${EXEC_CHECK_LABEL} runs it.`;
 }
 
 // execSawShort is what users saw in one sentence, at the SLO's statistics:
@@ -1340,6 +1443,51 @@ function execSawShort(mh, k) {
   const parts = [t ? `TTFT ${k.ttftStat} ${t}` : "", p ? `TPOT ${k.tpotStat} ${p}` : ""].filter(x => x);
   return parts.length ? `Users saw ${parts.join(", ")} (busiest hour).` : "";
 }
+
+// growthNeed is a size (POST /v1/size's response) in the panel's words: "N
+// prefill + M decode (G GPUs)", marked where the size rests on an
+// extrapolated limit or a prefill limit known only as a lower bound, or why
+// no fleet was sized. error is the request's failure, if any.
+function growthNeed(size, error) {
+  if (error || !size) return "not sized (the request failed)";
+  const a = size.answer;
+  if (!a) {
+    const u = size.unmet || {}, r = u.refused;
+    if (r && r.reason === "NoPrefillCapacity") return "not sized: prefill's limit is not measured";
+    if (r && r.reason === "TargetBelowFloor") return "not sized: the TTFT target is below this model's floor at any fleet";
+    const n = size.maxReplicas ? Math.max(size.maxReplicas.prefill || 0, size.maxReplicas.decode || 0) : 0;
+    const who = u.role && u.role !== "fleet" ? `no ${u.role} count` : "no fleet";
+    return `${who}${n ? ` up to ${n} replicas a role` : ""} serves it` + (r && r.reason !== "ReplicaBoundReached" ? ` (${plainReasonWord(r)})` : "");
+  }
+  const f = a.fleet;
+  let s = f.prefill ? `${f.prefill} prefill + ${f.decode} decode` : `${f.decode} replicas`;
+  if (a.gpus != null) s += ` (${a.gpus} GPUs)`;
+  const lim = a.limit || {};
+  const notes = [];
+  // A size whose limit is only a lower bound may need fewer prefill: the
+  // true limit is higher. One past the highest load measured is extrapolated.
+  // A V_P the user stated (AssumedVP) is priced as given, as the server's
+  // TTFTFromLowerBoundVP reads it.
+  if ((lim.flags || []).includes("VPLowerBound") && !(lim.flags || []).includes("AssumedVP")) notes.push("prefill's limit is a lower bound, so fewer prefill may do");
+  if (lim.extrapolated) notes.push("extrapolated past the tested range");
+  return s + (notes.length ? `, ${notes.join("; ")}` : "");
+}
+
+// growthPast marks a grown rate above the range the model was tested over,
+// as the TTFT row does, where the size does not already say extrapolated.
+function growthPast(g, testedTo) {
+  if (testedTo == null || !(g.rate > testedTo) || /extrapolated/.test(g.need) || /^(not sized|no )/.test(g.need)) return "";
+  return `, extrapolated above the tested ${roundRate(testedTo)} r/s`;
+}
+
+// GROWTH_NO_PREFILL says why the panel sizes no growth: a prefill limit the
+// default model cannot price, with no experimental model to price it.
+const GROWTH_NO_PREFILL = "Not sized: prefill's limit is not measured, so no fleet can be sized for more traffic. " +
+  "Load a busier window, or use the speed the pods were seen at (the Prefill row).";
+
+// GROWTH_NO_PD says why the panel sizes no growth for a decode-only source:
+// POST /v1/size sizes a P/D fleet.
+const GROWTH_NO_PD = "Not sized: the page sizes a fleet with prefill and decode, and this source has no prefill variant.";
 
 // execTimes1 is a ratio to the busiest load: two decimals under 1, so 0.98
 // never reads as 1.0.

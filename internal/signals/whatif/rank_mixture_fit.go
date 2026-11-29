@@ -22,6 +22,13 @@ type MixtureRank struct {
 	PrefillTime, QueueTime, TTFT float64
 	// Computed and Prompt are its mean computed and whole prompt, tokens.
 	Computed, Prompt float64
+	// Frontend is its pod's API-server time outside the engine on a
+	// generation request (domain.ReplicaMetrics.AvgFrontendTime), Render
+	// the pod's mean /render handler time, seconds, and RenderRate the
+	// rank's share of the pod's /render requests a second; each 0 where not
+	// recorded (a measured frontend of exactly 0 reads as not recorded).
+	// Only RankMixtureOptions.RemainderServer reads them.
+	Frontend, Render, RenderRate float64
 }
 
 // MixtureStep is one step of a fleet, as the model fits and prices it.
@@ -35,12 +42,28 @@ type MixtureStep struct {
 	// histograms: computed tokens, whole prompt tokens and queue time
 	// (seconds), upper bound to rate.
 	Computed, Prompt, Queue map[float64]float64
+	// PrefillTTFTHist and DecodeTTFTHist are the prefill and the decode
+	// engines' pooled TTFT histograms (upper bound to rate); nil where not
+	// read.
+	PrefillTTFTHist, DecodeTTFTHist map[float64]float64
 	// PrefillTTFT and DecodeTTFT are the prefill and the decode engines'
 	// mean TTFT, seconds; PromptMean the prefill ranks' mean whole prompt.
 	PrefillTTFT, DecodeTTFT, PromptMean float64
 	// RouterMean and RouterP90 are the router's measured TTFT mean and p90,
 	// seconds; 0 is not measured.
 	RouterMean, RouterP90 float64
+	// RouterProcessingHist is the router's request-processing histogram
+	// (seconds, upper bound to rate) pooled over the step, and
+	// RouterProcessingMean its mean, seconds; nil and 0 where the
+	// recording does not hold them. Only RankMixtureOptions.RemainderSpread
+	// reads them.
+	RouterProcessingHist map[float64]float64
+	RouterProcessingMean float64
+	// RouterRenderMean is the router's mean render call (its token
+	// producer's /render request to a prefill pod), seconds, inside its
+	// request processing; 0 where not recorded. Only
+	// RankMixtureOptions.RemainderServer reads it.
+	RouterRenderMean float64
 }
 
 // minRankRate is the least rate a rank's means are read at: below it a
@@ -249,20 +272,7 @@ func FitKVDeferral(steps []MixtureStep, s0, v float64, ranks int) (KVDeferral, e
 // ("overhead", "decode", "remainder"); A0 then holds that cost at the
 // prompt read.
 func FitBeta(steps []MixtureStep) (overhead, decode, remainder float64, unidentified []string, err error) {
-	var lo, ov, ls, dec, rem []float64
-	for _, st := range steps {
-		for _, r := range st.Ranks {
-			if r.usable() && r.TTFT > 0 && r.Prompt > 0 {
-				lo = append(lo, r.Prompt)
-				ov = append(ov, r.TTFT-r.PrefillTime-r.QueueTime)
-			}
-		}
-		if st.PromptMean > 0 && st.DecodeTTFT > 0 && st.PrefillTTFT > 0 && st.RouterMean > 0 {
-			ls = append(ls, st.PromptMean)
-			dec = append(dec, st.DecodeTTFT)
-			rem = append(rem, st.RouterMean-st.PrefillTTFT-st.DecodeTTFT)
-		}
-	}
+	lo, ov, ls, dec, rem := zSeries(steps)
 	if len(lo) == 0 && len(ls) == 0 {
 		return 0, 0, 0, nil, errors.New("the prompt-length slopes need ranks' TTFT or steps' decode and router means")
 	}
@@ -278,6 +288,28 @@ func FitBeta(steps []MixtureStep) (overhead, decode, remainder float64, unidenti
 	decode = slope("decode", ls, dec)
 	remainder = slope("remainder", ls, rem)
 	return overhead, decode, remainder, unidentified, nil
+}
+
+// zSeries is the non-queue part's three series on steps: each usable rank's
+// mean prompt (lo) and pre-queue overhead (ov, TTFT less prefill and queue
+// time), and each step's mean prompt (ls) with the decode engine's TTFT
+// (dec) and the router's remainder (rem, router mean less both engines'
+// TTFT).
+func zSeries(steps []MixtureStep) (lo, ov, ls, dec, rem []float64) {
+	for _, st := range steps {
+		for _, r := range st.Ranks {
+			if r.usable() && r.TTFT > 0 && r.Prompt > 0 {
+				lo = append(lo, r.Prompt)
+				ov = append(ov, r.TTFT-r.PrefillTime-r.QueueTime)
+			}
+		}
+		if st.PromptMean > 0 && st.DecodeTTFT > 0 && st.PrefillTTFT > 0 && st.RouterMean > 0 {
+			ls = append(ls, st.PromptMean)
+			dec = append(dec, st.DecodeTTFT)
+			rem = append(rem, st.RouterMean-st.PrefillTTFT-st.DecodeTTFT)
+		}
+	}
+	return lo, ov, ls, dec, rem
 }
 
 // MinPromptSpreadCV is the least spread of the prompts (their coefficient of
@@ -299,6 +331,26 @@ type RankMixtureOptions struct {
 	// is raised to it (RankMixtureFit.SpreadFloored); 0 none.
 	SpreadFloor                         float64
 	NoMixture, NoKV, NoPrompt, NoSpread bool
+	// CleanFitSteps fits the KV-deferral lines and the prompt slopes on the
+	// steps under MaxCleanFitRho only; SharesAtLoad prices the share profile
+	// of the fit steps nearest the priced rate (rank_mixture_fitsteps.go).
+	// Both default off.
+	CleanFitSteps, SharesAtLoad bool
+	// StratifiedMoments prices with stratified service moments
+	// (RankMixture.Stratified). The zero value is off; the planner sets it
+	// from DefaultRankMixtureStratified unless the caller says otherwise.
+	StratifiedMoments bool
+	// KVHold holds the KV-deferral lines at the fit window's
+	// KVHoldQuantile rank utilization, and RemainderSpread draws the
+	// router's remainder from its measured request processing
+	// (rank_mixture_modes.go). Both are modes of FitRankMixtureNL, each
+	// off by default; FitRankMixture does not read them.
+	KVHold, RemainderSpread bool
+	// RemainderServer draws the router's remainder from the pods' API
+	// servers and the router's own work on the remainder spread's shape
+	// (rank_mixture_server.go); a mode of FitRankMixtureNL on top of
+	// RemainderSpread, off by default, and nothing without it.
+	RemainderServer bool
 }
 
 // MinSpreadFitWindow is the shortest fit window the planner calibrates the
@@ -330,14 +382,22 @@ func FitCore(steps []MixtureStep, o RankMixtureOptions) (RankMixture, float64, e
 			shares[i] = 1 / float64(len(shares))
 		}
 	}
-	m := RankMixture{S0: s0, V: v, ServiceProportional: proportional, Shares: shares, Spread: 1, Slots: o.Slots}
+	m := RankMixture{S0: s0, V: v, ServiceProportional: proportional, Shares: shares, Spread: 1, Slots: o.Slots,
+		Stratified: o.StratifiedMoments}
+	if o.SharesAtLoad && !o.NoMixture {
+		m.ShareRows = shareRowsOf(steps, len(shares))
+	}
+	fitOn := steps
+	if o.CleanFitSteps {
+		fitOn, m.CleanSteps, m.OverloadedSteps = cleanFitSteps(steps, s0, v)
+	}
 	if !o.NoKV {
-		if kv, err := FitKVDeferral(steps, s0, v, len(shares)); err == nil {
+		if kv, err := FitKVDeferral(fitOn, s0, v, len(shares)); err == nil {
 			m.KV = kv
 		}
 	}
 	if !o.NoPrompt {
-		if m.BetaOverhead, m.BetaDecode, m.BetaRemainder, m.BetaUnidentified, err = FitBeta(steps); err != nil {
+		if m.BetaOverhead, m.BetaDecode, m.BetaRemainder, m.BetaUnidentified, err = FitBeta(fitOn); err != nil {
 			return RankMixture{}, 0, err
 		}
 		m.Beta = m.BetaOverhead + m.BetaDecode + m.BetaRemainder
@@ -436,6 +496,10 @@ type RankMixtureFit struct {
 	// FitP90 the fit window's median p90 ratio at the spread chosen.
 	FoldSpread []float64
 	FitP90     float64
+	// FitMean is the fit window's median ratio of the model's mean to the
+	// router's measured one, where nothing was calibrated to it
+	// (FitRankMixtureNL); 0 for v2, whose A0 holds that mean.
+	FitMean float64
 	// SpreadAtBound says the folds' p90 did not reach 1 inside
 	// [0, MaxSpread], and the spread is that bound.
 	SpreadAtBound bool

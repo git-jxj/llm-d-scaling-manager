@@ -18,7 +18,7 @@ const S = name => vm.runInContext(name, ctx);
 const {esc, linkProblem, checkScenario, readScenarioFile, parseStore, visibleScenarios, putScenario, dropScenario, freeName,
   cleanName, delta, fleetDelta, scenarioTitle, sourceProblem, linkAtLoadStart, linkAtLoadEnd, beginOpen, importPlan, sameCurve, figDelta,
   compareRows, parseEdges, linkedEdges, edgesBoxProblem, beyondContext, contextNote, bucketSeries, retryDelay, measuredSplit,
-  ttftModelNote} = ctx;
+  ttftModelNote, tpotModelNote} = ctx;
 const MAX_NAME = S("MAX_NAME"), MAX_SCENARIOS = S("MAX_SCENARIOS"), MAX_LINK = S("MAX_LINK");
 
 let passed = 0;
@@ -46,7 +46,7 @@ check("esc of a number", esc(5) === "5");
 
 // linkProblem: every link linkParams writes is admitted ...
 const good = "recording=run.jsonl.gz&cycle=3&model=m&prefillVariant=p&decodeVariant=d&prefill=2&decode=1&rate=6.5&ttftStat=p90&ttft=0.8" +
-  "&tpotStat=mean&tpot=0.05&ratio=1.3&headroom=0.85&priceAs=1k&out=1000&vp=30000&a=0.02&promptCV=1.2&routerHop=0.003&perBucket=1";
+  "&tpotStat=mean&tpot=0.05&ratio=1.3&headroom=0.85&priceAs=1k&out=1000&vp=30000&a=0.02&promptCV=1.2&routerHop=0.003&loadAwareRouter=1&perBucket=1";
 for (const link of [good, "namespace=llm&headroom=0.85", "namespace=llm&mode=size&max=40&low=1&rate=2&headroom=0.85",
   "recording=r.jsonl.gz&ttftStat=p99.9&ttft=1"]) {
   check(`admits ${link.slice(0, 50)}`, linkProblem(link) === "", linkProblem(link));
@@ -66,6 +66,8 @@ for (const [link, want] of [
   ["recording=r&ttftStat=max", "ttftStat cannot be"],
   ["recording=r&mode=plan", "mode cannot be"],
   ["recording=r&low=true", "low cannot be"],
+  ["recording=r&loadAwareRouter=true", "loadAwareRouter cannot be"],
+  ["recording=r&loadAwareRouter=0", "loadAwareRouter cannot be"],
   ["recording=r&model=", "model is not a name"],
   ["recording=r&model=a%0Db", "model is not a name"],
   ["recording=r&model=" + "m".repeat(254), "model is not a name"],
@@ -466,6 +468,29 @@ check("retryDelay never retries a 500", retryDelay(500, "1", 0) === -1, retryDel
   check("loads are read in order", JSON.stringify(parseReportLoads("50%, 5r/s ,seen").loads) === JSON.stringify(["50%", "5r/s", "seen"]));
   check("a share past 100% is refused", parseReportLoads("150%").problem !== "");
   check("a load with no unit is refused", parseReportLoads("5").problem !== "");
+  check("a concurrency is a load", JSON.stringify(parseReportLoads("64c, 2.5c").loads) === JSON.stringify(["64c", "2.5c"]),
+    JSON.stringify(parseReportLoads("64c, 2.5c")));
+  check("a concurrency of 0 is refused", parseReportLoads("0c").problem !== "");
+  check("a concurrency past the bound is refused", parseReportLoads("2000000c").problem !== "");
+  const {concurrencyShort, concurrencyNote} = ctx;
+  check("a cell names the requests in the system", concurrencyShort({fleet: {value: 12.4}}) === "~12 in system", concurrencyShort({fleet: {value: 12.4}}));
+  check("a small concurrency keeps a decimal", concurrencyShort({fleet: {value: 2.46}}) === "~2.5 in system");
+  check("a cell past the knee says unbounded", concurrencyShort({unbounded: true, fleet: {}}) === "in system: unbounded");
+  check("a refused concurrency prints nothing", concurrencyShort({fleet: {refused: {reason: "NoLine"}}}) === "");
+  const note = concurrencyNote({concurrency: {fleet: {value: 30}, prefill: {value: 4}, decode: {value: 25}, decodePerPod: {value: 12.5}},
+    fromConcurrency: {concurrency: 30, rate: 2.5}});
+  check("the plan's note gives the asked concurrency, its rate and the roles", note.includes("30 requests in the system on average is 2.5 r/s") &&
+    note.includes("About 30 requests in the system on average (4.0 in prefill, 25 decoding (13 a decode pod))"), note);
+  const sat = concurrencyNote({concurrency: {unbounded: true, fleet: {}}, fromConcurrency: {concurrency: 500, rate: 9, atKnee: true}});
+  check("a concurrency past what the fleet holds says it saturates", sat.includes("saturate this fleet") && sat.includes("queue without bound"), sat);
+  const atLimit = concurrencyNote({concurrency: {unbounded: true, fleet: {}}, fromConcurrency: {concurrency: 500, rate: 9, atKnee: true}}, 9);
+  check("a rate at the limit is the limit's", atLimit.includes("the limit's 9"), atLimit);
+  const short = concurrencyNote({concurrency: {fleet: {value: 40}}, fromConcurrency: {concurrency: 500, rate: 7, atKnee: true}}, 9);
+  check("a rate short of the limit is not called the limit's", short.includes("short of the limit") && !short.includes("limit's"), short);
+  const plainRate = concurrencyNote({concurrency: {fleet: {value: 30}}, fromConcurrency: {concurrency: 30, rate: 2.5}});
+  check("a rate from a time in system is its figure, never at least (#515)", plainRate.includes("is 2.5 r/s") && !plainRate.includes("at least"), plainRate);
+  const gate = concurrencyNote({concurrency: {fleet: {value: 30}, routerQueue: {value: 3}, prefill: {value: 2}, decode: {value: 20}}});
+  check("the router's gate is a term of its own", gate.includes("(3.0 held at the router, 2.0 in prefill, 20 decoding)"), gate);
 
   const slo = {ttft: {statistic: "p95", target: 2}, tpot: {statistic: "mean", target: 0.03}};
   const asked = reportRequest({inputsId: "sha256:x", fleet: {decode: 3}, shapes: [{}, {il: "1k", ol: "1k"}, {il: "16k", ol: "200", hit: "0.3"}, {}],
@@ -584,16 +609,16 @@ check("retryDelay never retries a 500", retryDelay(500, "1", 0) === -1, retryDel
     verdict: {verdict: "NOT JUDGED", scope: "fleet", summary: "NOT JUDGED: at the p95 load of 12.5 r/s, 3.1x a prefill knee of at least 4.0 r/s."}}]});
   check("a lower-bound knee reads as at least its rate", lb.details[0].lines.some(l => l.startsWith("Knees: prefill at least 4.04 r/s,") &&
     l.includes("the fleet's is at least 4.04 r/s")), JSON.stringify(lb.details[0].lines));
-  // A TTFT priced from a lower bound of V_P is at most its figure: over the
-  // target, its miss is not known (#369).
-  const ubTTFT = {statistic: "p95", value: 6.922, unit: "s", upperBound: true};
+  // A TTFT priced from a lower bound of V_P is no bound (#515): it reads as
+  // its figure; over the target, its miss is not known.
+  const ubTTFT = {statistic: "p95", value: 6.922, unit: "s", flags: ["VPLowerBound"]};
   const ub = reportView({slo, load: {rate: {value: 3}}, loads: ["50%"], shapes: [{label: "measured", utilization: {decode: {}, prefill: {}},
-    capacity: knees(4.04, "prefill"), verdict: {verdict: "NOT JUDGED", scope: "fleet", summary: "NOT JUDGED: TTFT p95 is at most 6.9 s."},
-    table: [{load: "50%", rate: 2.02, ttft: [ubTTFT], tpotMean: {value: 0.0108}, cell: {mark: "at most, over target", ttft: ubTTFT,
+    capacity: knees(4.04, "prefill"), verdict: {verdict: "NOT JUDGED", scope: "fleet", summary: "NOT JUDGED: TTFT p95 is 6.9 s."},
+    table: [{load: "50%", rate: 2.02, ttft: [ubTTFT], tpotMean: {value: 0.0108}, cell: {mark: "over target, V_P a lower bound", ttft: ubTTFT,
       tpot: {statistic: "mean", value: 0.0108}}}]}]});
   const ubCell = ub.rows[0].cells[0];
-  check("a TTFT priced from a lower bound of V_P reads as at most", ubCell.parts[0] === "TTFT ≤6922 ms", JSON.stringify(ubCell));
-  check("its miss over the target is not known, never MISS", ubCell.cls === "unknown" && ubCell.word === "at most, over target: not known",
+  check("a TTFT priced from a lower bound of V_P reads as its figure", ubCell.parts[0] === "TTFT 6922 ms", JSON.stringify(ubCell));
+  check("its miss over the target is not known, never MISS", ubCell.cls === "unknown" && ubCell.word === "over target from a lower bound of V_P: not known",
     JSON.stringify(ubCell));
   // The fleet needed: a chip of its own, the sentence not repeating it.
   const {neededText, verdictLine, roleLines, loadLine} = ctx;
@@ -759,6 +784,29 @@ check("retryDelay never retries a 500", retryDelay(500, "1", 0) === -1, retryDel
   check("ttftModelNote: not priced says why", not.includes("not used here (the model abstained: x)") && not.includes("planner's own"), not);
   check("ttftModelNote: no model, no note", ttftModelNote(undefined) === "" && ttftModelNote(null) === "");
 }
+
+// tpotModelNote: the experimental TPOT model's note on the TPOT figure, the
+// same parts as the TTFT's; not priced, the planner's own percentile is
+// drawn, never its TTFT.
+{
+  const m = {label: "Experimental TPOT model", priced: true, measuredUpTo: 13.456, beyond: "beyond the highest load measured",
+    evidence: "held-out steps, at the measured mean: p90 in the measured bucket on 20 of 24, p95 on 19"};
+  const n = tpotModelNote(m);
+  check("tpotModelNote: names the model", n.startsWith("Experimental TPOT model"), n);
+  check("tpotModelNote: the evidence", n.includes("p90 in the measured bucket on 20 of 24"), n);
+  check("tpotModelNote: what is dashed, and from where", n.includes("dashed: beyond the highest load measured (13.5 r/s)"), n);
+  check("tpotModelNote: no right end of its own", !n.includes("right end"), n);
+  const not = tpotModelNote({label: "Experimental TPOT model", priced: false, notPriced: "the model prices p90 and p95, not p99"});
+  check("tpotModelNote: not priced says why", not.includes("not used here (the model prices p90 and p95, not p99)"), not);
+  check("tpotModelNote: the planner's own percentile stands", not.includes("planner's own TPOT percentile is drawn") && !not.includes("TTFT"), not);
+  check("tpotModelNote: no model, no note", tpotModelNote(undefined) === "" && tpotModelNote(null) === "");
+  // A TPOT curve the model prices splits where its points are marked, as
+  // the TTFT's does.
+  const curve = [{x: 1, y: 0.01, extrapolated: false}, {x: 2, y: 0.02, extrapolated: true}];
+  const s = measuredSplit(curve);
+  check("measuredSplit: a TPOT curve meets at its last measured point", s.measured.length === 1 && s.beyond.map(p => p.x).join() === "1,2",
+    JSON.stringify(s));
+}
 } catch (e) {
   failures.push("a case threw, and the cases after it did not run: " + e.message);
 }
@@ -770,7 +818,7 @@ if (failures.length) {
 }
 // EXPECTED_CASES is how many cases this file runs: a case that silently
 // stops running (an early return, a renamed function) fails the check.
-const EXPECTED_CASES = 361;
+const EXPECTED_CASES = 384;
 if (passed !== EXPECTED_CASES) {
   console.error(`check-planner-scenarios: ${passed} cases ran; expected ${EXPECTED_CASES}`);
   process.exit(1);
