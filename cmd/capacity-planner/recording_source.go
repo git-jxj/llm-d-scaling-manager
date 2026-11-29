@@ -34,6 +34,10 @@ type recordingSource struct {
 	// passes.
 	passes int
 	onPass func(pass int)
+	// observe, when set, is given each event check reads, in order: a
+	// reader that would otherwise read every line in a pass of its own
+	// (learnreplay.ModelCounter).
+	observe func(learnrec.RawEvent)
 }
 
 // memoryRecording is the source of a recording held in memory.
@@ -188,6 +192,9 @@ func (s *recordingSource) check(name, path string) error {
 			start = sc.Event().Kind == learnrec.KindStart
 		}
 		events++
+		if s.observe != nil {
+			s.observe(sc.Event())
+		}
 	}
 	// The rest is read whatever stopped the scan: what follows a torn tail
 	// is summed too, and a file that does not read is that error, before
