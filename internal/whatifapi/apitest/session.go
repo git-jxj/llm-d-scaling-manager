@@ -20,7 +20,9 @@ type Timing struct {
 
 // ParseServerTiming reads a Server-Timing header as the planner writes it:
 // "name;dur=1.5;desc=\"n=2\", ...". It returns the stages by name and their
-// order; an entry without a dur is an error.
+// order; an entry without a dur is an error. It reads only that format, not
+// the general Server-Timing grammar: a quoted comma or semicolon, which the
+// planner never writes, would split an entry.
 func ParseServerTiming(h string) (map[string]Timing, []string, error) {
 	out := map[string]Timing{}
 	var order []string

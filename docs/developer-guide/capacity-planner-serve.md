@@ -361,8 +361,11 @@ Plan`), see [As built](../proposals/capacity-planner.md#as-built-phase-0).
 
 ### Where a request's time goes: `Server-Timing`
 
-Every response carries a `Server-Timing` header (`whatifapi.Timing`, set by the
-handler's wrapper in `timing.go`). Each entry is one stage's own time in
+Every response from the API's routes carries a `Server-Timing` header
+(`whatifapi.Timing`, set by the handler's wrapper in `timing.go`). A request
+that `Authenticator.Wrap` or `LoopbackOnly` refuses never reaches the wrapper and
+carries none. The user-facing description is in the
+[API guide](../guides/capacity-planner/api.md#where-a-requests-time-went). Each entry is one stage's own time in
 milliseconds, with how often it ran as `desc="n=3"`: a stage inside another is
 taken out of the outer one, so the entries add up to `total`, the handler's time
 up to the header, and `other` is what no stage named.
@@ -375,14 +378,28 @@ up to the header, and `other` is what no stage named.
 | `source`, `check`, `replay` | opening the source (or capturing a Prometheus window), the check pass, the replay pass (`Resolve`, `stateOf`) |
 | `fleets`, `series`, `costs`, `v2series` | the recorded fleet, the series, the cached-token cost, the experimental models' series (`resolved`, `experimentalSeries`) |
 | `fit-ttft`, `fit-tpot`, `selfcheck` | the experimental models' fits and the self-check |
-| `plan`, `report`, `search` | a plan not cached, a report and a size's search, outside the stages they price |
+| `plan`, `search` | a plan not cached and a size's search, outside the stages they price |
+| `report` | the whole of `Reporter.Report` (`Server.report`): the pricer prices the report itself, not through `fleetFor`, `curves` or `limits`, so no stage is named inside it |
 | `curves`, `limits` | a curve set and a limit entry not cached: one each per `onCurves` and `onLimits` |
 | `corners` | a figure's band at the corners of V_P and f (`pricedFleet.corners`), on a fleet built through `fleetFor` |
 
 A cached plan names no `plan`, `curves` or `limits`. The browser's developer tools
-show the header under each request's timing. Corners priced on a fleet not built
-through `fleetFor` (the mean fleet of a percentile plan, the day plan, the
-backtest) fall to their parent stage.
+show the header under each request's timing. Some time falls to its parent
+stage, not to a stage of its own:
+
+- corners priced on a fleet not built through `fleetFor`: the mean fleet of a
+  percentile plan, the day plan, the backtest;
+- a fleet refused before pricing, which prices no corners: `pricedFleet.corners`
+  returns before its stage opens, so the check names no `corners`;
+- everything a report prices, which is `report`.
+
+The header costs little. Measured with a scratch benchmark on a trivial handler,
+idle, the wrapper adds about 0.9 µs, 14 allocations and 750 B per request (the
+`Timing`, its two maps, the context value and the header's formatting): under 1%
+of the cheapest real request, `GET /v1/sources` at about 0.1 ms. A stage costs
+161 ns and 2 allocations with a `Timing`, and 3.5 ns with none (the CLI). The
+busiest stage, `corners`, runs about 69 times per new fleet: about 11 µs against
+seconds of pricing.
 
 `BenchmarkPageSession` (`cmd/capacity-planner`) drives the page's requests in its
 order (`apitest.PageSession`) on the goldens' worked fleets, a fresh server each
@@ -403,6 +420,7 @@ go test ./cmd/capacity-planner -run '^$' -bench PageSession -benchtime 1x -v -ti
 | `TestPlanRefusalShape`, `apitest.CheckFigures` | No number beside a refusal, and no refusal written as 0, on every response. |
 | `TestCaching` | The same scenario is the same id and bytes; a rate move prices no curve and no limit; a target move prices limits only. |
 | `TestTimingChargesEachStageItsOwnTime`, `TestServerTimingOnEveryResponse` | Each stage is charged its own time alone, and every response, errors and the page included, carries a `Server-Timing` whose entries sum to its total. |
+| `TestServerTimingNamesTheWaitOfASharedOpen` (`internal/whatifapi`) | Opens of one source at once share one resolve: each caller that waited names `wait` once, for at least the time the call was held, the caller that ran it names none, and each caller's entries still sum to its total. |
 | `TestServerTimingAccountsForTheHandler`, `TestPageSessionCountsMatchTheHooks` | On a golden, an open and a plan name their stages, the total is within 5% of the handler's time and `other` under 5% of it; the page session's curve and limit counts are `TestCaching`'s hooks. |
 | `TestBucketEdgesPriceTheirOwnLines`, `TestBucketTargetsFollowTheEdges`, `TestServeBucketEdges` | A plan's edges give one line per edge, named by it and priced at it, the CLI's fleet at every curve point on the goldens' worked fleet; the limits do not move; bucket targets name the plan's buckets. |
 | `TestDefaultBucketEdgesAreNoEdges`, `TestBucketEdgesKeyTheScenario` | The default edges asked are the plan with none, byte for byte; other edges are another `scenarioId`, priced on their own. |

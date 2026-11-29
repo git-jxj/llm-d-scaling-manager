@@ -324,8 +324,9 @@ func acquire(slots chan struct{}) bool {
 	}
 }
 
-// Handler is the API's routes, each response with a Server-Timing header
-// naming the time its stages took (Timing). The caller wraps it in
+// Handler is the API's routes, each response they write with a Server-Timing
+// header naming the time its stages took (Timing). A request the caller's
+// wrapper refuses never reaches the routes and carries none. The caller wraps it in
 // authentication where the bind needs it (Authenticator.Wrap), or in
 // LoopbackOnly.
 func (s *Server) Handler() http.Handler {

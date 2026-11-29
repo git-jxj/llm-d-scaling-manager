@@ -56,8 +56,9 @@ const (
 	StageCorners = "corners"
 	// StageLimits is pricing a limit entry not cached.
 	StageLimits = "limits"
-	// StageReport is a report, outside the curves, limits and corners it
-	// priced.
+	// StageReport is a report: the whole of the pricer's Report, which
+	// prices it without the curves, limits or corners stages, so none is
+	// named inside it.
 	StageReport = "report"
 	// StageSearch is a size's search for the smallest fleet.
 	StageSearch = "search"
@@ -198,7 +199,10 @@ func (t *Timing) charge(name string, d time.Duration) {
 
 // header is the Server-Timing value at now: each stage's own time in
 // milliseconds and its calls, then other and total. Stages still open are
-// charged up to now as other, as the handler's time not yet in a stage.
+// charged up to now as other, as the handler's time not yet in a stage: other
+// is total less the closed stages' time, so an open stage needs no entry of
+// its own. Once written, the record is closed: a stage that closes later is
+// not in the header.
 func (t *Timing) header() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
