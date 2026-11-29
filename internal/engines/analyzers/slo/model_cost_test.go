@@ -188,20 +188,18 @@ func TestModelLearners_ARefitHoldsNoSecondHistogram(t *testing.T) {
 		runtime.ReadMemStats(&m)
 		return int64(m.HeapAlloc)
 	}
-	orig := fitMixtureWindow
-	t.Cleanup(func() { fitMixtureWindow = orig })
 	var extra [2]int64
 	for i, on := range []bool{false, true} {
 		a := New(nil, nil)
 		require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchV2RemainderSpread: on}))
-		before := heap()
-		w := &modelWindow{prefill: "p", cycles: costWindow(on)}
-		window := heap() - before
-		var held int64
-		fitMixtureWindow = func([]whatif.FitCycle, time.Duration, int, float64, whatif.RankMixtureSwitches) whatif.MixtureWindowFit {
+		var before, held int64
+		a.fitMixtureWindow = func([]whatif.FitCycle, time.Duration, int, float64, whatif.RankMixtureSwitches) whatif.MixtureWindowFit {
 			held = heap() - before
 			return pricedMixture()
 		}
+		before = heap()
+		w := &modelWindow{prefill: "p", cycles: costWindow(on)}
+		window := heap() - before
 		a.refitModel("ns", "m", w, time.Now())
 		runtime.KeepAlive(w)
 		extra[i] = held - window

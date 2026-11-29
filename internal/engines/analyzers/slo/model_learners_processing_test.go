@@ -33,17 +33,21 @@ func TestModelLearners_TheProcessingHistogramIsKeptOnlyForTheSpread(t *testing.T
 	t0 := time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)
 	for _, on := range []bool{false, true} {
 		var fitted []map[float64]float64
-		orig := fitMixtureWindow
-		t.Cleanup(func() { fitMixtureWindow = orig })
-		fitMixtureWindow = func(cycles []whatif.FitCycle, _ time.Duration, _ int, _ float64, _ whatif.RankMixtureSwitches) whatif.MixtureWindowFit {
+		recording := true
+		clk := clocktesting.NewFakePassiveClock(t0)
+		a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
+		// a's own fit, and its refits run in the foreground, so recording
+		// is read only on this goroutine.
+		a.fitMixtureWindow = func(cycles []whatif.FitCycle, step time.Duration, slots int, tol float64, sw whatif.RankMixtureSwitches) whatif.MixtureWindowFit {
+			if !recording {
+				return whatif.FitMixtureWindow(cycles, step, slots, tol, sw)
+			}
 			for _, c := range cycles {
-				step := whatif.MixtureStepOf(whatif.MixtureCyclesIn(cycles, c.At.Add(-time.Nanosecond), c.At), c.At)
-				fitted = append(fitted, step.RouterProcessingHist)
+				s := whatif.MixtureStepOf(whatif.MixtureCyclesIn(cycles, c.At.Add(-time.Nanosecond), c.At), c.At)
+				fitted = append(fitted, s.RouterProcessingHist)
 			}
 			return pricedMixture()
 		}
-		clk := clocktesting.NewFakePassiveClock(t0)
-		a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
 		require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchV2RemainderSpread: on}))
 		assert.Equal(t, on, a.ReadsRouterProcessing(), "the engine asks the collector for it only with the switch")
 
@@ -74,7 +78,7 @@ func TestModelLearners_TheProcessingHistogramIsKeptOnlyForTheSpread(t *testing.T
 		clk.SetTime(t0.Add(time.Minute))
 		fitted = nil // the observe's own first refit read the same window
 		_, ok := a.RefitModel("ns", "m")
-		fitMixtureWindow = orig // the rest of the iteration fits for real
+		recording = false // the rest of the iteration fits for real
 		require.True(t, ok)
 		require.Len(t, fitted, 1)
 		if on {

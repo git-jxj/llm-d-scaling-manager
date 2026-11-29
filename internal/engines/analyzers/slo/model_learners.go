@@ -508,14 +508,6 @@ func (a *Analyzer) refitModel(namespace, modelID string, w *modelWindow, now tim
 	}
 }
 
-// fitMixtureWindow is whatif.FitMixtureWindow, the TTFT learner's fit; a
-// test replaces it to fail a refit.
-var fitMixtureWindow = whatif.FitMixtureWindow
-
-// fitTPOTWindow is whatif.FitTPOTWindow, the TPOT learner's fit; a test
-// replaces it to hand a refit a fit of its choosing.
-var fitTPOTWindow = whatif.FitTPOTWindow
-
 // SwitchV2NLLine is the replay switch for the TTFT learner fitting the
 // variant v2nl-line (whatif.QueueRankMixtureNLLine,
 // whatif.RankMixtureSwitches.NLLine) in place of v2, as the capacity
@@ -574,14 +566,14 @@ func (a *Analyzer) fitModel(namespace, modelID, pv, dv string, cycles []whatif.F
 		}
 	}()
 	if pv != "" {
-		tt = fitMixtureWindow(cycles, ModelStep, a.engineParams(namespace, modelID, pv).PrefillSlots(), modelHeldOutTolerance,
+		tt = a.fitMixtureWindow(cycles, ModelStep, a.engineParams(namespace, modelID, pv).PrefillSlots(), modelHeldOutTolerance,
 			a.mixtureSwitches())
 	} else {
 		tt = whatif.MixtureWindowFit{Fitted: whatif.AbstainedRankMixture("the model has not one prefill variant")}
 	}
 	if dv != "" {
 		slots, spec := a.engineParams(namespace, modelID, dv).DecodeSlots()
-		tp = fitTPOTWindow(cycles, ModelStep, slots, spec, whatif.TPOTRenewalLognormal, 0)
+		tp = a.fitTPOTWindow(cycles, ModelStep, slots, spec, whatif.TPOTRenewalLognormal, 0)
 	} else {
 		tp = whatif.TPOTWindowFit{Abstained: "the model has not one decode variant"}
 	}

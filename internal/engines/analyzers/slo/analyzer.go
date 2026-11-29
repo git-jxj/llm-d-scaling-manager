@@ -286,6 +286,14 @@ type Analyzer struct {
 	modelRefitEvery      time.Duration
 	modelRefitBackground bool
 	modelRefitting       bool
+	// fitMixtureWindow and fitTPOTWindow are the v2 learners' fits,
+	// whatif.FitMixtureWindow and whatif.FitTPOTWindow from the constructor.
+	// A test replaces them on its own analyzer, before it observes, to fail
+	// a refit or hand it a fit of its choosing. They are the analyzer's, not
+	// the package's: a background refit another test left running reads its
+	// own analyzer's, so a test's stub is never raced or called by it.
+	fitMixtureWindow func([]whatif.FitCycle, time.Duration, int, float64, whatif.RankMixtureSwitches) whatif.MixtureWindowFit
+	fitTPOTWindow    func([]whatif.FitCycle, time.Duration, int, int, string, int) whatif.TPOTWindowFit
 	// modelMaxWindows is the most models whose v2 windows are kept at
 	// once: ModelMaxWindows from the constructor.
 	modelMaxWindows int
@@ -386,6 +394,8 @@ func New(router RouterLatencySource, store *capacity.Store) *Analyzer {
 		models:               make(map[string]*modelWindow),
 		modelRefitEvery:      ModelRefitEvery,
 		modelRefitBackground: true,
+		fitMixtureWindow:     whatif.FitMixtureWindow,
+		fitTPOTWindow:        whatif.FitTPOTWindow,
 		modelMaxWindows:      ModelMaxWindows,
 
 		ttftImbalanceAcrossCounts: whatif.DefaultImbalanceAcrossCounts,
