@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
-	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/shape"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/fleet"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
@@ -1898,27 +1898,25 @@ const outputDispersionGrid = 0.05
 // the same rows), or none read a length. Pooled over the step, not the
 // mean of each cycle's D: lengths that vary from cycle to cycle are a
 // spread the step's requests hold too.
+//
+// The pool is the planner's measured shape's (fleet.OutputPool), with every
+// cycle read, its option.
 func outputDispersionOf(samples []SeriesSample) float64 {
-	var w, ol, sq float64
+	cycles := make([]fleet.OutputCycle, 0, len(samples))
 	for _, x := range samples {
 		if !x.HasShape {
 			continue
-		}
-		if !(x.OutputTokensSquared > 0) || !(x.OutputTokens > 0) {
-			return 0
 		}
 		wx := x.Rate
 		if !(wx > 0) {
 			wx = 1e-9
 		}
-		w += wx
-		ol += wx * x.OutputTokens
-		sq += wx * x.OutputTokensSquared
+		cycles = append(cycles, fleet.OutputCycle{Weight: wx, Mean: x.OutputTokens, Squared: x.OutputTokensSquared})
 	}
-	if !(w > 0) {
+	d, ok := fleet.OutputPool{EveryCycleRead: true}.Dispersion(cycles)
+	if !ok {
 		return 0
 	}
-	d := shape.Dispersion(ol/w, sq/w)
 	return math.Round(d/outputDispersionGrid) * outputDispersionGrid
 }
 

@@ -22,7 +22,6 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/learn"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/learnrec"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/prefill"
-	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/shape"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
@@ -1106,7 +1105,7 @@ func shapeOf(samples []shapeSample) MeasuredShape {
 		total += s.req
 	}
 	var out MeasuredShape
-	var readWeight, readMean, readSquared float64
+	cycles := make([]fleet.OutputCycle, 0, len(samples))
 	for _, s := range samples {
 		w := 1 / float64(len(samples))
 		if total > 0 {
@@ -1115,14 +1114,12 @@ func shapeOf(samples []shapeSample) MeasuredShape {
 		out.InputTokens += w * s.il
 		out.OutputTokens += w * s.ol
 		out.PrefixHitRate += w * s.hit
-		if s.squared > 0 {
-			readWeight += w
-			readMean += w * s.ol
-			readSquared += w * s.squared
-		}
+		cycles = append(cycles, fleet.OutputCycle{Weight: w, Mean: s.ol, Squared: s.squared})
 	}
-	if readWeight > 0 {
-		out.OutputDispersion = shape.Dispersion(readMean/readWeight, readSquared/readWeight)
+	// D pools the cycles that read E[O^2] (fleet.OutputPool's zero pool),
+	// as a backtest step's own D pools its step.
+	if d, ok := (fleet.OutputPool{}).Dispersion(cycles); ok {
+		out.OutputDispersion = d
 	}
 	out.FromCycle, out.ToCycle, out.Cycles = samples[0].cycle, samples[len(samples)-1].cycle, len(samples)
 	return out
