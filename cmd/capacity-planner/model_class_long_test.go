@@ -143,8 +143,10 @@ func TestModelByClass_ServerFitDefaultsReachTheTablesModel(t *testing.T) {
 	assert.False(t, chosen.Models.TTFT.Asked, "the table chose the models")
 	require.NotNil(t, chosen.RankMixture)
 	require.NotNil(t, chosen.TPOTDistribution)
-	assert.Equal(t, time.Hour.String(), chosen.RankMixture.MinFitWindow, "the server's shortest fit window")
-	assert.Equal(t, 8, chosen.TPOTDistribution.MinFitSteps, "the server's fewest fit steps")
+	assert.Equal(t, time.Hour.String(), chosen.RankMixture.MinFitWindow, "the server's shortest fit window (abstained: %q)",
+		chosen.RankMixture.Abstained)
+	assert.Equal(t, 8, chosen.TPOTDistribution.MinFitSteps, "the server's fewest fit steps (abstained: %q)",
+		chosen.TPOTDistribution.Abstained)
 
 	asked := servedV2Backtest(t, server, string(whatif.QueueRankMixture), whatif.TPOTRenewalLognormal)
 	require.NotNil(t, asked.RankMixture)

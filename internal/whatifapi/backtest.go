@@ -810,7 +810,7 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 		if cycle, cutoff, split, err = splitOf(test, req.Split, req.FitUntil); err != nil {
 			return nil, err
 		}
-		in, err := refitRequest(test, cycle, cutoff)
+		in, err := refitRequest(test, cycle, cutoff, req)
 		if err != nil {
 			return nil, err
 		}
@@ -884,6 +884,14 @@ func (s *Server) refit(ctx context.Context, in InputsRequest) (*inputsEntry, err
 	doc := res.Inputs
 	doc.SchemaVersion, doc.WhatifSchema = SchemaVersion, s.whatifSchema
 	doc.InputsID = contentID("inputs", res.Content)
+	if in.TTFTModel != "" || in.TPOTModel != "" {
+		// A fit read with the models' series is another entry than one read
+		// without them: its id names the models, as an inputs id does.
+		doc.InputsID = contentID("inputs", struct {
+			Content              any
+			TTFTModel, TPOTModel string
+		}{res.Content, in.TTFTModel, in.TPOTModel})
+	}
 	fit := &inputsEntry{id: doc.InputsID, doc: doc, pricer: res.Pricer, series: res.Series, latency: res.Latency,
 		config: res.Config, bytes: res.Bytes, mixture: res.Mixture, decode: res.Decode, engine: res.Engine}
 	return s.inputs.add(doc.InputsID, fit), nil
@@ -899,7 +907,7 @@ func (s *Server) loadFit(ctx context.Context, e *inputsEntry, req BacktestReques
 	if err != nil {
 		return nil, nil, err
 	}
-	in, err := refitRequest(e, 0, time.Time{})
+	in, err := refitRequest(e, 0, time.Time{}, req)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -989,13 +997,25 @@ func splitOf(e *inputsEntry, split, fitUntil string) (int, time.Time, string, er
 // refitRequest is the inputs request that reads e's source at cycle, the
 // fit of a split: a recording at that cycle, a Prometheus window cut at the
 // cycle's time.
-func refitRequest(e *inputsEntry, cycle int, cutoff time.Time) (InputsRequest, error) {
+func refitRequest(e *inputsEntry, cycle int, cutoff time.Time, req BacktestRequest) (InputsRequest, error) {
 	d := e.doc
 	in := InputsRequest{Model: d.Model, DecodeVariant: d.Fleet.Decode.Variant, PrefillVPPlateau: d.PrefillVPPlateau, PrefillHitAtCount: d.PrefillHitAtCount,
 		PrefillVPServiceLine: d.PrefillVPServiceLine, PrefillFLoadCurve: d.PrefillFLoadCurve, ExperimentalTTFT: d.ExperimentalTTFT,
 		DecodeLoopGain: d.DecodeLoopGain}
 	if d.Fleet.Prefill != nil {
 		in.PrefillVariant = d.Fleet.Prefill.Variant
+	}
+	// The fit reads the series of each model the backtest may price, which
+	// the resolver reads only for a model asked: the request's (req, the
+	// server's default applied), else the one the source was priced with,
+	// where the class table chose it. The models do not change the content
+	// id.
+	in.TTFTModel, in.TPOTModel = req.TTFTModel, req.TPOTModel
+	if in.TTFTModel == "" && d.TTFTModel != nil {
+		in.TTFTModel = d.TTFTModel.Model
+	}
+	if in.TPOTModel == "" && d.TPOTModel != nil {
+		in.TPOTModel = d.TPOTModel.Model
 	}
 	switch d.Source.Kind {
 	case SourceRecording:
