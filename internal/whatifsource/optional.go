@@ -330,20 +330,10 @@ func optionalFor(engine inferenceengine.Engine) []OptionalSeries {
 // not the exporter's: exported_namespace, or namespace on a series with no
 // exported_namespace (honorLabels: true).
 func OptionalQuery(s OptionalSeries, namespace string) string {
-	match := s.namespaceLabel() + `="` + source.EscapePromQLValue(namespace) + `"`
-	if s.Match != "" {
-		match += "," + s.Match
-	}
-	sel := s.Name + "{" + match + "}"
+	ns := source.EscapePromQLValue(namespace)
+	sel := s.selector(s.namespaceLabel() + `="` + ns + `"`)
 	if s.Source == SourceDCGM {
-		honored := `namespace="` + source.EscapePromQLValue(namespace) + `",exported_namespace=""`
-		if s.Match != "" {
-			honored += "," + s.Match
-		}
-		sel += " or " + s.Name + "{" + honored + "}"
-	}
-	if s.Prefix {
-		sel = `{__name__=~"` + source.EscapePromQLValue(regexp.QuoteMeta(s.Name)) + `.+",` + match + "}"
+		sel += " or " + s.selector(`namespace="`+ns+`",exported_namespace=""`)
 	}
 	if !s.counter() {
 		return "count(" + sel + ")"
@@ -352,6 +342,18 @@ func OptionalQuery(s OptionalSeries, namespace string) string {
 		return "sum by (" + s.By + ") (" + sel + ")"
 	}
 	return "sum(" + sel + ")"
+}
+
+// selector is the series selector of s under the namespace matcher match:
+// its name, or every name a prefix starts, with its own matchers.
+func (s OptionalSeries) selector(match string) string {
+	if s.Match != "" {
+		match += "," + s.Match
+	}
+	if s.Prefix {
+		return `{__name__=~"` + source.EscapePromQLValue(regexp.QuoteMeta(s.Name)) + `.+",` + match + "}"
+	}
+	return s.Name + "{" + match + "}"
 }
 
 // checkOptional checks every optional series of the capture's engine over
