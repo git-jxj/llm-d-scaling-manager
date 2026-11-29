@@ -1778,6 +1778,7 @@ itl|
 its
 itself
 jamba
+job
 joined
 joined-clock-starts-at-first-served
 joined-refused-ready-since
@@ -2781,6 +2782,7 @@ prometheusCACertPath
 prometheusInsecureSkipVerify
 prometheusServerName
 prometheusURL
+prometheus_replica
 promised
 promisedOnNodes
 promisedUnplaced
@@ -3168,6 +3170,8 @@ scheduler-queue-prefill-share-capped
 scheduler-queue-prefill-share-dropped
 scheduling
 scheduling-gated
+schema
+schemas
 scope
 scope/quotas/namespaceQuotas/exclude/kueue
 score

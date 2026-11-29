@@ -262,6 +262,12 @@ What it writes:
   cap does not fit, it takes what is left, down to 64Ki, and deletes no
   recording with data. Only when less than 64Ki would be left do the older
   recordings with data go, oldest first, and the newest of them last.
+- With `LEARNER_RECORDING_TIMINGS=true` (or `--learner-recording-timings`),
+  vLLM's prefill-time, decode-time and NIXL transfer-time histograms on every
+  row (`PrefillTimeBuckets`, `DecodeTimeBuckets`, `KVTransferTimeBuckets`):
+  three more queries per namespace a cycle, and a larger recording. The start
+  line then names `Schema: 2`. Off by default; off, a recording is written as
+  before.
 - How long a recording lasts. The in-process acceptance run measured about
   1.7 KB per replica per cycle for each analyzer a model lists (each
   `Analyze` carries its input), before the TTFT inputs

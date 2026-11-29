@@ -173,6 +173,14 @@ type Options struct {
 	// not in Namespace: its lmcache_mp_ series are checked there
 	// (OptionalSeriesList). Empty is Namespace.
 	LMCacheNamespace string
+	// RecordEngineDetail adds what a TTFT built from its parts reads and a
+	// capture otherwise leaves out (learnrec.SchemaTimings): vLLM's
+	// prefill-time, decode-time and NIXL transfer-time histograms on every
+	// row, and the engine configuration llmsm_engine_config and
+	// vllm:cache_config_info state for each variant, once per change
+	// (learnreplay.CaptureWindow.EngineConfigs). Five more range queries.
+	// Off, a capture is written byte for byte as before.
+	RecordEngineDetail bool
 	// Force captures a window of more than MaxStepQueries steps times
 	// queries, or more than MaxSamples samples.
 	Force bool
@@ -251,6 +259,9 @@ type Summary struct {
 	// Optional is every optional series checked (OptionalSeriesList), as
 	// the window line records it.
 	Optional []learnreplay.CaptureSeries
+	// EngineConfigs is how many engine configuration entries the window
+	// line holds (Options.RecordEngineDetail); 0 without the option.
+	EngineConfigs int
 	// RangeQueries is how many range queries were asked, the optional
 	// series' included, and Samples how many samples their answers held.
 	RangeQueries, Samples int
@@ -364,6 +375,9 @@ type windowScan struct {
 	// unattributed is every Pod with a KV series the role map gave no
 	// variant, by name, for the error that says how to give it one.
 	unattributed map[string]*pod
+	// configs is the engine configurations the window's metrics stated,
+	// read only with Options.RecordEngineDetail; nil without.
+	configs *engineConfigRuns
 }
 
 // roleLabelKeys are the Pod labels a --role-of selector can pick a role by,
@@ -456,6 +470,13 @@ func Capture(ctx context.Context, opts Options, w io.Writer) (*Summary, error) {
 
 	steps := windowSteps(opts.From, opts.To, opts.Step)
 	queries := len(src.QueryList().List())
+	if opts.RecordEngineDetail {
+		// The engine configuration's two series (engine_config.go).
+		queries += 2
+	} else {
+		// Registered, and not asked without the option.
+		queries -= len(collector.TimingQueries())
+	}
 	if opts.KubeStateMetrics {
 		queries += reflect.TypeFor[KSM]().NumField()
 	}
@@ -551,12 +572,17 @@ func Capture(ctx context.Context, opts Options, w io.Writer) (*Summary, error) {
 	}
 	sum.Variants, sum.Flags = variants, flags
 
-	rec := learnrec.New(gz, 0)
-	rec.Record(learnrec.KindStart, opts.From, start)
-	rec.Record(learnreplay.KindCaptureWindow, opts.From, learnreplay.CaptureWindow{
+	window := learnreplay.CaptureWindow{
 		Namespace: opts.Namespace, From: opts.From, To: opts.To, Step: opts.Step,
 		Roles: roleSource(opts), Flags: flags, Variants: variants, Optional: optional,
-	})
+	}
+	if scan.configs != nil {
+		window.EngineConfigs = scan.configs.runs()
+		sum.EngineConfigs = len(window.EngineConfigs)
+	}
+	rec := learnrec.New(gz, 0)
+	rec.Record(learnrec.KindStart, opts.From, start)
+	rec.Record(learnreplay.KindCaptureWindow, opts.From, window)
 	for _, c := range captured {
 		rec.Record(learnreplay.KindCaptureCycle, c.at, c.cycle)
 	}
@@ -635,6 +661,9 @@ func scanWindow(ctx context.Context, api *windowAPI, src source.MetricsSource, o
 	}
 	scan := &windowScan{variants: map[string]*variantInfo{}, live: map[time.Time]map[string]bool{},
 		engines: map[string]bool{}, unattributed: map[string]*pod{}}
+	if opts.RecordEngineDetail {
+		scan.configs = newEngineConfigRuns()
+	}
 	sawRoleLabel := false
 	for _, at := range steps {
 		api.setStep(at)
@@ -701,6 +730,13 @@ func scanWindow(ctx context.Context, api *windowAPI, src source.MetricsSource, o
 			}
 		}
 		scan.live[at] = live
+		if scan.configs != nil {
+			seen, err := engineConfigsAt(ctx, api, f, opts, scan.variants, at)
+			if err != nil {
+				return nil, err
+			}
+			scan.configs.observe(at, seen)
+		}
 		if opts.KubeStateMetrics && len(f.pods) == 0 {
 			scan.ksmGaps++
 		}
@@ -1095,6 +1131,9 @@ func captureStart(opts Options) (learnrec.Start, error) {
 		EpisodeGap: h.EpisodeGap, VariantTimeout: h.VariantTimeout, BucketRetention: h.BucketRetention,
 		BorrowTickGap: sat.BorrowTickGap(),
 	}}
+	if opts.RecordEngineDetail {
+		start.Schema = learnrec.SchemaTimings
+	}
 	s := slo.New(routerSource{}, store).WithOptimizationInterval(opts.Step).
 		WithStateTimeout(h.VariantTimeout).WithSlopeHoldFor(h.BucketRetention)
 	start.SLO = &learnrec.SLOStart{StateTimeout: s.StateTimeout(), SlopeHoldFor: s.SlopeHoldFor(), Judging: s.Judging()}
@@ -1134,7 +1173,7 @@ func captureStep(ctx context.Context, api *windowAPI, src source.MetricsSource, 
 	c.SetClock(clk)
 	// Every query a recording reads, the TTFT model's inputs included, as a
 	// controller recording its learners collects them.
-	c.BeginRecordingCycle(true)
+	c.BeginRecordingCycleWith(true, opts.RecordEngineDetail)
 	defer c.EndCycle()
 
 	live := scan.live[clk.at]

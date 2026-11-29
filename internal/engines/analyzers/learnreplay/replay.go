@@ -96,6 +96,9 @@ type Options struct {
 
 // build makes the analyzers and the store a recording's start describes.
 func build(start learnrec.Start, now time.Time, opts Options, rec *learnrec.Recorder) (*replayer, error) {
+	if err := start.CheckSchema(); err != nil {
+		return nil, err
+	}
 	if start.StoreRecords != 0 {
 		return nil, fmt.Errorf("learnreplay: the recording started with %d capacity records; a recording starts at a controller start, with an empty store", start.StoreRecords)
 	}

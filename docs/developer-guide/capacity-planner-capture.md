@@ -76,12 +76,56 @@ Each line is a learnrec event (`learnrec.Read` reads the file):
   variant's model, role, accelerator, GPU count and parsed engine
   parameters (`capacity.EngineParams`). `Optional` (`learnreplay.CaptureSeries`,
   omitted while empty) holds what the capture found of each optional series,
-  below. Generate does not read it.
+  below. Generate does not read it. `EngineConfigs`
+  (`learnreplay.CaptureEngineConfig`, omitted while empty) is written only
+  with `--record-engine-detail`; see [Engine detail](#engine-detail).
 - `capture.Cycle`: `learnreplay.CaptureCycle`. It holds one model's
   `learnrec.Input` at one step (rows in variant and Pod order, the variants'
   states, the merged policy, the scheduler queue, the arrival rate, the
   router latency and the flow-control pools), and the model's parked
   variants.
+
+## Engine detail
+
+`--record-engine-detail` (`whatifsource.Options.RecordEngineDetail`) adds
+what a TTFT built from its parts reads and a capture otherwise leaves out.
+It costs five more range queries. Off, a capture is the same bytes as
+before (`TestCapture_EngineDetailOffIsByteIdentical`).
+
+- **The timing histograms on every row.** `PrefillTimeBuckets`
+  (`vllm:request_prefill_time_seconds_bucket`), `DecodeTimeBuckets`
+  (`vllm:request_decode_time_seconds_bucket`) and `KVTransferTimeBuckets`
+  (`vllm:nixl_xfer_time_seconds_bucket`, one observation per NIXL transfer
+  handle). They are per-second rates over `[1m]`, summed over a Pod's ranks.
+  The collector asks them only in a recording cycle opened with
+  `BeginRecordingCycleWith(true, true)` (`timingReplicaQueries` in
+  `internal/collector/engine_queries.go`). A controller asks them with
+  `--learner-recording-timings` (`LEARNER_RECORDING_TIMINGS=true`).
+- **The engine configuration, once per change.** `EngineConfigs` holds one
+  entry per variant, source and configuration for each unbroken stretch of
+  steps it was read at (`From`, `To`). The sources:
+  - `llmsm_engine_config`, which a controller publishes from the flags it
+    parsed off the Deployment or LeaderWorkerSet: the step budget, the batch
+    cap, the parallel sizes, expert parallelism, the KV dtype, the KV
+    connector, the accelerator and GPUs per replica. A capture reads it in the
+    variant's namespace, as `namespace` or, where the scrape kept the
+    controller's own, `exported_namespace`. It is present only where a
+    controller ran.
+  - `vllm:cache_config_info`, every vLLM Pod's own `CacheConfig` (block size,
+    KV dtype, GPU blocks, prefix caching, the memory share).
+
+  `Labels` is the series' labels less the scrape's and the variant's own
+  (`scrapeLabels` in `internal/whatifsource/engine_config.go`).
+- **The schema.** The start line names `Schema: 2`
+  (`learnrec.SchemaTimings`). A recording that names none is schema 1, and
+  every reader reads both. A replay refuses a schema newer than its build's
+  (`learnrec.Start.CheckSchema`).
+
+What no metric of the pinned releases states is still read from flags,
+`CaptureVariant.Params`, as before: chunked prefill on or off, and the P/D
+role (the role map's). vLLM v0.34 publishes no scheduler or parallel
+configuration series (`cache_config_info` is its only info series), and no
+LMCache release is pinned, so no LMCache transfer time is recorded.
 
 ## Optional series
 
@@ -164,6 +208,7 @@ present, absent and NaN.
 | `PrefillComputedTokenRate`, `GenerationTokenRate`, `RequestRate`, `KvUsageInstant`, `KvUsageMean` | the queries of the same names |
 | `RunningRequests`, `PreemptionRate`, `SpecAcceptedPerStep` | the queries of the same names |
 | R1's TTFT inputs: `PromptTokensBuckets`, `TTFTBuckets`, `AvgQueueTime`, `QueueTimeBuckets`, `QueueMin`, `AvgPrefillTime`, `AvgKVTransferTime`, `TPOTBuckets` | `PromptTokensBuckets`, `TTFTBuckets`, `AvgQueueTime`, `QueueTimeBuckets`, `QueueMin`, `AvgPrefillTime`, `AvgKVTransferTime`, `TPOTBuckets` |
+| `PrefillTimeBuckets`, `DecodeTimeBuckets`, `KVTransferTimeBuckets` (with `--record-engine-detail` only) | `PrefillTimeBuckets`, `DecodeTimeBuckets`, `KVTransferTimeBuckets` |
 | `AvgFrontendTime`, `AvgRenderTime`, `RenderRate` (and each engine's of an LWS group) | `AvgHTTPGenerationTime` less `AvgE2ELatency`, `AvgHTTPRenderTime`, `HTTPRenderRate` (the HTTP series carry no model labels: attached by instance to the Pods the model's own series name) |
 | `Input.SchedulerQueue`, `Input.ArrivalRate` | `SchedulerQueueSize`, `SchedulerQueueBytes`, `ModelArrivalRate` |
 | `Input.RouterLatency` | `SLORouterTTFTBuckets`, `SLORouterTPOTSum`, `SLORouterTPOTCount`, `SLORouterTPOTBuckets`, `FlowControlWaitBuckets`, `SLORouterProcessingBuckets`, `SLORouterProcessingSum`, `SLORouterProcessingCount`, `SLORouterRenderSum`, `SLORouterRenderCount`, `SLORouterPrefixPredicted`, `SLORouterPrefixBestAvailable` (no model labels: joined to the one model the router's TTFT names in the namespace); `Endpoints` and `PrefixProducers` from `SLORouterEndpointPlacements`, `SLORouterEndpointQueue`, `SLORouterEndpointInFlightRequests`, `SLORouterEndpointInFlightTokens` and the five `SLORouterPrefix...` queries (read from the router Pods whose placements name the model alone) |
