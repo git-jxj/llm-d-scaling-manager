@@ -1302,6 +1302,11 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	saturation.SwitchITLAdaptiveBandFloor:   nil,
 	saturation.SwitchITLHoldSteadySlope:     nil,
 	saturation.SwitchITLLineAtFloor:         nil,
+
+	// Queueing review F7: the drain price counted from when the capacity it
+	// orders lands. Planner-only, as the switches above.
+	saturation.SwitchQueueDrainFluidAfterStart: nil,
+
 	// llm-d-incubation/llm-d-scaling-manager#307: the bands carry the
 	// pinned line's intercept error. Planner-only, off; read by the
 	// planner's bands, not the replay's learners, so no learner golden
@@ -1801,6 +1806,14 @@ var heldBy = map[string][]heldTest{
 		{"../../../signals/prefill", "TestImbalance_TooFewBusyMinutesTakeTheBusiest"},
 		{"../../../signals/prefill", "TestImbalance_BusyIsComputedTokensNotRequests"},
 		{"../saturation", "TestPrefillFBusyMinutes_LightMinutesThroughAnalyze"},
+	},
+	saturation.SwitchQueueDrainFluidAfterStart: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../saturation", "TestQueueDrainFluid_TheFluidCountClearsByTheHorizon"},
+		{"../saturation", "TestQueueDrainFluid_PricesTheQueueAtLanding"},
+		{"../saturation", "TestQueueDrainFluid_TheHeldPriceIsCountedAtLanding"},
+		{"../saturation", "TestQueueDrainFluid_APendingOrderIsCredited"},
+		{"../saturation", "TestQueueDrainFluid_TheClosedLoopDoesNotRatchet"},
 	},
 	saturation.SwitchPrefillFPooledMinutes: {
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
