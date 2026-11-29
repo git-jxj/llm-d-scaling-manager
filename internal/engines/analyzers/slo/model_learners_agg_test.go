@@ -47,7 +47,7 @@ func TestModelLearners_TheAggregatedModelIsOff(t *testing.T) {
 		VariantStates: []domain.VariantReplicaState{{VariantName: "agg", Role: domain.RoleBoth}}}
 	router := &domain.RouterLatency{WindowSeconds: 60, TTFTBuckets: []domain.LatencyBucket{{UpperBound: 0.5, Rate: 1.8},
 		{UpperBound: 2, Rate: 2}, {UpperBound: math.Inf(1), Rate: 2}}, TTFTSumRate: 0.6, TTFTCountRate: 2}
-	var cycles []whatif.FitCycle
+	cycles := make([]whatif.FitCycle, 0, 240)
 	for i := range 240 {
 		cycles = append(cycles, whatif.FitCycleOf(in, router, t0.Add(time.Duration(i)*15*time.Second), "", "agg"))
 	}
