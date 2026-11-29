@@ -1767,6 +1767,9 @@ var heldBy = map[string][]heldTest{
 		{"../saturation", "TestShareSplitCappedBacklog_ThroughAnalyze"},
 		{"../../allocation", "TestShareSplit_UnderScarcityFollowsTheArrivalsNotTheQueue"},
 		{"../../allocation", "TestShareSplit_InsideTheBudgetTheFullNeedStands"},
+		{"../../allocation", "TestShareSplit_ABudgetStepMovesTheSplitByAtMostOneReplica"},
+		{"../../allocation", "TestShareSplit_WholeNodeUnderScarcityFollowsTheArrivals"},
+		{"../../allocation", "TestShareSplit_PDOnlyDecodeCarriesAClaim"},
 		{"../../steadystate", "TestBuildCompositeDropsTheSplitClaimInAnotherFrame"},
 	},
 	// llm-d-incubation/llm-d-scaling-manager#302: the first holds both off

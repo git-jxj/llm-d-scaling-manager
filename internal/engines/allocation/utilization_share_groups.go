@@ -152,8 +152,9 @@ type ShareGroup struct {
 
 	listed int // the planned roles' GPUs by replica count, for the budget
 	// splitNeed is, per role key with a split claim under its Need, the need
-	// that claim prices (shareRoleInput.splitNeed): Need is set to it when
-	// the group's needs together exceed its Budget (scarcitySplit).
+	// that claim prices (shareRoleInput.splitNeed): Need moves toward it,
+	// continuously in the Budget, when the group's needs together exceed
+	// the Budget (scarcitySplit).
 	splitNeed map[string]float64
 }
 
@@ -807,28 +808,50 @@ func splitClusterFree(groups []ShareGroup, available map[string]int) {
 	}
 }
 
-// scarcitySplit sets each role's Need to its split need (ShareGroup.splitNeed)
-// when the group's needs together exceed its Budget: the budget cannot serve
-// every role, and the split then follows what each role's pods can drain,
-// not a growing queue one pod holds (domain.AnalyzerResult.RoleSplitDemand).
-// Inside the budget every role keeps its full need, so a growing queue is
-// still ordered in full while there is room. A group with no split need is
-// unchanged, and so is every group with the saturation switch
-// share-split-capped-backlog off, which publishes none.
+// scarcitySplit lowers each role's Need toward its split need
+// (ShareGroup.splitNeed) when the group's needs together exceed its Budget:
+// the budget cannot serve every role, and the split then follows what each
+// role's pods can drain, not a growing queue one pod holds
+// (domain.AnalyzerResult.RoleSplitDemand). Inside the budget every role keeps
+// its full need, so a growing queue is still ordered in full while there is
+// room. A group with no split need is unchanged, and so is every group with
+// the saturation switch share-split-capped-backlog off, which publishes none.
+//
+// The cut is continuous in the budget. Let F be the needs' sum and S that
+// sum with each split need in place of its role's need. At a budget of S or
+// less every role with a split need is sized on it; between S and F each
+// such role keeps the same fraction (Budget - S) / (F - S) of its cut-off
+// need, so the needs sum to the budget exactly; at F or more every need is
+// full. Every role's Need is non-decreasing in the budget, and the slopes
+// sum to one, so a GPU more of budget moves the needs by one GPU in all.
+// A cut taken whole the moment the needs exceed the budget instead moved a
+// model from its full need to its split one on a single GPU of budget
+// (19 GPUs to 5.1), and a budget jittering across F flipped it every cycle.
 func scarcitySplit(g *ShareGroup) {
 	if len(g.splitNeed) == 0 {
 		return
 	}
-	needs := 0.0
+	full, split := 0.0, 0.0
 	for _, r := range g.Roles {
-		needs += r.Need
+		full += r.Need
+		split += r.Need
+		if s, ok := g.splitNeed[r.Key]; ok && s < r.Need {
+			split -= r.Need - s
+		}
 	}
-	if !(needs > float64(g.Budget)) {
+	budget := float64(g.Budget)
+	if !(full > budget) {
 		return
+	}
+	// keep is the fraction of each role's cut the budget gives back: 0 at S
+	// or less, rising to 1 at F. full > budget, so full > split here.
+	keep := 0.0
+	if budget > split {
+		keep = (budget - split) / (full - split)
 	}
 	for i, r := range g.Roles {
 		if s, ok := g.splitNeed[r.Key]; ok && s < r.Need {
-			g.Roles[i].Need = s
+			g.Roles[i].Need = s + (r.Need-s)*keep
 		}
 	}
 }
@@ -859,8 +882,8 @@ type shareRoleInput struct {
 	// splitNeed is the need the role's split claim prices
 	// (domain.AnalyzerResult.RoleSplitDemand), where hasSplit says it has one
 	// under need: a growing engine queue capped at what its replica drains.
-	// The group reads it in place of need only when its needs exceed its
-	// budget (scarcitySplit).
+	// The group moves need toward it only when its needs exceed its budget
+	// (scarcitySplit).
 	splitNeed float64
 	hasSplit  bool
 }

@@ -111,11 +111,21 @@ so each must keep up with all of it), and on the total otherwise.
   stays in it, and a held role has none. `RoleDemand` and `TotalDemand` do
   not move. The composite passes it through in
   saturation's frame and drops it in another's, and the share planner
-  (`scarcitySplit`) sizes the role on it only where the group's needs
-  together exceed its budget. The floor line carries it as
-  `shareSplitDemand` while the switch is on
-  (`TestShareSplitCappedBacklog_AGrowingPinnedQueueIsCapped`,
-  `TestShareSplit_UnderScarcityFollowsTheArrivalsNotTheQueue`).
+  (`scarcitySplit`) moves the role's need toward it only where the group's
+  needs together exceed its budget. The move is continuous in the budget:
+  with `F` the needs' sum and `S` that sum on the claims, a budget of `S` or
+  less sizes each claiming role on its claim, a budget between them gives
+  each back the fraction `(budget - S) / (F - S)` of its cut, so the needs
+  sum to the budget, and a budget of `F` or more leaves every need full. One
+  GPU more of budget moves the needs by at most one GPU in all, so a budget
+  that jitters across `F` does not flip a model between its full need and
+  its claim. The share ledger records the need the split used (this
+  interpolated one) as the role's need history (`ShareLedger.RecordNeeds`),
+  and that history rises with the budget as the cut is given back. The floor
+  line carries the floor's figure as `shareSplitDemand` while the switch is
+  on (`TestShareSplitCappedBacklog_AGrowingPinnedQueueIsCapped`,
+  `TestShareSplit_UnderScarcityFollowsTheArrivalsNotTheQueue`,
+  `TestShareSplit_ABudgetStepMovesTheSplitByAtMostOneReplica`).
 - For a role with a `mu`, the queues enter the model this way, and their
   residency charge (every queued request at its full KV footprint, as if all
   were resident at once) comes out -- but only where the floor's figure can

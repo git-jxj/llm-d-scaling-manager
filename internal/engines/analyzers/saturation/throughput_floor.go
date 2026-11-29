@@ -1193,9 +1193,13 @@ func (a *SaturationAnalyzer) applyThroughputFloorSplit(
 		if a.shareSplitCappedBacklog {
 			// The claim a share split over a short budget reads: the drain
 			// price, each engine queue capped at what its replica drains
-			// (splitCut). The role's demand where nothing is cut. Only with
-			// SwitchShareSplitCappedBacklog on: off, the line is as before
-			// the switch.
+			// (splitCut). The role's demand where nothing is cut. This is
+			// the floor's figure, want less the cut: RoleSplitDemand is the
+			// role's final demand less the same cut (roleSplitDemand), so a
+			// raise after the floor, such as a hot rank's keep, is in that
+			// and not here, and a held role has a figure here and no claim.
+			// Only with SwitchShareSplitCappedBacklog on: off, the line is as
+			// before the switch.
 			kv = append(kv, "shareSplitDemand", want-cut[role])
 		}
 		if a.decodeOwesRouterBacklog && role == domain.RoleDecode {
