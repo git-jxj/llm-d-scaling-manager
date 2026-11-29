@@ -16,13 +16,15 @@ import (
 )
 
 // versionedResolver is the stub with a version per source
-// (SourceIdentifier): version, "" for none. It counts the resolves, and gate,
-// when set, holds each until it is closed.
+// (SourceIdentifier): version, "" for none. It counts the resolves, and the
+// versions asked for given the version it names (previous), and gate, when
+// set, holds each resolve until it is closed.
 type versionedResolver struct {
 	stubResolver
 	mu       sync.Mutex
 	version  string
 	resolves atomic.Int64
+	given    atomic.Int64
 	gate     chan struct{}
 	bytes    int
 }
@@ -33,9 +35,12 @@ func (r *versionedResolver) setVersion(v string) {
 	r.version = v
 }
 
-func (r *versionedResolver) SourceVersion(context.Context, InputsRequest, string) (string, bool) {
+func (r *versionedResolver) SourceVersion(_ context.Context, _ InputsRequest, previous string) (string, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if previous != "" && previous == r.version {
+		r.given.Add(1)
+	}
 	return r.version, r.version != ""
 }
 
@@ -58,7 +63,9 @@ func openReq(model string) InputsRequest {
 // A reopen of a source whose version has not moved is a lookup: the same
 // bytes, no resolve, and a plan on the id it names prices. A version that
 // moved, a source with none, and inputs the cache dropped are resolved
-// again, as every open was before.
+// again, as every open was before. The check after a resolve asks for the
+// version given the one it looked up (SourceIdentifier's previous), so that
+// a source whose marks did not move is not read in full a second time.
 func TestReopenIsALookup(t *testing.T) {
 	r := &versionedResolver{version: "v1"}
 	s := New(Config{Resolver: r, WhatifSchema: "schema-v3"})
@@ -71,6 +78,7 @@ func TestReopenIsALookup(t *testing.T) {
 	}
 	first := open("model-01")
 	require.EqualValues(t, 1, r.resolves.Load())
+	assert.EqualValues(t, 1, r.given.Load(), "the check after the resolve did not give the version it looked up")
 	again := open("model-01")
 	assert.EqualValues(t, 1, r.resolves.Load(), "a reopen of an unchanged source resolved it again")
 	assert.Equal(t, string(first), string(again), "a reopen answered other bytes")

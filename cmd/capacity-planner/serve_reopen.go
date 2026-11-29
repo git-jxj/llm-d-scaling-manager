@@ -108,6 +108,8 @@ type ctxReader struct {
 	r   io.Reader
 }
 
+// Read is r's Read, or nothing and ctx's error once ctx has ended: a hash of
+// a large file stops between reads, not at its end.
 func (c ctxReader) Read(p []byte) (int, error) {
 	if err := c.ctx.Err(); err != nil {
 		return 0, err

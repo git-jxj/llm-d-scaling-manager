@@ -111,3 +111,35 @@ func TestSourceVersionIsBoundedByItsRequest(t *testing.T) {
 	require.True(t, ok)
 	assert.NotEqual(t, v, moved)
 }
+
+// At most maxVersionHashes versions are hashed at once: with every slot
+// taken, a version waits until its request ends and is none, while one that
+// reads previous needs no slot; a slot given back is taken, and given back
+// again when the hash ends.
+func TestSourceVersionWaitsForASlot(t *testing.T) {
+	gz, err := os.ReadFile(olsSweep)
+	require.NoError(t, err)
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "rec.jsonl.gz"), gz, 0o644))
+	src := &servedSources{recordings: dir, warn: io.Discard}
+	req := whatifapi.InputsRequest{Model: "model-02", Source: &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: "rec.jsonl.gz"}}
+	v, ok := src.SourceVersion(context.Background(), req, "")
+	require.True(t, ok)
+	slots := src.hashSlots()
+	require.Zero(t, len(slots), "a slot not given back")
+	for range maxVersionHashes {
+		require.True(t, slots.take(context.Background()))
+	}
+	short, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, ok = src.SourceVersion(short, req, "")
+	assert.False(t, ok, "a version hashed past the bound")
+	again, ok := src.SourceVersion(context.Background(), req, v)
+	assert.True(t, ok, "a version that reads previous waited for a slot")
+	assert.Equal(t, v, again)
+	slots.give()
+	again, ok = src.SourceVersion(context.Background(), req, "")
+	require.True(t, ok, "a slot given back was not taken")
+	assert.Equal(t, v, again)
+	assert.Len(t, slots, maxVersionHashes-1, "the hash did not give its slot back")
+}
