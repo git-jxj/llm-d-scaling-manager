@@ -5,6 +5,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"time"
 )
 
 // The line by running sequences: ITL per accepted token = A_n*n + B, n the
@@ -18,12 +19,13 @@ import (
 // small model on a large GPU leaves most of the cache empty. Its step time
 // still moves with the sequences it runs, and n carries the load signal.
 //
-// SequenceReadings keeps a variant's steady readings in groups of one
-// doubling of n (the groups BelowBandByCount reads), and Fit draws the line
+// SequenceReadings keeps a variant's steady readings, and Fit groups them by
+// one doubling of n (the groups BelowBandByCount reads) and draws the line
 // through each group's mean n and mean ITL: means, not a low percentile, as
-// the line prices a mean TPOT. It also keeps the moments the collinearity
+// the line prices a mean TPOT. Fit also reads the moments the collinearity
 // check reads (SequenceLine.VIF): where fill and sequences move together, as
-// they do at one request shape, no reading tells the two axes apart.
+// they do at one request shape, no reading tells the two axes apart. The
+// owner ages the readings out (Prune), as the line by fill's window is.
 //
 // A reading may carry the prefill tokens the replica computed a second, for
 // an aggregated pod (one that serves both roles): its decode steps share the
@@ -51,9 +53,6 @@ const (
 	// error more than tenfold, and the reading is left out of the deflated
 	// line.
 	SequenceLineMaxPrefillShare = 0.9
-	// sequencePrefillCostKeep is how many per-token prefill costs a group
-	// keeps, the latest: the median of the fewest sequences' group is b.
-	sequencePrefillCostKeep = 2000
 )
 
 // SequenceReading is one steady reading of a replica on the sequence axis.
@@ -68,21 +67,21 @@ type SequenceReading struct {
 	// PrefillRead says R_p was read (it may be 0).
 	PrefillTokenRate, PrefillSecPerToken float64
 	PrefillRead                          bool
+	// At is when the reading was read: Prune ages it out by it.
+	At time.Time
 }
 
-// SequenceReadings keeps a variant's steady readings by n. The zero value is
-// empty and ready to use.
+// SequenceReadings keeps a variant's steady readings, oldest first. The zero
+// value is empty and ready to use. Not safe for concurrent use.
 type SequenceReadings struct {
-	// RowWeighted weights each group's mean by the readings in it when Fit
-	// draws the line (and the deflated line) through the means: the line
-	// through every reading's group mean, where a sparse end group
-	// otherwise pulls the line as hard as the busy centre
-	// (saturation.SwitchITLLineRowWeighted; FitWeighted). Unset, every
-	// group weighs one, as before.
-	RowWeighted bool
+	readings []SequenceReading
+}
 
-	groups map[int]*sequenceGroup
-	// Moments over every reading kept, for VIF and each axis's R^2.
+// sequenceSums is the readings as Fit reads them: each group of one
+// doubling of n as sums, and the moments over every reading for the VIF and
+// each axis's R^2.
+type sequenceSums struct {
+	groups                          map[int]*sequenceGroup
 	count                           int
 	sk, sn, st, skk, snn, stt       float64
 	skn, skt, snt, minFill, maxFill float64
@@ -97,19 +96,50 @@ type sequenceGroup struct {
 	// reading of the group read R_p.
 	shared int
 	itlR   float64
-	// costs is the latest per-token prefill costs read.
+	// costs is the per-token prefill costs read.
 	costs []float64
 }
 
 // Note keeps r: a reading with no positive, finite n or ITL is dropped.
+// Readings are noted in the order they were read.
 func (s *SequenceReadings) Note(r SequenceReading) {
 	n, t, k := r.Sequences, r.ITLSec, r.Fill
 	if !finitePositive(n) || !finitePositive(t) || math.IsNaN(k) || math.IsInf(k, 0) || k < 0 {
 		return
 	}
-	if s.groups == nil {
-		s.groups = map[int]*sequenceGroup{}
+	s.readings = append(s.readings, r)
+}
+
+// Prune drops the readings read more than maxAge before now, as
+// Window.Prune ages the line by fill's: so a step late in a recording is
+// priced on the shapes the fleet served last, not on every reading since
+// the start.
+func (s *SequenceReadings) Prune(now time.Time, maxAge time.Duration) {
+	cutoff := now.Add(-maxAge)
+	i := 0
+	for i < len(s.readings) && s.readings[i].At.Before(cutoff) {
+		i++
 	}
+	if i > 0 {
+		s.readings = slices.Clone(s.readings[i:])
+	}
+}
+
+// Len is how many readings are kept.
+func (s *SequenceReadings) Len() int { return len(s.readings) }
+
+// sums is the readings kept, summed in the order they were read.
+func (s *SequenceReadings) sums() *sequenceSums {
+	sm := &sequenceSums{groups: map[int]*sequenceGroup{}}
+	for _, r := range s.readings {
+		sm.add(r)
+	}
+	return sm
+}
+
+// add sums one reading Note kept.
+func (s *sequenceSums) add(r SequenceReading) {
+	n, t, k := r.Sequences, r.ITLSec, r.Fill
 	g := int(math.Floor(math.Log2(n)))
 	if s.groups[g] == nil {
 		s.groups[g] = &sequenceGroup{}
@@ -124,9 +154,6 @@ func (s *SequenceReadings) Note(r SequenceReading) {
 	}
 	if finitePositive(r.PrefillSecPerToken) {
 		gr.costs = append(gr.costs, r.PrefillSecPerToken)
-		if len(gr.costs) > sequencePrefillCostKeep {
-			gr.costs = gr.costs[len(gr.costs)-sequencePrefillCostKeep:]
-		}
 	}
 	if s.count == 0 || k < s.minFill {
 		s.minFill = k
@@ -157,7 +184,7 @@ type SequenceLine struct {
 	Groups, Readings           int
 	FromSequences, ToSequences float64
 	// RowWeighted says each group's mean was weighted by its readings
-	// (SequenceReadings.RowWeighted).
+	// (SequenceReadings.Fit's rowWeighted).
 	RowWeighted bool
 	// Why is why Line is not identified, "" where it is.
 	Why string
@@ -194,16 +221,22 @@ func (l SequenceLine) DeflatedIdentified() bool {
 // axes apart.
 func (l SequenceLine) Collinear() bool { return l.VIF >= SequenceLineMaxVIF }
 
-// Fit is the line by sequences from every reading kept so far.
-func (s *SequenceReadings) Fit() SequenceLine {
+// Fit is the line by sequences from every reading kept. rowWeighted weights
+// each group's mean by the readings in it when Fit draws the line (and the
+// deflated line) through the means: the line through every reading's group
+// mean, where a sparse end group otherwise pulls the line as hard as the
+// busy centre (saturation.SwitchITLLineRowWeighted; FitWeighted). Without
+// it every group weighs one, as before.
+func (s *SequenceReadings) Fit(rowWeighted bool) SequenceLine {
+	sm := s.sums()
 	var out SequenceLine
-	out.FillFrom, out.FillTo = s.minFill, s.maxFill
-	out.VIF, out.R2Fill, out.R2Sequences = s.collinearity()
+	out.FillFrom, out.FillTo = sm.minFill, sm.maxFill
+	out.VIF, out.R2Fill, out.R2Sequences = sm.collinearity()
 	var pts []Observation
 	var counts []float64
-	keys := slices.Sorted(maps.Keys(s.groups))
+	keys := slices.Sorted(maps.Keys(sm.groups))
 	for _, g := range keys {
-		gr := s.groups[g]
+		gr := sm.groups[g]
 		if gr.readings < BelowBandMinReadings {
 			continue
 		}
@@ -211,7 +244,7 @@ func (s *SequenceReadings) Fit() SequenceLine {
 		counts = append(counts, float64(gr.readings))
 		out.Readings += gr.readings
 	}
-	out.RowWeighted = s.RowWeighted
+	out.RowWeighted = rowWeighted
 	out.Groups = len(pts)
 	if len(pts) > 0 {
 		out.FromSequences, out.ToSequences = pts[0].K, pts[len(pts)-1].K
@@ -225,19 +258,19 @@ func (s *SequenceReadings) Fit() SequenceLine {
 		out.Why = fmt.Sprintf("its readings span %.3g to %.3g running sequences a pod, under %gx", out.FromSequences, out.ToSequences, SequenceLineMinSpread)
 		return out
 	}
-	m, ok := s.fitMeans(pts, counts)
+	m, ok := fitMeans(pts, counts, rowWeighted)
 	if !ok {
 		out.Why = fmt.Sprintf("the ITL does not rise with the running sequences over %.3g to %.3g a pod", out.FromSequences, out.ToSequences)
 		return out
 	}
 	out.Line = m
-	out.PrefillSecPerToken, out.Deflated, out.DeflatedWhy = s.deflated(keys)
+	out.PrefillSecPerToken, out.Deflated, out.DeflatedWhy = sm.deflated(keys, rowWeighted)
 	return out
 }
 
 // deflated is b and the line through the group means with the prefill share
 // taken out.
-func (s *SequenceReadings) deflated(keys []int) (float64, Model, string) {
+func (s *sequenceSums) deflated(keys []int, rowWeighted bool) (float64, Model, string) {
 	var b float64
 	for _, g := range keys {
 		gr := s.groups[g]
@@ -269,7 +302,7 @@ func (s *SequenceReadings) deflated(keys []int) (float64, Model, string) {
 		pts = append(pts, Observation{K: gr.n / float64(gr.readings), ITLSec: d})
 		counts = append(counts, float64(gr.readings))
 	}
-	m, ok := s.fitMeans(pts, counts)
+	m, ok := fitMeans(pts, counts, rowWeighted)
 	if !ok {
 		return b, Model{}, "the ITL with the prefill share taken out does not rise with the running sequences"
 	}
@@ -277,17 +310,17 @@ func (s *SequenceReadings) deflated(keys []int) (float64, Model, string) {
 }
 
 // fitMeans is the line through the group means pts, each weighted by its
-// readings, counts, under RowWeighted, and every one weighing one without.
-func (s *SequenceReadings) fitMeans(pts []Observation, counts []float64) (Model, bool) {
-	if s.RowWeighted {
+// readings, counts, where rowWeighted, and every one weighing one without.
+func fitMeans(pts []Observation, counts []float64, rowWeighted bool) (Model, bool) {
+	if rowWeighted {
 		return FitWeighted(pts, counts)
 	}
 	return Fit(pts)
 }
 
 // collinearity is the VIF of fill and sequences and each axis's R^2 over
-// the readings kept.
-func (s *SequenceReadings) collinearity() (vif, r2Fill, r2Seq float64) {
+// the readings summed.
+func (s *sequenceSums) collinearity() (vif, r2Fill, r2Seq float64) {
 	if s.count < 3 {
 		return 0, 0, 0
 	}

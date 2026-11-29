@@ -45,8 +45,10 @@ type lineSamples struct {
 	// (VariantState.MaxFill).
 	maxFill map[string]float64
 	// sequences is each variant's steady readings on the sequence axis
-	// (state_sequence_line.go).
+	// (state_sequence_line.go), collected only where seqAxis says the axis
+	// is on (saturation.SwitchITLSequenceAxis), so off reads nothing.
 	sequences map[string]*itl.SequenceReadings
+	seqAxis   bool
 	// ratios is each variant's latest busiest/mean rank fill ratios
 	// (domain.ReplicaMetrics.BusiestRankFillRatio), at most
 	// busiestRatioRows of them, from rows whose busiest rank fills at least
@@ -219,8 +221,8 @@ func (l *lineSamples) note(in domain.AnalyzerInput, cycle int, at time.Time, bus
 		if !ramp && k > l.maxFill[rm.VariantName] {
 			l.maxFill[rm.VariantName] = k
 		}
-		if !ramp && k > 0 {
-			l.noteSequences(rm, roles[rm.VariantName], k, drafts)
+		if l.seqAxis && !ramp && k > 0 {
+			l.noteSequences(rm, roles[rm.VariantName], k, drafts, at)
 		}
 		if !ramp && k > 0 && k < bottom && rm.ITLState() == domain.ITLFinite && rm.AvgITL > 0 && !math.IsInf(rm.AvgITL, 0) {
 			b := l.below[rm.VariantName]
@@ -250,6 +252,7 @@ func (l *lineSamples) note(in domain.AnalyzerInput, cycle int, at time.Time, bus
 		}
 	}
 	l.pruneFit(at)
+	l.pruneSequences(at)
 }
 
 // pruneFit drops the fit rows older than fitRowsAge before now, or before

@@ -39,7 +39,7 @@ func TestSequenceLine_RecoversTheLineAndRefusesWhatDoesNotIdentifyIt(t *testing.
 		{"large dense", 0.020, 0.0002, 2, 200},
 		{"MoE", 0.0044, 0.00042, 1, 28},
 	} {
-		l := sequenceReadings(c.b, c.an, c.lo, c.hi, 40, 0.05, 1).Fit()
+		l := sequenceReadings(c.b, c.an, c.lo, c.hi, 40, 0.05, 1).Fit(false)
 		require.True(t, l.Identified(), "%s: %s", c.name, l.Why)
 		assert.InEpsilon(t, c.b, l.Line.B, 0.1, c.name)
 		assert.InEpsilon(t, c.an, l.Line.A, 0.1, c.name)
@@ -54,7 +54,7 @@ func TestSequenceLine_RecoversTheLineAndRefusesWhatDoesNotIdentifyIt(t *testing.
 		{"falling", sequenceReadings(0.020, -0.0001, 1, 64, 30, 0.0, 4), "does not rise"},
 		{"empty", &SequenceReadings{}, "0 groups"},
 	} {
-		l := c.s.Fit()
+		l := c.s.Fit(false)
 		assert.False(t, l.Identified(), c.name)
 		assert.Contains(t, l.Why, c.reason, c.name)
 	}
@@ -64,7 +64,7 @@ func TestSequenceLine_RecoversTheLineAndRefusesWhatDoesNotIdentifyIt(t *testing.
 // and the readings are collinear. Two shapes at the same fills move them
 // apart, and each axis's R^2 says which carries the ITL.
 func TestSequenceLine_CollinearAtOneShapeApartAtTwo(t *testing.T) {
-	one := sequenceReadings(0.008, 0.0003, 1, 64, 40, 0.05, 5).Fit()
+	one := sequenceReadings(0.008, 0.0003, 1, 64, 40, 0.05, 5).Fit(false)
 	assert.True(t, math.IsInf(one.VIF, 1) || one.VIF > 1e6, "VIF %g", one.VIF)
 	assert.True(t, one.Collinear())
 
@@ -80,7 +80,7 @@ func TestSequenceLine_CollinearAtOneShapeApartAtTwo(t *testing.T) {
 			}
 		}
 	}
-	two := s.Fit()
+	two := s.Fit(false)
 	require.True(t, two.Identified(), two.Why)
 	assert.False(t, two.Collinear(), "VIF %g", two.VIF)
 	assert.Greater(t, two.R2Sequences, two.R2Fill)
@@ -102,7 +102,7 @@ func TestSequenceLine_DeflatedRecoversTheDecodeStep(t *testing.T) {
 				PrefillRead: true, PrefillTokenRate: rp, PrefillSecPerToken: bp})
 		}
 	}
-	l := s.Fit()
+	l := s.Fit(false)
 	require.True(t, l.Identified(), l.Why)
 	require.True(t, l.DeflatedIdentified(), l.DeflatedWhy)
 	assert.InEpsilon(t, bp, l.PrefillSecPerToken, 1e-9)
@@ -120,7 +120,7 @@ func TestSequenceLine_DeflatedRecoversTheDecodeStep(t *testing.T) {
 			u.Note(SequenceReading{Sequences: n, Fill: n * 1000 / 1e7, ITLSec: b + an*n, PrefillSecPerToken: bp})
 		}
 	}
-	ul := u.Fit()
+	ul := u.Fit(false)
 	require.True(t, ul.Identified())
 	assert.False(t, ul.DeflatedIdentified())
 	assert.Contains(t, ul.DeflatedWhy, "read no prefill token rate")

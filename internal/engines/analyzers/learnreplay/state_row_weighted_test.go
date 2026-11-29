@@ -2,6 +2,7 @@ package learnreplay
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -32,7 +33,7 @@ func TestSequenceLineOf_RowWeightedReachesTheLine(t *testing.T) {
 	}
 	note := func(n, step float64, count int) {
 		for range count {
-			l.noteSequences(rm(n, step), domain.RoleBoth, 0.01, 0)
+			l.noteSequences(rm(n, step), domain.RoleBoth, 0.01, 0, time.Time{})
 		}
 	}
 	line := func(n float64) float64 { return 0.006 + 0.0002*n }

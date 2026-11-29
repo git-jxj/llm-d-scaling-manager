@@ -198,9 +198,11 @@ type Admission struct {
 	TierPrice TierPrice
 	// OLSLatched, on a refit only (Refit), is KeyReadings.OLSLatched.
 	OLSLatched bool
-	// RowWeighted weights each reading of the full fit (Fit) by the tokens
-	// its replica generated over the reading's window, where every reading
-	// of the fit carries them. A reading's ITL is a mean over its tokens, so
+	// RowWeighted weights each reading of the full fit (Fit) by its
+	// replica's generation token rate over the reading's window, where every
+	// reading of the fit carries one: a rate, not a count of tokens, the two
+	// in proportion only where every reading's window is as long. A
+	// reading's ITL is a mean over its tokens, so
 	// a quiet minute of a few tokens otherwise pulls the line as hard as a
 	// busy one (the expert review's ml-stats F3). Without it, or where any
 	// reading lacks its tokens, each reading weighs one, as before. The

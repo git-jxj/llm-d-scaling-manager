@@ -1334,8 +1334,8 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	saturation.SwitchBacktestStepOutputDispersion: nil,
 	// The expert review's B3: the planner's sequence axis, and the prefill
 	// share of an aggregated variant priced on it. Planner-only, off from
-	// the constructor and on in the planner; no analyzer reads them, so no
-	// learner golden moves. Their unit tests hold them (heldBy).
+	// the constructor and listed off in the planner; no analyzer reads them,
+	// so no learner golden moves. Their unit tests hold them (heldBy).
 	saturation.SwitchITLSequenceAxis:           nil,
 	saturation.SwitchITLAggregatedPrefillShare: nil,
 	saturation.SwitchPrefillVPFloorServed:      nil,

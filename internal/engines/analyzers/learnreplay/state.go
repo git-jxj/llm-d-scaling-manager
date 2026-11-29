@@ -621,10 +621,10 @@ type shapeSample struct {
 //     aggregated step priced on that line. It acts only through the
 //     sequence axis, so it does nothing while the axis is off.
 //   - saturation.SwitchITLLineRowWeighted: the full ITL line weighted, each
-//     reading by the tokens its replica generated over its window, where
-//     every reading carries them (itl.Admission.RowWeighted). The pinned
+//     reading by its replica's generation token rate over its window, where
+//     every reading carries one (itl.Admission.RowWeighted). The pinned
 //     fit is not changed. The line by sequences weights each group's mean
-//     by its readings (itl.SequenceReadings.RowWeighted). On the same score
+//     by its readings (itl.SequenceReadings.Fit). On the same score
 //     no class passed (every lab and client cell is anecdotal under rule
 //     A1), and pooled over every job the fill line's TTFT and TPOT tails
 //     (p90, p95) read worse beyond the noise floor.
@@ -803,6 +803,7 @@ func StatesFrom(ctx context.Context, src Source, opts Options, q StateQuery, als
 	stepSpread := opts.Switches[PackageSaturation][saturation.SwitchBacktestStepOutputDispersion]
 	stepBudgetPrompts := opts.Switches[PackageSaturation][saturation.SwitchStepBudgetPromptReading]
 	seqAxis := opts.Switches[PackageSaturation][saturation.SwitchITLSequenceAxis]
+	lines.seqAxis = seqAxis
 	rowWeighted := opts.Switches[PackageSaturation][saturation.SwitchITLLineRowWeighted]
 	prefillShare := seqAxis && opts.Switches[PackageSaturation][saturation.SwitchITLAggregatedPrefillShare]
 	ttft.prefixAttention = opts.Switches[PackageSLO][slo.SwitchTTFTPrefixAttention]

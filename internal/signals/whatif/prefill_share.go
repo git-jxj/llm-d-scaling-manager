@@ -28,7 +28,13 @@ import (
 // PrefillShare is the prefill an aggregated replica computes beside its
 // decode steps. The zero value is none.
 type PrefillShare struct {
-	// SecPerToken is b, the seconds a prefill token costs the replica.
+	// SecPerToken is b, the seconds a prefill token costs the replica,
+	// read as a request's prefill time over the prompt tokens it computed
+	// (itl.SequenceLine.PrefillSecPerToken). On an aggregated pod with
+	// chunked prefill that wall time also holds the decode work of the
+	// steps the prompt shared, so b may read high; the readings of the
+	// fewest sequences, where little decode shares a step, limit that
+	// bias but do not remove it.
 	SecPerToken float64
 	// TokensPerRequest is I_eff, the prompt tokens a request makes the
 	// replica compute.
