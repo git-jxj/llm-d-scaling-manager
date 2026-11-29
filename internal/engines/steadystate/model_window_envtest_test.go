@@ -40,8 +40,11 @@ func rbacFrom[T any](t *testing.T, file string) *T {
 // and to config/base/rbac/model-window-role.yaml, both read from the files
 // the overlays render. It creates each model's ConfigMap, updates one, and a
 // second controller restores them; a model dropped from memory loses its
-// ConfigMap. The negative control is the same account without the window
-// Role: the API server forbids the write and nothing is created.
+// ConfigMap at the sweep. The sweep lists metadata alone, under the manager
+// role's list. The Role writes no ConfigMap but the slots: the account may
+// not update or delete another ConfigMap in its namespace. The negative
+// control is the same account without the window Role: the API server
+// forbids the write and nothing is created.
 func TestModelWindowStore_OnAnAPIServer(t *testing.T) {
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		t.Skip("KUBEBUILDER_ASSETS not set: this test needs envtest (make setup-envtest)")
@@ -107,16 +110,19 @@ func TestModelWindowStore_OnAnAPIServer(t *testing.T) {
 	e.writeModelWindows(ctx, t0)
 	cms := windowConfigMaps(t, admin)
 	require.Len(t, cms, 2, "created, one per model")
-	before := cms[modelWindowName("ns|a")].ResourceVersion
+	slotA, _ := windowOf(t, cms, "ns|a")
+	require.NotEmpty(t, slotA)
+	before := cms[slotA].ResourceVersion
 
 	a := spy.out["ns|a"]
 	a.Steps, a.Through = 4, t0
 	spy.out["ns|a"] = a
 	e.writeModelWindows(ctx, t0.Add(time.Minute))
-	cm := windowConfigMaps(t, admin)[modelWindowName("ns|a")]
+	cm := windowConfigMaps(t, admin)[slotA]
 	assert.NotEqual(t, before, cm.ResourceVersion, "updated")
-	doc, why := decodeModelWindow(&cm)
+	h, doc, why := modelWindowHolder(&cm)
 	require.Empty(t, why)
+	assert.Equal(t, "ns|a", h)
 	assert.Equal(t, 4, doc.Window.Steps)
 
 	next := &windowSpy{Analyzer: slo.New(nil, nil), keeps: true}
@@ -125,11 +131,22 @@ func TestModelWindowStore_OnAnAPIServer(t *testing.T) {
 
 	delete(spy.out, "ns|org/b-1")
 	e.writeModelWindows(ctx, t0.Add(2*time.Minute))
+	assert.Len(t, windowConfigMaps(t, admin), 2, "not before the sweep")
+	e.writeModelWindows(ctx, t0.Add(learnedStateRefresh))
 	cms = windowConfigMaps(t, admin)
 	assert.Len(t, cms, 1, "the dropped model's ConfigMap is deleted")
-	assert.Contains(t, cms, modelWindowName("ns|a"))
+	assert.Contains(t, cms, slotA)
+	for op, text := range e.modelWindowStore.lastErr {
+		t.Errorf("a store call failed: %s: %s", op, text)
+	}
 
-	// The Role grants these verbs and the store needs each: without one, a
-	// step above fails (the negative controls drop each in turn).
-	assert.ElementsMatch(t, []string{"create", "update", "delete"}, window.Rules[0].Verbs)
+	// The Role writes the slots alone: another ConfigMap in the namespace
+	// can be created, as create cannot be limited by name, but not updated
+	// or deleted.
+	other := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "scaling-manager-saturation-scaling-config", Namespace: ns},
+		Data: map[string]string{"k": "v"}}
+	require.NoError(t, c.Create(ctx, other))
+	other.Data["k"] = "changed"
+	assert.True(t, apierrors.IsForbidden(c.Update(ctx, other)), "update of another ConfigMap is forbidden")
+	assert.True(t, apierrors.IsForbidden(c.Delete(ctx, other)), "delete of another ConfigMap is forbidden")
 }

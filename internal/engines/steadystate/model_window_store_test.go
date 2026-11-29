@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -22,21 +24,50 @@ import (
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/config"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/slo"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
 // windowSpy is the slo analyzer with its v2 windows' switch, export and
-// restore replaced: it keeps windows when keeps is set, exports out and
-// records what it is handed.
+// restore replaced: it keeps windows when keeps is set, exports out as the
+// analyzer does (only the windows due carry their Evidence, and those in
+// errs do not encode), counts the windows it encodes, and records what it
+// is handed.
 type windowSpy struct {
 	*slo.Analyzer
-	keeps bool
-	out   map[string]slo.ModelWindowSnapshot
-	in    map[string]slo.ModelWindowSnapshot
+	keeps   bool
+	out     map[string]slo.ModelWindowSnapshot
+	errs    map[string]error
+	in      map[string]slo.ModelWindowSnapshot
+	encoded int
 }
 
 func (s *windowSpy) KeepsModelWindows() bool { return s.keeps }
 
-func (s *windowSpy) ExportModelWindows() map[string]slo.ModelWindowSnapshot { return s.out }
+func (s *windowSpy) ExportModelWindows(due func(string, slo.ModelWindowSnapshot) bool) (map[string]slo.ModelWindowSnapshot, map[string]error) {
+	if len(s.out) == 0 {
+		return nil, nil
+	}
+	out := map[string]slo.ModelWindowSnapshot{}
+	var errs map[string]error
+	for key, w := range s.out {
+		bare := w
+		bare.Evidence = ""
+		out[key] = bare
+		if due != nil && !due(key, bare) {
+			continue
+		}
+		if err := s.errs[key]; err != nil {
+			if errs == nil {
+				errs = map[string]error{}
+			}
+			errs[key] = err
+			continue
+		}
+		s.encoded++
+		out[key] = w
+	}
+	return out, errs
+}
 
 func (s *windowSpy) RestoreModelWindows(w map[string]slo.ModelWindowSnapshot) slo.ModelWindowsRestore {
 	s.in = w
@@ -62,13 +93,26 @@ func windowEngine(t *testing.T, c client.Client, spy *windowSpy) *Engine {
 func windowConfigMaps(t *testing.T, c client.Client) map[string]corev1.ConfigMap {
 	t.Helper()
 	var list corev1.ConfigMapList
-	require.NoError(t, c.List(context.Background(), &list, client.InNamespace(config.SystemNamespace()),
-		client.MatchingLabels(modelWindowLabels())))
+	require.NoError(t, c.List(context.Background(), &list, client.InNamespace(config.SystemNamespace())))
 	out := map[string]corev1.ConfigMap{}
 	for _, cm := range list.Items {
-		out[cm.Name] = cm
+		if cm.Name != learnedStateConfigMap && cm.Name != "kube-root-ca.crt" {
+			out[cm.Name] = cm
+		}
 	}
 	return out
+}
+
+// windowOf is the slot of cms holding the model key's window, by its
+// annotations, and that slot's document.
+func windowOf(t *testing.T, cms map[string]corev1.ConfigMap, key string) (string, modelWindowDoc) {
+	t.Helper()
+	for name, cm := range cms {
+		if h, doc, _ := modelWindowHolder(&cm); h == key {
+			return name, doc
+		}
+	}
+	return "", modelWindowDoc{}
 }
 
 // callCounter counts every call a client makes, by verb.
@@ -82,6 +126,9 @@ func (n callCounter) funcs() interceptor.Funcs {
 		},
 		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
 			n["list"]++
+			if _, ok := list.(*metav1.PartialObjectMetadataList); ok {
+				n["list-metadata"]++
+			}
 			return c.List(ctx, list, opts...)
 		},
 		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
@@ -113,34 +160,95 @@ func logLines(lines *[]map[string]any) context.Context {
 	}, funcr.Options{}))
 }
 
-func TestModelWindowStore_NamesAreDeterministicObjectNames(t *testing.T) {
-	a, b := modelWindowName("ns|org/Model_7B:v1"), modelWindowName("ns|org/Model_7B:v1")
-	assert.Equal(t, a, b, "the same model, the same name")
-	assert.NotEqual(t, a, modelWindowName("ns2|org/Model_7B:v1"), "another namespace, another name")
-	assert.Regexp(t, `^scaling-manager-v2-window-[0-9a-f]{20}$`, a, "a valid ConfigMap name whatever the model ID holds")
+func TestModelWindowStore_SlotNamesAreFixedObjectNames(t *testing.T) {
+	names := modelWindowSlotNames()
+	require.Len(t, names, slo.ModelMaxWindows, "a slot for each window the analyzer keeps")
+	for i, name := range names {
+		assert.Regexp(t, `^scaling-manager-model-window-v1-[0-9]+$`, name)
+		got, ok := modelWindowSlotOf(name)
+		assert.True(t, ok, name)
+		assert.Equal(t, i, got)
+	}
+	for _, name := range []string{"scaling-manager-model-window-v1-16", "scaling-manager-model-window-v1-01",
+		"scaling-manager-model-window-v1--1", "scaling-manager-model-window-v2-0", "scaling-manager-v2-window-0123456789abcdef0123"} {
+		_, ok := modelWindowSlotOf(name)
+		assert.False(t, ok, "not a slot: %s", name)
+	}
 }
 
-// The document reads back as written; and its model is held to the name it
-// is stored under.
+// The Role grants update and delete on the slots by name, and create alone
+// on any name: the names it lists are the store's, exactly.
+func TestModelWindowStore_RoleNamesTheSlots(t *testing.T) {
+	role := rbacFrom[rbacv1.Role](t, "model-window-role.yaml")
+	require.Len(t, role.Rules, 2)
+	assert.Equal(t, modelWindowSlotNames(), role.Rules[0].ResourceNames)
+	assert.ElementsMatch(t, []string{"update", "delete"}, role.Rules[0].Verbs)
+	assert.Equal(t, []string{"configmaps"}, role.Rules[0].Resources)
+	assert.Empty(t, role.Rules[1].ResourceNames, "create cannot be limited by name")
+	assert.Equal(t, []string{"create"}, role.Rules[1].Verbs)
+	assert.Equal(t, []string{"configmaps"}, role.Rules[1].Resources)
+}
+
+// Every update and delete the store makes, over writes, a refresh, a slot
+// taken over and a sweep, names a slot: the calls the Role allows, and no
+// other ConfigMap.
+func TestModelWindowStore_UpdatesAndDeletesNameOnlySlots(t *testing.T) {
+	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	var named []string
+	c := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
+		Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+			named = append(named, "update "+obj.GetName())
+			return c.Update(ctx, obj, opts...)
+		},
+		Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			named = append(named, "delete "+obj.GetName())
+			return c.Delete(ctx, obj, opts...)
+		},
+	}).Build()
+	spy := &windowSpy{Analyzer: slo.New(nil, nil), keeps: true, out: v2Windows(t0)}
+	e := windowEngine(t, c, spy)
+	e.restoreModelWindows(context.Background(), t0)
+	e.writeModelWindows(context.Background(), t0)
+	delete(spy.out, "ns|org/b-1")
+	e.writeModelWindows(context.Background(), t0.Add(learnedStateRefresh))
+	e.writeModelWindows(context.Background(), t0.Add(2*learnedStateRefresh))
+	require.NotEmpty(t, named, "precondition: the store updated and deleted")
+	sawDelete := false
+	for _, call := range named {
+		verb, name, _ := strings.Cut(call, " ")
+		_, ok := modelWindowSlotOf(name)
+		assert.True(t, ok, "%s names a slot", call)
+		sawDelete = sawDelete || verb == "delete"
+	}
+	assert.True(t, sawDelete, "precondition: a delete was made: %v", named)
+}
+
+// The document reads back as written; and its model is held to the
+// annotations of the slot it is stored in.
 func TestModelWindowStore_EncodeDecodeRoundTrip(t *testing.T) {
 	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
 	w := v2Windows(t0)["ns|a"]
 	raw, err := encodeModelWindow("ns|a", w, t0, modelWindowMaxBytes)
 	require.NoError(t, err)
-	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: modelWindowName("ns|a")}, Data: map[string]string{modelWindowKey(): raw}}
-	doc, why := decodeModelWindow(cm)
+	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: modelWindowSlotName(0), Labels: modelWindowLabels(),
+		Annotations: map[string]string{modelWindowNamespaceAnnotation: "ns", modelWindowModelAnnotation: "a"}},
+		Data: map[string]string{modelWindowKey(): raw}}
+	h, doc, why := modelWindowHolder(cm)
 	require.Empty(t, why)
+	assert.Equal(t, "ns|a", h)
 	assert.Equal(t, "ns|a", doc.Model)
 	assert.Equal(t, modelWindowVersion, doc.Version)
+	assert.Equal(t, t0, doc.WrittenAt)
 	assert.Equal(t, w, doc.Window)
 
-	cm.Name = modelWindowName("ns|other")
-	_, why = decodeModelWindow(cm)
+	cm.Annotations[modelWindowModelAnnotation] = "renamed-model"
+	h, _, why = modelWindowHolder(cm)
+	assert.Equal(t, slotOrphan, h)
 	assert.Equal(t, "the document names another model than the ConfigMap", why)
 }
 
 // A restart and a leader hand-off: one controller writes each model's window
-// in its own ConfigMap, and the next controller's slo analyzer is handed them
+// in its own slot, and the next controller's slo analyzer is handed them
 // all.
 func TestModelWindowStore_SurvivesARestart(t *testing.T) {
 	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
@@ -150,7 +258,10 @@ func TestModelWindowStore_SurvivesARestart(t *testing.T) {
 	old.writeModelWindows(context.Background(), t0)
 	cms := windowConfigMaps(t, c)
 	require.Len(t, cms, 2, "one ConfigMap per model")
-	cm := cms[modelWindowName("ns|org/b-1")]
+	assert.Contains(t, cms, modelWindowSlotName(0))
+	assert.Contains(t, cms, modelWindowSlotName(1))
+	name, _ := windowOf(t, cms, "ns|org/b-1")
+	cm := cms[name]
 	assert.Equal(t, "ns", cm.Annotations[modelWindowNamespaceAnnotation])
 	assert.Equal(t, "org/b-1", cm.Annotations[modelWindowModelAnnotation])
 	assert.Equal(t, modelWindowLabels(), cm.Labels)
@@ -207,31 +318,47 @@ func TestModelWindowStore_OffMakesNoAPICall(t *testing.T) {
 	assert.Empty(t, calls, "no API call from the constructor's analyzer")
 }
 
-// stored puts a window document in the store as raw, under the model key's
-// name.
-func stored(t *testing.T, c client.Client, name string, doc modelWindowDoc) {
+// stored puts a window document in slot as raw, labelled as a slot, with
+// the annotations of the model its document names (or of model, where set).
+func stored(t *testing.T, c client.Client, slot int, doc modelWindowDoc, extra map[string]string) {
 	t.Helper()
 	raw, err := json.Marshal(doc)
 	require.NoError(t, err)
+	ns, model, _ := strings.Cut(doc.Model, "|")
+	data := map[string]string{modelWindowKey(): string(raw)}
+	for k, v := range extra {
+		data[k] = v
+	}
 	require.NoError(t, c.Create(context.Background(), &corev1.ConfigMap{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: config.SystemNamespace(), Labels: modelWindowLabels()},
-		Data:       map[string]string{modelWindowKey(): string(raw)},
+		ObjectMeta: metav1.ObjectMeta{Name: modelWindowSlotName(slot), Namespace: config.SystemNamespace(), Labels: modelWindowLabels(),
+			Annotations: map[string]string{modelWindowNamespaceAnnotation: ns, modelWindowModelAnnotation: model}},
+		Data: data,
 	}))
 }
 
-// A stored window of another version, of another model than its name says,
-// or written in another namespace is not restored: the model starts with an
-// empty window, the reason is logged, and the next write pass deletes it.
+// A stored window of another version, of another model than its slot's
+// annotations say, or written in another namespace is not restored: the
+// model starts with an empty window and the reason is logged. The sweep then
+// deletes only the one this controller wrote: the documents of another
+// version or namespace, and a ConfigMap labelled as a window but not a slot,
+// are left as they are.
 func TestModelWindowStore_RestoreRejectsAMismatch(t *testing.T) {
 	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
 	c := fake.NewClientBuilder().Build()
 	w := v2Windows(t0)["ns|a"]
 	writer := learnedStateWriter{Namespace: config.SystemNamespace(), Identity: "old"}
-	stored(t, c, modelWindowName("ns|good"), modelWindowDoc{Version: modelWindowVersion, Writer: writer, Model: "ns|good", Window: w})
-	stored(t, c, modelWindowName("ns|v2"), modelWindowDoc{Version: modelWindowVersion + 1, Writer: writer, Model: "ns|v2", Window: w})
-	stored(t, c, modelWindowName("ns|moved"), modelWindowDoc{Version: modelWindowVersion, Writer: writer, Model: "ns|other", Window: w})
-	stored(t, c, modelWindowName("ns|far"), modelWindowDoc{Version: modelWindowVersion,
-		Writer: learnedStateWriter{Namespace: "elsewhere", Identity: "old"}, Model: "ns|far", Window: w})
+	stored(t, c, 0, modelWindowDoc{Version: modelWindowVersion, Writer: writer, Model: "ns|good", Window: w}, nil)
+	stored(t, c, 1, modelWindowDoc{Version: modelWindowVersion + 1, Writer: writer, Model: "ns|v2", Window: w}, nil)
+	stored(t, c, 2, modelWindowDoc{Version: modelWindowVersion, Writer: writer, Model: "ns|moved", Window: w}, nil)
+	stored(t, c, 3, modelWindowDoc{Version: modelWindowVersion,
+		Writer: learnedStateWriter{Namespace: "elsewhere", Identity: "old"}, Model: "ns|far", Window: w}, nil)
+	var moved corev1.ConfigMap
+	require.NoError(t, c.Get(context.Background(), client.ObjectKey{Namespace: config.SystemNamespace(), Name: modelWindowSlotName(2)}, &moved))
+	moved.Annotations[modelWindowModelAnnotation] = "renamed-model"
+	require.NoError(t, c.Update(context.Background(), &moved))
+	require.NoError(t, c.Create(context.Background(), &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "scaling-manager-v2-window-0123456789abcdef0123", Namespace: config.SystemNamespace(),
+			Labels: modelWindowLabels()}, Data: map[string]string{modelWindowKey(): "{}"}}))
 
 	var lines []map[string]any
 	ctx := logLines(&lines)
@@ -246,40 +373,78 @@ func TestModelWindowStore_RestoreRejectsAMismatch(t *testing.T) {
 		}
 	}
 	assert.Equal(t, map[string]string{
-		modelWindowName("ns|v2"):    "version 2, this controller reads 1",
-		modelWindowName("ns|moved"): "the document names another model than the ConfigMap",
-		modelWindowName("ns|far"):   "written by a controller in another namespace",
+		modelWindowSlotName(1): "version 2, this controller reads 1",
+		modelWindowSlotName(2): "the document names another model than the ConfigMap",
+		modelWindowSlotName(3): "written by a controller in another namespace",
 	}, reasons)
 
 	spy.out = map[string]slo.ModelWindowSnapshot{"ns|good": w}
 	e.writeModelWindows(ctx, t0)
 	cms := windowConfigMaps(t, c)
-	assert.Len(t, cms, 1, "the rejected windows are deleted")
-	assert.Contains(t, cms, modelWindowName("ns|good"))
+	assert.ElementsMatch(t, []string{modelWindowSlotName(0), modelWindowSlotName(1), modelWindowSlotName(3),
+		"scaling-manager-v2-window-0123456789abcdef0123"}, keysOf(cms),
+		"only this controller's orphan is deleted")
 }
 
-// A stored window last used longer ago than the window ages out in the slo
-// analyzer itself: the learned state's rule, it ages on last use.
-func TestModelWindowStore_RestoreRejectsAnAgedWindow(t *testing.T) {
-	t0 := time.Now().UTC()
-	c := fake.NewClientBuilder().Build()
-	writer := learnedStateWriter{Namespace: config.SystemNamespace(), Identity: "old"}
-	stored(t, c, modelWindowName("ns|old"), modelWindowDoc{Version: modelWindowVersion, Writer: writer, Model: "ns|old",
-		Window: slo.ModelWindowSnapshot{Prefill: "p", Decode: "d", Seen: t0.Add(-slo.ModelWindow - time.Minute), Evidence: "x"}})
-	a := slo.New(nil, nil)
-	require.NoError(t, a.SetSwitchesForReplay(map[string]bool{slo.SwitchV2WindowEvidence: true}))
-	var lines []map[string]any
-	e := snapshotEngine(t, c, &stateSpy{})
-	e.sloAnalyzer = a
-	e.restoreModelWindows(logLines(&lines), t0)
-	assert.Empty(t, a.ExportModelWindows(), "nothing restored")
-	found := false
-	for _, l := range lines {
-		if l["reason"] == slo.ModelWindowAged && l["model"] == "ns|old" {
-			found = true
-		}
+func keysOf(cms map[string]corev1.ConfigMap) []string {
+	out := make([]string, 0, len(cms))
+	for name := range cms {
+		out = append(out, name)
 	}
-	assert.True(t, found, "the age is logged as the reason: %v", lines)
+	return out
+}
+
+// realEvidence is the evidence of a window of one cycle at at, as the
+// analyzer encodes it.
+func realEvidence(t *testing.T, at time.Time) string {
+	t.Helper()
+	ev, err := whatif.EncodeFitWindow(nil, []whatif.FitCycle{{At: at}})
+	require.NoError(t, err)
+	return ev
+}
+
+// A stored window ages on its last use (Seen), not on when it was written,
+// in the slo analyzer itself: the learned state's rule. One last used longer
+// ago than the window is left out, whether written long ago or just now; one
+// used recently is restored, even when its document was written long ago.
+func TestModelWindowStore_RestoreAgesOnLastUse(t *testing.T) {
+	t0 := time.Now().UTC()
+	old, recent := t0.Add(-slo.ModelWindow-time.Minute), t0.Add(-time.Minute)
+	writer := learnedStateWriter{Namespace: config.SystemNamespace(), Identity: "old"}
+	for name, tc := range map[string]struct {
+		written, seen time.Time
+		restored      bool
+	}{
+		"old use, old write":   {written: old, seen: old},
+		"old use, fresh write": {written: recent, seen: old},
+		"fresh use, old write": {written: old, seen: recent, restored: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := fake.NewClientBuilder().Build()
+			stored(t, c, 0, modelWindowDoc{Version: modelWindowVersion, WrittenAt: tc.written, Writer: writer, Model: "ns|m",
+				Window: slo.ModelWindowSnapshot{Prefill: "p", Decode: "d", Seen: tc.seen, Evidence: realEvidence(t, recent)}}, nil)
+			a := slo.New(nil, nil)
+			require.NoError(t, a.SetSwitchesForReplay(map[string]bool{slo.SwitchV2WindowEvidence: true}))
+			var lines []map[string]any
+			e := snapshotEngine(t, c, &stateSpy{})
+			e.sloAnalyzer = a
+			e.restoreModelWindows(logLines(&lines), t0)
+			got, errs := a.ExportModelWindows(nil)
+			require.Empty(t, errs)
+			if tc.restored {
+				assert.Contains(t, got, "ns|m", "restored")
+				return
+			}
+			assert.Empty(t, got, "nothing restored")
+			found := false
+			for _, l := range lines {
+				if l["reason"] == slo.ModelWindowAged && l["model"] == "ns|m" {
+					found = true
+				}
+			}
+			assert.True(t, found, "the age is logged as the reason: %v", lines)
+		})
+	}
 }
 
 // A window whose document is over its bound is not written, nor cut to fit:
@@ -298,7 +463,8 @@ func TestModelWindowStore_AWindowOverItsBoundIsNotWritten(t *testing.T) {
 	e.writeModelWindows(ctx, t0)
 	cms := windowConfigMaps(t, c)
 	assert.Len(t, cms, 2)
-	assert.NotContains(t, cms, modelWindowName("ns|big"), "not written, not truncated")
+	name, _ := windowOf(t, cms, "ns|big")
+	assert.Empty(t, name, "not written, not truncated")
 	assert.Len(t, windows["ns|big"].Evidence, modelWindowMaxBytes, "kept in memory as it was")
 	logged := false
 	for _, l := range lines {
@@ -311,8 +477,61 @@ func TestModelWindowStore_AWindowOverItsBoundIsNotWritten(t *testing.T) {
 	assert.ErrorContains(t, err, "kept in memory only")
 }
 
+// The bound of a document is what other versions' documents leave of
+// modelWindowMaxData, where that is below modelWindowMaxBytes; a document of
+// exactly the bound is written, one byte over is not.
+func TestModelWindowStore_BudgetCountsOtherVersions(t *testing.T) {
+	assert.Equal(t, modelWindowMaxBytes, modelWindowBudget(nil))
+	assert.Equal(t, modelWindowMaxBytes, modelWindowBudget(map[string]string{modelWindowKey(): strings.Repeat("x", 500<<10)}),
+		"this version's own document does not count")
+	others := map[string]string{"v9": strings.Repeat("y", 200<<10)}
+	want := modelWindowMaxData - len("v9") - 200<<10 - len(modelWindowKey())
+	require.Less(t, want, modelWindowMaxBytes, "precondition: the other version pushes the bound below modelWindowMaxBytes")
+	assert.Equal(t, want, modelWindowBudget(others))
+	assert.Zero(t, modelWindowBudget(map[string]string{"v9": strings.Repeat("y", modelWindowMaxData)}), "never below zero")
+
+	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	w := slo.ModelWindowSnapshot{Prefill: "p", Decode: "d", Seen: t0}
+	empty, err := encodeModelWindow("ns|a", w, t0, modelWindowMaxBytes)
+	require.NoError(t, err)
+	w.Evidence = strings.Repeat("A", want-len(empty))
+	at, err := encodeModelWindow("ns|a", w, t0, modelWindowBudget(others))
+	require.NoError(t, err, "a document of exactly the bound fits")
+	require.Len(t, at, want)
+	w.Evidence += "A"
+	_, err = encodeModelWindow("ns|a", w, t0, modelWindowBudget(others))
+	assert.ErrorContains(t, err, fmt.Sprintf("over its bound of %d", want))
+
+	// Through the store: a slot holding another version's document of 200
+	// KiB is not written with a window that fits modelWindowMaxBytes but not
+	// what is left, and the other version's document is kept.
+	c := fake.NewClientBuilder().Build()
+	require.NoError(t, c.Create(context.Background(), &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: modelWindowSlotName(0), Namespace: config.SystemNamespace(), Labels: modelWindowLabels()},
+		Data:       others}))
+	var lines []map[string]any
+	ctx := logLines(&lines)
+	big := w
+	big.Evidence = strings.Repeat("A", want+1000-len(empty))
+	e := windowEngine(t, c, &windowSpy{Analyzer: slo.New(nil, nil), keeps: true, out: map[string]slo.ModelWindowSnapshot{"ns|a": big}})
+	e.restoreModelWindows(ctx, t0)
+	e.writeModelWindows(ctx, t0)
+	cm := windowConfigMaps(t, c)[modelWindowSlotName(0)]
+	assert.NotContains(t, cm.Data, modelWindowKey(), "not written over the bound left")
+	assert.Equal(t, others["v9"], cm.Data["v9"], "the other version's document is kept")
+	logged := false
+	for _, l := range lines {
+		if s, _ := l["error"].(string); strings.Contains(s, fmt.Sprintf("over its bound of %d", want)) {
+			logged = true
+		}
+	}
+	assert.True(t, logged, "the bound left is the one logged: %v", lines)
+}
+
 // Writes are paced: at most one pass per learnedStateInterval, and a window
-// is written again only when a step was cut, or at the refresh.
+// is written again only when a step was cut, or at the refresh. Only the
+// windows due are encoded, and a pass lists nothing: the slots' metadata is
+// listed once a refresh, and the data once, at the restore.
 func TestModelWindowStore_WritesAreRateLimited(t *testing.T) {
 	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
 	calls := callCounter{}
@@ -323,6 +542,7 @@ func TestModelWindowStore_WritesAreRateLimited(t *testing.T) {
 	e.restoreModelWindows(context.Background(), t0)
 	e.writeModelWindows(context.Background(), t0)
 	require.Equal(t, 2, writes())
+	require.Equal(t, 2, spy.encoded)
 
 	a := spy.out["ns|a"]
 	a.Steps, a.Through = 4, t0
@@ -331,10 +551,81 @@ func TestModelWindowStore_WritesAreRateLimited(t *testing.T) {
 	assert.Equal(t, 2, writes(), "within the interval, nothing")
 	e.writeModelWindows(context.Background(), t0.Add(time.Minute))
 	assert.Equal(t, 3, writes(), "past it, only the window whose steps changed")
-	e.writeModelWindows(context.Background(), t0.Add(5*time.Minute))
+	assert.Equal(t, 3, spy.encoded, "and only it is encoded")
+	for i := 2; i < 15; i++ {
+		e.writeModelWindows(context.Background(), t0.Add(time.Duration(i)*time.Minute))
+	}
 	assert.Equal(t, 3, writes(), "nothing changed, nothing written")
+	assert.Equal(t, 3, spy.encoded, "nor encoded")
 	e.writeModelWindows(context.Background(), t0.Add(learnedStateRefresh+time.Minute))
 	assert.Equal(t, 5, writes(), "the refresh writes both")
+	assert.Equal(t, 1+2, calls["list"], "the restore's list, and a metadata list at the first pass and at the refresh")
+	assert.Equal(t, 2, calls["list-metadata"], "the sweeps list metadata alone")
+}
+
+// A window restored is not written again by the first pass after the
+// restore: it is marked written as of its document's WrittenAt, and written
+// again when a step is cut or the refresh comes.
+func TestModelWindowStore_ARestoredWindowIsNotRewritten(t *testing.T) {
+	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	calls := callCounter{}
+	c := fake.NewClientBuilder().WithInterceptorFuncs(calls.funcs()).Build()
+	old := windowEngine(t, c, &windowSpy{Analyzer: slo.New(nil, nil), keeps: true, out: v2Windows(t0)})
+	old.restoreModelWindows(context.Background(), t0)
+	old.writeModelWindows(context.Background(), t0)
+	require.Equal(t, 2, calls["create"])
+
+	clear(calls)
+	spy := &windowSpy{Analyzer: slo.New(nil, nil), keeps: true}
+	next := windowEngine(t, c, spy)
+	next.restoreModelWindows(context.Background(), t0.Add(2*time.Minute))
+	spy.out = spy.in
+	next.writeModelWindows(context.Background(), t0.Add(2*time.Minute))
+	assert.Zero(t, calls["create"]+calls["update"]+calls["delete"], "the restored windows are not written again")
+	assert.Zero(t, spy.encoded, "nor encoded")
+	next.writeModelWindows(context.Background(), t0.Add(learnedStateRefresh))
+	assert.Equal(t, 2, calls["update"], "the refresh, counted from the stored WrittenAt, writes them")
+}
+
+// A write that fails is retried no sooner than a backoff that doubles from
+// a minute to learnedStateRefresh, and a Forbidden ends the pass: the Role
+// is missing, so every model's write would be forbidden. The failure is
+// logged once, with when the next try is.
+func TestModelWindowStore_AFailedWriteBacksOff(t *testing.T) {
+	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	creates := 0
+	var at []time.Duration
+	now := t0
+	c := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
+		Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+			creates++
+			at = append(at, now.Sub(t0))
+			return apierrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, obj.GetName(), errors.New("no Role"))
+		},
+	}).Build()
+	var lines []map[string]any
+	ctx := logLines(&lines)
+	e := windowEngine(t, c, &windowSpy{Analyzer: slo.New(nil, nil), keeps: true, out: v2Windows(t0)})
+	e.restoreModelWindows(ctx, t0)
+	e.writeModelWindows(ctx, t0)
+	assert.Equal(t, 1, creates, "the Forbidden ends the pass: the second model is not tried")
+	for i := 1; i <= 60; i++ {
+		now = t0.Add(time.Duration(i) * time.Minute)
+		e.writeModelWindows(ctx, now)
+	}
+	// Each model: tried at its first pass, then 1, 2, 4, 8 and 15 minutes
+	// after each failure; with one model tried a pass, about 2 x 7 tries in
+	// an hour, against 2 x 61 with none.
+	assert.LessOrEqual(t, creates, 16, "tries backed off: %v", at)
+	assert.GreaterOrEqual(t, creates, 8, "but retried: %v", at)
+	errs := 0
+	for _, l := range lines {
+		if l["msg"] == "Model windows: the window was not written" {
+			errs++
+			assert.NotEmpty(t, l["retryIn"], "the next try is logged")
+		}
+	}
+	assert.Equal(t, 2, errs, "logged once per model")
 }
 
 // An update that loses to another writer is retried on a fresh read, and
@@ -361,14 +652,13 @@ func TestModelWindowStore_AConflictIsRetried(t *testing.T) {
 	spy.out["ns|a"] = a
 	e.writeModelWindows(context.Background(), t0.Add(time.Minute))
 	assert.Equal(t, 2, updates, "one conflict, one retry")
-	cm := windowConfigMaps(t, c)[modelWindowName("ns|a")]
-	doc, why := decodeModelWindow(&cm)
-	require.Empty(t, why)
+	_, doc := windowOf(t, windowConfigMaps(t, c), "ns|a")
 	assert.Equal(t, 9, doc.Window.Steps, "the retry landed")
 }
 
 // A model whose window the analyzer no longer keeps -- the model deleted,
-// forgotten or evicted -- loses its ConfigMap on the next pass.
+// forgotten or evicted -- loses its ConfigMap at the next sweep, which runs
+// once a refresh.
 func TestModelWindowStore_ADroppedModelIsCleanedUp(t *testing.T) {
 	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
 	c := fake.NewClientBuilder().Build()
@@ -379,14 +669,91 @@ func TestModelWindowStore_ADroppedModelIsCleanedUp(t *testing.T) {
 	require.Len(t, windowConfigMaps(t, c), 2)
 	delete(spy.out, "ns|org/b-1")
 	e.writeModelWindows(context.Background(), t0.Add(time.Minute))
+	assert.Len(t, windowConfigMaps(t, c), 2, "not before the sweep")
+	e.writeModelWindows(context.Background(), t0.Add(learnedStateRefresh))
 	cms := windowConfigMaps(t, c)
 	assert.Len(t, cms, 1)
-	assert.Contains(t, cms, modelWindowName("ns|a"))
+	name, _ := windowOf(t, cms, "ns|a")
+	assert.NotEmpty(t, name)
+}
+
+// With every slot held, a new model takes the slot of a model no longer
+// kept, at once; with every slot held by a kept window, it waits, and says
+// so.
+func TestModelWindowStore_ANewModelTakesAFreedSlot(t *testing.T) {
+	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	c := fake.NewClientBuilder().Build()
+	out := map[string]slo.ModelWindowSnapshot{}
+	for i := range modelWindowSlots {
+		out[fmt.Sprintf("ns|m%02d", i)] = v2Windows(t0)["ns|a"]
+	}
+	spy := &windowSpy{Analyzer: slo.New(nil, nil), keeps: true, out: out}
+	var lines []map[string]any
+	ctx := logLines(&lines)
+	e := windowEngine(t, c, spy)
+	e.restoreModelWindows(ctx, t0)
+	e.writeModelWindows(ctx, t0)
+	require.Len(t, windowConfigMaps(t, c), modelWindowSlots)
+	slot, _ := windowOf(t, windowConfigMaps(t, c), "ns|m03")
+
+	delete(out, "ns|m03")
+	out["ns|new"] = v2Windows(t0)["ns|a"]
+	e.writeModelWindows(ctx, t0.Add(time.Minute))
+	cms := windowConfigMaps(t, c)
+	assert.Len(t, cms, modelWindowSlots)
+	got, _ := windowOf(t, cms, "ns|new")
+	assert.Equal(t, slot, got, "the new model took the dropped model's slot")
+
+	out["ns|one-too-many"] = v2Windows(t0)["ns|a"]
+	e.writeModelWindows(ctx, t0.Add(2*time.Minute))
+	got, _ = windowOf(t, windowConfigMaps(t, c), "ns|one-too-many")
+	assert.Empty(t, got)
+	logged := false
+	for _, l := range lines {
+		if s, _ := l["error"].(string); l["model"] == "ns|one-too-many" && strings.Contains(s, "no free slot") {
+			logged = true
+		}
+	}
+	assert.True(t, logged, "the full slots are logged")
+}
+
+// The sweep never deletes, nor a write overwrites, what is not this
+// store's: a slot holding a document written in another namespace, one not
+// labelled as a window, and a ConfigMap labelled as one under another name.
+func TestModelWindowStore_LeavesWhatIsNotItsOwn(t *testing.T) {
+	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	c := fake.NewClientBuilder().Build()
+	stored(t, c, 0, modelWindowDoc{Version: modelWindowVersion, Writer: learnedStateWriter{Namespace: "elsewhere", Identity: "x"},
+		Model: "ns|far", Window: v2Windows(t0)["ns|a"]}, nil)
+	require.NoError(t, c.Create(context.Background(), &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: modelWindowSlotName(1), Namespace: config.SystemNamespace()},
+		Data:       map[string]string{"user": "data"}}))
+	require.NoError(t, c.Create(context.Background(), &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "scaling-manager-v2-window-0123456789abcdef0123", Namespace: config.SystemNamespace(),
+			Labels: modelWindowLabels()}}))
+
+	spy := &windowSpy{Analyzer: slo.New(nil, nil), keeps: true, out: v2Windows(t0)}
+	e := windowEngine(t, c, spy)
+	e.restoreModelWindows(context.Background(), t0)
+	// A slot written in another namespace after the restore: the store
+	// holds it as free until the sweep reads it afresh.
+	stored(t, c, 5, modelWindowDoc{Version: modelWindowVersion, Writer: learnedStateWriter{Namespace: "elsewhere", Identity: "y"},
+		Model: "ns|late", Window: v2Windows(t0)["ns|a"]}, nil)
+	before := windowConfigMaps(t, c)
+	e.writeModelWindows(context.Background(), t0)
+	spy.out = nil
+	e.writeModelWindows(context.Background(), t0.Add(learnedStateRefresh))
+	e.writeModelWindows(context.Background(), t0.Add(2*learnedStateRefresh))
+	after := windowConfigMaps(t, c)
+	for name, cm := range before {
+		assert.Equal(t, cm.ResourceVersion, after[name].ResourceVersion, "%s is left as it is", name)
+	}
+	assert.Len(t, after, len(before), "and this store's own, no longer kept, are deleted")
 }
 
 // A list that fails restores nothing and writes nothing, until a restore's
 // list works: an empty memory never replaces, nor deletes, a store it could
-// not read, even when the write pass's own list works.
+// not read. The list is retried on a backoff that doubles.
 func TestModelWindowStore_AFailedListWritesNothing(t *testing.T) {
 	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
 	fail := true
@@ -394,38 +761,37 @@ func TestModelWindowStore_AFailedListWritesNothing(t *testing.T) {
 	inner := calls.funcs()
 	c := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
 		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			calls["list"]++
 			if fail {
 				return apierrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, "", errors.New("no"))
 			}
 			return c.List(ctx, list, opts...)
 		},
-		Create: inner.Create, Update: inner.Update, Delete: inner.Delete,
+		Get: inner.Get, Create: inner.Create, Update: inner.Update, Delete: inner.Delete,
 	}).Build()
 	writer := learnedStateWriter{Namespace: config.SystemNamespace(), Identity: "old"}
-	stored(t, c, modelWindowName("ns|kept"), modelWindowDoc{Version: modelWindowVersion, Writer: writer, Model: "ns|kept",
-		Window: v2Windows(t0)["ns|a"]})
+	stored(t, c, 0, modelWindowDoc{Version: modelWindowVersion, Writer: writer, Model: "ns|kept", Window: v2Windows(t0)["ns|a"]}, nil)
 	clear(calls)
 	e := windowEngine(t, c, &windowSpy{Analyzer: slo.New(nil, nil), keeps: true, out: v2Windows(t0)})
-	e.restoreModelWindows(context.Background(), t0)
+	for _, m := range []time.Duration{0, 30 * time.Second, time.Minute, 2 * time.Minute} {
+		e.restoreModelWindows(context.Background(), t0.Add(m))
+		e.writeModelWindows(context.Background(), t0.Add(m))
+	}
+	assert.Equal(t, 2, calls["list"], "tried at 0, then a minute after; then not before 3 minutes")
+	assert.Len(t, calls, 1, "nothing but the lists: %v", calls)
 	fail = false
-	e.writeModelWindows(context.Background(), t0)
-	fail = true
-	e.restoreModelWindows(context.Background(), t0.Add(2*time.Minute))
-	fail = false
-	e.writeModelWindows(context.Background(), t0.Add(2*time.Minute))
-	assert.Empty(t, calls, "nothing written or deleted while the restore cannot list the store")
-	assert.Contains(t, windowConfigMaps(t, c), modelWindowName("ns|kept"))
-	e.restoreModelWindows(context.Background(), t0.Add(4*time.Minute))
-	e.writeModelWindows(context.Background(), t0.Add(4*time.Minute))
+	assert.Contains(t, windowConfigMaps(t, c), modelWindowSlotName(0))
+	e.restoreModelWindows(context.Background(), t0.Add(3*time.Minute))
+	e.writeModelWindows(context.Background(), t0.Add(3*time.Minute))
 	assert.Equal(t, 2, calls["create"])
 }
 
-// Another version's document in a ConfigMap is kept beside this one's, as
-// the learned-state store keeps it.
+// Another version's document in a slot is kept beside this one's, as the
+// learned-state store keeps it.
 func TestModelWindowStore_KeepsAnotherVersionsDocument(t *testing.T) {
 	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
 	c := fake.NewClientBuilder().Build()
-	name := modelWindowName("ns|a")
+	name := modelWindowSlotName(0)
 	require.NoError(t, c.Create(context.Background(), &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: config.SystemNamespace(), Labels: modelWindowLabels()},
 		Data:       map[string]string{"v9": "future"},
@@ -437,4 +803,53 @@ func TestModelWindowStore_KeepsAnotherVersionsDocument(t *testing.T) {
 	cm := windowConfigMaps(t, c)[name]
 	assert.Equal(t, "future", cm.Data["v9"])
 	assert.Contains(t, cm.Data, modelWindowKey())
+}
+
+// The sweep never deletes a ConfigMap that holds another version's
+// document: a model no longer kept loses this version's document alone, and
+// its annotations, and the other version's is kept.
+func TestModelWindowStore_SweepKeepsAnotherVersionsDocument(t *testing.T) {
+	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	c := fake.NewClientBuilder().Build()
+	writer := learnedStateWriter{Namespace: config.SystemNamespace(), Identity: "old"}
+	stored(t, c, 0, modelWindowDoc{Version: modelWindowVersion, Writer: writer, Model: "ns|gone", Window: v2Windows(t0)["ns|a"]},
+		map[string]string{"v2": "a newer controller's"})
+	e := windowEngine(t, c, &windowSpy{Analyzer: slo.New(nil, nil), keeps: true})
+	e.restoreModelWindows(context.Background(), t0)
+	e.writeModelWindows(context.Background(), t0)
+	cm, ok := windowConfigMaps(t, c)[modelWindowSlotName(0)]
+	require.True(t, ok, "the ConfigMap is not deleted")
+	assert.Equal(t, map[string]string{"v2": "a newer controller's"}, cm.Data, "only this version's document is removed")
+	assert.NotContains(t, cm.Annotations, modelWindowModelAnnotation)
+}
+
+// A window that does not encode is not written, and its stored copy is
+// kept: the sweep does not take it for a model no longer kept.
+func TestModelWindowStore_AWindowThatDoesNotEncodeKeepsItsCopy(t *testing.T) {
+	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	c := fake.NewClientBuilder().Build()
+	spy := &windowSpy{Analyzer: slo.New(nil, nil), keeps: true, out: v2Windows(t0)}
+	e := windowEngine(t, c, spy)
+	e.restoreModelWindows(context.Background(), t0)
+	e.writeModelWindows(context.Background(), t0)
+	slot, _ := windowOf(t, windowConfigMaps(t, c), "ns|a")
+	require.NotEmpty(t, slot)
+
+	a := spy.out["ns|a"]
+	a.Steps++
+	spy.out["ns|a"] = a
+	spy.errs = map[string]error{"ns|a": errors.New("does not encode")}
+	var lines []map[string]any
+	ctx := logLines(&lines)
+	e.writeModelWindows(ctx, t0.Add(learnedStateRefresh))
+	got, doc := windowOf(t, windowConfigMaps(t, c), "ns|a")
+	assert.Equal(t, slot, got, "the stored copy is kept")
+	assert.Equal(t, v2Windows(t0)["ns|a"].Steps, doc.Window.Steps, "as it was")
+	logged := false
+	for _, l := range lines {
+		if l["model"] == "ns|a" && l["error"] == "does not encode" {
+			logged = true
+		}
+	}
+	assert.True(t, logged, "the failure is logged")
 }

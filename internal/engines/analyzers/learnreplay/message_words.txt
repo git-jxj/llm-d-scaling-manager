@@ -139,6 +139,7 @@ Composite
 CompositeSignal
 ConcaveFit
 ConfigMap
+ConfigMapList
 Configuration
 Conflict
 Consider
@@ -1030,6 +1031,7 @@ controller-namespace-unverified
 controllers
 cooldown
 cooldowns
+copy
 cost
 cost-aware
 costs
@@ -1460,6 +1462,7 @@ folds
 for
 forbidden
 force
+foreign
 foreignTriggers
 forget
 forgets
@@ -2244,6 +2247,7 @@ mode
 model
 model-config
 model-near-knee
+model-window
 model-windows
 modelAvgInputTokens
 modelAvgOutputTokens
@@ -2520,6 +2524,7 @@ or
 order
 ordered
 orderedBehindQueue
+orphan
 oscillate
 other
 other-role-cannot-grow
@@ -3026,6 +3031,7 @@ retention
 retentionPeriod
 retry
 retryAfter
+retryIn
 retrying
 return
 return-not-calm
@@ -3160,13 +3166,13 @@ scaling-manager
 scaling-manager-learned-state
 scaling-manager-managed
 scaling-manager-manager-config
+scaling-manager-model-window-v1-
 scaling-manager-policy
 scaling-manager-prometheus-ca
 scaling-manager-scaling-policy-config
 scaling-manager-settings
 scaling-manager-system
 scaling-manager-utilization-share-history
-scaling-manager-v2-window-
 scaling-manager.llmd.ai/model-config
 scaling-policy
 scalingModifiers
@@ -3769,7 +3775,6 @@ utilizations
 v
 v100
 v2
-v2-window
 v2w1
 vLLM
 v_head_dim

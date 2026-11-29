@@ -102,8 +102,9 @@ func cyclesAfter(cycles []whatif.FitCycle, start time.Time) []whatif.FitCycle {
 	return cycles[i:]
 }
 
-// ModelWindowSnapshot is one model's v2 window as its ConfigMap stores it: the variant pair and engine arguments it reads, as a change of
-// either starts it again, when it was last observed, and its evidence
+// ModelWindowSnapshot is one model's v2 window as its ConfigMap stores it:
+// the variant pair and engine arguments it reads, as a change of either
+// starts it again; when it was last observed; and its evidence
 // (whatif.EncodeFitWindow). Through is its last step's start and Steps its
 // steps: the window changes for the store's digest when a step is cut.
 type ModelWindowSnapshot struct {
@@ -127,14 +128,29 @@ func (a *Analyzer) KeepsModelWindows() bool {
 }
 
 // ExportModelWindows is every model's v2 window, keyed namespace|model, as
-// its ConfigMap stores it; nil with SwitchV2WindowEvidence off
-// (the window is the controller's alone, and a restart empties it). A window
-// that holds nothing, or does not encode, is left out.
-func (a *Analyzer) ExportModelWindows() map[string]ModelWindowSnapshot {
+// its ConfigMap stores it; nil with SwitchV2WindowEvidence off (the window
+// is the controller's alone, and a restart empties it). A window that holds
+// nothing is left out.
+//
+// Only the windows due says are due carry their Evidence: due is handed
+// each window without it, under the analyzer's lock, and must not call the
+// analyzer. A nil due encodes every window. The windows due are copied under
+// the lock and encoded after it is released, so a refit does not wait on the
+// encoding. A window that does not encode is in the map without its
+// Evidence, and its error in the second map: it is still kept, so the store
+// keeps its stored copy.
+func (a *Analyzer) ExportModelWindows(due func(key string, s ModelWindowSnapshot) bool) (map[string]ModelWindowSnapshot, map[string]error) {
+	type held struct {
+		key    string
+		s      ModelWindowSnapshot
+		steps  []whatif.FitStep
+		cycles []whatif.FitCycle
+	}
+	var todo []held
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	if !a.v2WindowEvidence {
-		return nil
+		a.mu.Unlock()
+		return nil, nil
 	}
 	var out map[string]ModelWindowSnapshot
 	for _, key := range slices.Sorted(maps.Keys(a.models)) {
@@ -142,12 +158,8 @@ func (a *Analyzer) ExportModelWindows() map[string]ModelWindowSnapshot {
 		if len(w.steps) == 0 && len(w.cycles) == 0 {
 			continue
 		}
-		ev, err := whatif.EncodeFitWindow(w.steps, w.cycles)
-		if err != nil {
-			continue
-		}
 		s := ModelWindowSnapshot{Prefill: w.prefill, Decode: w.decode, PrefillArgs: w.prefillArgs, DecodeArgs: w.decodeArgs,
-			Seen: w.seen, Steps: len(w.steps), Evidence: ev}
+			Seen: w.seen, Steps: len(w.steps)}
 		if n := len(w.steps); n > 0 {
 			s.Through = w.steps[n-1].Start
 		}
@@ -155,8 +167,26 @@ func (a *Analyzer) ExportModelWindows() map[string]ModelWindowSnapshot {
 			out = map[string]ModelWindowSnapshot{}
 		}
 		out[key] = s
+		if due == nil || due(key, s) {
+			// Cloned: the window's slices shift in place as it trims.
+			todo = append(todo, held{key: key, s: s, steps: slices.Clone(w.steps), cycles: slices.Clone(w.cycles)})
+		}
 	}
-	return out
+	a.mu.Unlock()
+	var errs map[string]error
+	for _, h := range todo {
+		ev, err := whatif.EncodeFitWindow(h.steps, h.cycles)
+		if err != nil {
+			if errs == nil {
+				errs = map[string]error{}
+			}
+			errs[h.key] = err
+			continue
+		}
+		h.s.Evidence = ev
+		out[h.key] = h.s
+	}
+	return out, errs
 }
 
 // ModelWindowsRestore is what RestoreModelWindows made of the stored

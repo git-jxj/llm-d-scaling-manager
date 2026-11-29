@@ -1142,21 +1142,25 @@ cluster will hold once it is turned on.
 
 | | |
 | --- | --- |
-| ConfigMap | `scaling-manager-v2-window-<hash>` in the controller's namespace, one per model; the hash is of the model's namespace and ID |
-| labels | `app.kubernetes.io/component=v2-window`, `app.kubernetes.io/part-of=scaling-manager` |
+| ConfigMap | `scaling-manager-model-window-v1-0` to `-15` in the controller's namespace, one per model: 16 slots, as the analyzer keeps at most 16 windows |
+| labels | `app.kubernetes.io/component=model-window`, `app.kubernetes.io/part-of=scaling-manager` |
 | annotations | `llm-d.ai/model-namespace`, `llm-d.ai/model-id`: whose window it is |
 | size | up to about 330 KiB for a large P/D model's full window; a window over 900 KiB is not written, and stays in memory |
-| writes | at most once a minute, a model's window about every 5 minutes |
-| Role | `scaling-manager-model-window-role`: create, update and delete on ConfigMaps in the controller's namespace |
+| writes | at most one pass a minute; a model's window when a 5-minute step is cut, and at least every 15 minutes. A failed write is retried after 1, 2, 4, 8, then every 15 minutes |
+| Role | `scaling-manager-model-window-role`: update and delete on the 16 slots by name, and create (which RBAC cannot limit by name) on ConfigMaps in the controller's namespace |
 
 A window is not restored, and its model starts empty, when its document is
 of another version, was written in another namespace, names another model
 than its ConfigMap, or was last used more than 12 hours ago (or the variant
 timeout). Each case is logged on the `model-windows` logger with a `reason`.
 The ConfigMap of a model whose window is no longer kept (the model was
-deleted, forgotten or evicted) is deleted on the next pass. `make undeploy-scaling-manager`
+deleted, forgotten or evicted) is deleted at the next sweep, at most 15
+minutes later, or taken at once by a new model when every slot is held. The
+controller deletes only the slots it wrote: a slot that also holds another
+version's document loses only this version's, and one written in another
+namespace or not labelled as a slot is left as it is. `make undeploy-scaling-manager`
 deletes them all by label; so does
-`kubectl delete configmap -n <controller-namespace> -l app.kubernetes.io/component=v2-window`.
+`kubectl delete configmap -n <controller-namespace> -l app.kubernetes.io/component=model-window`.
 
 ### The throughput analyzer's line
 

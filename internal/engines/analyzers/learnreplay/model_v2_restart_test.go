@@ -98,7 +98,9 @@ func sweepV2Restarts(t *testing.T, recording string, check func(cycle int, live,
 		wf, _ := raw.RefitModel(ns, model)
 		check(n, lf, rf, cf, wf)
 
-		js, err := json.Marshal(live.ExportModelWindows())
+		out, errs := live.ExportModelWindows(nil)
+		require.Empty(t, errs)
+		js, err := json.Marshal(out)
 		require.NoError(t, err)
 		snap = nil
 		require.NoError(t, json.Unmarshal(js, &snap))

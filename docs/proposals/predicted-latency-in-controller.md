@@ -308,7 +308,7 @@ shadow model's v2 sizing is would-be only.
   `slo-v2-window-evidence`, off from the constructor: the window keeps each
   closed 5-minute step as the one `whatif.FitStep` the fits read of it, and
   only its last steps as cycles; one ConfigMap per model stores it
-  (`scaling-manager-v2-window-<hash>`, about 326 KiB for a large P/D model's
+  (`scaling-manager-model-window-v1-<slot>`, about 326 KiB for a large P/D model's
   full window, too large to sit beside the `v1` document), and a restart
   restores it and refits. These are readings, not fits: the evidence row of
   `shared-evidence-per-consumer-estimates.md`, step 1. Its turn-on evidence

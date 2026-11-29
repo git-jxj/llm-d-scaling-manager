@@ -514,27 +514,50 @@ The engine holds the analyzer as `sloAnalyzer`, an interface
   a window is kept as `whatif.FitStep`s plus its last cycles, encoded by
   `whatif.EncodeFitWindow` (format `v2w1`: packed, gzipped, base64). The
   store wraps it in a `modelWindowDoc` (`version`, `writer`, `model` as
-  `namespace|model`, `window`) under the data key `v1` of the ConfigMap
-  `scaling-manager-v2-window-<first 20 hex of sha256(namespace|model)>`.
-  - **Restore.** On the first cycle the store lists the ConfigMaps by label.
-    A list that fails is retried each minute, and nothing is written until
-    one succeeds. A document of another version, from another namespace, or
-    naming another model than its ConfigMap's name is not handed over; the
-    analyzer then leaves out a window whose `Seen` (its last use) is older
-    than `ModelWindow` or `StateTimeout`. Each one left out is logged with
-    its reason (`ModelWindowsRestore.Reasons`), and its model starts empty.
-  - **Write.** At most one pass a minute. A model's window is written when
-    its digest (variant pair, engine arguments, last step, step count)
-    changed, so about once per `ModelStep`, or after `learnedStateRefresh`.
-    Each write is a get then create or update, retried on a conflict or a
-    lost create (`retry.OnError`). A document over `modelWindowMaxBytes`
+  `namespace|model`, `window`) under the data key `v1` of one of
+  `modelWindowSlots` (`slo.ModelMaxWindows`, 16) slots,
+  `scaling-manager-model-window-v1-<i>`, whose annotations name the model.
+  The names are fixed so the Role can limit update and delete to them by
+  `resourceNames` (`TestModelWindowStore_RoleNamesTheSlots` holds the Role to
+  `modelWindowSlotNames`); create cannot be limited by name. What each slot
+  holds is `modelWindowStoreState.slots`: a model key, `slotFree`,
+  `slotOrphan` or `slotForeign` (`modelWindowHolder`).
+  - **Restore.** On the first cycle the store lists the slots by label, with
+    their data: the only full list it makes. A list that fails is retried on
+    a backoff (`modelWindowRetry`: 1, 2, 4, 8, then 15 minutes), and nothing
+    is written until one succeeds. A document of another version, from
+    another namespace, or naming another model than its slot's annotations
+    is not handed over; nor is the older of two slots naming one model. The
+    analyzer then leaves out a window whose `Seen` (its last use, not the
+    document's `WrittenAt`) is older than `ModelWindow` or `StateTimeout`.
+    Each one left out is logged with its reason
+    (`ModelWindowsRestore.Reasons`), and its model starts empty. Each window
+    restored is marked written (`written`, its digest and `WrittenAt`), so
+    the first pass does not write it again.
+  - **Write.** At most one pass a minute. The store hands
+    `ExportModelWindows` its `due` test: a window is due when its digest
+    (variant pair, engine arguments, last step, step count) changed, so
+    about once per `ModelStep`, or after `learnedStateRefresh`, and not
+    while a failed write's backoff runs. The analyzer copies the windows due
+    under its lock and encodes them after releasing it; the others are
+    exported without their evidence, so the store still knows they are
+    kept. Each write is a get of the model's slot then a create or update,
+    retried on a conflict or a lost create (`retry.OnError`); a model with
+    no slot takes a free one, then one of a model no longer kept. A
+    Forbidden ends the pass. A document over `modelWindowMaxBytes`
     (900 KiB), or over what other versions' documents leave of
-    `modelWindowMaxData` (960 KiB), is not written and never cut: the
-    window stays in memory and the error is logged once.
-  - **Cleanup.** A ConfigMap whose model the analyzer no longer exports
-    (deleted, forgotten, evicted, or not restored) is deleted, with the
-    listed UID and resourceVersion as preconditions. The models live in
-    other namespaces, so an owner reference cannot do it.
+    `modelWindowMaxData` (960 KiB, `modelWindowBudget`), is not written and
+    never cut: the window stays in memory and the error is logged once. A
+    window that does not encode is not written, and its stored copy is
+    kept.
+  - **Cleanup.** At most once per `learnedStateRefresh` the store lists the
+    slots' metadata alone (`metav1.PartialObjectMetadataList`), and reads
+    afresh each slot that may hold a model the analyzer no longer exports
+    (deleted, forgotten, evicted, or not restored). It deletes only its own:
+    labelled as a slot, its `v1` document written in this namespace. A slot
+    holding another key too loses only `v1` (an update); one holding `v1`
+    alone is deleted with its UID and resourceVersion as preconditions. The
+    models live in other namespaces, so an owner reference cannot do it.
   - **Size.** A large P/D model's full window measured 326 KiB as a
     document (`TestModelWindowEvidence_FitsAsTheCyclesFit` logs the
     evidence size).

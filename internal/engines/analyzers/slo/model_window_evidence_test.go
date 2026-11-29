@@ -31,6 +31,14 @@ func evidenceWindow(t *testing.T, cycles []whatif.FitCycle) (*Analyzer, *modelWi
 	return a, w
 }
 
+// exportAll is every window a exports, each encoded.
+func exportAll(t *testing.T, a *Analyzer) map[string]ModelWindowSnapshot {
+	t.Helper()
+	out, errs := a.ExportModelWindows(nil)
+	require.Empty(t, errs)
+	return out
+}
+
 // windowSteps is every step of w, those cut and those still open.
 func windowSteps(w *modelWindow) []whatif.FitStep {
 	return append(append([]whatif.FitStep(nil), w.steps...), openSteps(w.cycles, w.steps)...)
@@ -241,7 +249,7 @@ func TestModelWindowEvidence_ARestartAtEveryCycleRefitsTheSame(t *testing.T) {
 		w.seen = c.At
 		a.now = func() time.Time { return c.At }
 
-		raw, err := json.Marshal(a.ExportModelWindows())
+		raw, err := json.Marshal(exportAll(t, a))
 		require.NoError(t, err)
 		var snap map[string]ModelWindowSnapshot
 		require.NoError(t, json.Unmarshal(raw, &snap))
@@ -298,11 +306,11 @@ func TestModelWindowEvidence_OffFromTheConstructor(t *testing.T) {
 	a.models[reportModel("ns", "m")] = w
 	assert.Equal(t, cycles, w.cycles, "the cycles as they came")
 	assert.Empty(t, w.steps)
-	assert.Nil(t, a.ExportModelWindows())
+	assert.Nil(t, exportAll(t, a))
 
 	on, ow := evidenceWindow(t, cycles)
 	on.models[reportModel("ns", "m")] = ow
-	snap := on.ExportModelWindows()
+	snap := exportAll(t, on)
 	require.Len(t, snap, 1)
 	assert.Equal(t, ModelWindowsRestore{}, New(nil, nil).RestoreModelWindows(snap), "restored only with the switch on")
 }
@@ -315,7 +323,7 @@ func TestModelWindowEvidence_RestoreSkipsWhatCannotServe(t *testing.T) {
 	on, w := evidenceWindow(t, cycles)
 	on.models[reportModel("ns", "m")] = w
 	w.seen = cycles[len(cycles)-1].At
-	base := on.ExportModelWindows()[reportModel("ns", "m")]
+	base := exportAll(t, on)[reportModel("ns", "m")]
 	now := w.seen.Add(time.Minute)
 	snap := map[string]ModelWindowSnapshot{}
 	for i := range 3 {
@@ -352,3 +360,31 @@ func TestModelWindowEvidence_RestoreSkipsWhatCannotServe(t *testing.T) {
 // spread of shares or a CV that is 0 in exact arithmetic reads 1e-17 one
 // way and 1e-9 the other, a relative difference of 1 between two noughts.
 const diffFloor = 1e-6
+
+// Only a window the store says is due is encoded: every kept window is
+// listed, so the store knows which it keeps, but the others carry no
+// Evidence. due is asked about each window with its digest fields set and
+// its Evidence not yet made, and the window it was handed encodes as the
+// full export does.
+func TestModelWindowEvidence_ExportEncodesOnlyTheWindowsDue(t *testing.T) {
+	cycles := costCycles(2 * int(ModelStep/costInterval))
+	on, w := evidenceWindow(t, cycles)
+	on.models[reportModel("ns", "a")] = w
+	on.models[reportModel("ns", "b")] = w
+	all := exportAll(t, on)
+	require.Len(t, all, 2)
+	asked := map[string]ModelWindowSnapshot{}
+	got, errs := on.ExportModelWindows(func(key string, s ModelWindowSnapshot) bool {
+		asked[key] = s
+		return key == reportModel("ns", "a")
+	})
+	require.Empty(t, errs)
+	require.Len(t, got, 2, "every kept window is listed")
+	assert.Equal(t, all[reportModel("ns", "a")], got[reportModel("ns", "a")], "the window due, encoded as the full export")
+	assert.Empty(t, got[reportModel("ns", "b")].Evidence, "the window not due is not encoded")
+	assert.Equal(t, all[reportModel("ns", "b")].Steps, got[reportModel("ns", "b")].Steps, "but listed with its digest fields")
+	assert.Positive(t, asked[reportModel("ns", "a")].Steps, "due sees the steps")
+	for key, s := range asked {
+		assert.Empty(t, s.Evidence, "due is asked before anything is encoded: %s", key)
+	}
+}

@@ -2,12 +2,12 @@ package steadystate
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,51 +31,87 @@ import (
 // learned state in its one ConfigMap (learnedStateMaxBytes); one ConfigMap
 // each gives every model the API server's 1 MiB object limit.
 //
+// The ConfigMaps are a fixed set of slots, scaling-manager-model-window-v1-0
+// to -15: the analyzer keeps at most slo.ModelMaxWindows windows at once, so
+// as many slots hold them all, and the names are known ahead. The Role
+// (config/base/rbac/model-window-role.yaml) limits update and delete to
+// these names; only create cannot be limited by name. Each slot's
+// annotations, and its document, name the model it holds.
+//
 // The store runs only with LEARNED_STATE_SNAPSHOT on and the switch on in the
 // slo analyzer (KeepsModelWindows). With either off it makes no API call, and
 // the learned-state document is not touched either way.
 //
 // It follows the learned-state store's rules. Only the acting (leader)
 // controller runs a cycle, so only it restores and writes. It restores once,
-// on its first cycle, before the slo analyzer observes; until a list has
-// succeeded it writes nothing, so a store it could not read is never
-// overwritten from an empty memory. It writes at most once per
-// learnedStateInterval, and a model's window only when a step was cut (its
-// digest changed) or learnedStateRefresh has passed, each in a
-// read-modify-write that retries on a conflict. A window whose document does
-// not fit modelWindowMaxBytes is not written at all, never cut to fit: it
-// stays in memory and the reason is logged. A ConfigMap whose model the
-// analyzer no longer keeps -- the model was deleted, forgotten or evicted, or
-// its stored window was not restored -- is deleted. The windows' models live
+// on its first cycle, before the slo analyzer observes, from one list of the
+// slots with their data; until that list has succeeded it writes nothing, so
+// a store it could not read is never overwritten from an empty memory. The
+// windows it restores are marked written, and are not written again until a
+// step is cut or learnedStateRefresh has passed since they were.
+//
+// It writes at most once per learnedStateInterval, and a model's window only
+// when a step was cut (its digest changed) or learnedStateRefresh has passed:
+// the analyzer encodes only those windows, after its lock is released. Each
+// write is a get of the model's slot, then a create or update, retried on a
+// conflict; no list. A write that fails is retried no sooner than a backoff
+// that doubles from learnedStateInterval to learnedStateRefresh, and a
+// Forbidden ends the pass. A window whose document does not fit
+// modelWindowMaxBytes is not written at all, never cut to fit: it stays in
+// memory and the reason is logged.
+//
+// At most once per learnedStateRefresh it lists the slots' metadata alone,
+// and frees the slots of models whose windows the analyzer no longer keeps.
+// It deletes only its own: a slot labelled as one, whose document of this
+// version was written in this namespace, for a model no longer kept. A slot
+// that also holds another version's document loses only this version's; a
+// slot it cannot read as its own is left as it is. The windows' models live
 // in other namespaces than the controller's, and an owner reference cannot
 // cross a namespace, so this sweep is the cleanup path.
 const (
-	// modelWindowPrefix opens each ConfigMap's name; a hash of the model's
-	// key (modelWindowName) ends it. The controller's Role
-	// (config/base/rbac/model-window-role.yaml) grants create, update and
-	// delete on ConfigMaps in the namespace: names made per model cannot be
-	// listed in a Role.
-	modelWindowPrefix = "scaling-manager-v2-window-"
+	// modelWindowPrefix opens each slot's name; its index ends it.
+	modelWindowPrefix = "scaling-manager-model-window-v1-"
+	// modelWindowSlots is how many slots there are: the most windows the
+	// analyzer keeps at once.
+	modelWindowSlots = slo.ModelMaxWindows
 	// modelWindowComponent is the app.kubernetes.io/component label every
-	// window ConfigMap carries, and the store lists by.
-	modelWindowComponent = "v2-window"
+	// slot carries, and the store lists by.
+	modelWindowComponent = "model-window"
 	// modelWindowVersion is the document's format version, and part of its
 	// data key, as for the learned state: a document of another version is
-	// left in place on a write, and never restored.
+	// left in place on a write and on a sweep, and never restored.
 	modelWindowVersion = 1
 	// modelWindowMaxBytes bounds a document. modelWindowMaxData bounds all a
 	// ConfigMap's data, other versions' documents included, below the API
 	// server's 1 MiB object limit with room for its metadata.
 	modelWindowMaxBytes = 900 << 10
 	modelWindowMaxData  = 960 << 10
-	// The annotations that name a ConfigMap's model. A label value cannot
-	// hold a model ID (a "/" is not allowed), so the name is a hash and these
-	// say whose it is.
+	// The annotations that name a slot's model. A label value cannot hold a
+	// model ID (a "/" is not allowed).
 	modelWindowNamespaceAnnotation = "llm-d.ai/model-namespace"
 	modelWindowModelAnnotation     = "llm-d.ai/model-id"
 )
 
-// modelWindowLabels are the labels of every window ConfigMap.
+// What a slot holds, besides a model's key (namespace|model), which never
+// begins with a NUL.
+const (
+	// slotFree is a slot with no document of this version: no ConfigMap, or
+	// one holding another version's alone.
+	slotFree = ""
+	// slotOrphan is a slot whose document of this version this controller
+	// wrote, but that names no model it can be read as.
+	slotOrphan = "\x00orphan"
+	// slotForeign is a slot the store does not write or delete: not
+	// labelled as one of its own, or its document of this version not one
+	// this controller wrote.
+	slotForeign = "\x00foreign"
+)
+
+// errModelWindowSlotTaken says a slot turned out to hold another model's
+// window, or a document not this store's, when it was read to be written.
+var errModelWindowSlotTaken = errors.New("the slot holds another window")
+
+// modelWindowLabels are the labels of every slot.
 func modelWindowLabels() map[string]string {
 	return map[string]string{"app.kubernetes.io/component": modelWindowComponent,
 		"app.kubernetes.io/part-of": "scaling-manager"}
@@ -85,12 +121,31 @@ func modelWindowLabels() map[string]string {
 // under.
 func modelWindowKey() string { return fmt.Sprintf("v%d", modelWindowVersion) }
 
-// modelWindowName is the ConfigMap name of the model keyed key
-// (namespace|model, the slo analyzer's key): the same key always gives the
-// same name, and the name is a valid object name whatever the model ID holds.
-func modelWindowName(key string) string {
-	sum := sha256.Sum256([]byte(key))
-	return modelWindowPrefix + hex.EncodeToString(sum[:])[:20]
+// modelWindowSlotName is the name of slot i.
+func modelWindowSlotName(i int) string { return modelWindowPrefix + strconv.Itoa(i) }
+
+// modelWindowSlotNames is every slot's name, in order: the names the Role
+// grants update and delete on.
+func modelWindowSlotNames() []string {
+	out := make([]string, modelWindowSlots)
+	for i := range out {
+		out[i] = modelWindowSlotName(i)
+	}
+	return out
+}
+
+// modelWindowSlotOf is the index of the slot named name, or false where the
+// name is not a slot's.
+func modelWindowSlotOf(name string) (int, bool) {
+	rest, ok := strings.CutPrefix(name, modelWindowPrefix)
+	if !ok {
+		return 0, false
+	}
+	i, err := strconv.Atoi(rest)
+	if err != nil || i < 0 || i >= modelWindowSlots || modelWindowSlotName(i) != name {
+		return 0, false
+	}
+	return i, true
 }
 
 // modelWindowDoc is one model's stored document.
@@ -99,26 +154,40 @@ type modelWindowDoc struct {
 	WrittenAt time.Time          `json:"writtenAt"`
 	Writer    learnedStateWriter `json:"writer"`
 	// Model is the window's key, namespace|model: the restore checks it
-	// against the ConfigMap's name, so a document copied under another
-	// model's name is not taken for that model's.
+	// against the slot's annotations, so a document copied under another
+	// model's annotations is not taken for that model's.
 	Model  string                  `json:"model"`
 	Window slo.ModelWindowSnapshot `json:"window"`
 }
 
-// rejected says why a document will not be restored from the ConfigMap
-// named name, or "".
-func (d modelWindowDoc) rejected(name string) string {
-	switch {
-	case d.Version != modelWindowVersion:
-		return fmt.Sprintf("version %d, this controller reads %d", d.Version, modelWindowVersion)
-	case d.Writer.Identity == "" || d.Writer.Namespace == "":
-		return "the document names no writer"
-	case d.Writer.Namespace != config.SystemNamespace():
-		return "written by a controller in another namespace"
-	case d.Model == "" || modelWindowName(d.Model) != name:
-		return "the document names another model than the ConfigMap"
+// modelWindowHolder says what cm, a slot, holds (slotFree, slotOrphan,
+// slotForeign, or the key of the model whose window it holds), its document
+// where it holds this store's, and why it is not a model's window, or "".
+func modelWindowHolder(cm *corev1.ConfigMap) (string, modelWindowDoc, string) {
+	for k, v := range modelWindowLabels() {
+		if cm.Labels[k] != v {
+			return slotForeign, modelWindowDoc{}, "not labelled as a model window"
+		}
 	}
-	return ""
+	raw, ok := cm.Data[modelWindowKey()]
+	if !ok {
+		return slotFree, modelWindowDoc{}, fmt.Sprintf("no document of version %d", modelWindowVersion)
+	}
+	var doc modelWindowDoc
+	switch err := json.Unmarshal([]byte(raw), &doc); {
+	case err != nil:
+		return slotForeign, modelWindowDoc{}, "the document does not decode: " + err.Error()
+	case doc.Version != modelWindowVersion:
+		return slotForeign, modelWindowDoc{}, fmt.Sprintf("version %d, this controller reads %d", doc.Version, modelWindowVersion)
+	case doc.Writer.Identity == "" || doc.Writer.Namespace == "":
+		return slotForeign, modelWindowDoc{}, "the document names no writer"
+	case doc.Writer.Namespace != config.SystemNamespace():
+		return slotForeign, modelWindowDoc{}, "written by a controller in another namespace"
+	case doc.Model == "" || strings.HasPrefix(doc.Model, "\x00") ||
+		cm.Annotations[modelWindowNamespaceAnnotation]+"|"+cm.Annotations[modelWindowModelAnnotation] != doc.Model:
+		return slotOrphan, modelWindowDoc{}, "the document names another model than the ConfigMap"
+	}
+	return doc.Model, doc, ""
 }
 
 // modelWindowKeeper is the part of the slo analyzer that exports and
@@ -126,7 +195,7 @@ func (d modelWindowDoc) rejected(name string) string {
 // modelInputsObserver is.
 type modelWindowKeeper interface {
 	KeepsModelWindows() bool
-	ExportModelWindows() map[string]slo.ModelWindowSnapshot
+	ExportModelWindows(due func(key string, s slo.ModelWindowSnapshot) bool) (map[string]slo.ModelWindowSnapshot, map[string]error)
 	RestoreModelWindows(map[string]slo.ModelWindowSnapshot) slo.ModelWindowsRestore
 }
 
@@ -135,12 +204,17 @@ var _ modelWindowKeeper = (*slo.Analyzer)(nil)
 // modelWindowStoreState is the engine's between-cycle state for the store.
 type modelWindowStoreState struct {
 	// restored is set once a list has succeeded. Until then nothing is
-	// written or deleted.
-	restored bool
-	lastTry  time.Time
-	lastPass time.Time
+	// written or deleted. listRetry paces the list until then.
+	restored  bool
+	listRetry modelWindowRetry
+	lastPass  time.Time
+	lastSweep time.Time
+	// slots is what each slot holds, as last read or written.
+	slots [modelWindowSlots]string
 	// written is, per model key, what was last written and when.
 	written map[string]modelWindowWritten
+	// retry paces, per model key, a write that failed.
+	retry map[string]*modelWindowRetry
 	// lastErr is the last failure reported per operation and model, so each
 	// is logged once per change (reportModelWindowErr).
 	lastErr map[string]string
@@ -149,6 +223,73 @@ type modelWindowStoreState struct {
 type modelWindowWritten struct {
 	digest string
 	at     time.Time
+}
+
+// modelWindowRetry is the backoff of a store operation that failed.
+type modelWindowRetry struct {
+	failures int
+	next     time.Time
+}
+
+// failed records a failure at now, and is how long until the next try:
+// learnedStateInterval, doubled with each failure in a row, at most
+// learnedStateRefresh.
+func (r *modelWindowRetry) failed(now time.Time) time.Duration {
+	r.failures++
+	d := min(learnedStateInterval<<min(r.failures-1, 8), learnedStateRefresh)
+	r.next = now.Add(d)
+	return d
+}
+
+// waiting says whether a try at now is too soon after a failure.
+func (r *modelWindowRetry) waiting(now time.Time) bool {
+	return r != nil && now.Before(r.next)
+}
+
+// due says whether the window w of the model key is to be written at now:
+// not while its last write's backoff runs, and then when it was never
+// written, a step was cut since, or its last write is learnedStateRefresh
+// old.
+func (st *modelWindowStoreState) due(key string, w slo.ModelWindowSnapshot, now time.Time) bool {
+	if st.retry[key].waiting(now) {
+		return false
+	}
+	last, ok := st.written[key]
+	return !ok || last.digest != modelWindowDigest(w) || now.Sub(last.at) >= learnedStateRefresh
+}
+
+// slotOf is the slot holding the model key's window, or -1.
+func (st *modelWindowStoreState) slotOf(key string) int {
+	return slices.Index(st.slots[:], key)
+}
+
+// slotNameOf is the name of the slot holding the model key's window, or ""
+// where none does.
+func (st *modelWindowStoreState) slotNameOf(key string) string {
+	if i := st.slotOf(key); i >= 0 {
+		return modelWindowSlotName(i)
+	}
+	return ""
+}
+
+// freeSlot is a slot a new model's window may take: a free one first, then
+// one holding a window of this store's that the analyzer no longer keeps;
+// -1 when every slot holds a kept window or a document not this store's.
+func (st *modelWindowStoreState) freeSlot(kept map[string]slo.ModelWindowSnapshot) int {
+	if i := slices.Index(st.slots[:], slotFree); i >= 0 {
+		return i
+	}
+	return slices.IndexFunc(st.slots[:], func(h string) bool { return orphaned(h, kept) })
+}
+
+// orphaned says whether a slot holding h holds a window of this store's
+// that the analyzer no longer keeps.
+func orphaned(h string, kept map[string]slo.ModelWindowSnapshot) bool {
+	if h == slotFree || h == slotForeign {
+		return false
+	}
+	_, ok := kept[h]
+	return !ok
 }
 
 // modelWindows is the slo analyzer as the keeper of its v2 windows, nil
@@ -165,8 +306,9 @@ func (e *Engine) modelWindows() modelWindowKeeper {
 	return k
 }
 
-// reportModelWindowErr logs a failure of op on what (a model key, or "" for
-// the list) at Error once per change of its error, and its recovery once.
+// reportModelWindowErr logs a failure of op on what (a model key, a slot,
+// or "" for the list) at Error once per change of its error, and its
+// recovery once.
 func (e *Engine) reportModelWindowErr(logger logr.Logger, op, what string, err error, msg string, kv ...any) {
 	st := &e.modelWindowStore
 	if st.lastErr == nil {
@@ -199,82 +341,91 @@ func (e *Engine) reportModelWindowErr(logger logr.Logger, op, what string, err e
 	}
 }
 
-// listModelWindows is every window ConfigMap in the controller's namespace,
-// by name.
-func (e *Engine) listModelWindows(ctx context.Context) (map[string]*corev1.ConfigMap, error) {
-	var list corev1.ConfigMapList
-	if err := e.learnedStateReader().List(ctx, &list, client.InNamespace(config.SystemNamespace()),
-		client.MatchingLabels(modelWindowLabels())); err != nil {
-		return nil, err
-	}
-	out := make(map[string]*corev1.ConfigMap, len(list.Items))
-	for i := range list.Items {
-		out[list.Items[i].Name] = &list.Items[i]
-	}
-	return out, nil
-}
-
 // restoreModelWindows runs at the start of a cycle until a list has
 // succeeded, and hands the slo analyzer every stored window that is of this
 // version, names its own model and was written in this namespace. The
 // analyzer then leaves out a window last used too long ago. Each window left
 // out is logged with its reason, and the model starts with an empty window.
+// The windows restored are marked written as of their documents' WrittenAt.
 func (e *Engine) restoreModelWindows(ctx context.Context, now time.Time) {
 	k := e.modelWindows()
 	if k == nil {
 		return
 	}
 	st := &e.modelWindowStore
-	if st.restored || (!st.lastTry.IsZero() && now.Sub(st.lastTry) < learnedStateInterval) {
+	if st.restored || st.listRetry.waiting(now) {
 		return
 	}
-	st.lastTry = now
 	logger := ctrl.LoggerFrom(ctx).WithName("model-windows")
-	cms, err := e.listModelWindows(ctx)
-	if err != nil {
+	var list corev1.ConfigMapList
+	if err := e.learnedStateReader().List(ctx, &list, client.InNamespace(config.SystemNamespace()),
+		client.MatchingLabels(modelWindowLabels())); err != nil {
+		d := st.listRetry.failed(now)
 		e.reportModelWindowErr(logger, "read", "", err,
-			"Model windows: could not list the stored windows; nothing restored, and nothing will be written until a list succeeds")
+			"Model windows: could not list the stored windows; nothing restored, and nothing will be written until a list succeeds",
+			"retryIn", d.String())
 		return
 	}
 	e.reportModelWindowErr(logger, "read", "", nil, "")
 	st.restored = true
-	snap := map[string]slo.ModelWindowSnapshot{}
+	st.listRetry = modelWindowRetry{}
+	docs, docSlot := map[string]modelWindowDoc{}, map[string]int{}
 	rejected := 0
-	for _, name := range slices.Sorted(maps.Keys(cms)) {
-		doc, why := decodeModelWindow(cms[name])
+	slices.SortFunc(list.Items, func(x, y corev1.ConfigMap) int { return strings.Compare(x.Name, y.Name) })
+	for i := range list.Items {
+		cm := &list.Items[i]
+		n, ok := modelWindowSlotOf(cm.Name)
+		if !ok {
+			rejected++
+			logger.Info("Model windows: a ConfigMap labelled as a model window is not one of this version's slots; not restored, and left as it is",
+				"configMap", cm.Name)
+			continue
+		}
+		holder, doc, why := modelWindowHolder(cm)
+		st.slots[n] = holder
 		if why != "" {
 			rejected++
 			logger.Info("Model windows: a stored window is not restored; its model starts with an empty window",
-				"configMap", name, "reason", why)
+				"configMap", cm.Name, "reason", why)
 			continue
 		}
-		snap[doc.Model] = doc.Window
+		if j, dup := docSlot[holder]; dup {
+			// Two slots hold one model: the newer is restored, and the other
+			// is this store's orphan, for the sweep.
+			older, newer := n, j
+			if doc.WrittenAt.After(docs[holder].WrittenAt) {
+				older, newer = j, n
+			}
+			st.slots[older], st.slots[newer] = slotOrphan, holder
+			rejected++
+			logger.Info("Model windows: a stored window is not restored; its model starts with an empty window",
+				"configMap", modelWindowSlotName(older), "reason", "another slot holds a newer window of the same model")
+			if newer == j {
+				continue
+			}
+		}
+		docs[holder], docSlot[holder] = doc, n
+	}
+	snap := make(map[string]slo.ModelWindowSnapshot, len(docs))
+	for key, doc := range docs {
+		snap[key] = doc.Window
 	}
 	rep := k.RestoreModelWindows(snap)
 	for _, key := range slices.Sorted(maps.Keys(rep.Reasons)) {
 		logger.Info("Model windows: a stored window is not restored; its model starts with an empty window",
-			"configMap", modelWindowName(key), "model", key, "reason", rep.Reasons[key])
+			"configMap", st.slotNameOf(key), "model", key, "reason", rep.Reasons[key])
 	}
-	logger.Info("Model windows: stored windows restored", "stored", len(cms), "restored", rep.Restored,
+	if st.written == nil {
+		st.written = map[string]modelWindowWritten{}
+	}
+	for key, doc := range docs {
+		if _, left := rep.Reasons[key]; !left {
+			st.written[key] = modelWindowWritten{digest: modelWindowDigest(doc.Window), at: doc.WrittenAt}
+		}
+	}
+	logger.Info("Model windows: stored windows restored", "stored", len(list.Items), "restored", rep.Restored,
 		"rejected", rejected, "aged", rep.Aged, "unreadable", rep.Unreadable, "present", rep.Present,
 		"overLimit", rep.OverLimit)
-}
-
-// decodeModelWindow is the document of this version in cm, or why it is
-// not restored.
-func decodeModelWindow(cm *corev1.ConfigMap) (modelWindowDoc, string) {
-	raw, ok := cm.Data[modelWindowKey()]
-	if !ok {
-		return modelWindowDoc{}, fmt.Sprintf("no document of version %d", modelWindowVersion)
-	}
-	var doc modelWindowDoc
-	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
-		return modelWindowDoc{}, "the document does not decode: " + err.Error()
-	}
-	if why := doc.rejected(cm.Name); why != "" {
-		return modelWindowDoc{}, why
-	}
-	return doc, ""
 }
 
 // modelWindowDigest identifies a window by what changes when a step is cut:
@@ -282,7 +433,7 @@ func decodeModelWindow(cm *corev1.ConfigMap) (modelWindowDoc, string) {
 // the refresh, or not at all (a restart loses at most ModelStep of them).
 func modelWindowDigest(w slo.ModelWindowSnapshot) string {
 	return strings.Join([]string{w.Prefill, w.Decode, w.PrefillArgs, w.DecodeArgs,
-		w.Through.UTC().Format(time.RFC3339Nano), fmt.Sprint(w.Steps)}, "|")
+		w.Through.UTC().Format(time.RFC3339Nano), strconv.Itoa(w.Steps)}, "|")
 }
 
 // encodeModelWindow is the document of the window w of the model key, or an
@@ -301,10 +452,23 @@ func encodeModelWindow(key string, w slo.ModelWindowSnapshot, now time.Time, bud
 	return string(raw), nil
 }
 
+// modelWindowBudget is the bound of this version's document in a ConfigMap
+// holding data: modelWindowMaxBytes, less what the ConfigMap's other keys
+// take past modelWindowMaxData.
+func modelWindowBudget(data map[string]string) int {
+	others := 0
+	for dk, v := range data {
+		if dk != modelWindowKey() {
+			others += len(dk) + len(v)
+		}
+	}
+	return max(min(modelWindowMaxBytes, modelWindowMaxData-others-len(modelWindowKey())), 0)
+}
+
 // writeModelWindows writes each model's window whose steps changed, or whose
 // last write is learnedStateRefresh old, at most once per
-// learnedStateInterval, and deletes the ConfigMaps of models whose windows
-// the analyzer no longer keeps.
+// learnedStateInterval, and sweeps the slots of models whose windows the
+// analyzer no longer keeps.
 func (e *Engine) writeModelWindows(ctx context.Context, now time.Time) {
 	k := e.modelWindows()
 	if k == nil {
@@ -316,63 +480,94 @@ func (e *Engine) writeModelWindows(ctx context.Context, now time.Time) {
 	}
 	st.lastPass = now
 	logger := ctrl.LoggerFrom(ctx).WithName("model-windows")
-	cms, err := e.listModelWindows(ctx)
-	if err != nil {
-		e.reportModelWindowErr(logger, "read", "", err, "Model windows: could not list the stored windows; none written or deleted")
-		return
-	}
-	e.reportModelWindowErr(logger, "read", "", nil, "")
 	if st.written == nil {
 		st.written = map[string]modelWindowWritten{}
 	}
-	windows := k.ExportModelWindows()
-	kept := make(map[string]bool, len(windows))
+	if st.retry == nil {
+		st.retry = map[string]*modelWindowRetry{}
+	}
+	fail := func(key string) time.Duration {
+		r := st.retry[key]
+		if r == nil {
+			r = &modelWindowRetry{}
+			st.retry[key] = r
+		}
+		return r.failed(now)
+	}
+	windows, encodeErrs := k.ExportModelWindows(func(key string, w slo.ModelWindowSnapshot) bool { return st.due(key, w, now) })
+	for _, key := range slices.Sorted(maps.Keys(encodeErrs)) {
+		d := fail(key)
+		e.reportModelWindowErr(logger, "write", key, encodeErrs[key],
+			"Model windows: the window does not encode; not written, and its stored copy is kept", "retryIn", d.String())
+	}
+	forbidden := false
 	for _, key := range slices.Sorted(maps.Keys(windows)) {
-		name := modelWindowName(key)
-		kept[name] = true
 		w := windows[key]
-		digest := modelWindowDigest(w)
-		if last, ok := st.written[key]; ok && last.digest == digest && now.Sub(last.at) < learnedStateRefresh {
+		if w.Evidence == "" || forbidden {
+			// Not due, did not encode, or the pass ended on a Forbidden.
 			continue
 		}
-		if err := e.writeModelWindow(ctx, key, w, now); err != nil {
-			e.reportModelWindowErr(logger, "write", key, err, "Model windows: the window was not written", "configMap", name)
+		if err := e.writeModelWindow(ctx, key, w, now, windows); err != nil {
+			d := fail(key)
+			e.reportModelWindowErr(logger, "write", key, err, "Model windows: the window was not written",
+				"configMap", st.slotNameOf(key), "retryIn", d.String())
+			// Forbidden is the Role, not this model: the others would be
+			// forbidden too.
+			forbidden = apierrors.IsForbidden(err)
 			continue
 		}
-		e.reportModelWindowErr(logger, "write", key, nil, "", "configMap", name)
-		st.written[key] = modelWindowWritten{digest: digest, at: now}
+		delete(st.retry, key)
+		e.reportModelWindowErr(logger, "write", key, nil, "", "configMap", st.slotNameOf(key))
+		st.written[key] = modelWindowWritten{digest: modelWindowDigest(w), at: now}
 	}
 	for key := range st.written {
 		if _, ok := windows[key]; !ok {
 			delete(st.written, key)
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(cms)) {
-		if kept[name] {
-			continue
-		}
-		cm := cms[name]
-		err := e.client.Delete(ctx, cm, client.Preconditions{UID: &cm.UID, ResourceVersion: &cm.ResourceVersion})
-		switch {
-		case err == nil:
-			logger.Info("Model windows: the stored window of a model whose window is no longer kept was deleted",
-				"configMap", name, "model", cm.Annotations[modelWindowNamespaceAnnotation]+"|"+cm.Annotations[modelWindowModelAnnotation])
-			e.reportModelWindowErr(logger, "delete", name, nil, "")
-		case apierrors.IsNotFound(err), apierrors.IsConflict(err):
-			// Gone already, or written since it was listed: the next pass
-			// judges it again.
-		default:
-			e.reportModelWindowErr(logger, "delete", name, err, "Model windows: could not delete a stored window no longer kept")
+	for key := range st.retry {
+		if _, ok := windows[key]; !ok {
+			delete(st.retry, key)
 		}
 	}
+	e.sweepModelWindows(ctx, logger, now, windows)
 }
 
-// writeModelWindow writes one model's window in a read-modify-write, retried
-// on a conflict or a create that lost a race. Other versions' documents in
-// the ConfigMap are kept, and count against modelWindowMaxData.
-func (e *Engine) writeModelWindow(ctx context.Context, key string, w slo.ModelWindowSnapshot, now time.Time) error {
+// writeModelWindow writes one model's window into its slot, taking a free
+// slot for a model that holds none.
+func (e *Engine) writeModelWindow(ctx context.Context, key string, w slo.ModelWindowSnapshot, now time.Time,
+	kept map[string]slo.ModelWindowSnapshot) error {
+	st := &e.modelWindowStore
+	slot := st.slotOf(key)
+	for range modelWindowSlots {
+		if slot < 0 {
+			if slot = st.freeSlot(kept); slot < 0 {
+				break
+			}
+		}
+		err := e.writeModelWindowSlot(ctx, slot, key, w, now, kept)
+		if errors.Is(err, errModelWindowSlotTaken) {
+			slot = -1
+			continue
+		}
+		if err == nil {
+			st.slots[slot] = key
+		}
+		return err
+	}
+	return fmt.Errorf("no free slot: each of the %d holds another kept window or a document this controller did not write", modelWindowSlots)
+}
+
+// writeModelWindowSlot writes one model's window into slot in a
+// read-modify-write, retried on a conflict or a create that lost a race.
+// Other versions' documents in the ConfigMap are kept, and count against
+// modelWindowMaxData. A slot that holds another kept model's window, or a
+// document not this store's, is not written (errModelWindowSlotTaken).
+func (e *Engine) writeModelWindowSlot(ctx context.Context, slot int, key string, w slo.ModelWindowSnapshot, now time.Time,
+	kept map[string]slo.ModelWindowSnapshot) error {
+	st := &e.modelWindowStore
 	ns, model, _ := strings.Cut(key, "|")
-	name := modelWindowName(key)
+	name := modelWindowSlotName(slot)
 	return retry.OnError(retry.DefaultRetry, func(err error) bool {
 		return apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err)
 	}, func() error {
@@ -382,13 +577,13 @@ func (e *Engine) writeModelWindow(ctx context.Context, key string, w slo.ModelWi
 		if err != nil && !apierrors.IsNotFound(err) {
 			return err
 		}
-		others := 0
-		for dk, v := range cm.Data {
-			if dk != modelWindowKey() {
-				others += len(dk) + len(v)
+		if found {
+			if h, _, _ := modelWindowHolder(&cm); h != slotFree && h != key && !orphaned(h, kept) {
+				st.slots[slot] = h
+				return errModelWindowSlotTaken
 			}
 		}
-		raw, err := encodeModelWindow(key, w, now, max(min(modelWindowMaxBytes, modelWindowMaxData-others-len(modelWindowKey())), 0))
+		raw, err := encodeModelWindow(key, w, now, modelWindowBudget(cm.Data))
 		if err != nil {
 			return err
 		}
@@ -402,7 +597,95 @@ func (e *Engine) writeModelWindow(ctx context.Context, key string, w slo.ModelWi
 		if cm.Data == nil {
 			cm.Data = map[string]string{}
 		}
+		if cm.Annotations == nil {
+			cm.Annotations = map[string]string{}
+		}
 		cm.Data[modelWindowKey()] = raw
+		cm.Annotations[modelWindowNamespaceAnnotation], cm.Annotations[modelWindowModelAnnotation] = ns, model
 		return e.client.Update(ctx, &cm)
 	})
+}
+
+// sweepModelWindows, at most once per learnedStateRefresh, lists the slots'
+// metadata and frees each slot holding a window of this store's that the
+// analyzer no longer keeps (sweepModelWindowSlot). A slot it holds as a kept
+// model's or as not its own is not read again.
+func (e *Engine) sweepModelWindows(ctx context.Context, logger logr.Logger, now time.Time, kept map[string]slo.ModelWindowSnapshot) {
+	st := &e.modelWindowStore
+	if !st.lastSweep.IsZero() && now.Sub(st.lastSweep) < learnedStateRefresh {
+		return
+	}
+	st.lastSweep = now
+	var list metav1.PartialObjectMetadataList
+	list.SetGroupVersionKind(corev1.SchemeGroupVersion.WithKind("ConfigMapList"))
+	if err := e.learnedStateReader().List(ctx, &list, client.InNamespace(config.SystemNamespace()),
+		client.MatchingLabels(modelWindowLabels())); err != nil {
+		e.reportModelWindowErr(logger, "list", "", err, "Model windows: could not list the slots; none freed until the next sweep")
+		return
+	}
+	e.reportModelWindowErr(logger, "list", "", nil, "")
+	var listed [modelWindowSlots]bool
+	for _, item := range list.Items {
+		if i, ok := modelWindowSlotOf(item.Name); ok {
+			listed[i] = true
+		}
+	}
+	for i, h := range st.slots {
+		_, keep := kept[h]
+		switch {
+		case !listed[i]:
+			// Gone: a kept model's is written again in place.
+			if !keep {
+				st.slots[i] = slotFree
+			}
+		case h == slotForeign || keep:
+		default:
+			e.sweepModelWindowSlot(ctx, logger, i, kept)
+		}
+	}
+}
+
+// sweepModelWindowSlot reads slot i afresh and, where it holds this
+// version's document of this store's for a model no longer kept, deletes
+// it: the ConfigMap, with preconditions on its UID and resourceVersion, or,
+// where it also holds another key, this version's document alone.
+func (e *Engine) sweepModelWindowSlot(ctx context.Context, logger logr.Logger, i int, kept map[string]slo.ModelWindowSnapshot) {
+	st := &e.modelWindowStore
+	name := modelWindowSlotName(i)
+	var cm corev1.ConfigMap
+	if err := e.learnedStateReader().Get(ctx, client.ObjectKey{Namespace: config.SystemNamespace(), Name: name}, &cm); err != nil {
+		if apierrors.IsNotFound(err) {
+			st.slots[i] = slotFree
+			return
+		}
+		e.reportModelWindowErr(logger, "delete", name, err, "Model windows: could not read a slot to free it")
+		return
+	}
+	h, _, _ := modelWindowHolder(&cm)
+	st.slots[i] = h
+	if !orphaned(h, kept) {
+		return
+	}
+	model := cm.Annotations[modelWindowNamespaceAnnotation] + "|" + cm.Annotations[modelWindowModelAnnotation]
+	var err error
+	if len(cm.Data) > 1 || len(cm.BinaryData) > 0 {
+		delete(cm.Data, modelWindowKey())
+		delete(cm.Annotations, modelWindowNamespaceAnnotation)
+		delete(cm.Annotations, modelWindowModelAnnotation)
+		err = e.client.Update(ctx, &cm)
+	} else {
+		err = e.client.Delete(ctx, &cm, client.Preconditions{UID: &cm.UID, ResourceVersion: &cm.ResourceVersion})
+	}
+	switch {
+	case err == nil:
+		st.slots[i] = slotFree
+		logger.Info("Model windows: the stored window of a model whose window is no longer kept was deleted",
+			"configMap", name, "model", model)
+		e.reportModelWindowErr(logger, "delete", name, nil, "")
+	case apierrors.IsNotFound(err), apierrors.IsConflict(err):
+		// Gone already, or written since it was read: the next sweep judges
+		// it again.
+	default:
+		e.reportModelWindowErr(logger, "delete", name, err, "Model windows: could not delete a stored window no longer kept")
+	}
 }
