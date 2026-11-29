@@ -19,11 +19,11 @@ func TestBelowBandFloor(t *testing.T) {
 	if got := BelowBandFloor(xs[:BelowBandMinReadings-1]); got != 0 {
 		t.Errorf("floor %g on %d readings, want none", got, BelowBandMinReadings-1)
 	}
-	var kept []Observation
+	var ev Evidence
 	for i := range BelowBandWindow + 5 {
-		kept = keepBelowBand(kept, Observation{K: 0.05, ITLSec: float64(i)})
+		ev.KeepBelowBand(Observation{K: 0.05, ITLSec: float64(i)}, 0)
 	}
-	if len(kept) != BelowBandWindow || kept[0].ITLSec != 5 {
+	if kept := ev.BelowBandReadings(); len(kept) != BelowBandWindow || kept[0].ITLSec != 5 {
 		t.Errorf("kept %d from %g, want the latest %d", len(kept), kept[0].ITLSec, BelowBandWindow)
 	}
 	p, ok := belowBandPoint([]Observation{{K: 0.01, ITLSec: 0.001}, {K: 0.02, ITLSec: 0.012}, {K: 0.03, ITLSec: 0.013},
@@ -123,7 +123,7 @@ func TestTracker_TheFloorReadsSteadyRowsOnly(t *testing.T) {
 	jumping := func(c int) float64 { return []float64{0.02, 0.14}[c%2] }
 	tr := NewTracker()
 	r := floorRun(tr, Admission{BaselineFromFloor: true}, jumping, start)
-	if kept := len(tr.belowBand["k"].readings); r.PinnedAtFloor || r.Floor != 0 || kept > 3 {
+	if kept := len(tr.belowBand["k"].below); r.PinnedAtFloor || r.Floor != 0 || kept > 3 {
 		t.Errorf("a moving fill set the floor: %g (%d kept)", r.Floor, kept)
 	}
 	off := NewTracker()
@@ -138,7 +138,7 @@ func TestTracker_SweepForgetsTheFloor(t *testing.T) {
 	start := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
 	tr := NewTracker()
 	floorRun(tr, Admission{BaselineFromFloor: true}, func(int) float64 { return 0.05 }, start)
-	if tr.belowBand["k"] == nil || len(tr.belowBand["k"].readings) == 0 {
+	if tr.belowBand["k"] == nil || len(tr.belowBand["k"].below) == 0 {
 		t.Fatal("premise: readings kept")
 	}
 	tr.Sweep(start.Add(time.Hour), func(string) bool { return true })
@@ -170,7 +170,7 @@ func TestTracker_ARolloutClearsTheFloor(t *testing.T) {
 			rows := tr.RolloutRows("k", "v", revisionRows("old", "r1", 0.05, oldE, start), false).Rows
 			tr.Observe("k", "v", rows, adm, start.Add(time.Duration(c)*15*time.Second))
 		}
-		if st := tr.belowBand["k"]; adm.BaselineFromFloor && (st == nil || len(st.readings) < BelowBandMinReadings) {
+		if st := tr.belowBand["k"]; adm.BaselineFromFloor && (st == nil || len(st.below) < BelowBandMinReadings) {
 			t.Fatal("premise: the old engine's floor was read")
 		}
 		var r Reading
@@ -251,13 +251,9 @@ func TestTracker_AHoldKeepsItsSlopesB(t *testing.T) {
 	} {
 		tr := NewTracker()
 		adm := Admission{BaselineFromFloor: true}
+		tr.belowBand["k"] = &Evidence{}
 		for i := range 12 {
-			tr.belowBand["k"] = &belowBandState{readings: keepBelowBand(func() []Observation {
-				if st := tr.belowBand["k"]; st != nil {
-					return st.readings
-				}
-				return nil
-			}(), Observation{K: 0.05, ITLSec: truth.ITLAt(0.05), Timestamp: start.Add(time.Duration(i) * time.Second)})}
+			tr.belowBand["k"].KeepBelowBand(Observation{K: 0.05, ITLSec: truth.ITLAt(0.05), Timestamp: start.Add(time.Duration(i) * time.Second)}, 0)
 		}
 		tr.slopes["k"] = c.held
 		// A pod seen first, then three that join: their readings are
@@ -341,8 +337,8 @@ func TestTracker_ARestoredFloorSlopeHoldsItsLine(t *testing.T) {
 // ForgetFloor drops one key's readings below the band.
 func TestTracker_ForgetFloorDropsOneKey(t *testing.T) {
 	tr := NewTracker()
-	tr.belowBand["a"] = &belowBandState{readings: []Observation{{K: 0.05, ITLSec: 0.01}}}
-	tr.belowBand["b"] = &belowBandState{readings: []Observation{{K: 0.05, ITLSec: 0.01}}}
+	tr.belowBand["a"] = &Evidence{below: []Observation{{K: 0.05, ITLSec: 0.01}}, belowSequences: []float64{0}}
+	tr.belowBand["b"] = &Evidence{below: []Observation{{K: 0.05, ITLSec: 0.01}}, belowSequences: []float64{0}}
 	tr.ForgetFloor("a")
 	if _, ok := tr.belowBand["a"]; ok || tr.belowBand["b"] == nil {
 		t.Errorf("left %v", tr.belowBand)

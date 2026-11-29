@@ -34,13 +34,12 @@ type lineSamples struct {
 	// below is each variant's latest mean ITLs read below the band, off a
 	// ramp, at most itl.BelowBandWindow of them: the readings the line's fit
 	// drops as idle, and the floor below the band is read from
-	// (whatif.BelowBand.LeastITL, itl.BelowBandFloor), each with its fill.
-	below map[string][]itl.Observation
-	// belowSequences is the sequences each of below's readings ran on its
-	// replica (rowSequences), index for index, 0 where that was not read: the
-	// count the floor was read at, as its fill is the fill (issue
-	// llm-d-incubation/llm-d-scaling-manager#286).
-	belowSequences map[string][]float64
+	// (whatif.BelowBand.LeastITL, itl.BelowBandFloor), each with its fill
+	// and the sequences it ran on its replica (rowSequences), 0 where that
+	// was not read: the count the floor was read at, as its fill is the fill
+	// (issue llm-d-incubation/llm-d-scaling-manager#286). The tracker keeps
+	// its own the same way (itl.Evidence).
+	below map[string]*itl.Evidence
 	// maxFill is each variant's highest fill a steady row read, off a ramp
 	// (VariantState.MaxFill).
 	maxFill map[string]float64
@@ -96,9 +95,9 @@ func fillForITL(rm domain.ReplicaMetrics, busiest func(variant string) bool) flo
 
 func newLineSamples() *lineSamples {
 	return &lineSamples{steady: map[string][]whatif.LineRow{}, ramps: map[string][]whatif.LineRow{},
-		above: map[string][]whatif.LineRow{}, fills: map[string][]fillAt{}, below: map[string][]itl.Observation{},
+		above: map[string][]whatif.LineRow{}, fills: map[string][]fillAt{}, below: map[string]*itl.Evidence{},
 		ratios: map[string][]float64{}, fit: map[string][]whatif.LineRow{}, ownFitAt: map[string]time.Time{},
-		belowSequences: map[string][]float64{}, maxFill: map[string]float64{}}
+		maxFill: map[string]float64{}}
 }
 
 // noteOwnFit notes that variant's line at is its own fit, not held or
@@ -148,7 +147,7 @@ func (l *lineSamples) fitRows(vs VariantState) []whatif.LineRow {
 // last DefaultObservationMaxAge only; this one keeps the latest
 // itl.BelowBandWindow readings of any age.
 func (l *lineSamples) leastBelowBand(variant string) (itlSec, fill float64) {
-	p, ok := itl.BelowBandPoint(l.below[variant])
+	p, ok := l.below[variant].BelowBandFloor(math.Inf(1))
 	if !ok {
 		return 0, 0
 	}
@@ -168,7 +167,7 @@ type belowBand struct {
 // and the floor kept by those sequences (whatif.BelowBand.ByCount), as
 // itl.BelowBandByCount reads them; a reading's count is rowSequences.
 func (l *lineSamples) belowBandLeastSequences(variant string) (least float64, byCount itl.Model) {
-	return itl.BelowBandByCount(l.below[variant], l.belowSequences[variant])
+	return l.below[variant].BelowBandByCount()
 }
 
 // rows is the variant's rows, of all three.
@@ -212,13 +211,11 @@ func (l *lineSamples) note(in domain.AnalyzerInput, cycle int, at time.Time, bus
 		}
 		if !ramp && k > 0 && k < bottom && rm.ITLState() == domain.ITLFinite && rm.AvgITL > 0 && !math.IsInf(rm.AvgITL, 0) {
 			b := l.below[rm.VariantName]
-			b = append(b, itl.Observation{K: k, ITLSec: rm.AvgITL, Timestamp: at})
-			n := l.belowSequences[rm.VariantName]
-			n = append(n, rowSequences(rm))
-			if len(b) > itl.BelowBandWindow {
-				b, n = b[len(b)-itl.BelowBandWindow:], n[len(n)-itl.BelowBandWindow:]
+			if b == nil {
+				b = &itl.Evidence{}
+				l.below[rm.VariantName] = b
 			}
-			l.below[rm.VariantName], l.belowSequences[rm.VariantName] = b, n
+			b.KeepBelowBand(itl.Observation{K: k, ITLSec: rm.AvgITL, Timestamp: at}, rowSequences(rm))
 		}
 		if !rm.GenerationTokenRateKnown || !(rm.GenerationTokenRate > 0) || !(k >= itl.DefaultGPSMinKForVerification) {
 			continue
