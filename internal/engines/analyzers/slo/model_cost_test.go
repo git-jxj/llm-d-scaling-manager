@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
@@ -167,4 +170,44 @@ func TestModelLearners_WindowMemoryIsBounded(t *testing.T) {
 			t.Errorf("one model's window, remainder spread %v, holds %.1f MiB, over 16 MiB", processing, float64(bytes)/(1<<20))
 		}
 	}
+}
+
+// A refit of a full window with the remainder spread on holds no more beside
+// the window than one with it off: its copy of the window (refitModel's
+// clone), and not the request-processing map of every cycle, which the fit
+// builds one cycle at a time as it pools (whatif.MixtureCyclesIn). Measured
+// as the TTFT fit starts, the figures logged for the cost table.
+//
+// Negative control: the refit rebuilding every cycle's map before the fit
+// (the withProcessingHist of 3e537bc2) holds 2.0 MiB more with the spread on
+// and fails.
+func TestModelLearners_ARefitHoldsNoSecondHistogram(t *testing.T) {
+	heap := func() int64 {
+		var m runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&m)
+		return int64(m.HeapAlloc)
+	}
+	orig := fitMixtureWindow
+	t.Cleanup(func() { fitMixtureWindow = orig })
+	var extra [2]int64
+	for i, on := range []bool{false, true} {
+		a := New(nil, nil)
+		require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchV2RemainderSpread: on}))
+		before := heap()
+		w := &modelWindow{prefill: "p", cycles: costWindow(on)}
+		window := heap() - before
+		var held int64
+		fitMixtureWindow = func([]whatif.FitCycle, time.Duration, int, float64, whatif.RankMixtureSwitches) whatif.MixtureWindowFit {
+			held = heap() - before
+			return pricedMixture()
+		}
+		a.refitModel("ns", "m", w, time.Now())
+		runtime.KeepAlive(w)
+		extra[i] = held - window
+		t.Logf("one model's refit, remainder spread %v: window %.1f MiB, held as the fit starts %.1f MiB",
+			on, float64(window)/(1<<20), float64(held)/(1<<20))
+	}
+	assert.LessOrEqual(t, extra[1], extra[0]+256<<10,
+		"the spread adds %.2f MiB to what a refit holds beside the window", float64(extra[1]-extra[0])/(1<<20))
 }

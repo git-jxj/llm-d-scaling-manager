@@ -18,24 +18,27 @@ import (
 // remainder spread runs (SwitchV2RemainderSpread). Off, the analyzer does
 // not ask for it (ReadsRouterProcessing, which the engine hands the
 // collector) and its window keeps none of a reading that carries it. On,
-// the window keeps it once, as the router's buckets, and a refit hands the
-// fit the mixture map whatif.FitCycleOf builds from them. Its absence is
-// reported under the TTFT model's missing inputs only while the spread runs,
-// and does not change the coverage reason: the spread draws the remainder as
-// its line without it.
+// the window keeps it once, as the router's buckets, and a refit's fit pools
+// them into the map whatif.FitCycleOf builds (whatif.MixtureCyclesIn). Its
+// absence is reported under the TTFT model's missing inputs only while the
+// spread runs, and does not change the coverage reason: the spread draws the
+// remainder as its line without it.
 //
-// Negative control: on the parent commit the window keeps the histogram
-// twice whatever the switch (the router's buckets and the map), and a
-// missing histogram is not reported.
+// Negative controls: ownedRouter keeping the buckets with the switch off
+// (Mb) fails the off iteration's Nil; MixtureCyclesIn not reading the
+// router's buckets (Mc) fails the on iteration's map; a missing histogram not
+// reported (Md) fails the Missing assertion.
 func TestModelLearners_TheProcessingHistogramIsKeptOnlyForTheSpread(t *testing.T) {
 	buckets := []domain.LatencyBucket{{UpperBound: 0.05, Rate: 1}, {UpperBound: math.Inf(1), Rate: 2}}
 	t0 := time.Date(2026, 11, 29, 0, 0, 0, 0, time.UTC)
 	for _, on := range []bool{false, true} {
 		var fitted []map[float64]float64
 		orig := fitMixtureWindow
+		t.Cleanup(func() { fitMixtureWindow = orig })
 		fitMixtureWindow = func(cycles []whatif.FitCycle, _ time.Duration, _ int, _ float64, _ whatif.RankMixtureSwitches) whatif.MixtureWindowFit {
 			for _, c := range cycles {
-				fitted = append(fitted, c.Mixture.RouterProcessingHist)
+				step := whatif.MixtureStepOf(whatif.MixtureCyclesIn(cycles, c.At.Add(-time.Nanosecond), c.At), c.At)
+				fitted = append(fitted, step.RouterProcessingHist)
 			}
 			return pricedMixture()
 		}
@@ -71,16 +74,16 @@ func TestModelLearners_TheProcessingHistogramIsKeptOnlyForTheSpread(t *testing.T
 		clk.SetTime(t0.Add(time.Minute))
 		fitted = nil // the observe's own first refit read the same window
 		_, ok := a.RefitModel("ns", "m")
+		fitMixtureWindow = orig // the rest of the iteration fits for real
 		require.True(t, ok)
-		fitMixtureWindow = orig
 		require.Len(t, fitted, 1)
 		if on {
-			assert.Equal(t, map[float64]float64{0.05: 1, math.Inf(1): 2}, fitted[0], "the fit reads the map, as the planner's does")
+			assert.Equal(t, map[float64]float64{0.05: 1, math.Inf(1): 2}, fitted[0], "the fit pools the map, as the planner's does")
 		} else {
 			assert.Nil(t, fitted[0])
 		}
 		a.mu.Lock()
-		assert.Nil(t, w.cycles[0].Mixture.RouterProcessingHist, "on %v: the refit's map is its copy's", on)
+		assert.Nil(t, w.cycles[0].Mixture.RouterProcessingHist, "on %v: the refit leaves the window without the map", on)
 		a.mu.Unlock()
 
 		// A router that exports none: reported while the spread runs, and

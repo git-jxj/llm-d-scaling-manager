@@ -151,9 +151,10 @@ func (c *ReplicaMetricsCollector) collectRouterLatency(
 		results[registration.QuerySLORouterTPOTCount], modelID)
 	// The recorded histograms ride along for a recording; the processing one
 	// is read by the capacity planner and, while its remainder spread runs,
-	// by the slo analyzer's v2 TTFT learner. Any one keeps the struct, so the recording holds it; the slo
-	// analyzer judges only what RouterLatency.Judgeable says is a reading,
-	// so it sees the same nil it always did.
+	// by the slo analyzer's v2 TTFT learner. Any one keeps the struct, so
+	// the recording holds it; the slo analyzer judges only what
+	// RouterLatency.Judgeable says is a reading, so it sees the same nil it
+	// always did.
 	out.TPOTBuckets = routerBuckets(results[registration.QuerySLORouterTPOTBuckets], modelID)
 	out.FlowControlWaitBuckets = routerBuckets(results[registration.QueryFlowControlWaitBuckets], modelID)
 	out.ProcessingBuckets, out.ProcessingSumRate, out.ProcessingCountRate = routerProcessing(results, modelID)

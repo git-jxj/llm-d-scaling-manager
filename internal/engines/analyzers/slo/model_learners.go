@@ -451,20 +451,13 @@ func ownedRouter(r *domain.RouterLatency, processing bool) *domain.RouterLatency
 
 // windowCycle is c as the window keeps it: the router's request-processing
 // histogram once, as its router's buckets (ownedRouter), and not again as
-// the mixture cycle's map, which costs twice the bytes; a refit rebuilds the
-// map (withProcessingHist). The cycle priced this cycle keeps its map.
+// the mixture cycle's map, which costs twice the bytes. A refit's fit reads
+// the buckets in its place (whatif.MixtureCyclesIn), one cycle's map at a
+// time as it pools a step, so no refit holds the maps of the whole window.
+// The cycle priced this cycle keeps its map.
 func windowCycle(c whatif.FitCycle) whatif.FitCycle {
 	c.Mixture.RouterProcessingHist = nil
 	return c
-}
-
-// withProcessingHist sets each of cycles' mixture request-processing
-// histogram from its router's buckets, as whatif.FitCycleOf reads it: the
-// map windowCycle dropped. cycles is the refit's copy of the window.
-func withProcessingHist(cycles []whatif.FitCycle) {
-	for i := range cycles {
-		cycles[i].Mixture.RouterProcessingHist = whatif.RouterProcessingHist(cycles[i].Router)
-	}
 }
 
 // refitModel refits a model's two learners on a copy of its window, off the
@@ -564,11 +557,10 @@ func (a *Analyzer) mixtureSwitches() whatif.RankMixtureSwitches {
 }
 
 // fitModel fits a model's two learners on cycles, a copy of the window of
-// the prefill variant pv and the decode variant dv (with the remainder
-// spread on, it sets their processing maps first: withProcessingHist), and
-// reads the default model's R_q from the same window. A panic in a fit core fails the refit, not the
-// controller: it is logged and both fits abstain, so the fits in use are
-// held as after any refit that does not pass.
+// the prefill variant pv and the decode variant dv, and reads the default
+// model's R_q from the same window. A panic in a fit core fails the refit,
+// not the controller: it is logged and both fits abstain, so the fits in use
+// are held as after any refit that does not pass.
 func (a *Analyzer) fitModel(namespace, modelID, pv, dv string, cycles []whatif.FitCycle) (
 	tt whatif.MixtureWindowFit, tp whatif.TPOTWindowFit, defaultRatio [2]float64) {
 	defer func() {
@@ -582,9 +574,6 @@ func (a *Analyzer) fitModel(namespace, modelID, pv, dv string, cycles []whatif.F
 		}
 	}()
 	if pv != "" {
-		if a.v2RemainderSpread {
-			withProcessingHist(cycles)
-		}
 		tt = fitMixtureWindow(cycles, ModelStep, a.engineParams(namespace, modelID, pv).PrefillSlots(), modelHeldOutTolerance,
 			a.mixtureSwitches())
 	} else {

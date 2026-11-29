@@ -318,9 +318,10 @@ func TestCollectPredictionLatency_ItsOwnReading(t *testing.T) {
 // reading in the same cycle does not ask for it, and whatif.FitCycleOf
 // carries it into the cycle the fit reads.
 //
-// Negative control: on the parent of 99be7172 CollectPredictionLatency does
-// not ask the three queries, ProcessingBuckets is nil and the fit cycle
-// holds no processing histogram.
+// Negative control (Me): CollectPredictionLatency asking the three queries
+// whatever processing says fails the reading without them, and not asking
+// them leaves ProcessingBuckets nil and the fit cycle with no processing
+// histogram.
 func TestCollectPredictionLatency_TheProcessingHistogram(t *testing.T) {
 	src := &askingSource{result: func(q string) *source.MetricResult {
 		r := &source.MetricResult{QueryName: q}
@@ -350,9 +351,8 @@ func TestCollectPredictionLatency_TheProcessingHistogram(t *testing.T) {
 	assert.Equal(t, []domain.LatencyBucket{{UpperBound: 0.05, Rate: 2}, {UpperBound: math.Inf(1), Rate: 3}}, got.ProcessingBuckets)
 	assert.Equal(t, 0.6, got.ProcessingSumRate)
 	assert.Equal(t, 3.0, got.ProcessingCountRate)
-	if slo != nil {
-		assert.Nil(t, slo.ProcessingBuckets, "the slo analyzer's own reading is what it was")
-	}
+	require.NotNil(t, slo, "the slo analyzer's own reading")
+	assert.Nil(t, slo.ProcessingBuckets, "the slo analyzer's own reading is what it was")
 
 	cycle := whatif.FitCycleOf(domain.AnalyzerInput{}, got, time.Unix(0, 0), "", "")
 	assert.Equal(t, map[float64]float64{0.05: 2, math.Inf(1): 3}, cycle.Mixture.RouterProcessingHist)
