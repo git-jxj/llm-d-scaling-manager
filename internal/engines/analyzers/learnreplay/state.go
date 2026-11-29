@@ -438,6 +438,13 @@ type shapeSample struct {
 //     Off, a queue is priced to clear within max(60 s, start) of now, which
 //     leaves capacity ordered now no time to work once the start is 60 s or
 //     more. Off from the controller's constructor.
+//   - saturation.SwitchFloorTrustOnShrinkingQueue: the throughput floor
+//     trusts lambda in full on a role whose backlog is shrinking, so a load
+//     step down with a queue still draining prices the queue as drain, not
+//     as resident KV (throughput_floor.go). It moves the floor's demand,
+//     which the planner's state does not read; it is on here so the
+//     planner's replay runs the model the controller is to run once the
+//     switch is validated live.
 //   - slo.SwitchTTFTRouterWaitInPrefill: the router's wait past the prefill
 //     onset priced inside the processor-sharing prefill price, at
 //     whatif.DefaultRouterWaitInPrefill (issue
@@ -679,6 +686,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchITLSequenceAxis:              false,
 		saturation.SwitchITLAggregatedPrefillShare:    false,
 		saturation.SwitchITLLineRowWeighted:           false,
+		saturation.SwitchFloorTrustOnShrinkingQueue:   true,
 		saturation.SwitchITLBaselineFromFloor:         false,
 		saturation.SwitchITLFloorBaselineHeld:         false,
 	}, PackageSLO: {

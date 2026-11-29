@@ -765,6 +765,7 @@ backlogGrew
 backlogGrowth.fraction
 backlogGrowth.minRequests
 backlogRequests
+backlogShrank
 backtest-step-output-dispersion
 bad
 bad-band
@@ -1434,6 +1435,7 @@ float32
 float8_e4m3fn
 float8_e5m2
 floor
+floor-trust-on-shrinking-queue
 floor-trust-reads-completions
 floorBAge
 floorBHeld
