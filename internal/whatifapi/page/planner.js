@@ -180,9 +180,12 @@ function fmtNum(v) {
   return String(Number(v.toPrecision(4)));
 }
 
-// figPlain is a figure as plain text: the number, or "refused (reason)".
+// figPlain is a figure as plain text: the number, or "refused (reason)". A
+// figure whose estimate is a bound (a TTFT near an uncertain knee) is the
+// bound, "≥ x", never its own value as a point.
 function figPlain(f, fmt) {
   const v = val(f);
+  if (v != null && f.estimate && f.estimate.bound && typeof f.estimate.value === "number") return estimatePlain(f.estimate, fmt);
   if (v != null && f.estimate && f.estimate.source === "model-near-knee") return fmt(v) + ", near an uncertain knee: " + estimatePlain(f.estimate, fmt);
   if (v != null) return fmt(v) + estimateBandPlain(f.estimate);
   if (f && f.estimate && typeof f.estimate.value === "number") return estimatePlain(f.estimate, fmt);
