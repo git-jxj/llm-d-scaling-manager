@@ -114,13 +114,15 @@ func ClassOfBacktest(fit, test *InputsResponse, sameSource bool) whatif.ModelCla
 }
 
 // byClass sets on req, an inputs request, each model sel chose by class
-// that req did not ask for: the TTFT model with both its modes (the
-// study's recipe), the TPOT model. It reports whether it set one.
+// that req did not ask for: the TTFT model (the variant with both its
+// modes, the study's recipe; v2 as shipped), the TPOT model. It reports whether it set one.
 func byClass(req *InputsRequest, sel ModelSelections) bool {
 	set := false
 	if !sel.TTFT.Asked && sel.TTFT.Model != "" && req.TTFTModel == "" {
 		req.TTFTModel = sel.TTFT.Model
-		req.RankMixtureKVHold, req.RankMixtureRemainderSpread = true, true
+		if sel.TTFT.Model == string(whatif.QueueRankMixtureNLLine) {
+			req.RankMixtureKVHold, req.RankMixtureRemainderSpread = true, true
+		}
 		set = true
 	}
 	if !sel.TPOT.Asked && sel.TPOT.Model != "" && req.TPOTModel == "" {

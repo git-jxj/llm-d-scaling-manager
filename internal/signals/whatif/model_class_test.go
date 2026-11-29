@@ -23,16 +23,44 @@ func pdSignals() ClassSignals {
 		FloorSeconds: 0.008, LineTier: itl.TierPinnedB, From: from, To: from.Add(24 * time.Hour)}
 }
 
-// The table is empty until the study's per-class verdicts fill it: every
-// class is priced with the classic models.
-func TestModelByClass_EmptyUntilVerdicts(t *testing.T) {
-	assert.Empty(t, ModelByClass, "an entry is added only from a per-class verdict, citing it")
+// The table holds one provisional entry: a P/D fleet fitted on a day takes
+// v2 as shipped and TPOT v2, and says the entry is provisional and why; a
+// P/D fleet on a short lab window, and an aggregated one, stay classic.
+func TestModelByClass_TheProvisionalEntry(t *testing.T) {
 	require.NoError(t, ValidateModelTable(ModelByClass))
-	ttft, tpot := SelectModels(ClassOf(pdSignals()), "", "", ModelByClass)
-	assert.Empty(t, ttft.Model)
-	assert.Empty(t, tpot.Model)
-	assert.Equal(t, "classic: v2nl-line not validated for this class", ttft.Reason)
-	assert.Equal(t, "classic: TPOT v2 not validated for this class", tpot.Reason)
+	require.Len(t, ModelByClass, 1)
+	e := ModelByClass[0]
+	assert.Equal(t, "R=pd,L=long", e.Cell.String())
+	assert.True(t, e.Provisional)
+	why := "provisional: DEV evidence, not a scored verdict (A4.1 part 1: cross-day TTFT mean median 1.06, 93% within 20%; " +
+		"TPOT p90 2 against 317 certain misses)"
+	assert.Equal(t, why, e.Evidence)
+
+	day := pdSignals()
+	require.Equal(t, 24*time.Hour, day.To.Sub(day.From))
+	ttft, tpot := SelectModels(ClassOf(day), "", "", ModelByClass)
+	assert.Equal(t, string(QueueRankMixture), ttft.Model)
+	assert.True(t, ttft.Provisional)
+	assert.Equal(t, "v2 for class cell R=pd,L=long ("+why+")", ttft.Reason)
+	assert.Equal(t, TPOTRenewalLognormal, tpot.Model)
+	assert.True(t, tpot.Provisional)
+	assert.Equal(t, "TPOT v2 for class cell R=pd,L=long ("+why+")", tpot.Reason)
+
+	lab := pdSignals()
+	lab.To = lab.From.Add(3 * time.Hour)
+	agg := pdSignals()
+	agg.PrefillRole, agg.DecodeRole = false, domain.RoleBoth
+	for name, s := range map[string]ClassSignals{"lab": lab, "agg": agg} {
+		ttft, tpot := SelectModels(ClassOf(s), "", "", ModelByClass)
+		assert.Empty(t, ttft.Model, name)
+		assert.Empty(t, tpot.Model, name)
+		assert.False(t, ttft.Provisional || tpot.Provisional, name)
+		assert.Equal(t, "classic: v2nl-line not validated for this class", ttft.Reason, name)
+	}
+
+	a := ttft.Abstained("too few steps")
+	assert.False(t, a.Provisional, "an abstained model did not price")
+	assert.Equal(t, "classic: v2 abstained (too few steps)", a.Reason)
 }
 
 // The axes and their values are the study classifier's columns (its AXES
@@ -197,13 +225,15 @@ func TestClassOf_ReadsTheClassifiersSignals(t *testing.T) {
 	assert.Equal(t, -1.0, MedianPods([]int{-1}))
 }
 
-// The table refuses what the commands cannot price: the v2 rank mixture
-// (no command prices it with the variant's modes), an unknown TPOT model,
+// The table refuses what the commands cannot price: an unknown TTFT or
+// TPOT model, a provisional entry not marked as one or the reverse,
 // an outcome axis, a cell twice, an entry with no verdict or no evidence.
 func TestValidateModelTable_RefusesWhatCannotPrice(t *testing.T) {
 	cell := MustClassCell("R=pd")
 	for name, table := range map[string][]ClassModels{
-		"v2":          {{Cell: cell, TTFT: string(QueueRankMixture), Evidence: "x"}},
+		"v3":          {{Cell: cell, TTFT: "rank-mixture-v3", Evidence: "x"}},
+		"provisional": {{Cell: cell, TTFT: string(QueueRankMixture), Evidence: "x", Provisional: true}},
+		"unmarked":    {{Cell: cell, TTFT: string(QueueRankMixture), Evidence: ProvisionalPrefix + " x"}},
 		"tpot":        {{Cell: cell, TPOT: "v2", Evidence: "x"}},
 		"outcome":     {{Cell: MustClassCell("V=learned"), TTFT: string(QueueRankMixtureNLLine), Evidence: "x"}},
 		"twice":       {{Cell: cell, TTFT: ModelOff, Evidence: "x"}, {Cell: MustClassCell("R=pd"), TPOT: ModelOff, Evidence: "y"}},
@@ -215,6 +245,7 @@ func TestValidateModelTable_RefusesWhatCannotPrice(t *testing.T) {
 		assert.Error(t, ValidateModelTable(table), name)
 	}
 	assert.NoError(t, ValidateModelTable([]ClassModels{{Cell: cell, TTFT: string(QueueRankMixtureNLLine), TPOT: TPOTPerLengthMixture, Evidence: "x"}}))
+	assert.NoError(t, ValidateModelTable([]ClassModels{{Cell: cell, TTFT: string(QueueRankMixture), Evidence: "x"}}), "v2 as shipped")
 }
 
 // A model that abstained did not price: the selection names the classic

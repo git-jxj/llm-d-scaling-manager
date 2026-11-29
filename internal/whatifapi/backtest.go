@@ -825,7 +825,9 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 	sel := SelectModelsFor(ClassOfBacktest(&fit.doc, &test.doc, req.TestInputsID == ""), askedTTFT, askedTPOT)
 	if !sel.TTFT.Asked && sel.TTFT.Model != "" {
 		req.TTFTModel = sel.TTFT.Model
-		req.RankMixtureKVHold, req.RankMixtureRemainderSpread = true, true
+		if sel.TTFT.Model == string(whatif.QueueRankMixtureNLLine) {
+			req.RankMixtureKVHold, req.RankMixtureRemainderSpread = true, true
+		}
 	}
 	if !sel.TPOT.Asked && sel.TPOT.Model != "" {
 		req.TPOTModel = sel.TPOT.Model

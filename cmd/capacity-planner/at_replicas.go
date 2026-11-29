@@ -124,9 +124,9 @@ func atReplicas(ctx context.Context, args []string, out, warn io.Writer) error {
 	if f.recording == "" {
 		sel = withoutRecording(sel)
 	}
-	if byClassTTFT(sel) {
-		f.rankMixtureTTFT, f.rankMixtureNLLine = true, true
-		f.rankMixtureFit.kvHold, f.rankMixtureFit.remainderSpread = true, true
+	if on, nl := byClassTTFT(sel); on {
+		f.rankMixtureTTFT, f.rankMixtureNLLine = true, nl
+		f.rankMixtureFit.kvHold, f.rankMixtureFit.remainderSpread = nl, nl
 	}
 	if m := byClassTPOT(sel); m != "" {
 		f.tpotDistribution, f.tpotModel = true, m

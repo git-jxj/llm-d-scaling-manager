@@ -382,35 +382,55 @@ func (k ClassCell) Matches(c ModelClass) bool {
 
 // ClassModels is one entry of the table: on every fleet in Cell, TTFT is
 // priced with TTFT and the TPOT percentiles with TPOT. Each is the model
-// (QueueRankMixtureNLLine with both its modes; TPOTRenewalLognormal or
-// TPOTPerLengthMixture), ModelOff for the classic one (a "not better"
-// verdict on a cell inside one that is better), or "" where the entry
-// holds no verdict on that latency. Evidence cites the verdict that earned
-// the entry: the per-class validation study's result for the cell.
+// (QueueRankMixtureNLLine with both its modes, or QueueRankMixture as
+// shipped; TPOTRenewalLognormal or TPOTPerLengthMixture), ModelOff for the
+// classic one (a "not better" verdict on a cell inside one that is
+// better), or "" where the entry holds no verdict on that latency.
+// Evidence cites the verdict that earned the entry: the per-class
+// validation study's result for the cell. Provisional marks an entry
+// earned on development evidence, before a scored verdict: its Evidence
+// starts "provisional:" and says what it rests on, and the answer says so
+// (ModelSelection.Provisional).
 type ClassModels struct {
-	Cell     ClassCell
-	TTFT     string
-	TPOT     string
-	Evidence string
+	Cell        ClassCell
+	TTFT        string
+	TPOT        string
+	Evidence    string
+	Provisional bool
 }
 
-// ModelByClass is the table. It is empty: every class is priced with the
-// classic models. An entry is added only from a per-class verdict, in its
-// own commit, citing that verdict, and only on a cell of the axes the
-// planner reads (ValidateModelTable).
+// ProvisionalPrefix starts a provisional entry's Evidence.
+const ProvisionalPrefix = "provisional:"
+
+// ModelByClass is the table. An entry is added only from a per-class
+// verdict, in its own commit, citing that verdict, and only on a cell of
+// the axes the planner reads (ValidateModelTable); every class no entry
+// holds is priced with the classic models.
+//
+// Its one entry is provisional: the production P/D class on a long fit
+// window (R=pd,L=long) takes v2 as shipped (the rank mixture,
+// --experimental-ttft=v2) and TPOT v2, on development evidence. It is
+// revisited when the study's part 2 and its A2R re-run are scored. Where v2
+// abstains, the classic figure and its fallback band stand, as on any
+// abstention.
 //
 // Each latency is chosen on its own: of the entries whose cell holds the
 // fleet and that hold a verdict on that latency, the one with the most
 // terms wins (R=pd,L=long over R=pd), and of two with as many terms, the
 // one first in the table.
-var ModelByClass []ClassModels
+var ModelByClass = []ClassModels{{
+	Cell: MustClassCell("R=pd,L=long"), TTFT: string(QueueRankMixture), TPOT: TPOTRenewalLognormal, Provisional: true,
+	Evidence: ProvisionalPrefix + " DEV evidence, not a scored verdict (A4.1 part 1: cross-day TTFT mean median 1.06, 93% within 20%; " +
+		"TPOT p90 2 against 317 certain misses)",
+}}
 
 // ValidateModelTable is why table cannot be priced, nil where it can:
 // every cell parses (no outcome axis among its terms), no cell is listed
-// twice, every TTFT is "", ModelOff or QueueRankMixtureNLLine (the one
-// variant the commands price with its modes), every TPOT is "", ModelOff
-// or a TPOT distribution (IsTPOTDistModel), every entry holds a verdict
-// and cites it.
+// twice, every TTFT is "", ModelOff, QueueRankMixtureNLLine (priced with
+// both its modes) or QueueRankMixture (as shipped), every TPOT is "",
+// ModelOff or a TPOT distribution (IsTPOTDistModel), every entry holds a
+// verdict and cites it, and an entry's Provisional and its Evidence's
+// ProvisionalPrefix agree.
 func ValidateModelTable(table []ClassModels) error {
 	seen := map[string]bool{}
 	for i, e := range table {
@@ -427,8 +447,8 @@ func ValidateModelTable(table []ClassModels) error {
 			return fmt.Errorf("entry %d: cell %s listed twice", i, cell)
 		}
 		seen[cell] = true
-		if e.TTFT != "" && e.TTFT != ModelOff && e.TTFT != string(QueueRankMixtureNLLine) {
-			return fmt.Errorf("entry %d (%s): TTFT %q, want %q, %q or none", i, cell, e.TTFT, QueueRankMixtureNLLine, ModelOff)
+		if e.TTFT != "" && e.TTFT != ModelOff && e.TTFT != string(QueueRankMixtureNLLine) && e.TTFT != string(QueueRankMixture) {
+			return fmt.Errorf("entry %d (%s): TTFT %q, want %q, %q, %q or none", i, cell, e.TTFT, QueueRankMixtureNLLine, QueueRankMixture, ModelOff)
 		}
 		if e.TPOT != "" && e.TPOT != ModelOff && !IsTPOTDistModel(e.TPOT) {
 			return fmt.Errorf("entry %d (%s): TPOT %q, want %q, %q, %q or none", i, cell, e.TPOT, TPOTRenewalLognormal, TPOTPerLengthMixture, ModelOff)
@@ -438,6 +458,9 @@ func ValidateModelTable(table []ClassModels) error {
 		}
 		if strings.TrimSpace(e.Evidence) == "" {
 			return fmt.Errorf("entry %d (%s): no evidence cited", i, cell)
+		}
+		if e.Provisional != strings.HasPrefix(e.Evidence, ProvisionalPrefix) {
+			return fmt.Errorf("entry %d (%s): provisional %t, but its evidence %q", i, cell, e.Provisional, e.Evidence)
 		}
 	}
 	return nil
@@ -452,6 +475,9 @@ type ModelSelection struct {
 	Class string `json:"class"`
 	// Asked says a flag or a request chose the model, over the table.
 	Asked bool `json:"asked,omitempty"`
+	// Provisional says the table's entry that chose the model is
+	// provisional (ClassModels.Provisional): Reason says what it rests on.
+	Provisional bool `json:"provisional,omitempty"`
 	// Reason is the choice in words: "v2nl-line, validated for class cell
 	// R=pd", "classic: v2nl-line not validated for this class", the model
 	// asked, or, where the model chosen abstained (Abstained), "classic:
@@ -482,7 +508,7 @@ func (s ModelSelection) classicFor(did, why string) ModelSelection {
 		asked = " asked, but"
 	}
 	s.Reason = fmt.Sprintf("classic: %s%s %s (%s)", modelWords(s.Model), asked, did, why)
-	s.Model = ""
+	s.Model, s.Provisional = "", false
 	return s
 }
 
@@ -539,6 +565,9 @@ func selectOne(c ModelClass, asked string, table []ClassModels, name string, col
 	e := table[best]
 	if m := column(e); m == ModelOff {
 		s.Reason = fmt.Sprintf("classic: %s not better on class cell %s", name, e.Cell)
+	} else if e.Provisional {
+		s.Model, s.Provisional = m, true
+		s.Reason = fmt.Sprintf("%s for class cell %s", modelWords(m), e.Cell)
 	} else {
 		s.Model = m
 		s.Reason = fmt.Sprintf("%s, validated for class cell %s", modelWords(m), e.Cell)

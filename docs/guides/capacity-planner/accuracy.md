@@ -229,12 +229,14 @@ These always read `OUTSIDE VALIDATED REGION`:
 
 The planner picks its TTFT model and its TPOT percentile model by the
 fleet's class. A model is used only on a class where a study showed it
-better than the classic one. Every other class gets the classic models.
+better than the classic one, or, provisionally, where development
+evidence does. Every other class gets the classic models.
 
 | model | where it is used |
 |---|---|
-| TTFT: `v2nl-line` with both its modes (`--experimental-ttft=v2nl-line --rank-mixture-kv-hold --rank-mixture-remainder-spread`) | a class the table lists for it |
-| TPOT percentiles: the per-request distribution (`--experimental-tpot=v2`) | a class the table lists for it |
+| TTFT: `v2` as shipped (`--experimental-ttft=v2`) | a P/D fleet fitted on 12 h or more (`R=pd,L=long`), provisionally |
+| TPOT percentiles: the per-request distribution (`--experimental-tpot=v2`) | the same class, provisionally |
+| TTFT: `v2nl-line` with both its modes (`--experimental-ttft=v2nl-line --rank-mixture-kv-hold --rank-mixture-remainder-spread`) | a class the table lists for it (none yet) |
 | the classic TTFT model and TPOT percentiles | every other class |
 
 - **The class** is read from the fleet, one value on each axis:
@@ -255,11 +257,16 @@ better than the classic one. Every other class gets the classic models.
   The engine is the prefill role's, or the decode role's on an aggregated
   fleet. Three more axes, `V`, `G` and `W`, describe how a model priced, so
   they cannot choose the model, and no entry is keyed on them.
-- **The table** (`whatif.ModelByClass`) is empty today, so every class gets
-  the classic models. Each entry is a class cell, one or more axis values
-  that must all hold (`R=pd` or `R=pd,L=long`), and the model each latency
-  takes there, or `off` for the classic one. An entry is added only from a
-  per-class validation study's verdict, and it cites that verdict.
+- **The table** (`whatif.ModelByClass`). Each entry is a class cell, one or
+  more axis values that must all hold (`R=pd` or `R=pd,L=long`), and the
+  model each latency takes there, or `off` for the classic one. An entry is
+  added only from a per-class validation study's verdict, and it cites that
+  verdict.
+- **One entry is provisional.** `R=pd,L=long` takes `v2` and TPOT `v2` on
+  development evidence, before a scored verdict. The answer marks it
+  (`provisional` true) and its reason says what it rests on. It is revisited
+  when the study's remaining parts are scored. A lab window under 12 h, and
+  an aggregated fleet, stay classic.
 - **The most specific cell wins.** Of the cells that hold the fleet, the one
   with the most axes chooses, each latency on its own. Of two as specific,
   the first in the table chooses.

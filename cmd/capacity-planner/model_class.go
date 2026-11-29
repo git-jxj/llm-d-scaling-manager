@@ -117,11 +117,21 @@ func classSignalsOf(st *learnreplay.State, decodeVariant string, ps *learnreplay
 	return s
 }
 
-// byClassTTFT says sel chose the TTFT variant by class, for a command
-// whose flag was not given: the command then prices it with both its
-// modes, as the table's recipe is.
-func byClassTTFT(sel whatifapi.ModelSelections) bool {
-	return !sel.TTFT.Asked && sel.TTFT.Model == string(whatif.QueueRankMixtureNLLine)
+// byClassTTFT says sel chose a rank mixture by class (on), for a command
+// whose flag was not given, and whether it is the variant (nlLine): the
+// command then prices the variant with both its modes, as the table's
+// recipe is, and v2 as shipped.
+func byClassTTFT(sel whatifapi.ModelSelections) (on, nlLine bool) {
+	if sel.TTFT.Asked {
+		return false, false
+	}
+	switch whatif.QueueModel(sel.TTFT.Model) {
+	case whatif.QueueRankMixtureNLLine:
+		return true, true
+	case whatif.QueueRankMixture:
+		return true, false
+	}
+	return false, false
 }
 
 // byClassTPOT is the TPOT model sel chose by class, "" where it chose
@@ -141,9 +151,9 @@ func (f *backtestFlags) byClass(fit, test *whatifapi.Resolved, sameSource bool) 
 	tpot, _ := experimentalTPOTOf(f.experimentalTPOT)
 	sel := modelChoiceOf(givenIn(f.set), f.rankMixtureTTFT, f.rankMixtureNLLine, tpot).
 		selectModels(whatifapi.ClassOfBacktest(&fit.Inputs, &test.Inputs, sameSource))
-	if byClassTTFT(sel) {
-		f.rankMixtureTTFT, f.rankMixtureNLLine = true, true
-		f.rankMixtureKVHold, f.rankMixtureRemainderSpread = true, true
+	if on, nl := byClassTTFT(sel); on {
+		f.rankMixtureTTFT, f.rankMixtureNLLine = true, nl
+		f.rankMixtureKVHold, f.rankMixtureRemainderSpread = nl, nl
 	}
 	if m := byClassTPOT(sel); m != "" {
 		f.experimentalTPOT = tpotFlagOf(m)
@@ -193,9 +203,9 @@ func (f *dayPlanFlags) byClass(res *whatifapi.Resolved) (whatifapi.ModelSelectio
 		return withoutRecording(sel), false
 	}
 	set := false
-	if byClassTTFT(sel) {
-		f.rankMixtureTTFT, f.rankMixtureNLLine = true, true
-		f.rankMixtureFit.kvHold, f.rankMixtureFit.remainderSpread = true, true
+	if on, nl := byClassTTFT(sel); on {
+		f.rankMixtureTTFT, f.rankMixtureNLLine = true, nl
+		f.rankMixtureFit.kvHold, f.rankMixtureFit.remainderSpread = nl, nl
 		set = true
 	}
 	if m := byClassTPOT(sel); m != "" {

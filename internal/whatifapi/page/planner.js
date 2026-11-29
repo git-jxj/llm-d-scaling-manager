@@ -1848,6 +1848,7 @@ function renderTTFT() {
   el("ttftcap").textContent = buckets.length ? BUCKET_NOTE : !t.model ? modelsReason("ttft") :
     scored && scored.chip.startsWith(`TTFT ${t.statistic} `) ? `${t.model.label}: held-out ${scored.chip} (Check the planner).` :
     ttftModelNote(Object.assign({}, t.model, {rightEnd: "", measuredUpTo: null})) + (t.statistic !== "mean" ? " " + (state.bt ? `The check in Check the planner gave no TTFT ${t.statistic} score.` : fullCheckNotRun(t.statistic)) : "");
+  if (!buckets.length && t.model) el("ttftcap").textContent += provisionalNote("ttft");
   chart(el("ttftchart"), {W: 640, H: 340, xmax, ymax, series, target: t.line.target, belowFloor, floor: belowFloor ? floor : null,
     rate, dots, markers, knee, kneeLB: pkLB && knee === ps.value, onset, pinTarget, clip: "clip-ttft", ytitle: `TTFT ${t.statistic}`});
   el("ttftlegend").innerHTML = legend(series, onset != null);
@@ -1866,12 +1867,21 @@ function modelsReason(key) {
   return m && m.reason ? `Model: ${m.reason}.` : "";
 }
 
+// provisionalNote is the inputs' reason for one latency ("ttft" or "tpot")
+// where a provisional entry of the class table chose its model, " " before
+// it; "" otherwise. The caption that names the model then says what the
+// entry rests on.
+function provisionalNote(key) {
+  const m = state.inputs && state.inputs.models && state.inputs.models[key];
+  return m && m.provisional ? " " + modelsReason(key) : "";
+}
+
 // TPOT_CAP is the TPOT figure's caption, as the page is served.
 const TPOT_CAP = "Time per output token on the decode replicas, for the mix.";
 
 function renderTPOT() {
   const p = state.plan, t = p.tpot;
-  el("tpotcap").textContent = TPOT_CAP + (t && t.model ? " " + tpotModelNote(t.model) : modelsReason("tpot") ? " " + modelsReason("tpot") : "");
+  el("tpotcap").textContent = TPOT_CAP + (t && t.model ? " " + tpotModelNote(t.model) + provisionalNote("tpot") : modelsReason("tpot") ? " " + modelsReason("tpot") : "");
   if (!t) {
     el("tpottitle").textContent = "TPOT";
     el("tpotchart").innerHTML = "";

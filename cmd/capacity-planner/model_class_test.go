@@ -46,12 +46,14 @@ func atReplicasOn(t *testing.T, recording string, extra ...string) (whatifapi.Re
 	return r, m
 }
 
-// With the table empty, at-replicas prices the classic models and says
-// why, exactly as with both flags =off: the answer is the same but for the
-// reason it gives.
-func TestModelByClass_EmptyTableIsClassic(t *testing.T) {
+// On a class no entry holds (the q32 warm-up, a P/D lab window under
+// 12 h, which the provisional R=pd,L=long entry does not hold),
+// at-replicas prices the classic models and says why, exactly as with both
+// flags =off: the answer is the same but for the reason it gives.
+func TestModelByClass_UnheldClassIsClassic(t *testing.T) {
 	r, m := atReplicasQ32(t)
 	require.NotNil(t, r.Models)
+	assert.False(t, r.Models.TTFT.Provisional || r.Models.TPOT.Provisional)
 	assert.Equal(t, "R=pd M=unknown A=unknown B=unknown P=none F=hi T=none N=multi X=unknown L=short", r.Models.TTFT.Class)
 	assert.Equal(t, "classic: v2nl-line not validated for this class", r.Models.TTFT.Reason)
 	assert.Equal(t, "classic: TPOT v2 not validated for this class", r.Models.TPOT.Reason)
@@ -215,19 +217,23 @@ func TestModelByClass_ServeOffOverridesTheTable(t *testing.T) {
 func TestModelByClass_TableIsValid(t *testing.T) {
 	require.NoError(t, whatif.ValidateModelTable(whatif.ModelByClass))
 	for _, e := range whatif.ModelByClass {
-		assert.True(t, e.TTFT == "" || e.TTFT == whatif.ModelOff || byClassTTFT(whatifapi.ModelSelections{TTFT: whatif.ModelSelection{Model: e.TTFT}}),
-			"%s: TTFT %q", e.Cell, e.TTFT)
+		on, _ := byClassTTFT(whatifapi.ModelSelections{TTFT: whatif.ModelSelection{Model: e.TTFT}})
+		assert.True(t, e.TTFT == "" || e.TTFT == whatif.ModelOff || on, "%s: TTFT %q", e.Cell, e.TTFT)
 	}
-	ttft := whatifapi.ModelSelections{TTFT: whatif.ModelSelection{Model: string(whatif.QueueRankMixtureNLLine)}}
-	assert.True(t, byClassTTFT(ttft), "the variant the table admits is the one the commands price")
+	for m, wantNL := range map[whatif.QueueModel]bool{whatif.QueueRankMixtureNLLine: true, whatif.QueueRankMixture: false} {
+		require.NoError(t, whatif.ValidateModelTable([]whatif.ClassModels{{Cell: whatif.MustClassCell("R=pd"), TTFT: string(m), Evidence: "x"}}))
+		on, nl := byClassTTFT(whatifapi.ModelSelections{TTFT: whatif.ModelSelection{Model: string(m)}})
+		assert.True(t, on, "%s: the commands price it", m)
+		assert.Equal(t, wantNL, nl, "%s: the variant takes its modes, v2 is priced as shipped", m)
+	}
 	for _, m := range []string{whatif.TPOTRenewalLognormal, whatif.TPOTPerLengthMixture} {
 		require.NoError(t, whatif.ValidateModelTable([]whatif.ClassModels{{Cell: whatif.MustClassCell("R=pd"), TPOT: m, Evidence: "x"}}))
 		got, err := experimentalTPOTOf(tpotFlagOf(m))
 		require.NoError(t, err)
 		assert.Equal(t, m, got, "--%s=%s asks for %s", experimentalTPOTFlag, tpotFlagOf(m), m)
 	}
-	require.Error(t, whatif.ValidateModelTable([]whatif.ClassModels{{Cell: whatif.MustClassCell("R=pd"), TTFT: string(whatif.QueueRankMixture),
-		Evidence: "x"}}), "v2 has no by-class recipe: the commands would name it and price classic")
+	require.Error(t, whatif.ValidateModelTable([]whatif.ClassModels{{Cell: whatif.MustClassCell("R=pd"), TTFT: "rank-mixture-v3",
+		Evidence: "x"}}), "a model no command prices")
 }
 
 // modelKeys are the keys that name or note the models: the earned answer
