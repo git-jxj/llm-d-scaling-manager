@@ -500,11 +500,42 @@ var fitMixtureWindow = whatif.FitMixtureWindow
 // replaces it to hand a refit a fit of its choosing.
 var fitTPOTWindow = whatif.FitTPOTWindow
 
-// modelMixtureSwitches is the TTFT learner's fit switches: v2 with the
-// stratified service moments, as the capacity planner fits it by default.
-// The planner's other switches (the variant QueueRankMixtureNLLine, its
-// modes, a shorter fit window) have no slo switch yet.
+// SwitchV2NLLine is the replay switch for the TTFT learner fitting the
+// variant v2nl-line (whatif.QueueRankMixtureNLLine,
+// whatif.RankMixtureSwitches.NLLine) in place of v2, as the capacity
+// planner fits its default TTFT (--experimental-ttft=v2nl-line). Off, as
+// before, the learner fits v2. SwitchV2KVHold and SwitchV2RemainderSpread
+// are the variant's two modes (whatif.RankMixtureSwitches KVHold and
+// RemainderSpread; the planner's --rank-mixture-kv-hold and
+// --rank-mixture-remainder-spread): the KV-deferral lines held at the fit
+// window's rank utilization, and the router's remainder drawn from its
+// request-processing histogram (collector.CollectPredictionLatency asks
+// for it). The modes are the variant's, and the planner refuses them
+// without it (whatifapi.TTFTModelOptions.Check), so a replay turns them on
+// with SwitchV2NLLine. All three off from the constructor; the planner's
+// replay turns them on (learnreplay.PlannerSwitches).
+const (
+	SwitchV2NLLine          = "slo-v2-nl-line"
+	SwitchV2KVHold          = "slo-v2-kv-hold"
+	SwitchV2RemainderSpread = "slo-v2-remainder-spread"
+)
+
+// modelMixtureSwitches is the TTFT learner's fit switches with every slo
+// switch off: v2 with the stratified service moments, as the capacity
+// planner fits v2. The learner's switches (mixtureSwitches) set the rest;
+// a shorter fit window has no slo switch.
 var modelMixtureSwitches = whatif.RankMixtureSwitches{Stratified: whatif.DefaultRankMixtureStratified}
+
+// mixtureSwitches is the TTFT learner's fit switches: modelMixtureSwitches
+// with the analyzer's v2 switches set (SwitchV2HeldOutFoldSpread,
+// SwitchV2NLLine, SwitchV2KVHold, SwitchV2RemainderSpread). The planner
+// fits the same struct from its own flags (whatifapi.TTFTModelOptions).
+func (a *Analyzer) mixtureSwitches() whatif.RankMixtureSwitches {
+	sw := modelMixtureSwitches
+	sw.HeldOutFoldSpread = a.v2HeldOutFoldSpread
+	sw.NLLine, sw.KVHold, sw.RemainderSpread = a.v2NLLine, a.v2KVHold, a.v2RemainderSpread
+	return sw
+}
 
 // fitModel fits a model's two learners on cycles, the window of the prefill
 // variant pv and the decode variant dv, and reads the default model's R_q
@@ -524,10 +555,8 @@ func (a *Analyzer) fitModel(namespace, modelID, pv, dv string, cycles []whatif.F
 		}
 	}()
 	if pv != "" {
-		sw := modelMixtureSwitches
-		sw.HeldOutFoldSpread = a.v2HeldOutFoldSpread
 		tt = fitMixtureWindow(cycles, ModelStep, a.engineParams(namespace, modelID, pv).PrefillSlots(), modelHeldOutTolerance,
-			sw)
+			a.mixtureSwitches())
 	} else {
 		tt = whatif.MixtureWindowFit{Fitted: whatif.AbstainedRankMixture("the model has not one prefill variant")}
 	}

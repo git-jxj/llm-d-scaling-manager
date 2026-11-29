@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -22,14 +23,20 @@ import (
 // --experimental-tpot=v2 fits them.
 func plannerV2At(t *testing.T, recording string, cycle int) (*whatifapi.TTFTModelInfo, *whatifapi.TPOTModelInfo) {
 	t.Helper()
+	return plannerV2With(t, recording, cycle, whatifapi.TTFTModelOptions{Model: string(whatif.QueueRankMixture), Stratified: whatif.DefaultRankMixtureStratified})
+}
+
+// plannerV2With is plannerV2At with the TTFT model options opts.
+func plannerV2With(t *testing.T, recording string, cycle int, opts whatifapi.TTFTModelOptions) (*whatifapi.TTFTModelInfo, *whatifapi.TPOTModelInfo) {
+	t.Helper()
 	src := &servedSources{warn: io.Discard, recordings: filepath.Dir(recording)}
-	res, err := src.Resolve(context.Background(), whatifapi.InputsRequest{TTFTModel: string(whatif.QueueRankMixture),
+	res, err := src.Resolve(context.Background(), whatifapi.InputsRequest{TTFTModel: opts.Model,
 		TPOTModel: whatif.TPOTRenewalLognormal,
 		Source:    &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: filepath.Base(recording), Cycle: cycle}})
 	require.NoError(t, err)
 	var out whatifapi.ReportResponse
 	return whatifapi.ApplyTTFTModel(res, &out, whatifapi.ReportQuery{},
-			whatifapi.TTFTModelOptions{Model: string(whatif.QueueRankMixture), Stratified: whatif.DefaultRankMixtureStratified}),
+			opts),
 		whatifapi.ApplyTPOTModel(res, &out, whatifapi.ReportQuery{}, 0)
 }
 
@@ -38,11 +45,17 @@ func plannerV2At(t *testing.T, recording string, cycle int) (*whatifapi.TTFTMode
 // model's cycles; edit changes each input first.
 func controllerV2At(t *testing.T, recording string, cycle int, edit func(*domain.AnalyzerInput)) slo.ModelFit {
 	t.Helper()
+	return controllerV2With(t, recording, cycle, nil, edit)
+}
+
+// controllerV2With is controllerV2At with the slo replay switches switches.
+func controllerV2With(t *testing.T, recording string, cycle int, switches map[string]bool, edit func(*domain.AnalyzerInput)) slo.ModelFit {
+	t.Helper()
 	raw, err := os.ReadFile(recording)
 	require.NoError(t, err)
 	b, err := gunzipped(raw)
 	require.NoError(t, err)
-	fit, err := learnreplay.ModelV2At(context.Background(), learnreplay.BytesSource(b), learnreplay.StateQuery{Cycle: cycle}, edit)
+	fit, err := learnreplay.ModelV2At(context.Background(), learnreplay.BytesSource(b), learnreplay.StateQuery{Cycle: cycle}, switches, edit)
 	require.NoError(t, err)
 	return fit
 }
@@ -116,4 +129,50 @@ func TestV2Parity_ControllerAndPlannerAgreeOnTheRecording(t *testing.T) {
 		}
 	})
 	assert.NotEqual(t, tpot.Fit.Fold, noEngine.TPOT.Fitted.Report.Fold, "the engines' histogram dropped on the controller side moves the folds")
+}
+
+// The planner's default TTFT recipe, v2nl-line with the KV-deferral hold and
+// the remainder spread, fits the same on both sides of the same recording:
+// the controller's learner with the planner's slo switches
+// (learnreplay.PlannerSwitches: slo.SwitchV2NLLine, slo.SwitchV2KVHold,
+// slo.SwitchV2RemainderSpread), the planner's main view with the same
+// options. The q32 warm-up is 2.4 h, under the 12 h the spread is calibrated
+// on, so both abstain for the same reason after fitting: the fit reports are
+// compared, not priced figures; no committed recording is long enough for
+// v2nl-line to price. Nor does it hold the router's request-processing
+// histogram, so on both sides the remainder spread draws the remainder as
+// its line, and says so: the spread's own input is held by the collector's
+// test (TestCollectPredictionLatency_TheProcessingHistogram), not here.
+//
+// Negative controls: with the controller's switches off the learner fits v2,
+// not the planner's v2nl-line; with the variant on and its two modes off,
+// the fit differs from the planner's, so the mode switches reach it.
+func TestV2Parity_TheNLLineRecipeAgreesOnTheRecording(t *testing.T) {
+	opts := whatifapi.TTFTModelOptions{Model: string(whatif.QueueRankMixtureNLLine), Stratified: whatif.DefaultRankMixtureStratified,
+		KVHold: true, RemainderSpread: true}
+	recipe := learnreplay.PlannerSwitches()[learnreplay.PackageSLO]
+	for _, name := range []string{slo.SwitchV2NLLine, slo.SwitchV2KVHold, slo.SwitchV2RemainderSpread} {
+		require.True(t, recipe[name], "the planner's replay runs %s", name)
+	}
+	ttft, _ := plannerV2With(t, q32Recording, 0, opts)
+	got := controllerV2With(t, q32Recording, 0, recipe, nil)
+	require.NotNil(t, ttft.Fit, "the planner fitted v2nl-line")
+	require.NotNil(t, got.TTFT.Fitted)
+	assert.Equal(t, string(whatif.QueueRankMixtureNLLine), ttft.Fit.Model)
+	assert.Equal(t, *ttft.Fit, got.TTFT.Fitted.Report, "the v2nl-line fit")
+	assert.Equal(t, ttft.Abstained, got.TTFT.Abstained())
+	require.True(t, got.TTFT.Fitted.M.KVHold && got.TTFT.Fitted.M.RemainderSpread, "both modes asked for")
+
+	off := controllerV2With(t, q32Recording, 0, nil, nil)
+	require.NotNil(t, off.TTFT.Fitted)
+	assert.Equal(t, string(whatif.QueueRankMixture), off.TTFT.Fitted.Report.Model, "switches off: v2, as before")
+
+	assert.Contains(t, ttft.Fit.Assumed, "router remainder drawn as its line", "q32 holds no processing histogram")
+
+	noModes := maps.Clone(recipe)
+	noModes[slo.SwitchV2KVHold], noModes[slo.SwitchV2RemainderSpread] = false, false
+	lineOnly := controllerV2With(t, q32Recording, 0, noModes, nil)
+	require.NotNil(t, lineOnly.TTFT.Fitted)
+	assert.Equal(t, string(whatif.QueueRankMixtureNLLine), lineOnly.TTFT.Fitted.Report.Model)
+	assert.NotEqual(t, *ttft.Fit, lineOnly.TTFT.Fitted.Report, "the modes off on the controller side alone move the fit")
 }
