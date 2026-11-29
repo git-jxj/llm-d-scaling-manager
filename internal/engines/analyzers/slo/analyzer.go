@@ -253,6 +253,10 @@ type Analyzer struct {
 	// (learnreplay.PlannerSwitches).
 	v2EmptyGateAbstains bool
 	v2HeldOutFoldSpread bool
+	// latencyEstimates is SwitchLatencyEstimates (latency_estimates.go):
+	// off from the constructor; the planner's replay turns it on
+	// (learnreplay.PlannerSwitches). Analyze does not read it.
+	latencyEstimates bool
 	// v2NLLine, v2KVHold and v2RemainderSpread are SwitchV2NLLine,
 	// SwitchV2KVHold and SwitchV2RemainderSpread (model_learners.go): the
 	// planner's default TTFT recipe, all three off from the constructor; the

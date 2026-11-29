@@ -55,7 +55,8 @@ type Resolved struct {
 	Series []SeriesSample
 	// Latency is each cycle's measured latency, Latency[i] the cycle of
 	// Series[i], for a backtest (POST /v1/backtest); nil where the source
-	// carries none. Nothing that prices a fleet reads it.
+	// carries none. Nothing that prices a fleet reads it; a plan's
+	// estimates read its trends (Config.Estimates, entryTrends).
 	Latency []LatencySample
 	// Config is the configuration the source says the fleet ran, which a
 	// backtest compares between its fit and its test.
@@ -109,6 +110,29 @@ type Pricer interface {
 	// Fleet is the fleet at k. An error is a knob the CLI refuses as a usage
 	// error (InputError); a refusal of the data is a figure's, not an error.
 	Fleet(k Knobs) (Fleet, error)
+}
+
+// TimedFleet is a Fleet that can charge the pricing of its figures' bands,
+// at the corners of V_P and f, to a request's Timing (StageCorners).
+type TimedFleet interface {
+	Fleet
+	// WithTiming is the fleet charging its corners to t.
+	WithTiming(t *Timing) Fleet
+}
+
+// fleetFor is pr's fleet at k, charging its corners to ctx's Timing where
+// it can.
+func fleetFor(ctx context.Context, pr Pricer, k Knobs) (Fleet, error) {
+	fl, err := pr.Fleet(k)
+	if err != nil {
+		return nil, err
+	}
+	if t := timingOf(ctx); t != nil {
+		if tf, ok := fl.(TimedFleet); ok {
+			return tf.WithTiming(t), nil
+		}
+	}
+	return fl, nil
 }
 
 // Knobs is what changes the fleet a scenario prices: the replica counts, the
