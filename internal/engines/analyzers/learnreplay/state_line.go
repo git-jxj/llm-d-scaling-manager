@@ -140,14 +140,15 @@ func (l *lineSamples) fitRows(vs VariantState) []whatif.LineRow {
 	return out
 }
 
-// leastBelowBand is the variant's floor below the band, in seconds
-// (itl.BelowBandFloor), and the fill it was read at (itl.BelowBandPoint);
+// leastBelowBand is the variant's floor below the band, in seconds, and the
+// fill it was read at (itl.Evidence.BelowBandPoint at no bottom, the
+// itl.BelowBandFloor quantile);
 // both 0 with too few readings. The tracker's floor under
 // itl.Admission.BaselineFromFloor is read by the same quantile, but over its
 // last DefaultObservationMaxAge only; this one keeps the latest
 // itl.BelowBandWindow readings of any age.
 func (l *lineSamples) leastBelowBand(variant string) (itlSec, fill float64) {
-	p, ok := l.below[variant].BelowBandFloor(math.Inf(1))
+	p, ok := l.below[variant].BelowBandPoint(math.Inf(1))
 	if !ok {
 		return 0, 0
 	}

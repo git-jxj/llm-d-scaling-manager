@@ -6,8 +6,9 @@ import "time"
 // judge it later, and never a figure fitted from it. Its owner reads its
 // estimates from it: the tracker its floor B under
 // Admission.BaselineFromFloor, the capacity planner its floor below the band
-// and the floor kept by sequences (whatif.BelowBand). Both keep it the same
-// way, so the two read the same readings (proposal
+// and the floor kept by sequences (whatif.BelowBand). Both append and cap it
+// the same way, and the tracker also ages it out (PruneBelowBand), so the two
+// read the same readings (proposal
 // docs/proposals/shared-evidence-per-consumer-estimates.md, step 0).
 //
 // It holds the readings below the band: the latest BelowBandWindow of them,
@@ -16,6 +17,9 @@ import "time"
 //
 // The zero value is empty and ready to use. Not safe for concurrent use: the
 // owner serialises access.
+//
+// below and belowSequences have equal length: set them only through
+// KeepBelowBand and PruneBelowBand.
 type Evidence struct {
 	// below is the readings below the band, oldest first.
 	below []Observation
@@ -53,10 +57,11 @@ func (e *Evidence) PruneBelowBand(now time.Time) {
 	e.below, e.belowSequences = e.below[:j], e.belowSequences[:j]
 }
 
-// BelowBandFloor is the floor of the readings under lo, the band's bottom
-// now, and the fill it was read at (belowBandPoint). ok is false with fewer
-// than BelowBandMinReadings of them, or on a nil Evidence.
-func (e *Evidence) BelowBandFloor(lo float64) (Observation, bool) {
+// BelowBandPoint is the floor of the readings under lo, the band's bottom
+// now, and the fill it was read at (belowBandPoint, as the package function
+// BelowBandPoint reads it at no bottom). ok is false with fewer than
+// BelowBandMinReadings of them, or on a nil Evidence.
+func (e *Evidence) BelowBandPoint(lo float64) (Observation, bool) {
 	if e == nil {
 		return Observation{}, false
 	}
@@ -76,7 +81,7 @@ func (e *Evidence) BelowBandByCount() (least float64, byCount Model) {
 // BelowBand is a copy of the readings below the band, oldest first, and of
 // the sequences each ran, index for index; both nil on a nil Evidence. It is
 // for tests and diagnostics outside the package: the estimates are read by
-// BelowBandFloor and BelowBandByCount. The planner's tests in learnreplay
+// BelowBandPoint and BelowBandByCount. The planner's tests in learnreplay
 // read both through it.
 func (e *Evidence) BelowBand() (readings []Observation, sequences []float64) {
 	if e == nil {

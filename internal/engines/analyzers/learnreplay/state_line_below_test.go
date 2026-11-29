@@ -50,7 +50,7 @@ func TestLineSamples_TheFloorBelowTheBandReadsOnlyDecodeOffARamp(t *testing.T) {
 	l := noteCycles(lineT0, repeated(30, belowInput(0.011, 0.012))...)
 	// Cycles 9 to 30 are off a ramp: 22 cycles of two pods.
 	assert.Len(t, belowReadings(l, "dec"), 44)
-	assert.Empty(t, l.below["pf"])
+	assert.Nil(t, l.below["pf"])
 	assert.InDelta(t, 0.011, floorOf(l), 1e-15)
 }
 

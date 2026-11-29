@@ -495,7 +495,7 @@ func (t *Tracker) Observe(key, variant string, rows []domain.ReplicaMetrics, adm
 	var haveFloor bool
 	if st := t.belowBand[key]; adm.BaselineFromFloor && st != nil {
 		st.PruneBelowBand(now)
-		floor, haveFloor = st.BelowBandFloor(lo)
+		floor, haveFloor = st.BelowBandPoint(lo)
 	}
 	t.mu.Unlock()
 

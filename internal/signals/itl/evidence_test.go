@@ -62,7 +62,7 @@ func evidenceRun(t *testing.T, seed uint64, n, pruneEvery int) {
 			t.Fatalf("seed %d cycle %d: %d readings, want main's %d", seed, i, len(got), len(ref))
 		}
 		for _, lo := range []float64{0.05, 0.10, DefaultMinObservableK, math.Inf(1)} {
-			gp, gok := ev.BelowBandFloor(lo)
+			gp, gok := ev.BelowBandPoint(lo)
 			wp, wok := belowBandPoint(ref, lo)
 			if gp != wp || gok != wok {
 				t.Fatalf("seed %d cycle %d lo %g: floor %+v %v, want main's %+v %v", seed, i, lo, gp, gok, wp, wok)
@@ -121,7 +121,7 @@ func TestEvidence_PruneKeepsSequencesWithTheirReadings(t *testing.T) {
 // A nil Evidence, a key that kept nothing, reads no floor.
 func TestEvidence_NilReadsNoFloor(t *testing.T) {
 	var ev *Evidence
-	if _, ok := ev.BelowBandFloor(math.Inf(1)); ok {
+	if _, ok := ev.BelowBandPoint(math.Inf(1)); ok {
 		t.Error("a floor from no evidence")
 	}
 	if least, m := ev.BelowBandByCount(); least != 0 || m != (Model{}) {
