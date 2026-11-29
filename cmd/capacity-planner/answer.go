@@ -822,6 +822,9 @@ func (f *answerFlags) decodeVariants(st *learnreplay.State) ([]pricedVariant, er
 			pv.decode.ArrivalCV2 = f.arrivalCV2
 			pv.flags = append(pv.flags, assumedArrivalCV2)
 		}
+		if pv.applySequenceAxis(st) {
+			vs = pv.state
+		}
 		if t := batchTerm(vs, pv.itlB.Applied); !t.IsZero() {
 			pv.decode.Batch = t
 			pv.flags = append(pv.flags, itlBatchTerm)
