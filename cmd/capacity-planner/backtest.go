@@ -194,8 +194,8 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 	if err := f.fitWindow.check(f.rankMixtureTTFT, f.rankMixtureNLLine); err != nil {
 		return err
 	}
-	if f.rankMixtureIdentSpread && (!f.rankMixtureTTFT || f.rankMixtureNLLine) {
-		return usagef("--%s is a rule of the rank mixture's spread: give it with --experimental-ttft=v2", rankMixtureIdentSpreadFlag)
+	if err := f.checkIdentSpread(); err != nil {
+		return err
 	}
 	tpotModel, err := experimentalTPOTOf(f.experimentalTPOT)
 	if err != nil {
@@ -314,6 +314,15 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 	return nil
 }
 
+// checkIdentSpread refuses --rank-mixture-ident-spread, as a usage error,
+// without the model whose spread it rules: v2, not its variant.
+func (f *backtestFlags) checkIdentSpread() error {
+	if f.rankMixtureIdentSpread && (!f.rankMixtureTTFT || f.rankMixtureNLLine) {
+		return usagef("--%s is a rule of the rank mixture's spread: give it with --experimental-ttft=v2", rankMixtureIdentSpreadFlag)
+	}
+	return nil
+}
+
 // rankMixture asks req for the rank mixture where --experimental-ttft=v2 is
 // given, and reads each side's cycles for it: test from testPath, fit from
 // fitPath.
@@ -321,6 +330,16 @@ func (f *backtestFlags) rankMixture(req *whatifapi.BacktestRequest, testPath str
 	if !f.rankMixtureTTFT {
 		return nil
 	}
+	f.rankMixtureRequest(req, fit)
+	if err := withRankMixture(testPath, test, nil); err != nil {
+		return err
+	}
+	return withRankMixture(fitPath, fit, req.FitCycles)
+}
+
+// rankMixtureRequest sets req's rank-mixture fields from f's flags and the
+// fit's engine.
+func (f *backtestFlags) rankMixtureRequest(req *whatifapi.BacktestRequest, fit *whatifapi.Resolved) {
 	req.TTFTModel, req.PrefillSlots = rankMixtureModel(f.rankMixtureNLLine), prefillSlotsOf(fit)
 	req.RankMixtureFitSteps = f.rankMixtureFitSteps
 	req.RankMixtureStratified = f.rankMixtureStratified
@@ -328,10 +347,6 @@ func (f *backtestFlags) rankMixture(req *whatifapi.BacktestRequest, testPath str
 	req.RankMixtureRemainderServer = f.rankMixtureRemainderServer
 	req.RankMixtureMinFitWindow = f.fitWindow.windowField()
 	req.RankMixtureIdentSpread = f.rankMixtureIdentSpread
-	if err := withRankMixture(testPath, test, nil); err != nil {
-		return err
-	}
-	return withRankMixture(fitPath, fit, req.FitCycles)
 }
 
 // backtestError is err as the CLI exits with it: a request the inputs
