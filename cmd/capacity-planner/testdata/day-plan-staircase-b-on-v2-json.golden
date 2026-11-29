@@ -1548,16 +1548,16 @@
   },
   "models": {
     "ttft": {
-      "model": "rank-mixture",
-      "class": "R=pd M=unknown A=unknown",
+      "model": "",
+      "class": "R=pd M=unknown A=unknown B=unknown P=none F=none T=none N=multi X=unknown L=short",
       "asked": true,
-      "reason": "rank-mixture, asked"
+      "reason": "classic: v2 asked, but abstained (the experimental TTFT model rank-mixture fits against the router's measured TTFT mean and p90 and the prefill ranks' own rates on stationary steps: of the fit window's 16 steps, 16 read no router TTFT, 0 no prefill rank's rate and 0 were not stationary)"
     },
     "tpot": {
-      "model": "renewal-lognormal",
-      "class": "R=pd M=unknown A=unknown",
+      "model": "",
+      "class": "R=pd M=unknown A=unknown B=unknown P=none F=none T=none N=multi X=unknown L=short",
       "asked": true,
-      "reason": "renewal-lognormal, asked"
+      "reason": "classic: TPOT v2 asked, but abstained (16 fit steps read the router's TPOT histogram and the decode pods' output lengths, under 24)"
     }
   },
   "notes": [

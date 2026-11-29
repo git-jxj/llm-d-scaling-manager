@@ -103,7 +103,8 @@ func atReplicas(ctx context.Context, args []string, out, warn io.Writer) error {
 		return usagef("the model has %d decode variants (%s); name one with --variant%s", len(names), strings.Join(names, ", "),
 			noRoleHint(variants))
 	}
-	if _, err := f.prefillState(st); err != nil {
+	ps, err := f.prefillState(st)
+	if err != nil {
 		return err
 	}
 	s := &servedState{st: st, decodeVariant: variants[0].state.Variant, prefillVariant: f.prefillVariant, hint: f.hintSource(),
@@ -119,7 +120,7 @@ func atReplicas(ctx context.Context, args []string, out, warn io.Writer) error {
 	}
 	rep.SchemaVersion = whatifapi.SchemaVersion
 	sel := modelChoiceOf(givenIn(f.set), f.rankMixtureTTFT, f.rankMixtureNLLine, f.tpotModel).
-		selectModels(whatifapi.ClassOfEngines(rep.Fleet.PrefillVariant != "", rep.Fleet.PrefillEngine, rep.Fleet.DecodeEngine))
+		selectModels(whatif.ClassOf(classSignalsOf(st, variants[0].state.Variant, ps)))
 	if f.recording == "" {
 		sel = withoutRecording(sel)
 	}
@@ -130,12 +131,13 @@ func atReplicas(ctx context.Context, args []string, out, warn io.Writer) error {
 	if m := byClassTPOT(sel); m != "" {
 		f.tpotDistribution, f.tpotModel = true, m
 	}
-	rep.Models = &sel
 	if f.rankMixtureTTFT || f.tpotDistribution {
 		if err := f.experimentalReport(ctx, rep, q); err != nil {
 			return err
 		}
 	}
+	sel = sel.PricedBy(rep.TTFTModel, rep.TPOTModel)
+	rep.Models = &sel
 	rep.Source.Recording = f.recording
 	rep.SelfCheck = f.checked
 	// As POST /v1/report: an over the router measured missing its TTFT

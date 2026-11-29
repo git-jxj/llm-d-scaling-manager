@@ -115,7 +115,7 @@ func (v experimentalTTFTValue) Set(s string) error {
 	switch s {
 	case "true", "v1":
 		*v.switches, *v.v2 = true, false
-	case "false", modelOff:
+	case "false", whatif.ModelOff:
 		*v.switches, *v.v2 = false, false
 	case experimentalTTFTV2:
 		*v.switches, *v.v2 = false, true

@@ -200,6 +200,7 @@ ExperimentalTTFT
 External
 ExtrapolatedBelowFloor
 ExtrapolatedFill
+F
 FMA
 Failed
 FailedCreate
@@ -527,6 +528,7 @@ TooManySlots
 TransferHeld
 TransferOmitted
 TriggeredScaleUp
+U
 UP
 URL
 Unable
@@ -557,6 +559,7 @@ VPShapeMoved
 V_P
 Variant
 Variants
+W
 WARNING
 WATCH_NAMESPACE
 WATCH_NAMESPACES_LIVE
@@ -571,6 +574,7 @@ Webhook
 With
 Workload
 Workloads
+X
 Z
 _
 __name__
@@ -611,6 +615,7 @@ aboveBand
 aboveBandHeld
 absent
 absolute
+abstained
 accType
 accelerator
 accelerator-specific
@@ -749,6 +754,7 @@ avgOutputTokens
 awaiting-in-flight
 awaiting-return
 awq
+axis
 b
 b100
 b200
@@ -902,6 +908,7 @@ case-sensitive
 cases
 cause
 ceiling
+cell
 certificate
 chain
 chainK2
@@ -920,6 +927,7 @@ choose
 chunked
 chunked_attention
 chunked_prefill_size
+cited
 claimed
 claiming
 clamping
@@ -1315,6 +1323,7 @@ everything
 evict
 evicted
 eviction
+evidence
 exactly
 example
 exceed
@@ -1916,6 +1925,8 @@ layer_types
 layers
 layers_block_type
 layout
+lb-never
+lb-queued
 le
 leader-elect
 leader-election-lease-duration
@@ -2290,6 +2301,7 @@ muLogged
 muShortWindow
 muSource
 muWindows
+multi
 multi-Pod
 multiple
 must
@@ -2378,6 +2390,7 @@ no-replicas
 no-seqs
 no-series
 no-shape
+no-spread
 no-tpot-target
 no-waiting
 noDemandFor
@@ -3519,6 +3532,7 @@ there
 these
 theta
 they
+thin
 thinker_config
 this
 thisControllerGPUs
@@ -3732,6 +3746,7 @@ utilizations
 v
 v100
 v2
+v2-mix
 v2nl-line
 vLLM
 v_head_dim

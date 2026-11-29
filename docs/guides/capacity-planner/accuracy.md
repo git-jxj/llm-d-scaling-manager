@@ -237,20 +237,37 @@ better than the classic one. Every other class gets the classic models.
 | TPOT percentiles: the per-request distribution (`--experimental-tpot=v2`) | a class the table lists for it |
 | the classic TTFT model and TPOT percentiles | every other class |
 
-- **The class** is read from the fleet, on the class matrix's axes:
-  - `R`: `pd` with a prefill role, `agg` without.
-  - `M`: the engine's MoE class: `dense`, `moe-tp`, `moe-ep` or `unknown`.
-  - `A`: its attention kind: `full`, `mla`, `sliding-window`, `hybrid` or
-    `unknown`.
+- **The class** is read from the fleet, one value on each axis:
+
+  | axis | values | read from |
+  |---|---|---|
+  | `R` roles | `pd`, `agg`, `decode-only`, `unknown` | a prefill role that served pods (the median over the window) is `pd`; one that served none, or none at all, is `agg` |
+  | `M` MoE | `dense`, `moe-tp`, `moe-ep`, `unknown` | the engine's model config |
+  | `A` attention | `full`, `mla`, `sliding-window`, `hybrid`, `unknown` | the same config |
+  | `B` step budget | `binds`, `does-not-bind`, `unknown` | the engine's tokens per iteration |
+  | `P` router | `both`, `cache`, `load`, `none`, `unknown` | what the router scores, read from its series |
+  | `F` floor | `hi` (6 ms or more), `lo`, `none` | the decode line's floor below the band, or an unpinned line's own intercept |
+  | `T` cache tier | `tier`, `none` | prompt tokens loaded from a tier outside the GPU |
+  | `N` pods | `multi`, `single`, `unknown` | the median prefill pods (decode pods on an aggregated fleet) |
+  | `X` transfer | `transfer`, `same`, `unknown` | a backtest only: whether the fit fleet's pod count differs from the test's |
+  | `L` fit window | `long` (12 h or more), `short` | the window the models fit on |
+
   The engine is the prefill role's, or the decode role's on an aggregated
-  fleet.
+  fleet. Three more axes, `V`, `G` and `W`, describe how a model priced, so
+  they cannot choose the model, and no entry is keyed on them.
 - **The table** (`whatif.ModelByClass`) is empty today, so every class gets
-  the classic models. An entry is added only from a per-class verdict of the
-  class-matrix study, and it cites that verdict.
+  the classic models. Each entry is a class cell, one or more axis values
+  that must all hold (`R=pd` or `R=pd,L=long`), and the model each latency
+  takes there, or `off` for the classic one. An entry is added only from a
+  per-class validation study's verdict, and it cites that verdict.
+- **The most specific cell wins.** Of the cells that hold the fleet, the one
+  with the most axes chooses, each latency on its own. Of two as specific,
+  the first in the table chooses.
 - **A flag overrides the table.** `--experimental-ttft` or
   `--experimental-tpot` given picks that model on every class.
   `--experimental-ttft=off` and `--experimental-tpot=off` pick the classic
-  ones, whatever the table says.
+  ones, whatever the table says, on every command, `serve` included. An API
+  request's `ttftModel` or `tpotModel` `off` does the same.
 - **An abstention falls back.** Where the chosen model abstains, the classic
   figure stands, flagged `RankMixtureAbstained` or
   `TPOTDistributionAbstained`, and the model's answer says why. A model the
@@ -261,9 +278,14 @@ better than the classic one. Every other class gets the classic models.
 
 The answer names which model priced and why, in `models.ttft` and
 `models.tpot`: `model`, the fleet's `class`, `asked` where a flag or a
-request chose it, and `reason`, such as "v2nl-line, validated for class
-R=pd" or "classic: v2nl-line not validated for this class". The page shows
-the reason under the TTFT and TPOT figures.
+request chose it, and `reason`. The reason reads, for example:
+
+- "v2nl-line, validated for class cell R=pd (...)", with the verdict cited;
+- "classic: v2nl-line not validated for this class";
+- "classic: v2nl-line abstained (...)", where the model chosen abstained,
+  and `model` is then empty: the classic model priced.
+
+The page shows the reason under the TTFT and TPOT figures.
 
 The controller does not read this table.
 

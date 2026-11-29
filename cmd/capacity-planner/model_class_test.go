@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
 	"slices"
 	"strings"
 	"testing"
@@ -17,19 +19,26 @@ import (
 // withTable sets whatif.ModelByClass to table for the test.
 func withTable(t *testing.T, table []whatif.ClassModels) {
 	t.Helper()
+	require.NoError(t, whatif.ValidateModelTable(table))
 	was := whatif.ModelByClass
 	whatif.ModelByClass = table
 	t.Cleanup(func() { whatif.ModelByClass = was })
 }
 
 // pdBoth is a table that earns the P/D class both models.
-var pdBoth = []whatif.ClassModels{{Axis: whatif.ClassAxisRoles, Value: "pd", TTFT: whatif.QueueRankMixtureNLLine,
+var pdBoth = []whatif.ClassModels{{Cell: whatif.MustClassCell("R=pd"), TTFT: string(whatif.QueueRankMixtureNLLine),
 	TPOT: whatif.TPOTRenewalLognormal, Evidence: "test"}}
 
 // atReplicasQ32 is at-replicas on the q32 P/D warm-up, as JSON.
 func atReplicasQ32(t *testing.T, extra ...string) (whatifapi.ReportResponse, map[string]any) {
 	t.Helper()
-	out, _ := runCmd(t, slices.Concat([]string{"at-replicas", "--recording", q32Recording, "--ttft", "2s@p90", "-o", "json"}, extra)...)
+	return atReplicasOn(t, q32Recording, extra...)
+}
+
+// atReplicasOn is at-replicas on recording, as JSON.
+func atReplicasOn(t *testing.T, recording string, extra ...string) (whatifapi.ReportResponse, map[string]any) {
+	t.Helper()
+	out, _ := runCmd(t, slices.Concat([]string{"at-replicas", "--recording", recording, "--ttft", "2s@p90", "-o", "json"}, extra)...)
 	var r whatifapi.ReportResponse
 	require.NoError(t, json.Unmarshal([]byte(out), &r), out)
 	var m map[string]any
@@ -43,7 +52,7 @@ func atReplicasQ32(t *testing.T, extra ...string) (whatifapi.ReportResponse, map
 func TestModelByClass_EmptyTableIsClassic(t *testing.T) {
 	r, m := atReplicasQ32(t)
 	require.NotNil(t, r.Models)
-	assert.Equal(t, "R=pd M=unknown A=unknown", r.Models.TTFT.Class)
+	assert.Equal(t, "R=pd M=unknown A=unknown B=unknown P=none F=hi T=none N=multi X=unknown L=short", r.Models.TTFT.Class)
 	assert.Equal(t, "classic: v2nl-line not validated for this class", r.Models.TTFT.Reason)
 	assert.Equal(t, "classic: TPOT v2 not validated for this class", r.Models.TPOT.Reason)
 	assert.Nil(t, r.TTFTModel)
@@ -64,8 +73,7 @@ func TestModelByClass_EarnedModelsAreTheFlagsRecipe(t *testing.T) {
 	withTable(t, pdBoth)
 	r, _ := atReplicasQ32(t)
 	require.NotNil(t, r.Models)
-	assert.Equal(t, "v2nl-line, validated for class R=pd (test)", r.Models.TTFT.Reason)
-	assert.Equal(t, "TPOT v2, validated for class R=pd (test)", r.Models.TPOT.Reason)
+	assert.Equal(t, "TPOT v2, validated for class cell R=pd (test)", r.Models.TPOT.Reason)
 	require.NotNil(t, r.TTFTModel)
 	require.NotNil(t, r.TPOTModel)
 
@@ -82,18 +90,144 @@ func TestModelByClass_EarnedModelsAreTheFlagsRecipe(t *testing.T) {
 
 // A model the class earns never removes a figure the classic models
 // priced. On the q32 warm-up (a fit window under 12 h) the TTFT variant
-// abstains, so every TTFT figure is the classic one; the TPOT distribution
-// prices the percentiles, so only TPOT figures may move, and none is
-// dropped.
+// abstains, so every TTFT figure is the classic one, and models.ttft names
+// the classic model, with why; the TPOT distribution prices the
+// percentiles, so only TPOT figures may move, and none is dropped.
 func TestModelByClass_NeverRemovesAClassicFigure(t *testing.T) {
 	_, classic := atReplicasQ32(t, "--"+experimentalTTFTFlag+"=off", "--"+experimentalTPOTFlag+"=off")
 	withTable(t, pdBoth)
 	r, earned := atReplicasQ32(t)
 	require.NotNil(t, r.TTFTModel)
 	require.NotEmpty(t, r.TTFTModel.Abstained, "the variant abstains on the warm-up")
+	assert.Empty(t, r.Models.TTFT.Model, "the model that abstained did not price")
+	assert.Equal(t, "classic: v2nl-line abstained ("+r.TTFTModel.Abstained+")", r.Models.TTFT.Reason)
+	require.NotNil(t, r.TPOTModel)
+	if r.TPOTModel.Abstained == "" {
+		assert.Equal(t, whatif.TPOTRenewalLognormal, r.Models.TPOT.Model)
+	} else {
+		assert.Empty(t, r.Models.TPOT.Model)
+	}
 	var problems []string
 	keptAll(&problems, "", classic, earned)
 	assert.Empty(t, problems)
+}
+
+// The same holds on the backtest: where the variant abstains on the whole
+// backtest, models.ttft names the classic model that priced.
+func TestModelByClass_BacktestNamesTheModelThatPriced(t *testing.T) {
+	withTable(t, pdBoth)
+	r := backtestOf(t, "--recording", q32Recording, "--split", "50%", "--arrival-cv2", "1")
+	require.NotNil(t, r.Models)
+	require.NotNil(t, r.RankMixture)
+	if r.RankMixture.Abstained != "" {
+		assert.Empty(t, r.Models.TTFT.Model)
+		assert.Equal(t, "classic: v2nl-line abstained ("+r.RankMixture.Abstained+")", r.Models.TTFT.Reason)
+	} else {
+		assert.Equal(t, string(whatif.QueueRankMixtureNLLine), r.Models.TTFT.Model)
+	}
+	assert.Contains(t, r.Models.TTFT.Class, "X=same", "one recording split")
+}
+
+// Every command reads the class the same way (classSignalsOf, then
+// whatif.ClassOf): on an aggregated fleet and on a P/D one, at-replicas,
+// day-plan (P/D only), the backtest and serve's inputs name one class.
+func TestModelByClass_OneClassOnEveryCommand(t *testing.T) {
+	for name, rec := range map[string]string{"pd": q32Recording, "agg": aggregatedRecording(t, q32Recording, 1)} {
+		t.Run(name, func(t *testing.T) {
+			at, _ := atReplicasOn(t, rec)
+			require.NotNil(t, at.Models)
+			class := at.Models.TTFT.Class
+			assert.True(t, strings.HasPrefix(class, "R="+name+" "), class)
+			for _, a := range whatif.ClassAxes {
+				assert.Equal(t, !slices.Contains(whatif.OutcomeClassAxes, a), strings.Contains(class, a+"="), "%s in %s", a, class)
+			}
+
+			dayPlan := []string{"day-plan", "--recording", rec, "--ttft", "2s@p90", "-o", "json"}
+			if name == "agg" {
+				// A day plan sizes a P/D fleet only: it refuses this one.
+				assert.Contains(t, lastError(t, dayPlan...), "no prefill variant")
+			} else {
+				out, _ := runCmd(t, dayPlan...)
+				var plan whatifapi.DayPlanResponse
+				require.NoError(t, json.Unmarshal([]byte(out), &plan), out)
+				require.NotNil(t, plan.Models)
+				assert.Equal(t, class, plan.Models.TTFT.Class, "day-plan")
+			}
+
+			code, body := apiPost(t, servedOne(t, rec), "/v1/inputs", whatifapi.InputsRequest{Source: &whatifapi.SourceRequest{
+				Kind: whatifapi.SourceRecording, Name: "run.jsonl.gz"}})
+			require.Equal(t, 200, code, "%s", body)
+			var in whatifapi.InputsResponse
+			require.NoError(t, json.Unmarshal(body, &in))
+			require.NotNil(t, in.Models)
+			assert.Equal(t, class, in.Models.TTFT.Class, "serve")
+
+			bt := backtestOf(t, "--recording", rec, "--split", "50%", "--arrival-cv2", "1")
+			require.NotNil(t, bt.Models)
+			assert.Equal(t, strings.Replace(class, "X=unknown", "X=same", 1), bt.Models.TTFT.Class, "backtest")
+		})
+	}
+}
+
+// serve --experimental-ttft=off and --experimental-tpot=off price the
+// classic models over the table, as the other commands' flags do, and a
+// request's ttftModel and tpotModel "off" do the same.
+func TestModelByClass_ServeOffOverridesTheTable(t *testing.T) {
+	withTable(t, pdBoth)
+	inputs := func(t *testing.T, args []string, ttft, tpot string) whatifapi.InputsResponse {
+		t.Helper()
+		fs := newFlags("serve", io.Discard)
+		var f serveFlags
+		fs.Var(experimentalTTFTValue{switches: &f.experimentalTTFT, v2: &f.rankMixtureTTFT, nlLine: &f.rankMixtureNLLine}, experimentalTTFTFlag, "")
+		fs.StringVar(&f.experimentalTPOT, experimentalTPOTFlag, "", "")
+		require.NoError(t, fs.Parse(args))
+		f.recordings, f.listen, f.auth, f.noSelfCheck = q32Dir, net.JoinHostPort("127.0.0.1", "0"), whatifapi.AuthNone, true
+		h, err := f.handler(fs, io.Discard)
+		require.NoError(t, err)
+		code, body := loopbackPost(t, h, "/v1/inputs", whatifapi.InputsRequest{Source: &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording,
+			Name: "warmup.jsonl.gz"}, TTFTModel: ttft, TPOTModel: tpot})
+		require.Equal(t, 200, code, "%s", body)
+		var in whatifapi.InputsResponse
+		require.NoError(t, json.Unmarshal(body, &in))
+		require.NotNil(t, in.Models)
+		return in
+	}
+	earned := inputs(t, nil, "", "")
+	assert.False(t, earned.Models.TTFT.Asked)
+	assert.NotNil(t, earned.TTFTModel, "the table's model is fitted")
+	assert.NotNil(t, earned.TPOTModel, "the table's model is fitted")
+
+	for name, in := range map[string]whatifapi.InputsResponse{
+		"serve =off":  inputs(t, []string{"--" + experimentalTTFTFlag + "=off", "--" + experimentalTPOTFlag + "=off"}, "", ""),
+		"request off": inputs(t, nil, whatif.ModelOff, whatif.ModelOff),
+	} {
+		assert.True(t, in.Models.TTFT.Asked, name)
+		assert.True(t, in.Models.TPOT.Asked, name)
+		assert.Equal(t, "classic, asked", in.Models.TTFT.Reason, name)
+		assert.Nil(t, in.TTFTModel, name)
+		assert.Nil(t, in.TPOTModel, name)
+	}
+}
+
+// Every model the table may hold (whatif.ValidateModelTable) is one the
+// commands price: the TTFT variant is the one the flags price with both
+// its modes, and each TPOT model has a flag that asks for it.
+func TestModelByClass_TableIsValid(t *testing.T) {
+	require.NoError(t, whatif.ValidateModelTable(whatif.ModelByClass))
+	for _, e := range whatif.ModelByClass {
+		assert.True(t, e.TTFT == "" || e.TTFT == whatif.ModelOff || byClassTTFT(whatifapi.ModelSelections{TTFT: whatif.ModelSelection{Model: e.TTFT}}),
+			"%s: TTFT %q", e.Cell, e.TTFT)
+	}
+	ttft := whatifapi.ModelSelections{TTFT: whatif.ModelSelection{Model: string(whatif.QueueRankMixtureNLLine)}}
+	assert.True(t, byClassTTFT(ttft), "the variant the table admits is the one the commands price")
+	for _, m := range []string{whatif.TPOTRenewalLognormal, whatif.TPOTPerLengthMixture} {
+		require.NoError(t, whatif.ValidateModelTable([]whatif.ClassModels{{Cell: whatif.MustClassCell("R=pd"), TPOT: m, Evidence: "x"}}))
+		got, err := experimentalTPOTOf(tpotFlagOf(m))
+		require.NoError(t, err)
+		assert.Equal(t, m, got, "--%s=%s asks for %s", experimentalTPOTFlag, tpotFlagOf(m), m)
+	}
+	require.Error(t, whatif.ValidateModelTable([]whatif.ClassModels{{Cell: whatif.MustClassCell("R=pd"), TTFT: string(whatif.QueueRankMixture),
+		Evidence: "x"}}), "v2 has no by-class recipe: the commands would name it and price classic")
 }
 
 // modelKeys are the keys that name or note the models: the earned answer

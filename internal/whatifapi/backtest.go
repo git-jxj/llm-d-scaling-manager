@@ -769,6 +769,10 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 		on := s.stratified()
 		req.RankMixtureStratified = &on
 	}
+	// "off" asks for the classic model over the class table: the table
+	// reads it, and the backtest prices with no model.
+	askedTTFT, askedTPOT := req.TTFTModel, req.TPOTModel
+	req.TTFTModel, req.TPOTModel = pricedModel(req.TTFTModel), pricedModel(req.TPOTModel)
 	s.rankMixtureDefaults(&req)
 	test, ok := s.inputs.get(req.InputsID)
 	if !ok {
@@ -818,7 +822,7 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 	// test fleet's class earns (whatif.ModelByClass), the TTFT model with
 	// both its modes; its series are the inputs', read with it where the
 	// inputs were resolved by the same table.
-	sel := SelectModelsFor(ClassOfFleet(test.doc.Fleet), req.TTFTModel, req.TPOTModel)
+	sel := SelectModelsFor(ClassOfBacktest(&fit.doc, &test.doc, req.TestInputsID == ""), askedTTFT, askedTPOT)
 	if !sel.TTFT.Asked && sel.TTFT.Model != "" {
 		req.TTFTModel = sel.TTFT.Model
 		req.RankMixtureKVHold, req.RankMixtureRemainderSpread = true, true
@@ -857,6 +861,7 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 		return nil, err
 	}
 	out.SchemaVersion, out.WhatifSchema = SchemaVersion, s.whatifSchema
+	sel = sel.PricedBacktest(out)
 	out.Models = &sel
 	return out, nil
 }

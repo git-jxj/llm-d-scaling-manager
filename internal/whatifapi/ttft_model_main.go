@@ -182,14 +182,15 @@ func (mm *mainMixture) computedAt(n int) (map[float64]float64, whatif.Flag, stri
 const TTFTModelNLLineLabel = TTFTModelLabel + " v2nl-line"
 
 // ttftModelOf is the model a source is resolved with: the request's, else
-// the server's. An unknown model is the caller's error.
+// the server's; whatif.ModelOff asks for the classic model over the class
+// table (SelectModelsFor). An unknown model is the caller's error.
 func ttftModelOf(req, server string) (string, error) {
 	m := req
 	if m == "" {
 		m = server
 	}
-	if m != "" && m != string(whatif.QueueRankMixture) && m != string(whatif.QueueRankMixtureNLLine) {
-		return "", InputErrorf("ttftModel %q, want %q, %q or none", m, whatif.QueueRankMixture, whatif.QueueRankMixtureNLLine)
+	if m != "" && m != whatif.ModelOff && m != string(whatif.QueueRankMixture) && m != string(whatif.QueueRankMixtureNLLine) {
+		return "", InputErrorf("ttftModel %q, want %q, %q, %q (the classic model) or none", m, whatif.QueueRankMixture, whatif.QueueRankMixtureNLLine, whatif.ModelOff)
 	}
 	return m, nil
 }

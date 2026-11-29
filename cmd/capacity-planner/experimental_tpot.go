@@ -60,7 +60,7 @@ func (f *backtestFlags) tpotDistribution(req *whatifapi.BacktestRequest, testPat
 // serve's alike: the distribution it names, "" unset.
 func experimentalTPOTOf(s string) (string, error) {
 	switch s {
-	case "", modelOff:
+	case "", whatif.ModelOff:
 		return "", nil
 	case experimentalTPOTV2:
 		return whatif.TPOTRenewalLognormal, nil

@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/learnreplay"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/whatifapi"
 )
@@ -14,20 +15,20 @@ import (
 // model priced and why. An explicit flag, =off included, overrides the
 // table. The table is empty, so today every class is priced with the
 // classic models.
-
-// modelOff is the value of --experimental-ttft and --experimental-tpot
-// that asks for the classic model, over the table.
-const modelOff = "off"
+//
+// Every command reads the class from the same signals (classSignalsOf),
+// read off the replayed state: at-replicas directly, the others through
+// the inputs the resolver builds (servedSources.resolved).
 
 // modelChoice is one command's latency model flags as given: whether each
 // flag was given, and what it asked.
 type modelChoice struct {
 	ttftGiven, tpotGiven bool
 	// ttftModel is the TTFT model the flag asked (whatif.QueueRankMixture or
-	// QueueRankMixtureNLLine), modelOff for any other value (the classic
-	// model, its switches included).
+	// QueueRankMixtureNLLine), whatif.ModelOff for any other value (the
+	// classic model, its switches included).
 	ttftModel string
-	// tpotModel is the TPOT model the flag asked, modelOff for =off.
+	// tpotModel is the TPOT model the flag asked, whatif.ModelOff for =off.
 	tpotModel string
 }
 
@@ -51,7 +52,7 @@ func modelChoiceOf(given func(string) bool, rankMixture, nlLine bool, tpotModel 
 		given = func(string) bool { return false }
 	}
 	c := modelChoice{ttftGiven: given(experimentalTTFTFlag) || rankMixture, tpotGiven: given(experimentalTPOTFlag) || tpotModel != "",
-		ttftModel: modelOff, tpotModel: modelOff}
+		ttftModel: whatif.ModelOff, tpotModel: whatif.ModelOff}
 	if rankMixture {
 		c.ttftModel = rankMixtureModel(nlLine)
 	}
@@ -66,6 +67,54 @@ func modelChoiceOf(given func(string) bool, rankMixture, nlLine bool, tpotModel 
 func (c modelChoice) selectModels(class whatif.ModelClass) whatifapi.ModelSelections {
 	ttft, tpot := c.asked()
 	return whatifapi.SelectModelsFor(class, ttft, tpot)
+}
+
+// classSignalsOf is what the class of the fleet of st's decode variant and
+// prefill variant ps (nil none) is read from, the same signals the
+// per-class study's classifier reads off the planner's answer:
+//
+//   - R and N: whether a prefill variant is priced, the decode variant's
+//     role, and each role's median serving pods over the cycles;
+//   - M, A and B: the prefill variant's engine (the decode variant's
+//     without one), its MoE class, attention kind and step budget binding
+//     (capacity's model config and step tokens, issues #499, #501, #503);
+//   - P: the router's policy (balance.DetectRouterPolicy, #500);
+//   - F: the decode line's floor below the band, read where
+//     --assume-itl-b floor would read it (interceptAssumption), and the
+//     line's own tier and B;
+//   - T: the prefill side's tier load, priced where tierLoad prices it;
+//   - L: the window replayed, the cycles the models fit on.
+func classSignalsOf(st *learnreplay.State, decodeVariant string, ps *learnreplay.PrefillState) whatif.ClassSignals {
+	s := whatif.ClassSignals{PrefillRole: ps != nil, PrefillPods: -1, DecodePods: whatif.MedianPods(st.ServingReplicas[decodeVariant]),
+		RouterPolicy: st.RouterPolicy.Policy, From: st.FirstAt, To: st.At}
+	dv := variantState(st, decodeVariant)
+	engine := dv
+	if ps != nil {
+		s.PrefillPods = whatif.MedianPods(st.ServingReplicas[ps.Variant])
+		if pv := variantState(st, ps.Variant); pv != nil {
+			engine = pv
+		}
+		if tl, ok := ps.PromptWindow.TierLoad(); ok && tl.OuterShare >= whatif.MinTierShare && len(tl.Unmeasured) == 0 {
+			for _, v := range tl.Shares {
+				s.TierLoad = s.TierLoad || v > 0
+			}
+		}
+	}
+	if engine != nil {
+		if p := engine.Params; p != nil {
+			s.MoE, s.Attention = p.MoEClass(), p.AttentionKind()
+		}
+		if e := engineInfo(engine); e != nil && e.StepBudgetBinding != nil {
+			s.StepBudgetBinding = e.StepBudgetBinding.Class
+		}
+	}
+	if dv != nil {
+		s.DecodeRole, s.LineTier, s.LineB = dv.Role, dv.Tier, dv.Line.B
+		if !dv.Line.IsZero() && whatif.OnDefaultB(dv.Tier, dv.Line) && dv.Tier == whatif.TierPinnedB && dv.Refitted && len(dv.LineReadings) > 0 {
+			s.FloorSeconds = dv.BelowBandITL
+		}
+	}
+	return s
 }
 
 // byClassTTFT says sel chose the TTFT variant by class, for a command
@@ -85,11 +134,13 @@ func byClassTPOT(sel whatifapi.ModelSelections) string {
 }
 
 // byClass sets backtest's flags to the models the test fleet's class
-// earns, each whose flag was not given (the TTFT variant with both its
-// modes), and is the choice, for the answer to name.
-func (f *backtestFlags) byClass(test *whatifapi.Resolved) whatifapi.ModelSelections {
+// earns, fitted on fit (one source split where sameSource), each whose flag
+// was not given (the TTFT variant with both its modes), and is the choice,
+// for the answer to name.
+func (f *backtestFlags) byClass(fit, test *whatifapi.Resolved, sameSource bool) whatifapi.ModelSelections {
 	tpot, _ := experimentalTPOTOf(f.experimentalTPOT)
-	sel := modelChoiceOf(givenIn(f.set), f.rankMixtureTTFT, f.rankMixtureNLLine, tpot).selectModels(whatifapi.ClassOfFleet(test.Inputs.Fleet))
+	sel := modelChoiceOf(givenIn(f.set), f.rankMixtureTTFT, f.rankMixtureNLLine, tpot).
+		selectModels(whatifapi.ClassOfBacktest(&fit.Inputs, &test.Inputs, sameSource))
 	if byClassTTFT(sel) {
 		f.rankMixtureTTFT, f.rankMixtureNLLine = true, true
 		f.rankMixtureKVHold, f.rankMixtureRemainderSpread = true, true
@@ -137,7 +188,7 @@ func givenOn(fs *flag.FlagSet) func(string) bool {
 // its class, each whose flag was not given, and says whether it set one:
 // the source is then read again with them (dayPlanFlags.resolve).
 func (f *dayPlanFlags) byClass(res *whatifapi.Resolved) (whatifapi.ModelSelections, bool) {
-	sel := modelChoiceOf(f.given, f.rankMixtureTTFT, f.rankMixtureNLLine, f.tpotModel).selectModels(whatifapi.ClassOfFleet(res.Inputs.Fleet))
+	sel := modelChoiceOf(f.given, f.rankMixtureTTFT, f.rankMixtureNLLine, f.tpotModel).selectModels(whatifapi.ClassOfInputs(&res.Inputs))
 	if f.recording == "" {
 		return withoutRecording(sel), false
 	}

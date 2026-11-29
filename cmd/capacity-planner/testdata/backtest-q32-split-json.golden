@@ -4981,12 +4981,12 @@
   "models": {
     "ttft": {
       "model": "",
-      "class": "R=pd M=unknown A=unknown",
+      "class": "R=pd M=unknown A=unknown B=unknown P=none F=hi T=none N=multi X=same L=short",
       "reason": "classic: v2nl-line not validated for this class"
     },
     "tpot": {
       "model": "",
-      "class": "R=pd M=unknown A=unknown",
+      "class": "R=pd M=unknown A=unknown B=unknown P=none F=hi T=none N=multi X=same L=short",
       "reason": "classic: TPOT v2 not validated for this class"
     }
   }

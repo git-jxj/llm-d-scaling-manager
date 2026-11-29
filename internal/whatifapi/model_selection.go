@@ -1,6 +1,7 @@
 package whatifapi
 
 import (
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/capacity"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
@@ -9,6 +10,11 @@ import (
 // model the fleet's class earns in whatif.ModelByClass, else the classic
 // one. The table is empty, so a source that asks for no model is priced
 // with the classic models and says each is not validated for its class.
+//
+// Every command reads the class the same way: from the signals the
+// resolver read off the source (InputsResponse.ClassSignals), through
+// whatif.ClassOf. A resolver that read none (a test's) gives the fleet's
+// own counts and engines (signalsOfFleet).
 
 // ModelSelections is which models priced a source's TTFT and TPOT
 // percentiles, and why (InputsResponse, ReportResponse, BacktestResponse
@@ -18,32 +24,98 @@ type ModelSelections struct {
 	TPOT whatif.ModelSelection `json:"tpot"`
 }
 
-// ClassOfEngines is the class of a fleet with or without a prefill role,
-// read from the prefill engine, else the decode engine (either nil where
-// the source holds none: those axes then read unknown).
-func ClassOfEngines(hasPrefill bool, prefill, decode *EngineInfo) whatif.ModelClass {
-	e := prefill
-	if e == nil {
-		e = decode
-	}
-	if e == nil {
-		return whatif.ClassOf(hasPrefill, "", "")
-	}
-	return whatif.ClassOf(hasPrefill, e.MoE, e.Attention)
+// Priced is m once the models priced: a model that abstained (ttft and
+// tpot, why each did; "" where it priced or was not asked) is named as the
+// classic one that priced in its place, with why.
+func (m ModelSelections) Priced(ttft, tpot string) ModelSelections {
+	return ModelSelections{TTFT: m.TTFT.Abstained(ttft), TPOT: m.TPOT.Abstained(tpot)}
 }
 
-// ClassOfFleet is the class of the fleet the inputs read.
-func ClassOfFleet(f FleetInfo) whatif.ModelClass {
-	var prefill *EngineInfo
-	if f.Prefill != nil {
-		prefill = f.Prefill.Engine
+// PricedBy is m priced with the main view's models, as fitted (either nil
+// where none was).
+func (m ModelSelections) PricedBy(ttft *TTFTModelInfo, tpot *TPOTModelInfo) ModelSelections {
+	var tw, pw string
+	if ttft != nil {
+		tw = ttft.Abstained
 	}
-	return ClassOfEngines(f.Prefill != nil, prefill, f.Decode.Engine)
+	if tpot != nil {
+		pw = tpot.Abstained
+	}
+	return m.Priced(tw, pw)
+}
+
+// PricedBacktest is m once bt is priced: a model that abstained on the
+// whole backtest is named as the classic one that priced in its place.
+func (m ModelSelections) PricedBacktest(bt *BacktestResponse) ModelSelections {
+	var ttft, tpot string
+	if r := bt.RankMixture; r != nil {
+		ttft = r.Abstained
+	}
+	if r := bt.TPOTDistribution; r != nil {
+		tpot = r.Abstained
+	}
+	return m.Priced(ttft, tpot)
+}
+
+// signalsOf is the class signals doc carries, or its fleet's.
+func signalsOf(doc *InputsResponse) whatif.ClassSignals {
+	if doc.ClassSignals != nil {
+		return *doc.ClassSignals
+	}
+	return signalsOfFleet(doc)
+}
+
+// signalsOfFleet is the class signals of doc's fleet alone: its counts
+// at the cycle, the prefill engine's (else the decode engine's) MoE class,
+// attention kind and step budget binding, the router's policy and the
+// source's window. The decode line's floor and the tier load are not in
+// the document, and read none.
+func signalsOfFleet(doc *InputsResponse) whatif.ClassSignals {
+	f := doc.Fleet
+	s := whatif.ClassSignals{PrefillRole: f.Prefill != nil, PrefillPods: -1, DecodePods: float64(f.Decode.Replicas),
+		From: doc.Source.FirstAt, To: doc.Source.LastAt}
+	e := f.Decode.Engine
+	if f.Prefill != nil {
+		s.PrefillPods = float64(f.Prefill.Replicas)
+		if f.Prefill.Engine != nil {
+			e = f.Prefill.Engine
+		}
+	}
+	if e != nil {
+		s.MoE, s.Attention = capacity.MoEClass(knownOr(e.MoE)), capacity.AttentionKind(knownOr(e.Attention))
+		if e.StepBudgetBinding != nil {
+			s.StepBudgetBinding = e.StepBudgetBinding.Class
+		}
+	}
+	if doc.Policy.Router != nil {
+		s.RouterPolicy = doc.Policy.Router.Policy
+	}
+	return s
+}
+
+// knownOr is a class read as a string, "" for unknown.
+func knownOr(v string) string {
+	if v == whatif.ClassUnknown {
+		return ""
+	}
+	return v
+}
+
+// ClassOfInputs is the class of the fleet doc reads, fitted on its own
+// window: what inputs, the report and the day plan choose by.
+func ClassOfInputs(doc *InputsResponse) whatif.ModelClass {
+	return whatif.ClassOf(signalsOf(doc))
+}
+
+// ClassOfBacktest is the class of a backtest's test fleet, fitted on fit's
+// window (whatif.ClassOfBacktest); sameSource says one source is split.
+func ClassOfBacktest(fit, test *InputsResponse, sameSource bool) whatif.ModelClass {
+	return whatif.ClassOfBacktest(signalsOf(fit), signalsOf(test), sameSource)
 }
 
 // byClass sets on req, an inputs request, each model sel chose by class
-// that req did not ask for: the TTFT model with both its modes (the A4
-// base's recipe), the TPOT model. It reports whether it set one.
+// that req did not ask for: the TTFT model with both its modes (the
+// study's recipe), the TPOT model. It reports whether it set one.
 func byClass(req *InputsRequest, sel ModelSelections) bool {
 	set := false
 	if !sel.TTFT.Asked && sel.TTFT.Model != "" && req.TTFTModel == "" {
@@ -60,8 +132,17 @@ func byClass(req *InputsRequest, sel ModelSelections) bool {
 
 // SelectModelsFor is the models a fleet of class c is priced with, from
 // whatif.ModelByClass: askedTTFT and askedTPOT are the models a request or
-// a flag named ("" none, "off" the classic model).
+// a flag named ("" none, whatif.ModelOff the classic model).
 func SelectModelsFor(c whatif.ModelClass, askedTTFT, askedTPOT string) ModelSelections {
 	ttft, tpot := whatif.SelectModels(c, askedTTFT, askedTPOT, whatif.ModelByClass)
 	return ModelSelections{TTFT: ttft, TPOT: tpot}
+}
+
+// pricedModel is the model asked once the table has read it: "" for
+// whatif.ModelOff, which prices the classic model.
+func pricedModel(asked string) string {
+	if asked == whatif.ModelOff {
+		return ""
+	}
+	return asked
 }

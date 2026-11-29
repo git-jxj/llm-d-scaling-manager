@@ -1824,8 +1824,16 @@ func (q *dayQuestion) plan(ctx context.Context) (*DayPlanResponse, error) {
 			"(PrefillNotPriced) and decode is sized alone, on "+how+". State one to size prefill: --ttft 2s@p90, or in the API slo.ttft.target.")
 	}
 	out.Notes = append(out.Notes, q.modelNotes(out, sized)...)
-	if q.e != nil {
-		out.Models = q.e.doc.Models
+	if q.e != nil && q.e.doc.Models != nil {
+		// The inputs' models, as this plan priced with them: a model that
+		// abstained, or that the plan was not asked to price with, is
+		// named as the classic one that priced.
+		m := q.e.doc.Models.PricedBy(out.TTFTModel, out.TPOTModel)
+		if q.models == nil {
+			why := "the plan did not ask for experimentalModels"
+			m = ModelSelections{TTFT: m.TTFT.NotUsed(why), TPOT: m.TPOT.NotUsed(why)}
+		}
+		out.Models = &m
 	}
 	if q.noTTFT || slices.ContainsFunc(out.Refused, func(r DayRefusal) bool { return r.Term == termTTFT }) {
 		out.Notes = append(out.Notes, "Where prefill is not priced, decode is sized on its own limit alone: a lower bound (at least). "+

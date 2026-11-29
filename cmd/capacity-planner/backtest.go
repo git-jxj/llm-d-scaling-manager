@@ -233,7 +233,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		if err != nil {
 			return err
 		}
-		sel = f.byClass(test)
+		sel = f.byClass(fit, test, testPath == fitPath)
 		if err := f.rankMixture(&req, testPath, test, fitPath, fit); err != nil {
 			return err
 		}
@@ -257,7 +257,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		if err != nil {
 			return err
 		}
-		sel = f.byClass(whole)
+		sel = f.byClass(fit, whole, true)
 		if err := f.rankMixture(&req, f.recording, whole, f.recording, fit); err != nil {
 			return err
 		}
@@ -280,7 +280,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		if err != nil {
 			return err
 		}
-		sel = f.byClass(test)
+		sel = f.byClass(fit, test, f.fit == f.test)
 		if err := f.rankMixture(&req, f.test, test, f.fit, fit); err != nil {
 			return err
 		}
@@ -294,6 +294,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 	default:
 		return usagef("give --recording (split one recording) or --fit and --test (two)")
 	}
+	sel = sel.PricedBacktest(bt)
 	bt.Models = &sel
 	if f.output == outputJSON {
 		enc := json.NewEncoder(out)

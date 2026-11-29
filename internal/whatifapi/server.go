@@ -87,10 +87,12 @@ type Config struct {
 	// TTFTModel and TPOTModel are the experimental models a backtest that
 	// names none is priced with (BacktestRequest.TTFTModel, TPOTModel), and
 	// the main view of a source whose inputs request names none
-	// (InputsRequest.TTFTModel, TPOTModel): "" is the planner's own. The
-	// CLI's serve sets them with
-	// --experimental-ttft=v2 and --experimental-tpot=v2; its Resolver then
-	// gives the cycles they read (Resolved.Mixture, Decode).
+	// (InputsRequest.TTFTModel, TPOTModel): "" is the model the fleet's
+	// class earns (whatif.ModelByClass), whatif.ModelOff the planner's own
+	// over that table. The CLI's serve sets them with
+	// --experimental-ttft=v2 and --experimental-tpot=v2 (=off for
+	// whatif.ModelOff); its Resolver then gives the cycles they read
+	// (Resolved.Mixture, Decode).
 	TTFTModel, TPOTModel string
 	// NoRankMixtureStratified prices the rank mixture with each rank's
 	// service moments read from its own draws where a request does not say
@@ -384,6 +386,10 @@ func (s *Server) handleInputs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	// "off" asks for the classic model over the class table: the table
+	// reads it, and the source is read with no model.
+	askedTTFT, askedTPOT := model, tpotModel
+	model, tpotModel = pricedModel(model), pricedModel(tpotModel)
 	req.TTFTModel, req.TPOTModel = model, tpotModel
 	tpotSteps, err := s.tpotMinFitStepsOf(req)
 	if err != nil {
@@ -403,7 +409,7 @@ func (s *Server) handleInputs(w http.ResponseWriter, r *http.Request) {
 	// A model neither the request nor the server asked for is the one the
 	// fleet's class earns (whatif.ModelByClass): the source is read again
 	// with it, as if asked, since its series are read only then.
-	sel := SelectModelsFor(ClassOfFleet(res.Inputs.Fleet), model, tpotModel)
+	sel := SelectModelsFor(ClassOfInputs(&res.Inputs), askedTTFT, askedTPOT)
 	if byClass(&req, sel) {
 		model, tpotModel = req.TTFTModel, req.TPOTModel
 		if tpotSteps, err = s.tpotMinFitStepsOf(req); err == nil {
@@ -418,7 +424,6 @@ func (s *Server) handleInputs(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	doc := res.Inputs
-	doc.Models = &sel
 	doc.SchemaVersion, doc.WhatifSchema = SchemaVersion, s.whatifSchema
 	doc.InputsID = contentID("inputs", res.Content)
 	doc.Measured = BusiestHourMeasured(res.Series, res.Latency)
@@ -479,6 +484,10 @@ func (s *Server) handleInputs(w http.ResponseWriter, r *http.Request) {
 			RemainderServer bool
 		}{doc.InputsID, true})
 	}
+	// The models as fitted: one that abstained is named as the classic one
+	// that priced in its place.
+	sel = sel.PricedBy(doc.TTFTModel, doc.TPOTModel)
+	doc.Models = &sel
 	if check && (doc.Source.Kind == SourceRecording || doc.Source.Kind == SourcePrometheus) {
 		// The self-check is bounded as a plan is; out of time it is not run,
 		// and the inputs are still answered.

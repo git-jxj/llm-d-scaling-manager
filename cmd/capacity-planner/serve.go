@@ -303,10 +303,13 @@ func (f *serveFlags) handler(fs *flag.FlagSet, warn io.Writer) (http.Handler, er
 		RankMixtureKVHold: f.rankMixtureFit.kvHold, RankMixtureRemainderSpread: f.rankMixtureFit.remainderSpread,
 		RankMixtureRemainderServer: f.rankMixtureFit.remainderServer,
 		RankMixtureMinFitWindow:    f.rankMixtureFit.window(), TPOTDistMinFitSteps: f.tpotFit.steps()}
-	if f.rankMixtureTTFT {
-		cfg.TTFTModel = rankMixtureModel(f.rankMixtureNLLine)
-	}
-	cfg.TPOTModel = tpotModel
+	// A model flag given asks its model over the class table, as on the
+	// other commands (modelChoiceOf): =off, or a TTFT value that is not a
+	// rank mixture, the classic one.
+	given := givenOn(fs)
+	choice := modelChoiceOf(func(name string) bool { return given(name) || name == experimentalTPOTFlag && f.experimentalTPOT != "" },
+		f.rankMixtureTTFT, f.rankMixtureNLLine, tpotModel)
+	cfg.TTFTModel, cfg.TPOTModel = choice.asked()
 	if f.allowUpload {
 		// Built last, so that no check refusing the flags leaves its
 		// directory behind; the client below is the one step after it.

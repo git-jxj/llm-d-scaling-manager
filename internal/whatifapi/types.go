@@ -8,6 +8,7 @@ import (
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/balance"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/prefill"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
 // SchemaVersion is the API's own schema version. Removing, renaming or
@@ -184,6 +185,10 @@ type InputsResponse struct {
 	// why: asked, earned by the fleet's class (whatif.ModelByClass), or
 	// classic (SelectModelsFor).
 	Models *ModelSelections `json:"models,omitempty"`
+	// ClassSignals is what the resolver read the fleet's class from
+	// (ClassOfInputs); never sent. Nil from a resolver that read none: the
+	// class is then read off Fleet.
+	ClassSignals *whatif.ClassSignals `json:"-"`
 	// Measured is the source's busiest UTC hour and the TTFT and TPOT the
 	// router measured over it (BusiestHourMeasured); absent with no router
 	// histogram. It is measured, never priced.

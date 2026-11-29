@@ -1,12 +1,24 @@
 package whatif
 
-import "fmt"
+import (
+	"fmt"
+	"math"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/balance"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/capacity"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/itl"
+)
 
 // This file chooses the latency models a fleet is priced with by its class:
 // the TTFT model (the rank mixture's variant QueueRankMixtureNLLine with
 // both its modes, or the planner's classic model) and the TPOT percentile
-// model (the per-request distribution TPOTRenewalLognormal, or the classic
-// percentiles). A model is used only on a class where it was shown better
+// model (the per-request distributions, or the classic percentiles). A
+// model is used only on a class cell where it was shown better
 // (ModelByClass); every other class is classic. An explicit flag or request
 // overrides the table.
 //
@@ -14,11 +26,12 @@ import "fmt"
 // controller does not read it today; when it does, the read goes behind an
 // slo switch its constructor turns off (issue #169).
 
-// The class axes the table reads, with the class matrix's names (the class
-// columns of the class-matrix study; issues #499 to #503).
+// The class axes, with the class matrix's names: the columns of the
+// per-class validation study's classifier, and L, the fit window, which
+// that study derives (issues #499 to #503).
 const (
-	// ClassAxisRoles is R: "pd" for a fleet with a prefill role, "agg" for
-	// one without.
+	// ClassAxisRoles is R: "pd", "agg", "decode-only" or "unknown"
+	// (classRolesOf).
 	ClassAxisRoles = "R"
 	// ClassAxisMoE is M: "dense", "moe-tp", "moe-ep" or "unknown", the MoE
 	// class of the prefill role's engine (the decode role's without one).
@@ -26,72 +39,409 @@ const (
 	// ClassAxisAttention is A: "full", "mla", "sliding-window", "hybrid"
 	// or "unknown", the same engine's attention kind.
 	ClassAxisAttention = "A"
+	// ClassAxisStepBudget is B: the same engine's step budget binding
+	// class (capacity.StepTokens.Binding): "binds", "does-not-bind" or
+	// "unknown".
+	ClassAxisStepBudget = "B"
+	// ClassAxisRouter is P: what the router scores (the policy
+	// balance.DetectRouterPolicy names): "both", "cache", "load", "none" or
+	// "unknown".
+	ClassAxisRouter = "P"
+	// ClassAxisVP is V, how the classic model's TTFT figures read V_P.
+	// An outcome axis (OutcomeClassAxes).
+	ClassAxisVP = "V"
+	// ClassAxisFloor is F: the decode line's floor below the band (the
+	// line's own intercept on a line not pinned on the default): "hi" at
+	// ClassFloorHiSeconds or more, "lo" under it, "none" with neither.
+	ClassAxisFloor = "F"
+	// ClassAxisLoopGain is G, the decode loop gain at the knee. An outcome
+	// axis.
+	ClassAxisLoopGain = "G"
+	// ClassAxisFillSpread is W, the fill spread of the fit window's decode
+	// rows. An outcome axis.
+	ClassAxisFillSpread = "W"
+	// ClassAxisTier is T: "tier" where the prefill side's cached tokens
+	// come from a tier outside the GPU (the tier load a window reads,
+	// PromptWindow.TierLoad), "none" otherwise.
+	ClassAxisTier = "T"
+	// ClassAxisPods is N: "multi" for a median of more than one prefill
+	// pod over the source's cycles (decode pods on an aggregated fleet),
+	// "single" for one, "unknown" where none was read.
+	ClassAxisPods = "N"
+	// ClassAxisTransfer is X: "transfer" for a backtest whose fit fleet's
+	// pod count (N's) differs from its test's, "same" where they agree or
+	// one source is split, "unknown" elsewhere (ClassOfBacktest).
+	ClassAxisTransfer = "X"
+	// ClassAxisFitWindow is L: "long" for a fit window of ClassLongFitWindow
+	// or more, "short" under it.
+	ClassAxisFitWindow = "L"
 )
 
-// ModelClass is a fleet's class on the axes the table reads. An axis
-// nothing read is "unknown".
-type ModelClass struct {
-	Roles, MoE, Attention string
+// ClassAxes is every axis, in the classifier's column order, then L.
+var ClassAxes = []string{ClassAxisRoles, ClassAxisMoE, ClassAxisAttention, ClassAxisStepBudget, ClassAxisRouter, ClassAxisVP,
+	ClassAxisFloor, ClassAxisLoopGain, ClassAxisFillSpread, ClassAxisTier, ClassAxisPods, ClassAxisTransfer, ClassAxisFitWindow}
+
+// ClassUnknown is an axis whose signal was not read.
+const ClassUnknown = "unknown"
+
+// ClassAxisValues is every value each axis takes, as the classifier names
+// them.
+var ClassAxisValues = map[string][]string{
+	ClassAxisRoles:      {"pd", "agg", "decode-only", ClassUnknown},
+	ClassAxisMoE:        {"dense", "moe-tp", "moe-ep", ClassUnknown},
+	ClassAxisAttention:  {"full", "mla", "sliding-window", "hybrid", ClassUnknown},
+	ClassAxisStepBudget: {"binds", "does-not-bind", ClassUnknown},
+	ClassAxisRouter:     {"both", "cache", "load", "none", ClassUnknown},
+	ClassAxisVP:         {"learned", "lb-queued", "lb-never", "U"},
+	ClassAxisFloor:      {"hi", "lo", "none"},
+	ClassAxisLoopGain:   {"high", "low", "unread"},
+	ClassAxisFillSpread: {"spread", "no-spread", "thin", "error"},
+	ClassAxisTier:       {"tier", "none"},
+	ClassAxisPods:       {"multi", "single", ClassUnknown},
+	ClassAxisTransfer:   {"transfer", "same", ClassUnknown},
+	ClassAxisFitWindow:  {"long", "short"},
 }
 
-// axis is the class's value on one axis, "" for an axis it does not have.
-func (c ModelClass) axis(name string) string {
-	switch name {
-	case ClassAxisRoles:
-		return c.Roles
-	case ClassAxisMoE:
-		return c.MoE
-	case ClassAxisAttention:
-		return c.Attention
-	}
-	return ""
-}
+// OutcomeClassAxes are the axes read from what a model priced, not from
+// the fleet: V from the classic model's TTFT figures, G from the loop
+// gain's TPOT figures, W from the fit rows' fill against the window
+// classifier. A cell on one names a class only after pricing it, so it
+// cannot choose the model that prices: a verdict on such a cell is not
+// eligible for the table (ValidateModelTable), and ClassOf leaves them
+// out.
+var OutcomeClassAxes = []string{ClassAxisVP, ClassAxisLoopGain, ClassAxisFillSpread}
 
-// String is the class as the class matrix names it: "R=pd M=dense A=full".
+// ClassLongFitWindow is the shortest fit window L reads long: the study's
+// 12 h, the rank mixture's default shortest fit window.
+const ClassLongFitWindow = 12 * time.Hour
+
+// ClassFloorHiSeconds is where F reads hi: the default intercept B,
+// itl.DefaultBaselineSec.
+const ClassFloorHiSeconds = itl.DefaultBaselineSec
+
+// ModelOff is the model asked for, or a table entry's, that prices with
+// the classic model: the value of --experimental-ttft=off and
+// --experimental-tpot=off, and of the API's ttftModel and tpotModel.
+const ModelOff = "off"
+
+// ModelClass is a fleet's value on each axis the planner reads, by axis
+// name: every axis of ClassAxes but OutcomeClassAxes.
+type ModelClass map[string]string
+
+// String is the class as the class matrix names it, axis by axis in
+// ClassAxes's order: "R=pd M=dense A=full B=unknown ...".
 func (c ModelClass) String() string {
-	return fmt.Sprintf("%s=%s %s=%s %s=%s", ClassAxisRoles, c.Roles, ClassAxisMoE, c.MoE, ClassAxisAttention, c.Attention)
+	parts := make([]string, 0, len(c))
+	for _, a := range ClassAxes {
+		if v, ok := c[a]; ok {
+			parts = append(parts, a+"="+v)
+		}
+	}
+	return strings.Join(parts, " ")
 }
 
-// moeClassNames maps an engine's MoE class (capacity.MoEClass) onto the
-// class matrix's M.
-var moeClassNames = map[string]string{"dense": "dense", "moe-tensor-parallel": "moe-tp", "moe-expert-parallel": "moe-ep"}
+// ClassSignals is what the planner reads a fleet's class from, the same
+// signals the study's classifier reads.
+type ClassSignals struct {
+	// PrefillRole says a prefill variant is priced, and DecodeRole is the
+	// decode variant's role (domain.RoleDecode, RoleBoth; "" where it is
+	// not known, read as aggregated without a prefill role).
+	PrefillRole bool
+	DecodeRole  string
+	// PrefillPods and DecodePods are the median serving pods of each role
+	// over the source's cycles, below 0 where none was read.
+	PrefillPods, DecodePods float64
+	// MoE and Attention are the engine's MoE class and attention kind: the
+	// prefill variant's engine, the decode variant's without one.
+	MoE       capacity.MoEClass
+	Attention capacity.AttentionKind
+	// StepBudgetBinding is the same engine's step budget binding class,
+	// "" where none was read.
+	StepBudgetBinding string
+	// RouterPolicy is the router's policy (balance.RouterPolicy.Policy),
+	// "" where none was read.
+	RouterPolicy string
+	// FloorSeconds is the decode line's floor below the band, 0 with none;
+	// LineTier and LineB the line's tier and intercept B.
+	FloorSeconds float64
+	LineTier     string
+	LineB        float64
+	// TierLoad says the prefill side reads cached tokens from a tier
+	// outside the GPU, at least whatif.MinTierShare of the prompt, every
+	// one of them with its transfer measured.
+	TierLoad bool
+	// From and To are the window the models fit on.
+	From, To time.Time
+}
 
-// ClassOf is the class of a fleet with or without a prefill role, whose
-// engine reads the MoE class and attention kind given (capacity.MoEClass
-// and capacity.AttentionKind as strings; "" or "unknown" where none was
-// read).
-func ClassOf(hasPrefill bool, moe, attention string) ModelClass {
-	c := ModelClass{Roles: "agg", MoE: "unknown", Attention: "unknown"}
-	if hasPrefill {
-		c.Roles = "pd"
+// moeClassNames maps an engine's MoE class onto the class matrix's M.
+var moeClassNames = map[capacity.MoEClass]string{capacity.MoEDense: "dense", capacity.MoETensorParallel: "moe-tp",
+	capacity.MoEExpertParallel: "moe-ep"}
+
+// routerPolicyNames maps the router's policy onto the class matrix's P;
+// every other policy reads unknown, as the classifier reads it.
+var routerPolicyNames = map[string]string{
+	balance.PolicyCacheAndLoadAware: "both", balance.PolicyCacheAware: "cache", balance.PolicyCacheAwareLoadNotDetected: "cache",
+	balance.PolicyLoadAware: "load", balance.PolicyLoadAwareCacheNotDetected: "load", balance.PolicyNotDetected: "none",
+}
+
+// ClassOf is the class of the fleet s reads: every axis the planner reads,
+// with X unknown (ClassOfBacktest sets it).
+func ClassOf(s ClassSignals) ModelClass {
+	c := ModelClass{
+		ClassAxisRoles:      classRolesOf(s),
+		ClassAxisMoE:        valueOr(moeClassNames[s.MoE]),
+		ClassAxisAttention:  s.Attention.String(),
+		ClassAxisStepBudget: valueOr(s.StepBudgetBinding),
+		ClassAxisRouter:     valueOr(routerPolicyNames[s.RouterPolicy]),
+		ClassAxisFloor:      floorOf(s),
+		ClassAxisTier:       "none",
+		ClassAxisPods:       podsClass(PodsOf(s)),
+		ClassAxisTransfer:   ClassUnknown,
+		ClassAxisFitWindow:  fitWindowOf(s.From, s.To),
 	}
-	if m, ok := moeClassNames[moe]; ok {
-		c.MoE = m
-	}
-	if attention != "" {
-		c.Attention = attention
+	if s.TierLoad {
+		c[ClassAxisTier] = "tier"
 	}
 	return c
 }
 
-// ClassModels is one entry of the table: on every fleet whose class has
-// Value on Axis, TTFT is priced with TTFT (QueueRankMixtureNLLine, with
-// both its modes; "" the classic model) and the TPOT percentiles with TPOT
-// (TPOTRenewalLognormal; "" the classic percentiles). Evidence cites the
-// verdict that earned the entry: the A4 study's result for the class
-// (class-matrix amendment-A4-v2-base.md).
-type ClassModels struct {
+// ClassOfBacktest is the class of a backtest's test fleet, fitted on fit:
+// L is the fit's window, and X compares the two fleets' pod counts, same
+// where one source is split (sameSource).
+func ClassOfBacktest(fit, test ClassSignals, sameSource bool) ModelClass {
+	c := ClassOf(test)
+	c[ClassAxisFitWindow] = fitWindowOf(fit.From, fit.To)
+	fp, tp := PodsOf(fit), PodsOf(test)
+	switch {
+	case sameSource:
+		c[ClassAxisTransfer] = "same"
+	case fp < 0 || tp < 0:
+	case fp == tp:
+		c[ClassAxisTransfer] = "same"
+	default:
+		c[ClassAxisTransfer] = "transfer"
+	}
+	return c
+}
+
+// valueOr is v, unknown for "".
+func valueOr(v string) string {
+	if v == "" {
+		return ClassUnknown
+	}
+	return v
+}
+
+// classRolesOf is R: pd with a prefill role that served pods (the median over
+// the cycles above 0, or not read), agg with a prefill role that served
+// none or none at all, decode-only for a decode variant alone.
+func classRolesOf(s ClassSignals) string {
+	switch {
+	case s.PrefillRole && s.PrefillPods != 0:
+		return "pd"
+	case s.PrefillRole:
+		return "agg"
+	case domain.CanonicalRole(s.DecodeRole) == domain.RoleDecode:
+		return "decode-only"
+	}
+	return "agg"
+}
+
+// PodsOf is N's count: the median prefill pods where above 0, else the
+// median decode pods; below 0 where neither was read.
+func PodsOf(s ClassSignals) float64 {
+	if s.PrefillRole && s.PrefillPods > 0 {
+		return s.PrefillPods
+	}
+	return s.DecodePods
+}
+
+// podsClass is N of a pod count.
+func podsClass(n float64) string {
+	switch {
+	case n > 1:
+		return "multi"
+	case n == 1:
+		return "single"
+	}
+	return ClassUnknown
+}
+
+// floorOf is F: the floor below the band, or, on a line not pinned on the
+// default intercept, the line's own B.
+func floorOf(s ClassSignals) string {
+	f := s.FloorSeconds
+	if !(f > 0 && !math.IsInf(f, 0)) && s.LineTier != itl.TierPinnedB {
+		f = s.LineB
+	}
+	switch {
+	case !(f > 0 && !math.IsInf(f, 0)):
+		return "none"
+	case f >= ClassFloorHiSeconds:
+		return "hi"
+	}
+	return "lo"
+}
+
+// fitWindowOf is L of the window from to to.
+func fitWindowOf(from, to time.Time) string {
+	if to.Sub(from) >= ClassLongFitWindow {
+		return "long"
+	}
+	return "short"
+}
+
+// MedianPods is the median of counts, each -1 where the cycle did not name
+// the variant (skipped); -1 with none.
+func MedianPods(counts []int) float64 {
+	xs := make([]float64, 0, len(counts))
+	for _, n := range counts {
+		if n >= 0 {
+			xs = append(xs, float64(n))
+		}
+	}
+	if len(xs) == 0 {
+		return -1
+	}
+	sort.Float64s(xs)
+	m := len(xs) / 2
+	if len(xs)%2 == 1 {
+		return xs[m]
+	}
+	return (xs[m-1] + xs[m]) / 2
+}
+
+// ClassTerm is one axis=value pair of a class cell.
+type ClassTerm struct {
 	Axis, Value string
-	TTFT        QueueModel
-	TPOT        string
-	Evidence    string
+}
+
+// ClassCell is a conjunction of axis=value pairs: a fleet is in the cell
+// where its class has every pair. The cell the study names "R=pd,L=long"
+// is two terms; "M=moe-ep" is one.
+type ClassCell []ClassTerm
+
+// ParseClassCell is the cell s names: "R=pd" or "R=pd,L=long", the pairs
+// separated by commas, spaces around them ignored. Every axis is one of
+// ClassAxes, named once, with one of its ClassAxisValues.
+func ParseClassCell(s string) (ClassCell, error) {
+	var k ClassCell
+	for _, part := range strings.Split(s, ",") {
+		a, v, ok := strings.Cut(strings.TrimSpace(part), "=")
+		a, v = strings.TrimSpace(a), strings.TrimSpace(v)
+		if !ok || a == "" || v == "" {
+			return nil, fmt.Errorf("class cell %q: %q is not axis=value", s, part)
+		}
+		values, known := ClassAxisValues[a]
+		if !known {
+			return nil, fmt.Errorf("class cell %q: axis %q, want one of %s", s, a, strings.Join(ClassAxes, " "))
+		}
+		if !slices.Contains(values, v) {
+			return nil, fmt.Errorf("class cell %q: %s=%q, want one of %s", s, a, v, strings.Join(values, ", "))
+		}
+		if slices.ContainsFunc(k, func(t ClassTerm) bool { return t.Axis == a }) {
+			return nil, fmt.Errorf("class cell %q: axis %s named twice", s, a)
+		}
+		k = append(k, ClassTerm{Axis: a, Value: v})
+	}
+	slices.SortFunc(k, func(x, y ClassTerm) int { return slices.Index(ClassAxes, x.Axis) - slices.Index(ClassAxes, y.Axis) })
+	return k, nil
+}
+
+// MustClassCell is ParseClassCell for a cell written in code; it panics on
+// an error, which TestModelByClass_TableIsValid catches first.
+func MustClassCell(s string) ClassCell {
+	k, err := ParseClassCell(s)
+	if err != nil {
+		panic(err)
+	}
+	return k
+}
+
+// String is the cell as the study names it, its axes in ClassAxes's order:
+// "R=pd,L=long".
+func (k ClassCell) String() string {
+	parts := make([]string, len(k))
+	for i, t := range k {
+		parts[i] = t.Axis + "=" + t.Value
+	}
+	return strings.Join(parts, ",")
+}
+
+// Matches is whether a fleet of class c is in the cell. An axis the
+// planner does not read (OutcomeClassAxes) matches no fleet.
+func (k ClassCell) Matches(c ModelClass) bool {
+	for _, t := range k {
+		if v, ok := c[t.Axis]; !ok || v != t.Value {
+			return false
+		}
+	}
+	return true
+}
+
+// ClassModels is one entry of the table: on every fleet in Cell, TTFT is
+// priced with TTFT and the TPOT percentiles with TPOT. Each is the model
+// (QueueRankMixtureNLLine with both its modes; TPOTRenewalLognormal or
+// TPOTPerLengthMixture), ModelOff for the classic one (a "not better"
+// verdict on a cell inside one that is better), or "" where the entry
+// holds no verdict on that latency. Evidence cites the verdict that earned
+// the entry: the per-class validation study's result for the cell.
+type ClassModels struct {
+	Cell     ClassCell
+	TTFT     string
+	TPOT     string
+	Evidence string
 }
 
 // ModelByClass is the table. It is empty: every class is priced with the
-// classic models. An entry is added only from an A4 per-class verdict, in
-// its own commit, citing that verdict. The first entry that matches a
-// class wins, column by column.
+// classic models. An entry is added only from a per-class verdict, in its
+// own commit, citing that verdict, and only on a cell of the axes the
+// planner reads (ValidateModelTable).
+//
+// Each latency is chosen on its own: of the entries whose cell holds the
+// fleet and that hold a verdict on that latency, the one with the most
+// terms wins (R=pd,L=long over R=pd), and of two with as many terms, the
+// one first in the table.
 var ModelByClass []ClassModels
+
+// ValidateModelTable is why table cannot be priced, nil where it can:
+// every cell parses (no outcome axis among its terms), no cell is listed
+// twice, every TTFT is "", ModelOff or QueueRankMixtureNLLine (the one
+// variant the commands price with its modes), every TPOT is "", ModelOff
+// or a TPOT distribution (IsTPOTDistModel), every entry holds a verdict
+// and cites it.
+func ValidateModelTable(table []ClassModels) error {
+	seen := map[string]bool{}
+	for i, e := range table {
+		cell := e.Cell.String()
+		if _, err := ParseClassCell(cell); err != nil || len(e.Cell) == 0 {
+			return fmt.Errorf("entry %d: cell %q: %v", i, cell, err)
+		}
+		for _, t := range e.Cell {
+			if slices.Contains(OutcomeClassAxes, t.Axis) {
+				return fmt.Errorf("entry %d: cell %s: %s is read from what a model priced, so it cannot choose the model", i, cell, t.Axis)
+			}
+		}
+		if seen[cell] {
+			return fmt.Errorf("entry %d: cell %s listed twice", i, cell)
+		}
+		seen[cell] = true
+		if e.TTFT != "" && e.TTFT != ModelOff && e.TTFT != string(QueueRankMixtureNLLine) {
+			return fmt.Errorf("entry %d (%s): TTFT %q, want %q, %q or none", i, cell, e.TTFT, QueueRankMixtureNLLine, ModelOff)
+		}
+		if e.TPOT != "" && e.TPOT != ModelOff && !IsTPOTDistModel(e.TPOT) {
+			return fmt.Errorf("entry %d (%s): TPOT %q, want %q, %q, %q or none", i, cell, e.TPOT, TPOTRenewalLognormal, TPOTPerLengthMixture, ModelOff)
+		}
+		if e.TTFT == "" && e.TPOT == "" {
+			return fmt.Errorf("entry %d (%s): no verdict on TTFT or TPOT", i, cell)
+		}
+		if strings.TrimSpace(e.Evidence) == "" {
+			return fmt.Errorf("entry %d (%s): no evidence cited", i, cell)
+		}
+	}
+	return nil
+}
 
 // ModelSelection is which model priced one latency of a fleet, and why.
 type ModelSelection struct {
@@ -102,45 +452,97 @@ type ModelSelection struct {
 	Class string `json:"class"`
 	// Asked says a flag or a request chose the model, over the table.
 	Asked bool `json:"asked,omitempty"`
-	// Reason is the choice in words: "v2nl-line, validated for class R=pd",
-	// "classic: v2nl-line not validated for this class", or the model
-	// asked. Where the model chosen abstains, its own answer says so and
-	// the classic figure stands.
+	// Reason is the choice in words: "v2nl-line, validated for class cell
+	// R=pd", "classic: v2nl-line not validated for this class", the model
+	// asked, or, where the model chosen abstained (Abstained), "classic:
+	// v2nl-line abstained (why)".
 	Reason string `json:"reason"`
+}
+
+// Abstained is s once its model abstained for why: the classic model
+// priced, and the reason says so.
+func (s ModelSelection) Abstained(why string) ModelSelection {
+	return s.classicFor("abstained", why)
+}
+
+// NotUsed is s where an answer did not price with its model, for why: the
+// classic model priced.
+func (s ModelSelection) NotUsed(why string) ModelSelection {
+	return s.classicFor("not used", why)
+}
+
+// classicFor is s with the classic model in its model's place: what the
+// model did, and why.
+func (s ModelSelection) classicFor(did, why string) ModelSelection {
+	if s.Model == "" || why == "" {
+		return s
+	}
+	asked := ""
+	if s.Asked {
+		asked = " asked, but"
+	}
+	s.Reason = fmt.Sprintf("classic: %s%s %s (%s)", modelWords(s.Model), asked, did, why)
+	s.Model = ""
+	return s
+}
+
+// modelWords is a model's name in words, as the flags name it.
+func modelWords(m string) string {
+	switch m {
+	case string(QueueRankMixtureNLLine):
+		return "v2nl-line"
+	case string(QueueRankMixture):
+		return "v2"
+	case TPOTRenewalLognormal:
+		return "TPOT v2"
+	case TPOTPerLengthMixture:
+		return "TPOT v2-mix"
+	}
+	return m
 }
 
 // SelectModels is the TTFT and TPOT models a fleet of class c is priced
 // with, from table: askedTTFT and askedTPOT are the models a flag or a
-// request named ("" none; "off" the classic model), each overriding its
-// column of the table.
+// request named ("" none; ModelOff the classic model), each overriding its
+// latency's entries.
 func SelectModels(c ModelClass, askedTTFT, askedTPOT string, table []ClassModels) (ttft, tpot ModelSelection) {
-	ttft = selectOne(c, askedTTFT, table, "v2nl-line", func(e ClassModels) string { return string(e.TTFT) })
+	ttft = selectOne(c, askedTTFT, table, "v2nl-line", func(e ClassModels) string { return e.TTFT })
 	tpot = selectOne(c, askedTPOT, table, "TPOT v2", func(e ClassModels) string { return e.TPOT })
 	return ttft, tpot
 }
 
-// selectOne is one column's choice: name is the column's model in words.
+// selectOne is one latency's choice: name is its model in words.
 func selectOne(c ModelClass, asked string, table []ClassModels, name string, column func(ClassModels) string) ModelSelection {
 	s := ModelSelection{Class: c.String()}
 	if asked != "" {
 		s.Asked = true
-		if asked == "off" {
+		if asked == ModelOff {
 			s.Reason = "classic, asked"
 			return s
 		}
 		s.Model, s.Reason = asked, asked+", asked"
 		return s
 	}
-	for _, e := range table {
-		if m := column(e); m != "" && c.axis(e.Axis) == e.Value {
-			s.Model = m
-			s.Reason = fmt.Sprintf("%s, validated for class %s=%s", name, e.Axis, e.Value)
-			if e.Evidence != "" {
-				s.Reason += " (" + e.Evidence + ")"
-			}
-			return s
+	best := -1
+	for i, e := range table {
+		if column(e) == "" || !e.Cell.Matches(c) {
+			continue
+		}
+		if best < 0 || len(e.Cell) > len(table[best].Cell) {
+			best = i
 		}
 	}
-	s.Reason = "classic: " + name + " not validated for this class"
+	if best < 0 {
+		s.Reason = "classic: " + name + " not validated for this class"
+		return s
+	}
+	e := table[best]
+	if m := column(e); m == ModelOff {
+		s.Reason = fmt.Sprintf("classic: %s not better on class cell %s", name, e.Cell)
+	} else {
+		s.Model = m
+		s.Reason = fmt.Sprintf("%s, validated for class cell %s", modelWords(m), e.Cell)
+	}
+	s.Reason += " (" + e.Evidence + ")"
 	return s
 }

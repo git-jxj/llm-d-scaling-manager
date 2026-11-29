@@ -265,9 +265,9 @@ var resolveDay = func(ctx context.Context, f *dayPlanFlags, warn io.Writer) (*wh
 	return f.resolve(ctx, warn)
 }
 
-// resolve reads the source as serve resolves it: a recording by its file,
-// or a Prometheus window, the last day by default.
-func (f *dayPlanFlags) resolve(ctx context.Context, warn io.Writer) (*whatifapi.Resolved, error) {
+// readSource reads the source as serve resolves it: a recording by its
+// file, or a Prometheus window, the last day by default.
+func (f *dayPlanFlags) readSource(ctx context.Context, warn io.Writer) (*whatifapi.Resolved, error) {
 	check := defaultSelfCheck && !f.noSelfCheck
 	in := whatifapi.InputsRequest{Model: f.model, PrefillVariant: f.prefillVariant, DecodeVariant: f.decodeVariant, SelfCheck: &check,
 		PrefillVPPlateau: f.vpPlateau, PrefillHitAtCount: f.hitAtCount, PrefillVPServiceLine: f.vpServiceLine, PrefillFLoadCurve: f.fLoadCurve, ExperimentalTTFT: f.experimentalTTFT,
@@ -312,19 +312,25 @@ func (f *dayPlanFlags) resolve(ctx context.Context, warn io.Writer) (*whatifapi.
 	if res != nil && f.tpotDistribution {
 		res.TPOTMinFitSteps = f.tpotFit.steps()
 	}
-	if res != nil && err == nil {
-		sel, again := f.byClass(res)
-		if again {
-			// Read again with the models the class earns, whose series
-			// are read only when asked; the flags are now set, so this
-			// is the last pass.
-			if res, err = f.resolve(ctx, warn); err != nil || res == nil {
-				return res, err
-			}
-		}
-		res.Inputs.Models = &sel
-	}
 	return res, err
+}
+
+// resolve reads the source (readSource) with the models its fleet's class
+// earns: where the class earns one the flags did not ask, the source is
+// read a second time with it, since its series are read only when asked.
+func (f *dayPlanFlags) resolve(ctx context.Context, warn io.Writer) (*whatifapi.Resolved, error) {
+	res, err := f.readSource(ctx, warn)
+	if res == nil || err != nil {
+		return res, err
+	}
+	sel, again := f.byClass(res)
+	if again {
+		if res, err = f.readSource(ctx, warn); res == nil || err != nil {
+			return res, err
+		}
+	}
+	res.Inputs.Models = &sel
+	return res, nil
 }
 
 // request is the day plan the flags ask.

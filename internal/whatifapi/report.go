@@ -719,7 +719,10 @@ func (s *Server) report(ctx context.Context, req ReportRequest) (*ReportResponse
 		info := e.tpotModel.info
 		out.TPOTModel = &info
 	}
-	out.Models = e.doc.Models
+	if e.doc.Models != nil {
+		m := e.doc.Models.PricedBy(out.TTFTModel, out.TPOTModel)
+		out.Models = &m
+	}
 	// The source's self-check was read before this report stated anything.
 	out.SelfCheck = e.doc.SelfCheck.RanWithout(&Stated{Assume: q.Assume, ArrivalCV2: q.ArrivalCV2})
 	out.WithholdOverOnMeasured(e.series, e.latency)
