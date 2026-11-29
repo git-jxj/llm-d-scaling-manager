@@ -113,7 +113,8 @@ func TestModelByClass_TheProvisionalEntryPricesALongPDWindow(t *testing.T) {
 			assert.Contains(t, r.Models.TTFT.Reason, "v2 for class cell R=pd,L=long (provisional: DEV evidence")
 		}
 	default:
-		t.Logf("v2 abstained on the stretched window (%s): v2nl-line without modes was fitted", r.TTFTModel.FellWhy)
+		t.Logf("v2 abstained on the stretched window (%s): v2nl-line without modes was fitted, abstained %q", r.TTFTModel.FellWhy,
+			r.TTFTModel.Abstained)
 		assert.Equal(t, string(whatif.QueueRankMixture), r.TTFTModel.FellFrom)
 		assert.Equal(t, string(whatif.QueueRankMixtureNLLine), r.TTFTModel.Model, "the fallback")
 		if r.TTFTModel.Abstained == "" {
