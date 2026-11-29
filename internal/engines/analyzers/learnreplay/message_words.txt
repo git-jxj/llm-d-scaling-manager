@@ -2850,6 +2850,7 @@ reads
 ready
 readyReplicas
 reason
+reasons
 rebalance
 rebalancing
 rebuild
