@@ -256,6 +256,10 @@ type inputsEntry struct {
 	tpotModel *mainTPOT
 	// bytes is the entry's weight in the inputs cache (Resolved.Bytes).
 	bytes int
+	// trends keeps the source's measured trends the plans' latency
+	// estimates read (measuredTrends), once per kept entry; nil for an
+	// entry made for one answer.
+	trends *trendsCache
 }
 
 // entryBytes is an inputs entry's weight in the cache.
@@ -478,8 +482,8 @@ func (s *Server) handleInputs(w http.ResponseWriter, r *http.Request) {
 	// The entry kept is the first caller's, but each caller is answered with
 	// its own source: two recordings of the same bytes share an id, not a
 	// name.
-	s.inputs.add(doc.InputsID, &inputsEntry{id: doc.InputsID, doc: doc, pricer: res.Pricer, series: res.Series, latency: res.Latency,
-		config: res.Config, bytes: res.Bytes, mixture: res.Mixture, decode: res.Decode, engine: res.Engine, ttftModel: mm, tpotModel: mt})
+	s.inputs.add(doc.InputsID, withTrendsCache(&inputsEntry{id: doc.InputsID, doc: doc, pricer: res.Pricer, series: res.Series, latency: res.Latency,
+		config: res.Config, bytes: res.Bytes, mixture: res.Mixture, decode: res.Decode, engine: res.Engine, ttftModel: mm, tpotModel: mt}))
 	body, err := marshal(doc)
 	if err != nil {
 		writeErr(w, err)

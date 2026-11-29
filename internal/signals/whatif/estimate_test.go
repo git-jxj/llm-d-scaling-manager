@@ -129,12 +129,13 @@ func TestEnvelope_EstimateBandTakesTheWidestCellOfTheClass(t *testing.T) {
 // off a bound or none on one, another family, or no quantile.
 func TestParseEnvelope_RefusesABadEstimateBand(t *testing.T) {
 	for name, raw := range map[string]string{
-		"source": `{"rows":[],"estimateBands":[{"source":"guess","family":"ttft","logQuantile":0.1,"coverage":0.8,"figures":3}]}`,
-		"side":   `{"rows":[],"estimateBands":[{"source":"trend","bound":"atLeast","family":"ttft","logQuantile":0.1,"coverage":0.8,"figures":3}]}`,
-		"bound":  `{"rows":[],"estimateBands":[{"source":"bound","family":"ttft","logQuantile":0.1,"coverage":0.8,"figures":3}]}`,
-		"family": `{"rows":[],"estimateBands":[{"source":"trend","family":"itl","logQuantile":0.1,"coverage":0.8,"figures":3}]}`,
-		"q":      `{"rows":[],"estimateBands":[{"source":"trend","family":"ttft","logQuantile":-1,"coverage":0.8,"figures":3}]}`,
-		"axis":   `{"rows":[],"estimateBands":[{"source":"trend","family":"ttft","axis":"V","logQuantile":0.1,"coverage":0.8,"figures":3}]}`,
+		"source":            `{"rows":[],"estimateBands":[{"source":"guess","family":"ttft","logQuantile":0.1,"coverage":0.8,"figures":3}]}`,
+		"side":              `{"rows":[],"estimateBands":[{"source":"trend","bound":"atLeast","family":"ttft","logQuantile":0.1,"coverage":0.8,"figures":3}]}`,
+		"bound":             `{"rows":[],"estimateBands":[{"source":"bound","family":"ttft","logQuantile":0.1,"coverage":0.8,"figures":3}]}`,
+		"family":            `{"rows":[],"estimateBands":[{"source":"trend","family":"itl","logQuantile":0.1,"coverage":0.8,"figures":3}]}`,
+		"q":                 `{"rows":[],"estimateBands":[{"source":"trend","family":"ttft","logQuantile":-1,"coverage":0.8,"figures":3}]}`,
+		"axis":              `{"rows":[],"estimateBands":[{"source":"trend","family":"ttft","axis":"V","logQuantile":0.1,"coverage":0.8,"figures":3}]}`,
+		"near-knee at most": `{"rows":[],"estimateBands":[{"source":"model-near-knee","bound":"atMost","family":"ttft","logQuantile":0.1,"coverage":0.8,"figures":3}]}`,
 	} {
 		_, err := ParseEnvelope([]byte(raw))
 		assert.Error(t, err, name)
@@ -167,4 +168,26 @@ func TestEnvelope_TheShippedEstimateBands(t *testing.T) {
 		assert.GreaterOrEqual(t, r.Clusters, MinCalibrationClusters)
 		assert.InDelta(t, EstimateCoverage, r.Coverage, 1e-12)
 	}
+}
+
+// The shipped bands were calibrated on P/D recordings only, and say so: an
+// aggregated figure finds no role of its own among them.
+func TestEnvelope_TheShippedEstimateBandsNameTheirRoles(t *testing.T) {
+	e := DefaultEnvelope()
+	assert.Equal(t, []string{"pd"}, e.EstimateBandRoles)
+	for _, r := range e.EstimateBands {
+		if r.Axis == AxisRole {
+			assert.Contains(t, e.EstimateBandRoles, r.Value, "a role cell of a role the bands do not name")
+		}
+	}
+}
+
+// A band is too wide to plan on past a factor of EstimateWideFactor, and a
+// row on only MinCalibrationClusters clusters was never tested held out.
+func TestEstimateBandWide_AndHeldOutTested(t *testing.T) {
+	assert.False(t, EstimateBandWide(math.Log(EstimateWideFactor)), "at the factor itself: not too wide")
+	assert.True(t, EstimateBandWide(math.Log(EstimateWideFactor)+1e-9))
+	assert.False(t, EstimateBandWide(0))
+	assert.False(t, EstimateBandRow{Clusters: MinCalibrationClusters}.HeldOutTested())
+	assert.True(t, EstimateBandRow{Clusters: MinCalibrationClusters + 1}.HeldOutTested())
 }

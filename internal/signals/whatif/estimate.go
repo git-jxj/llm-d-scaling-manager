@@ -67,6 +67,17 @@ const EstimateCoverage = 0.8
 // with fewer pools wider, or is not calibrated.
 const MinCalibrationClusters = 5
 
+// EstimateWideFactor is the band factor (e^q, EstimateBounds) past which a
+// band is too wide to plan on: a display rule, stated before the next lab
+// data (the A2R pre-registration's Amendment 3), not chosen from a
+// residual. It moves no band and no value; the page names such a band as
+// too wide in place of a "±".
+const EstimateWideFactor = 3.0
+
+// EstimateBandWide says a band of log quantile q is too wide to plan on: its
+// factor e^q exceeds EstimateWideFactor.
+func EstimateBandWide(q float64) bool { return math.Exp(q) > EstimateWideFactor }
+
 // TrendPoint is one measured step of a source: X its load per pod (rate
 // over the pods of the role that sets the latency), Y the latency measured.
 type TrendPoint struct {
@@ -245,6 +256,12 @@ type EstimateBandRow struct {
 	Figures   int            `json:"figures"`
 }
 
+// HeldOutTested says the row's quantile was tested on held-out recordings:
+// a leave-one-cluster-out fold of a cell with MinCalibrationClusters holds
+// one fewer, too few to calibrate it, so no fold ever scored a band of its
+// own quantile. A row with more clusters was.
+func (r EstimateBandRow) HeldOutTested() bool { return r.Clusters > MinCalibrationClusters }
+
 // EstimateBand is the calibrated cell an estimate's band is read from,
 // for a figure whose class holds a value for some axes: of the cells with
 // MinCalibrationClusters, the widest that names one of the figure's axis
@@ -259,7 +276,9 @@ func (e Envelope) EstimateBand(src EstimateSource, side BoundSide, family, stati
 			if r.Source != src || r.Bound != side || r.Family != family || r.Statistic != stat || r.Clusters < MinCalibrationClusters {
 				continue
 			}
-			if classed && (r.Axis == "" || class[r.Axis] == "" || class[r.Axis] != r.Value) || !classed && r.Axis != "" {
+			// ParseEnvelope refuses an axis row with no value, so an axis
+			// the figure does not hold never matches.
+			if classed && (r.Axis == "" || class[r.Axis] != r.Value) || !classed && r.Axis != "" {
 				continue
 			}
 			if !found || r.Q > best.Q {

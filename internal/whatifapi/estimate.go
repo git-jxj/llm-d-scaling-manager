@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
@@ -27,6 +28,12 @@ const (
 	// each left out in turn: no calibration covers it, and the steps are of
 	// one recording, so it may hold less than it says.
 	EstimateCalibratedOwnFit = "own-fit"
+	// EstimateCalibratedUntested is a band calibrated on a cell of exactly
+	// whatif.MinCalibrationClusters clusters: it meets the rule, but no
+	// leave-one-cluster-out fold had enough clusters to calibrate it, so
+	// its coverage was never tested on held-out recordings
+	// (whatif.EstimateBandRow.HeldOutTested).
+	EstimateCalibratedUntested = "untested"
 )
 
 // trendKey is one trend: a latency family (whatif.EstimateTTFT,
@@ -145,7 +152,7 @@ func (ts *trendSet) attach(s *BacktestStep) {
 func (ts *trendSet) estimate(f Figure, family string, q, x float64, xOK bool, prefill int, share float64) *Estimate {
 	env := whatif.DefaultEnvelope()
 	stat := whatif.StatisticName(q)
-	class := ts.classOf(f, prefill)
+	class := ts.classOf(f, family, prefill)
 	if f.Value != nil && family == whatif.EstimateTTFT && share >= whatif.NearKneeShare &&
 		!slices.Contains(f.Flags, string(whatif.RankMixtureTTFT)) {
 		return nearKnee(env, f, stat, class)
@@ -154,6 +161,7 @@ func (ts *trendSet) estimate(f Figure, family string, q, x float64, xOK bool, pr
 		e := &Estimate{Value: ptr(*f.Value), Unit: unitSeconds, Source: string(whatif.EstimateModel)}
 		if r, ok := env.EstimateBand(whatif.EstimateModel, "", family, stat, class); ok {
 			e.Band = bandOf(*f.Value, r.Q, "", calibrationOf(r, stat), r.Clusters)
+			e.Reason = strings.Join(bandNotes(env, r, class), "; ")
 		} else {
 			e.Reason = noBandWords
 		}
@@ -190,6 +198,7 @@ func (ts *trendSet) estimate(f Figure, family string, q, x float64, xOK bool, pr
 		}
 		if r, ok := env.EstimateBand(src, side, family, stat, class); ok {
 			e.Band = bandOf(v, r.Q, side, calibrationOf(r, stat), r.Clusters)
+			reasons = append(reasons, bandNotes(env, r, class)...)
 		} else if oq, ok := t.OwnQuantile(); ok {
 			e.Band = bandOf(v, oq, side, EstimateCalibratedOwnFit, 0)
 		} else {
@@ -211,6 +220,7 @@ func nearKnee(env whatif.Envelope, f Figure, stat string, class map[string]strin
 	e := &Estimate{Value: ptr(*f.Value), Unit: unitSeconds, Source: string(whatif.EstimateNearKnee), Reason: nearKneeWords}
 	if r, ok := env.EstimateBand(whatif.EstimateNearKnee, "", whatif.EstimateTTFT, stat, class); ok {
 		e.Band = bandOf(*f.Value, r.Q, "", calibrationOf(r, stat), r.Clusters)
+		e.Reason = strings.Join(append([]string{e.Reason}, bandNotes(env, r, class)...), "; ")
 		return e
 	}
 	if f.Floor != nil && *f.Floor > 0 {
@@ -218,6 +228,7 @@ func nearKnee(env whatif.Envelope, f Figure, stat string, class map[string]strin
 		e.Reason += "; no band calibrated for it: at least its no-queue floor"
 		if r, ok := env.EstimateBand(whatif.EstimateNearKnee, whatif.AtLeast, whatif.EstimateTTFT, stat, class); ok {
 			e.Band = bandOf(*f.Floor, r.Q, whatif.AtLeast, calibrationOf(r, stat), r.Clusters)
+			e.Reason = strings.Join(append([]string{e.Reason}, bandNotes(env, r, class)...), "; ")
 		}
 		return e
 	}
@@ -236,21 +247,67 @@ func shareOrZero(s *float64) float64 {
 // noBandWords is the reason of an estimate with no band.
 var noBandWords = fmt.Sprintf("no band: fewer than %d recording clusters calibrate one for it", whatif.MinCalibrationClusters)
 
+// untestedWords is the reason of a band no held-out fold tested.
+var untestedWords = fmt.Sprintf("band not yet tested on held-out recordings: its cell has %d recording clusters, "+
+	"so no fold that leaves one out had %d to calibrate it", whatif.MinCalibrationClusters, whatif.MinCalibrationClusters)
+
+// bandNotes is what a band read from row r for a figure of class does not
+// rest on: a held-out test (EstimateCalibratedUntested), or any recording
+// of the figure's serving role, where the bands name the roles they were
+// calibrated on (whatif.Envelope.EstimateBandRoles) and not its role.
+func bandNotes(env whatif.Envelope, r whatif.EstimateBandRow, class map[string]string) []string {
+	var notes []string
+	if !r.HeldOutTested() {
+		notes = append(notes, untestedWords)
+	}
+	if role := class[whatif.AxisRole]; role != "" && len(env.EstimateBandRoles) > 0 && !slices.Contains(env.EstimateBandRoles, role) {
+		notes = append(notes, fmt.Sprintf("band pooled from %s recordings only: no %s recording calibrates one",
+			strings.Join(roleWords(env.EstimateBandRoles), " and "), roleWord(role)))
+	}
+	return notes
+}
+
+// roleWord is a serving role (whatif.AxisRole's values) in words.
+func roleWord(role string) string {
+	switch role {
+	case "pd":
+		return "P/D"
+	case "agg":
+		return "aggregated"
+	}
+	return role
+}
+
+// roleWords is each role in words.
+func roleWords(roles []string) []string {
+	out := make([]string, len(roles))
+	for i, r := range roles {
+		out[i] = roleWord(r)
+	}
+	return out
+}
+
 // calibrationOf is what the row r calibrates a figure of statistic stat
-// on: a cell of its class at its statistic, or a pool.
+// on: a cell no held-out fold tested, a cell of its class at its
+// statistic, or a pool.
 func calibrationOf(r whatif.EstimateBandRow, stat string) string {
+	if !r.HeldOutTested() {
+		return EstimateCalibratedUntested
+	}
 	if r.Axis != "" && r.Statistic == stat {
 		return EstimateCalibratedClass
 	}
 	return EstimateCalibratedPooled
 }
 
-// classOf is the class axes the planner reads off the figure f on a fleet
-// of prefill pods (whatif.AxisRole, AxisVP, AxisPrefillPods), with the
-// class matrix's values: V_P learned where f is priced without
-// VPLowerBound, a lower bound queued where priced with it, never queued
-// where refused with it; no V where refused without it.
-func (ts *trendSet) classOf(f Figure, prefill int) map[string]string {
+// classOf is the class axes the planner reads off the figure f of family
+// on a fleet of prefill pods (whatif.AxisRole, AxisVP, AxisPrefillPods),
+// with the class matrix's values: for a TTFT, V_P learned where f is priced
+// without VPLowerBound, a lower bound queued where priced with it, never
+// queued where refused with it; no V where refused without it. A TPOT
+// takes no V: V_P is prefill's, and every TPOT the planner prices reads
+// "learned", so a V cell for it is its role's cell again.
+func (ts *trendSet) classOf(f Figure, family string, prefill int) map[string]string {
 	c := map[string]string{whatif.AxisRole: "agg"}
 	if !ts.pd {
 		return c
@@ -258,6 +315,7 @@ func (ts *trendSet) classOf(f Figure, prefill int) map[string]string {
 	c[whatif.AxisRole] = "pd"
 	lb := string(whatif.VPLowerBound)
 	switch {
+	case family != whatif.EstimateTTFT:
 	case f.Value != nil && slices.Contains(f.Flags, lb):
 		c[whatif.AxisVP] = "lb-queued"
 	case f.Value != nil:
@@ -275,20 +333,55 @@ func (ts *trendSet) classOf(f Figure, prefill int) map[string]string {
 }
 
 // bandOf is the band of value v at log quantile q (whatif.EstimateBounds),
-// on the wire.
+// on the wire: Spread for a point only, a bound's band being one-sided, and
+// Wide past whatif.EstimateWideFactor.
 func bandOf(v, q float64, side whatif.BoundSide, calibration string, clusters int) *EstimateBand {
 	lo, hi := whatif.EstimateBounds(v, q, side)
-	b := &EstimateBand{Lo: lo, Spread: math.Exp(q) - 1, Coverage: whatif.EstimateCoverage, Calibration: calibration, Clusters: clusters}
+	b := &EstimateBand{Lo: lo, Factor: math.Exp(q), Wide: whatif.EstimateBandWide(q), Coverage: whatif.EstimateCoverage,
+		Calibration: calibration, Clusters: clusters}
+	if side == "" {
+		b.Spread = ptr(math.Exp(q) - 1)
+	}
 	if !math.IsInf(hi, 1) {
 		b.Hi = ptr(hi)
 	}
 	return b
 }
 
+// trendsCache is a kept entry's measured trends, read once
+// (measuredTrends). owner is the entry it was made for: a copy of the entry,
+// which may change its cycles (a prediction's blind window), shares the
+// pointer but not the owner, and reads its own trends.
+type trendsCache struct {
+	owner *inputsEntry
+	once  sync.Once
+	ts    *trendSet
+}
+
+// withTrendsCache is e with a cache of its measured trends, for an entry
+// the server keeps: every plan on it reads them once.
+func withTrendsCache(e *inputsEntry) *inputsEntry {
+	e.trends = &trendsCache{owner: e}
+	return e
+}
+
+// measuredTrends is the entry's own measured trends (entryTrends): read
+// once per kept entry, which is one snapshot of its source, immutable once
+// kept, so every plan on it, a slider's included, reads the same trends.
+// An entry with no cache of its own reads them afresh.
+func (e *inputsEntry) measuredTrends() *trendSet {
+	c := e.trends
+	if c == nil || c.owner != e {
+		return entryTrends(e)
+	}
+	c.once.Do(func() { c.ts = entryTrends(e) })
+	return c.ts
+}
+
 // entryTrends is e's own measured trends over every cycle it holds
 // (trendsOf, at the backtest's default step and settle, from the router's
-// latency where any cycle holds it): one pass over its cycles, read again
-// for each plan, which the plans' cache keeps.
+// latency where any cycle holds it): one pass over its cycles, which
+// measuredTrends keeps for the entry.
 func entryTrends(e *inputsEntry) *trendSet {
 	idx := make([]int, len(e.series))
 	for i := range idx {
@@ -304,10 +397,10 @@ func entryTrends(e *inputsEntry) *trendSet {
 }
 
 // estimate sets the plan's TTFT and TPOT at its rate their estimates, at
-// the fleet k prices, read off the source's own trends (entryTrends);
+// the fleet k prices, read off the source's own trends (measuredTrends);
 // share is the rate over the lower knee, 0 where none priced.
 func (p *planner) estimate(out *PlanResponse, k Knobs, rate, share float64) {
-	ts := entryTrends(p.e)
+	ts := p.e.measuredTrends()
 	f := &out.TTFT.Line.AtRate.Figure
 	x, ok := loadPerPod(whatif.EstimateTTFT, ts.pd, rate, k.Prefill, k.Decode)
 	f.Estimate = ts.estimate(*f, whatif.EstimateTTFT, k.TTFTPercentile, x, ok, k.Prefill, share)

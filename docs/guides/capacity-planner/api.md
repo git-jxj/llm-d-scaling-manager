@@ -357,6 +357,48 @@ and `holdout`, false for an in-sample row. Curve points carry none.
 The full key list is pinned in
 [`internal/whatifapi/testdata/schema-v1.txt`](../../../internal/whatifapi/testdata/schema-v1.txt).
 
+### Latency estimates
+
+The TTFT and TPOT at a plan's rate, and every TTFT and TPOT of a backtest
+step, carry an `estimate`. It says what the latency is likely to be even where
+the model refused the figure. The figure itself does not change: a refused
+figure stays refused, and nothing the planner sizes or scores reads the
+estimate. The server's `serve` turns estimates on; a backtest request can turn
+them off with `"estimates": false`.
+
+| Key | What it is |
+| --- | --- |
+| `value`, `unit` | The estimate, in seconds. Absent for `none`. For a bound it is the bound, not a point. |
+| `source` | Where the value came from, strongest first: `model` (the figure's own value), `model-near-knee` (a TTFT the planner's own model priced at 0.85 or more of its knee, where its queue term is not reliable), `trend` (a line of the source's own measured latency against load per pod, read inside the load it measured), `bound` (that line at the edge of the measured load, past it), `none` (nothing could read one). |
+| `bound` | Set only for a bound: `atLeast` (from below: the load is above any measured, or the figure is near the knee) or `atMost` (from above: the load is below any measured). Test `bound`, not `source`, to tell a bound from a point: a `model-near-knee` estimate with no band of its own is a bound from below whose `value` is the figure's no-queue floor (`floor`), not its `value`. |
+| `reason` | Why each stronger source refused, what the value rests on, and what its band does not rest on. |
+| `modelRefused` | The model's refusal reason, where it refused. |
+| `band` | Where one is known: see below. |
+
+The band is calibrated to hold `coverage` (0.80) of held-out measured
+figures. It is a factor `factor` around the value:
+
+- A point (no `bound`): from `lo` = value / factor to `hi` = value × factor.
+  `spread` is factor - 1, the share printed as "±".
+- `atLeast`: from `lo` up, with no `hi`. It reaches below the bound only.
+- `atMost`: from 0 (`lo`) up to `hi`. It reaches above the bound only.
+
+`spread` is present for a point only: a bound's band is one-sided, so a "±"
+would misstate it. `wide` is true when `factor` is over 3. Such a band is too
+wide to plan on, and the page says so instead of printing the number.
+
+`calibration` says what the band was calibrated on:
+
+| Value | Meaning |
+| --- | --- |
+| `class` | Held-out figures of the figure's own statistic and class (P/D or aggregated, how V_P was learned, one or more prefill pods). |
+| `pooled` | A wider pool: the figure's class had fewer than 5 recording clusters. Every shipped band was calibrated on P/D recordings only, so an aggregated figure's band is a P/D pool, and its `reason` says so. |
+| `untested` | A cell of exactly 5 recording clusters: it meets the rule, but no held-out test ever scored it. Today: every TTFT `model` band, and the `atMost` bands of TPOT and of the TTFT p90 and p95. |
+| `own-fit` | The trend's own steps, each left out in turn: no calibration covers it, and it may hold less than it says. |
+
+`clusters` is the number of recording clusters the band was calibrated on.
+Coverage 0.80 means about 1 in 5 measured figures falls outside the band.
+
 ## The size
 
 `POST /v1/size` takes the plan's keys except `fleet`, `views` and
@@ -561,6 +603,7 @@ is in [Check the planner](check.md).
 | `tpotModel` | the server's | `renewal-lognormal` prices the TPOT percentiles with the experimental per-request TPOT distribution, and `renewal-lognormal-per-length` with it as a mixture over the output lengths; the mean stays the planner's. Empty is the planner's own, unless the server runs with `--experimental-tpot=v2`. Any other value is a 400. The server reads the decode series it needs only with that flag; without it the model abstains. |
 | `decodeSlots`, `specTokens` | the fit's | The decode engine's `--max-num-seqs` and `num_speculative_tokens`, read by both TPOT models. Without them, the server takes them from the fit's recorded engine flags. |
 | `tpotDistMinFitSteps` | the server's (24) | With a `tpotModel`: the fewest five-minute fit steps the distribution fits on, at least 4; under it the distribution abstains. One fitted on fewer than 24 reports `tpotDistribution.shortFit` and `minFitSteps`, and flags every percentile it prices `TPOTDistributionShortFit`. Under 4, or without a `tpotModel`: a 400. The inputs request takes it too, for the main view. |
+| `estimates` | the server's (on with `serve`) | Puts an `estimate` beside every TTFT and TPOT figure of each step ([latency estimates](#latency-estimates)). `false` leaves them out. No figure or score moves either way. |
 
 | Key | What it is |
 | --- | --- |

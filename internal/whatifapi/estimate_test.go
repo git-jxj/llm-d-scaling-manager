@@ -2,6 +2,7 @@ package whatifapi
 
 import (
 	"encoding/json"
+	"math"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -211,4 +212,135 @@ func TestTrendSet_ANearKneeFigureIsBoundedAtItsFloor(t *testing.T) {
 	assert.Equal(t, string(whatif.EstimateNearKnee), noFloor.Source)
 	assert.Equal(t, 3.0, *noFloor.Value)
 	assert.Nil(t, noFloor.Band)
+}
+
+// A point's band reaches both sides and carries Spread, the "±"; a bound's
+// reaches one side only and carries none, so no consumer prints a "±" for
+// it. Factor is e^q either way, and Wide marks a factor past
+// whatif.EstimateWideFactor.
+func TestBandOf_SpreadIsAPointsOnly(t *testing.T) {
+	q := math.Log(1.5)
+	point := bandOf(2, q, "", EstimateCalibratedClass, 6)
+	require.NotNil(t, point.Spread)
+	assert.InDelta(t, 0.5, *point.Spread, 1e-12)
+	assert.InDelta(t, 1.5, point.Factor, 1e-12)
+	assert.InDelta(t, 2/1.5, point.Lo, 1e-12)
+	require.NotNil(t, point.Hi)
+	assert.InDelta(t, 3, *point.Hi, 1e-12)
+	assert.False(t, point.Wide)
+
+	least := bandOf(2, q, whatif.AtLeast, EstimateCalibratedClass, 6)
+	assert.Nil(t, least.Spread, "a bound from below reaches below only: no ±")
+	assert.Nil(t, least.Hi)
+	assert.InDelta(t, 2/1.5, least.Lo, 1e-12)
+
+	most := bandOf(2, math.Log(16.9), whatif.AtMost, EstimateCalibratedClass, 6)
+	assert.Nil(t, most.Spread, "a bound from above reaches above only: no ±")
+	assert.Zero(t, most.Lo)
+	assert.InDelta(t, 16.9, most.Factor, 1e-9)
+	assert.True(t, most.Wide, "a factor of 16.9 is too wide to plan on")
+	assert.False(t, bandOf(2, math.Log(whatif.EstimateWideFactor), "", EstimateCalibratedClass, 6).Wide, "at the factor itself: not wide")
+}
+
+// With the shipped bands, a TTFT the model priced takes a band whose cell
+// has only whatif.MinCalibrationClusters clusters: it is labelled untested,
+// and its reason says so. A TPOT the model priced reads a tested cell.
+func TestTrendSet_AModelTTFTBandIsUntested(t *testing.T) {
+	ts := &trendSet{trends: map[trendKey]whatif.Trend{}, why: map[trendKey]string{}, pd: true}
+	f := Figure{Value: ptr(0.4), Unit: unitSeconds}
+	e := ts.estimate(f, whatif.EstimateTTFT, 0.9, 1, true, 2, 0)
+	assert.Equal(t, string(whatif.EstimateModel), e.Source)
+	require.NotNil(t, e.Band)
+	assert.Equal(t, EstimateCalibratedUntested, e.Band.Calibration)
+	assert.Contains(t, e.Reason, "not yet tested on held-out recordings")
+
+	tp := ts.estimate(f, whatif.EstimateTPOT, 0.9, 1, true, 2, 0)
+	require.NotNil(t, tp.Band)
+	assert.NotEqual(t, EstimateCalibratedUntested, tp.Band.Calibration)
+	assert.NotContains(t, tp.Reason, "not yet tested")
+}
+
+// An aggregated fleet's figure finds no cell of its role among the shipped
+// bands, all calibrated on P/D recordings: it takes the pooled band, and its
+// reason says the band holds no aggregated recording.
+func TestTrendSet_AnAggregatedBandSaysItIsPDOnly(t *testing.T) {
+	tr, _, ok := whatif.FitTrend([]whatif.TrendPoint{{X: 1, Y: 0.01}, {X: 2, Y: 0.02}, {X: 3, Y: 0.03}, {X: 4, Y: 0.044}})
+	require.True(t, ok)
+	agg := &trendSet{trends: map[trendKey]whatif.Trend{{whatif.EstimateTPOT, 0.9}: tr}, why: map[trendKey]string{}}
+	refused := Figure{Refused: &Refusal{Reason: string(whatif.NoFixedLatency), Detail: "stub"}}
+	e := agg.estimate(refused, whatif.EstimateTPOT, 0.9, 2.5, true, 0, 0)
+	assert.Equal(t, string(whatif.EstimateTrend), e.Source)
+	require.NotNil(t, e.Band)
+	assert.Equal(t, EstimateCalibratedPooled, e.Band.Calibration)
+	assert.Contains(t, e.Reason, "band pooled from P/D recordings only: no aggregated recording calibrates one")
+
+	pd := &trendSet{trends: agg.trends, why: map[trendKey]string{}, pd: true}
+	assert.NotContains(t, pd.estimate(refused, whatif.EstimateTPOT, 0.9, 2.5, true, 2, 0).Reason, "P/D recordings only")
+}
+
+// A TPOT's class names no V: V_P is prefill's, and a V cell for a TPOT is
+// its role's cell again.
+func TestTrendSet_ClassOfReadsVForATTFTOnly(t *testing.T) {
+	ts := &trendSet{pd: true}
+	f := Figure{Value: ptr(0.02)}
+	assert.Equal(t, "learned", ts.classOf(f, whatif.EstimateTTFT, 2)[whatif.AxisVP])
+	_, ok := ts.classOf(f, whatif.EstimateTPOT, 2)[whatif.AxisVP]
+	assert.False(t, ok)
+	assert.Equal(t, "multi", ts.classOf(f, whatif.EstimateTPOT, 2)[whatif.AxisPrefillPods])
+}
+
+// A backtest whose test runs past the fit's load reaches the bound end to
+// end: a TTFT the model refused at a load per pod above every fitted one is
+// a bound from below, its band open above and with no "±".
+func TestBacktestEstimates_PastTheFitsLoadIsABoundFromBelow(t *testing.T) {
+	r := &stubResolver{refusePrefill: true}
+	fitS, fitL := btEarlier(btSeries(240, 0, 1))
+	fit := btEntry(t, r, "fit", fitS, fitL, btConfig("H100"))
+	fit.doc.Source.Cycle, fit.doc.Source.TotalCycles = len(fitS), len(fitS)
+	s, l := btSeries(240, 0, 1)
+	for i := range s {
+		s[i].Rate *= 3
+	}
+	test := btEntry(t, r, "test", s, l, btConfig("H100"))
+	on := true
+	out := btRun(t, fit, test, BacktestRequest{Estimates: &on})
+	bounds := 0
+	for _, st := range out.Steps {
+		for _, p := range st.TTFT {
+			e := p.Predicted.Estimate
+			if e == nil || e.Bound != string(whatif.AtLeast) {
+				continue
+			}
+			bounds++
+			assert.Equal(t, string(whatif.EstimateBound), e.Source)
+			require.NotNil(t, e.Band, "step %s: %s", st.Start, e.Reason)
+			assert.Nil(t, e.Band.Hi, "a bound from below is open above")
+			assert.Nil(t, e.Band.Spread, "a bound's band is one-sided: no ±")
+			assert.Contains(t, e.Reason, "past the highest measured")
+		}
+	}
+	assert.Positive(t, bounds, "a test past the fit's load gives bounds from below")
+}
+
+// A plan reads its entry's measured trends once: every later plan on the
+// same inputs, at another rate too, reads the same trends. A copy of the
+// entry reads its own.
+func TestPlanEstimates_ReadTheTrendsOncePerEntry(t *testing.T) {
+	s := New(Config{Resolver: &btResolver{stubResolver: stubResolver{refusePrefill: true}}, WhatifSchema: "schema-v3", Estimates: true})
+	h := s.Handler()
+	id := inputsOf(t, h)
+	at := func(rate float64) PlanRequest {
+		return PlanRequest{InputsID: id, Traffic: &Traffic{Classes: &Classes{Critical: &ClassRate{Rate: f64(rate)}}}}
+	}
+	plan(t, h, at(4))
+	e, ok := s.inputs.get(id)
+	require.True(t, ok)
+	require.NotNil(t, e.trends, "a kept entry has a cache of its trends")
+	first := e.trends.ts
+	require.NotNil(t, first, "the plan read the trends through its entry")
+	plan(t, h, at(5))
+	assert.Same(t, first, e.trends.ts, "a second plan reads the same trends")
+	assert.Same(t, first, e.measuredTrends())
+	cp := *e
+	assert.NotSame(t, first, cp.measuredTrends(), "a copy of the entry reads its own trends")
 }

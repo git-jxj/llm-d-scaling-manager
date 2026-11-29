@@ -867,7 +867,7 @@ func (s *Server) refit(ctx context.Context, in InputsRequest) (*inputsEntry, err
 	doc.InputsID = contentID("inputs", res.Content)
 	fit := &inputsEntry{id: doc.InputsID, doc: doc, pricer: res.Pricer, series: res.Series, latency: res.Latency,
 		config: res.Config, bytes: res.Bytes, mixture: res.Mixture, decode: res.Decode, engine: res.Engine}
-	return s.inputs.add(doc.InputsID, fit), nil
+	return s.inputs.add(doc.InputsID, withTrendsCache(fit)), nil
 }
 
 // loadFit is the fit of a split by load: e's recording read again from its

@@ -14,9 +14,11 @@ Figure.estimate.band object
 Figure.estimate.band.calibration string
 Figure.estimate.band.clusters number
 Figure.estimate.band.coverage number
+Figure.estimate.band.factor number
 Figure.estimate.band.hi number
 Figure.estimate.band.lo number
 Figure.estimate.band.spread number
+Figure.estimate.band.wide boolean
 Figure.estimate.bound string
 Figure.estimate.modelRefused string
 Figure.estimate.reason string

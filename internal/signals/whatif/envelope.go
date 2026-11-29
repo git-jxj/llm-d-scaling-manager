@@ -294,6 +294,11 @@ type Envelope struct {
 	// (EstimateBand, slo.SwitchLatencyEstimates): held-out quantiles by
 	// source and class. A cell none calibrates is left out.
 	EstimateBands []EstimateBandRow `json:"estimateBands,omitempty"`
+	// EstimateBandRoles is every serving role (AxisRole's values) of the
+	// recordings the estimate bands were calibrated on, pooled rows
+	// included. A figure of a role not named takes a pooled band that holds
+	// no recording of its role, and its estimate says so.
+	EstimateBandRoles []string `json:"estimateBandRoles,omitempty"`
 }
 
 //go:embed envelope.json
@@ -342,6 +347,8 @@ func ParseEnvelope(raw []byte) (Envelope, error) {
 			return Envelope{}, fmt.Errorf("envelope: estimate band %d: source %q", i, r.Source)
 		case r.Source == EstimateBound && r.Bound == "" || (r.Source == EstimateModel || r.Source == EstimateTrend) && r.Bound != "":
 			return Envelope{}, fmt.Errorf("envelope: estimate band %d: a bound names its side, and only a bound", i)
+		case r.Source == EstimateNearKnee && r.Bound != "" && r.Bound != AtLeast:
+			return Envelope{}, fmt.Errorf("envelope: estimate band %d: a near-knee band is the value's or its floor's, from below", i)
 		case (r.Axis == "") != (r.Value == ""):
 			return Envelope{}, fmt.Errorf("envelope: estimate band %d: an axis names its value, and a value its axis", i)
 		case r.Family != EstimateTTFT && r.Family != EstimateTPOT:

@@ -194,14 +194,23 @@ const ESTIMATE_SOURCE = {model: "model", trend: "trend fit of the measured steps
   bound: "past the load measured: the trend at its edge", "model-near-knee": "model near an uncertain knee"};
 
 // estimateBandPlain is an estimate's band as "±40 %" for a point, or the
-// side a bound's band reaches: "" with none.
+// side a bound's band reaches: "" with none. A "±" is printed only where
+// the band carries a spread, a point's: a bound's band is one-sided. A
+// band too wide to plan on (band.wide) is named so, as a range, and an
+// at-most bound with one is said not to be reliable.
 function estimateBandPlain(e) {
   const b = e && e.band;
   if (!b) return "";
-  const pct = Math.round(b.spread * 100) + " %";
-  if (e.bound === "atLeast") return " (" + Math.round(b.coverage * 100) + " %: at least " + fmtSec(b.lo) + ")";
-  if (e.bound === "atMost") return " (" + Math.round(b.coverage * 100) + " %: at most " + fmtSec(b.hi) + ")";
-  return " ±" + pct;
+  const cov = Math.round(b.coverage * 100) + " %";
+  const times = "×" + fmtNum(b.factor);
+  if (e.bound === "atLeast") return " (" + cov + ": at least " + fmtSec(b.lo) + (b.wide ? "; band too wide to plan on" : "") + ")";
+  if (e.bound === "atMost") {
+    if (b.wide) return ", not reliable: held-out figures exceeded such a bound by up to " + times;
+    return " (" + cov + ": at most " + fmtSec(b.hi) + ")";
+  }
+  if (b.wide) return " (band too wide to plan on: between " + fmtSec(b.lo) + " and " + fmtSec(b.hi) + ")";
+  if (typeof b.spread !== "number") return "";
+  return " ±" + Math.round(b.spread * 100) + " %";
 }
 
 // estimatePlain is a refused figure's estimate in plain words: "≈ 2.1 s
@@ -212,6 +221,7 @@ function estimatePlain(e, fmt) {
   const why = [ESTIMATE_SOURCE[e.source] || e.source];
   if (e.modelRefused) why.push("model refused: " + plainReasonWord({reason: e.modelRefused}));
   if (e.band && e.band.calibration === "own-fit") why.push("band from the recording's own steps only");
+  if (e.band && e.band.calibration === "untested") why.push("band not yet tested on held-out recordings");
   if (!e.band) why.push("no calibrated band");
   return sign + fmt(e.value) + estimateBandPlain(e) + " (" + why.join("; ") + ")";
 }
@@ -1565,7 +1575,9 @@ function renderAtTarget() {
       return `<span class="miss" title="${esc(fig.estimate.reason || "")}">not priced at ${rate}; estimated ${esc(estimatePlain(fig.estimate, fmtSec))}</span>`;
     }
     if (v == null) return `<span class="miss">not known at ${rate}: ${esc(fig && fig.refused ? plainReasonWord(fig.refused) : "not estimated")}</span>`;
-    return `<span class="${v <= target ? "ok" : "miss"}">${fmtSec(v)} at ${rate}, ${v <= target ? "meets it" : "misses"}.</span>`;
+    const near = fig.estimate && fig.estimate.source === "model-near-knee"
+      ? ` Near an uncertain knee: ${esc(estimatePlain(fig.estimate, fmtSec))}.` : "";
+    return `<span class="${v <= target ? "ok" : "miss"}">${fmtSec(v)} at ${rate}, ${v <= target ? "meets it" : "misses"}.${near}</span>`;
   };
   el("ttftat").innerHTML = at(p.ttft.line.atRate.figure, p.ttft.line.target) + targetNote("ttft", "TTFT", PAGE_TTFT, p.ttft.line.target);
   el("tpotat").innerHTML = p.tpot ? at(p.tpot.atRate.figure, p.tpot.target) + targetNote("tpot", "TPOT", PAGE_TPOT, p.tpot.target) : "";

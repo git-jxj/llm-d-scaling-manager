@@ -2326,6 +2326,7 @@ namespaces
 nan
 narrow
 near-k_sat
+near-knee
 nearest
 nearly
 need

@@ -1340,6 +1340,9 @@
     "prefill-latency": "prefill's own latency: a client measures TTFT end to end only",
     "rate-at-tpot": "rate at a TPOT target: never measured"
   },
+  "estimateBandRoles": [
+    "pd"
+  ],
   "estimateBands": [
     {
       "source": "bound",
