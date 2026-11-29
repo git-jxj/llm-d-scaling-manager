@@ -81,11 +81,22 @@ func inProcessOfItsOwn(t *testing.T) bool {
 	if os.Getenv(ownProcessEnv) == t.Name() {
 		return true
 	}
-	cmd := exec.Command(os.Args[0], "-test.run=^"+regexp.QuoteMeta(t.Name())+"$", "-test.count=1", "-test.v",
-		"-test.timeout=20m")
+	args := []string{"-test.run=^" + regexp.QuoteMeta(t.Name()) + "$", "-test.count=1", "-test.v"}
+	if d, ok := t.Deadline(); ok {
+		args = append(args, "-test.timeout="+time.Until(d).String())
+	}
+	cmd := exec.Command(os.Args[0], args...)
 	cmd.Env = append(os.Environ(), ownProcessEnv+"="+t.Name())
 	out, err := cmd.CombinedOutput()
-	t.Logf("in a process of its own:\n%s", out)
+	if err != nil || !strings.Contains(string(out), "--- PASS: "+t.Name()) {
+		t.Logf("in a process of its own:\n%s", out)
+	} else {
+		for line := range strings.Lines(string(out)) {
+			if strings.Contains(line, " MiB") {
+				t.Logf("in a process of its own: %s", strings.TrimSpace(line))
+			}
+		}
+	}
 	require.NoError(t, err, "the test failed in a process of its own")
 	require.Contains(t, string(out), "--- PASS: "+t.Name(), "the test did not run in a process of its own")
 	return false
@@ -117,7 +128,7 @@ func retainedPeak(fn func()) uint64 {
 			select {
 			case <-done:
 				return
-			case <-time.After(time.Millisecond):
+			case <-time.After(2 * time.Millisecond):
 			}
 		}
 	}()
@@ -135,12 +146,16 @@ func retainedPeak(fn func()) uint64 {
 // small recording it pads while it is resolved, and answers as that one
 // does. Read whole, as serve did, it held the recording near three times
 // over: the bytes, each event's line and data, and the replay's own
-// recording. The measure is held to catch that: a resolve beside which the
-// decoded recording is held measures over the bound.
+// recording. The measure is held to catch that: a resolve beside which a
+// part of the recording four times the bound is held measures over the
+// bound.
 //
 // The heap is the process's, so the test measures in a process of its own
 // (inProcessOfItsOwn): in the package's, what an earlier test's goroutines
-// still hold or allocate is weighed with the resolve.
+// still hold or allocate is weighed with the resolve. That is the likely
+// cause of the 25 to 71 MiB #544 saw, a hypothesis and not a proven one: it
+// was not reproduced. On the parent commit, run alone under load, the test
+// measured 1 to 2 MiB in 10 of 10 runs.
 func TestServeResolvesALargeRecordingWithoutHoldingIt(t *testing.T) {
 	if !inProcessOfItsOwn(t) {
 		return
@@ -173,19 +188,24 @@ func TestServeResolvesALargeRecordingWithoutHoldingIt(t *testing.T) {
 	assert.Less(t, held, bound, "the recording was held: %d MiB of a %d MiB recording, %d MiB unpadded",
 		held>>20, pad>>20, small>>20)
 
-	// The measure catches a held recording: the padded recording decoded and
-	// held while it is resolved, as serve held it when it read it whole.
+	// The measure catches a held recording: the padded recording's first
+	// bytes, four times the bound, decompressed and held while it is
+	// resolved, as serve held the whole of it when it read it whole. Four
+	// times is the least that misses the bound by a clear margin, and it
+	// keeps the control's own peak near 140 MiB.
 	kept := retainedPeak(func() {
-		raw, err := os.ReadFile(paddedPath)
+		gz, err := os.Open(paddedPath)
 		require.NoError(t, err)
-		raw, err = gunzipped(raw)
+		defer func() { require.NoError(t, gz.Close()) }()
+		z, err := gzip.NewReader(gz)
 		require.NoError(t, err)
-		rec, err := learnrec.Read(raw)
+		part := make([]byte, 4*bound)
+		_, err = io.ReadFull(z, part)
 		require.NoError(t, err)
 		resolve("padded.jsonl.gz")
-		runtime.KeepAlive(rec)
+		runtime.KeepAlive(part)
 	})
-	t.Logf("with the decoded recording held, %d MiB", kept>>20)
+	t.Logf("with %d MiB of the recording held, %d MiB", (4*bound)>>20, kept>>20)
 	assert.GreaterOrEqual(t, kept, bound, "a held recording measures under the bound: %d MiB", kept>>20)
 
 	assert.Equal(t, "padded.jsonl.gz", padded.Inputs.Source.Name)
