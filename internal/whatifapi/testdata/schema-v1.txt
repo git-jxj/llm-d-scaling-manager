@@ -789,6 +789,7 @@ inputs.observed.mix.shares[] object
 inputs.observed.mix.shares[].bucket string
 inputs.observed.mix.shares[].share number
 inputs.observed.outputTokens Figure
+inputs.observed.prefixHitRate Figure
 inputs.observed.promptBucket string
 inputs.observed.promptCV Figure
 inputs.observed.promptTokens Figure
@@ -1240,6 +1241,7 @@ plan.scenario.headroom number
 plan.scenario.inputsId string
 plan.scenario.mix string|object
 plan.scenario.mix.outputTokens number
+plan.scenario.mix.prefixHitRate number
 plan.scenario.mix.promptTokens number
 plan.scenario.rate number
 plan.scenario.tpot object
@@ -1347,6 +1349,7 @@ planRequest.traffic.classes.regular.concurrency number
 planRequest.traffic.classes.regular.rate number
 planRequest.traffic.mix string|object
 planRequest.traffic.mix.outputTokens number
+planRequest.traffic.mix.prefixHitRate number
 planRequest.traffic.mix.promptTokens number
 planRequest.views object
 planRequest.views.allTrafficPerBucket boolean
@@ -2298,6 +2301,7 @@ sizeRequest.traffic.classes.regular.concurrency number
 sizeRequest.traffic.classes.regular.rate number
 sizeRequest.traffic.mix string|object
 sizeRequest.traffic.mix.outputTokens number
+sizeRequest.traffic.mix.prefixHitRate number
 sizeRequest.traffic.mix.promptTokens number
 sources object
 sources.namespace string

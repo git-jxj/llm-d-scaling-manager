@@ -807,6 +807,9 @@ func dayQuestionOfRequest(req DayPlanRequest) (*dayQuestion, error) {
 	if t := req.Traffic; t != nil && t.Classes != nil {
 		return nil, InputErrorf("traffic.classes: a day plan sizes each bucket for its own observed rate; give the mix and arrivalCV2 only")
 	}
+	if t := req.Traffic; t != nil && t.Mix != nil && t.Mix.PrefixHitRate != nil {
+		return nil, InputErrorf("traffic.mix.prefixHitRate: a day plan prices each bucket at its own prefix hit; state one on a plan or a size")
+	}
 	q := &dayQuestion{step: DefaultDayPlanStep, minRequests: DefaultMinRequests, sizeFor: SizeForP95Modulation}
 	if req.Step != "" {
 		d, err := time.ParseDuration(req.Step)

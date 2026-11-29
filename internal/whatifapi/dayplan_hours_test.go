@@ -153,6 +153,7 @@ func TestCheckDayPlan(t *testing.T) {
 		"a bad headroom":  {DayPlanRequest{Headroom: ptr(1.5)}, "headroom"},
 		"classes":         {DayPlanRequest{Traffic: &Traffic{Classes: &Classes{}}}, "traffic.classes"},
 		"a bad mix":       {DayPlanRequest{Traffic: &Traffic{Mix: &Mix{PromptTokens: -1}}}, "traffic.mix.promptTokens"},
+		"a stated hit":    {DayPlanRequest{Traffic: &Traffic{Mix: &Mix{PrefixHitRate: ptr(0.5)}}}, "traffic.mix.prefixHitRate"},
 		// The terms a plan states in place of its source's (the self-check's
 		// Stated) are checked before the replay too.
 		"a bad V_P":        {DayPlanRequest{Assume: &Assume{VP: ptr(-1.0)}}, "assume.vp"},

@@ -229,8 +229,14 @@ func (sc *Scenario) traffic(t *Traffic) error {
 				return InputErrorf("traffic.mix.%s %g, want a finite length above 0", l.name, l.x)
 			}
 		}
+		if h := m.PrefixHitRate; h != nil && !(*h >= 0 && *h < 1) {
+			return InputErrorf("traffic.mix.prefixHitRate %g, want a rate from 0 to below 1", *h)
+		}
 		sc.Mix = *m
-		if m.PromptTokens == 0 && m.OutputTokens == 0 {
+		if h := m.PrefixHitRate; h != nil {
+			sc.Mix.PrefixHitRate = ptr(*h)
+		}
+		if !sc.Mix.stated() {
 			sc.Mix = Mix{Observed: true}
 		}
 	}
@@ -443,6 +449,9 @@ func (sc *Scenario) knobs() (Knobs, error) {
 	}
 	if !sc.Mix.Observed {
 		k.PromptTokens, k.OutputTokens = sc.Mix.PromptTokens, sc.Mix.OutputTokens
+		if h := sc.Mix.PrefixHitRate; h != nil {
+			k.PrefixHit = ptr(*h)
+		}
 	}
 	return k, nil
 }

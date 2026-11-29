@@ -104,6 +104,8 @@ func observedOf(pv *pricedVariant, pf *pricedFleet) whatifapi.Observed {
 		prompt = pf.in.PromptTokens
 	}
 	o.PromptTokens = figure(prompt, "tokens")
+	hit := figure(pv.shape.PrefixHitRate, "")
+	o.PrefixHitRate = &hit
 	o.PromptBucket = whatifapi.BucketOf(prompt)
 	if pf.refused != nil {
 		o.PromptCV = refusedBy(*pf.refused)
