@@ -204,3 +204,22 @@ func TestPlannerSwitches_TheSpecAcceptedAtMostKIsOn(t *testing.T) {
 	assert.True(t, PlannerSwitches()[PackageSLO][slo.SwitchSpecAcceptedAtMostK])
 	assert.Nil(t, maxAccepted(capacity.NewStore(), domain.AnalyzerInput{}, false), "off: read as they are")
 }
+
+// The series a replay collects in its own pass (SeriesSet) read the drafts
+// against the filed k as DecodeSeriesFrom does: a row over the filed k gives
+// no token time in both.
+func TestSeriesSet_ReadsTheDraftsAgainstTheFiledK(t *testing.T) {
+	raw := specRecording(t)
+	q, v := StateQuery{Namespace: "ns", ModelID: "m"}, SeriesVariants{Decode: "v"}
+	_, _, set, err := StatesRead(context.Background(), BytesSource(raw), Options{}, q, nil,
+		ReadOptions{Series: &SeriesWant{Decode: true}})
+	require.NoError(t, err)
+	got, ok, err := set.Decode(v)
+	require.NoError(t, err)
+	require.True(t, ok)
+	own, err := DecodeSeriesFrom(BytesSource(raw), Options{}, q, v)
+	require.NoError(t, err)
+	require.Len(t, own, 1)
+	assert.Empty(t, own[0].Groups, "the decode series' own pass: no token time over the filed k")
+	assert.Equal(t, own, got, "the set's decode series is the decode series' own")
+}
