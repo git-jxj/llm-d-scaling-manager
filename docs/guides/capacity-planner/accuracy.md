@@ -225,6 +225,48 @@ These always read `OUTSIDE VALIDATED REGION`:
 - Any TTFT from `backtest --experimental-ttft=v2` (below).
 - Any TPOT percentile from `--experimental-tpot=v2`, in a backtest or the main view (below).
 
+## Which model prices: by the fleet's class
+
+The planner picks its TTFT model and its TPOT percentile model by the
+fleet's class. A model is used only on a class where a study showed it
+better than the classic one. Every other class gets the classic models.
+
+| model | where it is used |
+|---|---|
+| TTFT: `v2nl-line` with both its modes (`--experimental-ttft=v2nl-line --rank-mixture-kv-hold --rank-mixture-remainder-spread`) | a class the table lists for it |
+| TPOT percentiles: the per-request distribution (`--experimental-tpot=v2`) | a class the table lists for it |
+| the classic TTFT model and TPOT percentiles | every other class |
+
+- **The class** is read from the fleet, on the class matrix's axes:
+  - `R`: `pd` with a prefill role, `agg` without.
+  - `M`: the engine's MoE class: `dense`, `moe-tp`, `moe-ep` or `unknown`.
+  - `A`: its attention kind: `full`, `mla`, `sliding-window`, `hybrid` or
+    `unknown`.
+  The engine is the prefill role's, or the decode role's on an aggregated
+  fleet.
+- **The table** (`whatif.ModelByClass`) is empty today, so every class gets
+  the classic models. An entry is added only from a per-class verdict of the
+  class-matrix study, and it cites that verdict.
+- **A flag overrides the table.** `--experimental-ttft` or
+  `--experimental-tpot` given picks that model on every class.
+  `--experimental-ttft=off` and `--experimental-tpot=off` pick the classic
+  ones, whatever the table says.
+- **An abstention falls back.** Where the chosen model abstains, the classic
+  figure stands, flagged `RankMixtureAbstained` or
+  `TPOTDistributionAbstained`, and the model's answer says why. A model the
+  class earns never removes a figure the classic model priced.
+- **A model needs a recording.** `at-replicas` and `day-plan` fit the models
+  on a `--recording` only. On a `--prometheus` window, they use the classic
+  models and say so.
+
+The answer names which model priced and why, in `models.ttft` and
+`models.tpot`: `model`, the fleet's `class`, `asked` where a flag or a
+request chose it, and `reason`, such as "v2nl-line, validated for class
+R=pd" or "classic: v2nl-line not validated for this class". The page shows
+the reason under the TTFT and TPOT figures.
+
+The controller does not read this table.
+
 ## Experimental: the rank-mixture TTFT model
 
 `capacity-planner backtest --experimental-ttft=v2` prices TTFT with a second

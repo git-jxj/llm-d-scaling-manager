@@ -203,6 +203,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		return err
 	}
 	var bt *whatifapi.BacktestResponse
+	var sel whatifapi.ModelSelections
 	byLoad := f.fitBelow != "" || f.testAbove != ""
 	switch {
 	case f.recording != "" && (f.fit != "" || f.test != ""):
@@ -232,6 +233,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		if err != nil {
 			return err
 		}
+		sel = f.byClass(test)
 		if err := f.rankMixture(&req, testPath, test, fitPath, fit); err != nil {
 			return err
 		}
@@ -255,6 +257,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		if err != nil {
 			return err
 		}
+		sel = f.byClass(whole)
 		if err := f.rankMixture(&req, f.recording, whole, f.recording, fit); err != nil {
 			return err
 		}
@@ -277,6 +280,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		if err != nil {
 			return err
 		}
+		sel = f.byClass(test)
 		if err := f.rankMixture(&req, f.test, test, f.fit, fit); err != nil {
 			return err
 		}
@@ -290,6 +294,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 	default:
 		return usagef("give --recording (split one recording) or --fit and --test (two)")
 	}
+	bt.Models = &sel
 	if f.output == outputJSON {
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")

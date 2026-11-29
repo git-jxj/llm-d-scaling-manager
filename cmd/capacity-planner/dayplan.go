@@ -74,6 +74,9 @@ type dayPlanFlags struct {
 	rankMixtureFit    rankMixtureFit
 	// tpotFit is --tpot-dist-min-fit-steps (rank_mixture_fit.go).
 	tpotFit tpotDistFit
+	// given is whether each flag was given (nil none): a latency model
+	// flag not given takes the model the class earns (byClass).
+	given func(string) bool
 }
 
 // runDayPlan is `capacity-planner day-plan`: the prefill and decode replicas
@@ -148,6 +151,7 @@ func runDayPlan(ctx context.Context, args []string, out, warn io.Writer) error {
 		return usagef("-o %q, want text or json", f.output)
 	}
 	fs.Visit(func(fl *flag.Flag) { f.assumeITLBSet = f.assumeITLBSet || fl.Name == "assume-itl-b" })
+	f.given = givenOn(fs)
 	// The analyzers the replay runs log through controller-runtime, which
 	// the CLI never shows.
 	ctrllog.SetLogger(logr.Discard())
@@ -165,6 +169,8 @@ func runDayPlan(ctx context.Context, args []string, out, warn io.Writer) error {
 		return err
 	}
 	warnTPOTPercentile(warn, f.tpot)
+	// A model the fleet's class earned prices the plan as one asked does.
+	req.ExperimentalModels = req.ExperimentalModels || f.rankMixtureTTFT || f.tpotDistribution
 	plan, err := planDay(ctx, res, req, "schema-v"+strconv.Itoa(schemaVersion))
 	if err != nil {
 		if whatifapi.IsInputError(err) {
@@ -305,6 +311,18 @@ func (f *dayPlanFlags) resolve(ctx context.Context, warn io.Writer) (*whatifapi.
 	}
 	if res != nil && f.tpotDistribution {
 		res.TPOTMinFitSteps = f.tpotFit.steps()
+	}
+	if res != nil && err == nil {
+		sel, again := f.byClass(res)
+		if again {
+			// Read again with the models the class earns, whose series
+			// are read only when asked; the flags are now set, so this
+			// is the last pass.
+			if res, err = f.resolve(ctx, warn); err != nil || res == nil {
+				return res, err
+			}
+		}
+		res.Inputs.Models = &sel
 	}
 	return res, err
 }

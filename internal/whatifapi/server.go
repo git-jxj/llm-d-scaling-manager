@@ -400,7 +400,25 @@ func (s *Server) handleInputs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	// A model neither the request nor the server asked for is the one the
+	// fleet's class earns (whatif.ModelByClass): the source is read again
+	// with it, as if asked, since its series are read only then.
+	sel := SelectModelsFor(ClassOfFleet(res.Inputs.Fleet), model, tpotModel)
+	if byClass(&req, sel) {
+		model, tpotModel = req.TTFTModel, req.TPOTModel
+		if tpotSteps, err = s.tpotMinFitStepsOf(req); err == nil {
+			opts, err = s.mainTTFTOptions(req)
+		}
+		if err == nil {
+			res, err = s.resolver.Resolve(r.Context(), req)
+		}
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+	}
 	doc := res.Inputs
+	doc.Models = &sel
 	doc.SchemaVersion, doc.WhatifSchema = SchemaVersion, s.whatifSchema
 	doc.InputsID = contentID("inputs", res.Content)
 	doc.Measured = BusiestHourMeasured(res.Series, res.Latency)

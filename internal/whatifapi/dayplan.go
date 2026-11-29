@@ -286,6 +286,9 @@ type DayPlanResponse struct {
 	// (RankMixtureTTFT, TPOTDistribution) on its limit.
 	TTFTModel *TTFTModelInfo `json:"ttftModel,omitempty"`
 	TPOTModel *TPOTModelInfo `json:"tpotModel,omitempty"`
+	// Models is which TTFT and TPOT models the plan is priced with, and
+	// why: its inputs' (InputsResponse.Models).
+	Models *ModelSelections `json:"models,omitempty"`
 	// Notes are what the plan does not price, in words.
 	Notes []string `json:"notes"`
 	// Gaps is how much of the source's span its cycles cover; absent with
@@ -1821,6 +1824,9 @@ func (q *dayQuestion) plan(ctx context.Context) (*DayPlanResponse, error) {
 			"(PrefillNotPriced) and decode is sized alone, on "+how+". State one to size prefill: --ttft 2s@p90, or in the API slo.ttft.target.")
 	}
 	out.Notes = append(out.Notes, q.modelNotes(out, sized)...)
+	if q.e != nil {
+		out.Models = q.e.doc.Models
+	}
 	if q.noTTFT || slices.ContainsFunc(out.Refused, func(r DayRefusal) bool { return r.Term == termTTFT }) {
 		out.Notes = append(out.Notes, "Where prefill is not priced, decode is sized on its own limit alone: a lower bound (at least). "+
 			"The fleet's limit, which decode admission can hold down, is not priced.")

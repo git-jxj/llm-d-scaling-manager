@@ -118,6 +118,19 @@ func atReplicas(ctx context.Context, args []string, out, warn io.Writer) error {
 		return err
 	}
 	rep.SchemaVersion = whatifapi.SchemaVersion
+	sel := modelChoiceOf(givenIn(f.set), f.rankMixtureTTFT, f.rankMixtureNLLine, f.tpotModel).
+		selectModels(whatifapi.ClassOfEngines(rep.Fleet.PrefillVariant != "", rep.Fleet.PrefillEngine, rep.Fleet.DecodeEngine))
+	if f.recording == "" {
+		sel = withoutRecording(sel)
+	}
+	if byClassTTFT(sel) {
+		f.rankMixtureTTFT, f.rankMixtureNLLine = true, true
+		f.rankMixtureFit.kvHold, f.rankMixtureFit.remainderSpread = true, true
+	}
+	if m := byClassTPOT(sel); m != "" {
+		f.tpotDistribution, f.tpotModel = true, m
+	}
+	rep.Models = &sel
 	if f.rankMixtureTTFT || f.tpotDistribution {
 		if err := f.experimentalReport(ctx, rep, q); err != nil {
 			return err

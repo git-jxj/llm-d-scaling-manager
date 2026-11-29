@@ -820,5 +820,17 @@
     "TTFT is not a bound, and is validated only where its figure says so: at the assumed prompt cv 2 it read 1.1x to 4.1x the router's percentile on the P2 recordings; at the sent spread (cv 0.06) up to 33% under it. V_P ASSUMED. a ASSUMED.",
     "e2e mean is a sum, TTFT mean + (OL - 1) x TPOT mean, not a percentile; in system is the rate times it (Little's law), the requests in the system on average"
   ],
-  "exitCode": 0
+  "exitCode": 0,
+  "models": {
+    "ttft": {
+      "model": "",
+      "class": "R=pd M=unknown A=unknown",
+      "reason": "classic: v2nl-line not validated for this class"
+    },
+    "tpot": {
+      "model": "",
+      "class": "R=pd M=unknown A=unknown",
+      "reason": "classic: TPOT v2 not validated for this class"
+    }
+  }
 }

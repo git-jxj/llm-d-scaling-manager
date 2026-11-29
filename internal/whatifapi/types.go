@@ -180,6 +180,10 @@ type InputsResponse struct {
 	// TPOTModel is the experimental TPOT model the main view prices with,
 	// as fitted on the source (InputsRequest.TPOTModel); absent otherwise.
 	TPOTModel *TPOTModelInfo `json:"tpotModel,omitempty"`
+	// Models is which TTFT and TPOT models the main view prices with, and
+	// why: asked, earned by the fleet's class (whatif.ModelByClass), or
+	// classic (SelectModelsFor).
+	Models *ModelSelections `json:"models,omitempty"`
 	// Measured is the source's busiest UTC hour and the TTFT and TPOT the
 	// router measured over it (BusiestHourMeasured); absent with no router
 	// histogram. It is measured, never priced.

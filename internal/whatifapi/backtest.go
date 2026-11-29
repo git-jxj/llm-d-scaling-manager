@@ -432,6 +432,10 @@ type BacktestResponse struct {
 	// score at the histogram's resolution, where the request asked for it
 	// (BacktestRequest.TPOTModel).
 	TPOTDistribution *TPOTDistReport `json:"tpotDistribution,omitempty"`
+	// Models is which TTFT and TPOT models priced the test, and why: asked,
+	// earned by the test fleet's class (whatif.ModelByClass), or classic
+	// (SelectModelsFor).
+	Models *ModelSelections `json:"models,omitempty"`
 }
 
 // BacktestWindow is one side of a backtest: its inputs, and the time it
@@ -810,6 +814,18 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 			return nil, err
 		}
 	}
+	// A model neither the request nor the server asked for is the one the
+	// test fleet's class earns (whatif.ModelByClass), the TTFT model with
+	// both its modes; its series are the inputs', read with it where the
+	// inputs were resolved by the same table.
+	sel := SelectModelsFor(ClassOfFleet(test.doc.Fleet), req.TTFTModel, req.TPOTModel)
+	if !sel.TTFT.Asked && sel.TTFT.Model != "" {
+		req.TTFTModel = sel.TTFT.Model
+		req.RankMixtureKVHold, req.RankMixtureRemainderSpread = true, true
+	}
+	if !sel.TPOT.Asked && sel.TPOT.Model != "" {
+		req.TPOTModel = sel.TPOT.Model
+	}
 	// The engines' flags the models read are the fit's, as the source gives
 	// them, where the request does not state them.
 	if req.TTFTModel != "" && req.PrefillSlots == 0 {
@@ -841,6 +857,7 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 		return nil, err
 	}
 	out.SchemaVersion, out.WhatifSchema = SchemaVersion, s.whatifSchema
+	out.Models = &sel
 	return out, nil
 }
 

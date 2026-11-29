@@ -68,6 +68,8 @@ func TestAtReplicasV2(t *testing.T) {
 	require.NotNil(t, b.TTFTModel)
 	assert.NotEmpty(t, b.TTFTModel.Abstained)
 	b.TTFTModel = nil
+	// The models block says which model priced and why: asked here.
+	a.Models, b.Models = nil, nil
 	assert.Equal(t, a, b)
 
 	out, code := runCmd(t, "slo-to-rate", "--recording", q32Recording, "--"+experimentalTTFTFlag+"="+experimentalTTFTV2)
