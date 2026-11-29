@@ -297,6 +297,19 @@ separate decision with its own replay and GPU validation, as #169 requires;
 until then every active decision is the default models', and a passive or
 shadow model's v2 sizing is would-be only.
 
+## Planner-only rules
+
+Some of the planner's fit switches are not carried to the controller yet.
+Each is planner-only, off in the slo analyzer's TTFT learner
+(`modelMixtureSwitches`), with no slo switch that turns it on, and carrying
+it is tracked under #169:
+
+- v2's identifiability rule for the spread
+  (`whatif.RankMixtureSwitches.IdentSpread`,
+  `backtest --rank-mixture-ident-spread`). It failed the A4 check on lab P/D
+  recordings, so it is not carried until it passes.
+  `TestModelLearners_TheIdentSpreadRuleIsOff` holds it off in the learner.
+
 ## What waits for the Dec 6 freeze
 
 - The frozen forms of the two models: they change the fit cores in
