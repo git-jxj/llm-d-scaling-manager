@@ -438,6 +438,13 @@ type shapeSample struct {
 //     Off, a queue is priced to clear within max(60 s, start) of now, which
 //     leaves capacity ordered now no time to work once the start is 60 s or
 //     more. Off from the controller's constructor.
+//   - saturation.SwitchFloorTrustOnShrinkingQueue: the throughput floor
+//     trusts lambda in full on a role whose backlog is shrinking, so a load
+//     step down with a queue still draining prices the queue as drain, not
+//     as resident KV (throughput_floor.go). It moves the floor's demand,
+//     which the planner's state does not read; it is on here so the
+//     planner's replay runs the model the controller is to run once the
+//     switch is validated live.
 //   - slo.SwitchTTFTRouterWaitInPrefill: the router's wait past the prefill
 //     onset priced inside the processor-sharing prefill price, at
 //     whatif.DefaultRouterWaitInPrefill (issue
@@ -455,6 +462,12 @@ type shapeSample struct {
 //   - slo.SwitchV2HeldOutFoldSpread: each v2 TTFT fold fitted, spread
 //     included, as the learner would fit its steps alone, as the planner's
 //     own main view scores them (whatif.DefaultRankMixtureHeldOutFoldSpread).
+//   - slo.SwitchLatencyEstimates: every TTFT and TPOT figure the planner is
+//     asked for carries an estimate beside it, with a source, a reason and
+//     a calibrated band: the model's figure, else the source's measured
+//     trend against load per pod, else that trend as a bound past the load
+//     measured. No figure moves. Off from the controller's constructor:
+//     the controller still refuses and holds.
 //     Today the planner's replay runs no v2 learner (slo.SwitchV2Inputs is
 //     off and its goldens observe none), so neither moves a golden; they are
 //     listed so that one
@@ -679,6 +692,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchITLSequenceAxis:              false,
 		saturation.SwitchITLAggregatedPrefillShare:    false,
 		saturation.SwitchITLLineRowWeighted:           false,
+		saturation.SwitchFloorTrustOnShrinkingQueue:   true,
 		saturation.SwitchITLBaselineFromFloor:         false,
 		saturation.SwitchITLFloorBaselineHeld:         false,
 	}, PackageSLO: {
@@ -689,6 +703,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		slo.SwitchTTFTImbalanceAcrossCounts: whatif.DefaultPlannerImbalanceAcrossCounts,
 		slo.SwitchV2EmptyGateAbstains:       true,
 		slo.SwitchV2HeldOutFoldSpread:       whatif.DefaultRankMixtureHeldOutFoldSpread,
+		slo.SwitchLatencyEstimates:          true,
 	}}
 }
 

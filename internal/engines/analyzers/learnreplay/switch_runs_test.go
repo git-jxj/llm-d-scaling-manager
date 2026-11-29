@@ -207,6 +207,11 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	// moves; their unit tests hold them (heldBy).
 	slo.SwitchV2EmptyGateAbstains: nil,
 	slo.SwitchV2HeldOutFoldSpread: nil,
+	// The capacity planner's latency estimates beside its figures. Analyze
+	// never reads it: only the planner's answers carry an estimate, and no
+	// golden replay prices one. No golden moves; its unit tests hold it
+	// (heldBy).
+	slo.SwitchLatencyEstimates: nil,
 	// ev-shindin/llm-scaling-manager#495's one slow pod (mu_slow_pod.go), four switches, measured each
 	// alone against all off:
 	//
@@ -1420,6 +1425,11 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// golden replay runs it off, and off alone from all on moves nothing.
 	// Its unit tests hold it (heldBy).
 	saturation.SwitchDecodeOwesRouterBacklog: nil,
+	// The floor's trust in full on a role whose backlog is shrinking (run
+	// 10's load step down): off from the constructor, so every golden replay
+	// runs it off, and off alone from all on moves nothing. Its unit tests
+	// hold it (heldBy).
+	saturation.SwitchFloorTrustOnShrinkingQueue: nil,
 	// The claim a share split reads for a growing queue, the engine queues
 	// capped (run 10's pinned queue under scarcity): off from the constructor
 	// and in the planner, so every golden replay runs it off, and off alone
@@ -1767,6 +1777,16 @@ var heldBy = map[string][]heldTest{
 		{"../saturation", "TestDecodeRouterBacklog_DecodeBoundPDIsChargedTheQueue"},
 		{"../saturation", "TestDecodeRouterBacklog_PrefillBoundIsUnchanged"},
 		{"../saturation", "TestDecodeRouterBacklog_OffFromTheConstructor"},
+	},
+	// The step down runs the switch on and off and asserts both; the step up
+	// holds that it does not swap; the first holds it off from the
+	// constructor.
+	saturation.SwitchFloorTrustOnShrinkingQueue: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../saturation", "TestFloorTrustOnShrinkingQueue_AStepDownPricesTheDrain"},
+		{"../saturation", "TestFloorTrustOnShrinkingQueue_AStepUpStillDoesNotSwap"},
+		{"../saturation", "TestFloorTrustOnShrinkingQueue_AStepUpWithALandedScaleOutHoldsTheArrivals"},
+		{"../saturation", "TestBacklogShrank"},
 	},
 	// The growing pinned queue runs the switch on and off and asserts both,
 	// and that the demand does not move; the first holds it off from the
@@ -2336,6 +2356,14 @@ var heldBy = map[string][]heldTest{
 	slo.SwitchV2EmptyGateAbstains: {
 		{"../slo", "TestModelLearners_AnEmptyGateAbstainsWithTheSwitch"},
 		{"../slo", "TestModelLearners_AnEmptyGateWithNoFitInUse"},
+	},
+	// The first holds it off from the constructor and on for the planner;
+	// the others run a backtest and a plan with it off and on, and assert
+	// both.
+	slo.SwitchLatencyEstimates: {
+		{"../slo", "TestLatencyEstimates_OffFromTheConstructor"},
+		{"../../../whatifapi", "TestBacktestEstimates_OnlyWithTheSwitch"},
+		{"../../../whatifapi", "TestPlanEstimates_OnlyWithTheSwitch"},
 	},
 	slo.SwitchV2HeldOutFoldSpread: {
 		{"../slo", "TestModelLearners_TheFoldSpreadSwitchReachesTheFit"},

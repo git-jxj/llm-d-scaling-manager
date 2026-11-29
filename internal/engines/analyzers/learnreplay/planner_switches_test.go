@@ -100,3 +100,12 @@ func TestPlannerSwitches_TheShareSplitClaimIsLeftOut(t *testing.T) {
 	assert.NotContains(t, PlannerSwitches()[PackageSaturation], saturation.SwitchShareSplitCappedBacklog)
 	assert.False(t, withPlannerSwitches(nil)[PackageSaturation][saturation.SwitchShareSplitCappedBacklog])
 }
+
+// The latency estimates are on for the planner (slo.SwitchLatencyEstimates);
+// the controller's constructor keeps them off (slo's
+// TestLatencyEstimates_OffFromTheConstructor).
+func TestPlannerSwitches_TheLatencyEstimatesAreOn(t *testing.T) {
+	on, set := PlannerSwitches()[PackageSLO][slo.SwitchLatencyEstimates]
+	assert.True(t, set, "PlannerSwitches names the estimates")
+	assert.True(t, on, "every figure the planner is asked for carries an estimate")
+}
