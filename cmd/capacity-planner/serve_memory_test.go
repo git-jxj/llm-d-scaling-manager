@@ -207,7 +207,7 @@ func TestServeResolvesALargeRecordingWithoutHoldingIt(t *testing.T) {
 		runtime.KeepAlive(whole)
 	})
 	t.Logf("with the %d MiB recording held while it is resolved, %d MiB", len(whole)>>20, kept>>20)
-	require.Greater(t, len(whole), pad, "the control held less than the padding")
+	require.GreaterOrEqual(t, uint64(len(whole)), 4*bound, "the control held %d MiB, not four times the bound", len(whole)>>20)
 	assert.GreaterOrEqual(t, kept, bound, "a resolve that holds the recording measures under the bound: %d MiB", kept>>20)
 
 	assert.Equal(t, "padded.jsonl.gz", padded.Inputs.Source.Name)
