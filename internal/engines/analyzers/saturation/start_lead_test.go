@@ -2,6 +2,7 @@ package saturation
 
 import (
 	"testing"
+	"time"
 
 	"github.com/go-logr/logr"
 
@@ -9,7 +10,7 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/capacity"
 )
 
-// Expert review E5: the day plan's lead reads a high quantile of the starts
+// Issue llm-d-incubation/llm-d-scaling-manager#556: the day plan's lead reads a high quantile of the starts
 // the estimate admitted (SwitchStartKeepsAdmittedStarts). Each test runs the
 // switch on and off.
 
@@ -82,5 +83,60 @@ func TestStartKeepsAdmitted_AConfirmedChangeRestarts(t *testing.T) {
 	got := a.startAdmitted[confirmKey]
 	if len(got) != 3 || got[0] < 500 {
 		t.Fatalf("after the confirmed change: kept %v, want the run's three starts", got)
+	}
+}
+
+// The kept starts are bounded at keptStartsMax, 13 at alpha 0.3: past it
+// the oldest goes, so a long recording or a live window keeps the starts
+// the estimate still weighs and no more.
+func TestStartKeepsAdmitted_KeepsTheLastKeptStartsMax(t *testing.T) {
+	if keptStartsMax != 13 {
+		t.Fatalf("keptStartsMax = %d, want 13 at alpha %v", keptStartsMax, startSecondsAlpha)
+	}
+	a := NewSaturationAnalyzer(capacity.NewStore())
+	if err := a.SetSwitchesForReplay(map[string]bool{SwitchStartKeepsAdmittedStarts: true}); err != nil {
+		t.Fatal(err)
+	}
+	n := keptStartsMax + 5
+	rows := make([]domain.ReplicaMetrics, 0, n)
+	for i := range n {
+		rows = append(rows, confirmReplica("d"+string(rune('a'+i)), 60+float64(i)))
+	}
+	a.noteReplicaStartFor(startNote{key: confirmKey, namespace: "ns", variant: confirmVariant}, rows, logr.Discard())
+	got := a.startAdmitted[confirmKey]
+	if len(got) != keptStartsMax {
+		t.Fatalf("kept %d starts, want %d: %v", len(got), keptStartsMax, got)
+	}
+	for i, s := range got {
+		if want := 60 + float64(n-keptStartsMax+i); s != want {
+			t.Fatalf("kept %v, want the last %d starts, from %v", got, keptStartsMax, 60+float64(n-keptStartsMax))
+		}
+	}
+}
+
+// The staleness sweep drops a stale key's kept starts with its estimate: a
+// variant that comes back restarts both, and its p90 does not read the old
+// world's starts. A live key keeps them.
+func TestStartKeepsAdmitted_TheSweepDropsAStaleKey(t *testing.T) {
+	a := confirmAnalyzer(t, true)
+	if err := a.SetSwitchesForReplay(map[string]bool{SwitchStartKeepsAdmittedStarts: true}); err != nil {
+		t.Fatal(err)
+	}
+	confirmCycle(a, logr.Discard(), confirmReplica("d1", 72), confirmReplica("d2", 74))
+	a.mu.Lock()
+	a.variantSeenAt[confirmKey] = a.now()
+	a.mu.Unlock()
+	a.evictStaleHistory()
+	if got := a.startAdmitted[confirmKey]; len(got) != 2 {
+		t.Fatalf("premise: a live key keeps its starts, kept %v", got)
+	}
+	at := a.now().Add(a.horizons.VariantTimeout + time.Minute)
+	a.now = func() time.Time { return at }
+	a.evictStaleHistory()
+	if _, ok := a.startSeconds[confirmKey]; ok {
+		t.Fatal("premise: the stale key's estimate was not swept")
+	}
+	if got, ok := a.startAdmitted[confirmKey]; ok {
+		t.Fatalf("the sweep kept a stale key's starts: %v", got)
 	}
 }

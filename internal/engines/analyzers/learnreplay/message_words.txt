@@ -3386,7 +3386,9 @@ start-blends-first-samples
 start-confirms-by-distinct-pod
 start-counted-pods-restored
 start-held-through-rollout
+start-keeps-admitted-starts
 start-reads-replica-start-seed
+startAdmitted
 startAdmittedAt
 startCountedReady
 startCountedRestored

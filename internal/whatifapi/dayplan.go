@@ -898,10 +898,16 @@ func leadOf(asked RoleLead, role *RoleInfo) RoleLead {
 
 // leadTermsOf is the lead's terms on a start of start seconds: the larger
 // of start and the p90 of the admitted starts, between the detection delay
-// and the warm-up.
+// and the warm-up. A term that is not positive, NaN included, is 0.
 func leadTermsOf(start float64, info *StartLeadInfo) *LeadTerms {
-	t := &LeadTerms{DetectionSeconds: max(info.DetectionSeconds, 0), StartSeconds: start, StartStatistic: leadStartEstimate,
-		WarmUpSeconds: max(info.WarmUpSeconds, 0)}
+	positive := func(x float64) float64 {
+		if !(x > 0) {
+			return 0
+		}
+		return x
+	}
+	t := &LeadTerms{DetectionSeconds: positive(info.DetectionSeconds), StartSeconds: start, StartStatistic: leadStartEstimate,
+		WarmUpSeconds: positive(info.WarmUpSeconds)}
 	if p := info.StartP90Seconds; p != nil && *p > start {
 		t.StartSeconds, t.StartStatistic = *p, leadStartP90
 	}
@@ -2358,7 +2364,7 @@ func leadWords(l RoleLead) string {
 			if t.StartStatistic == leadStartP90 {
 				start = "the p90 of the starts learned"
 			}
-			return fmt.Sprintf("%.0f s: %.0f s to detect, %.0f s to start (%s), %.0f s to warm up", l.Seconds,
+			return fmt.Sprintf("%.0f s: %.0f s to detect, %.0f s to start (%s), %.0f s before its readings count", l.Seconds,
 				t.DetectionSeconds, t.StartSeconds, start, t.WarmUpSeconds)
 		}
 		if l.Source == LeadSeeded {

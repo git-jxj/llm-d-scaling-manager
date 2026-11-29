@@ -11,7 +11,7 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/saturation"
 )
 
-// Expert review E5: with saturation.SwitchStartKeepsAdmittedStarts on, as
+// Issue llm-d-incubation/llm-d-scaling-manager#556: with saturation.SwitchStartKeepsAdmittedStarts on, as
 // the planner sets it, the state carries the lead's other terms: the
 // recorded interval, the p90 of the starts admitted, and the settle a new
 // replica waits. Off, it carries none, and the start is as before.

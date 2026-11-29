@@ -1241,8 +1241,10 @@ alone. A higher `--ttft` sizes them.
   bucket that starts within the role's lead after it ends. The summary
   adds the held replica-hours: each scale-up's replicas counted from one
   lead before their bucket. On the sample, starts of 67 and 68 s give leads
-  of 142 and 143 s (15 s to detect, the start, 60 s to warm up). The verdicts still
-  judge the need. With no start time learned and none asked, nothing is
+  of 142 and 143 s (15 s to detect, the start, and 60 s before a new
+  replica's readings count). The 10:00 hour needs 1 + 2 but holds 2 + 2,
+  for the 11:00 rise; the held replica-hours are 34.99 prefill + 35.08
+  decode against 34.83 + 35.00 needed. The verdicts still judge the need. With no start time learned and none asked, nothing is
   held ahead, and a note says so.
 - **Shape.** Each bucket is priced at its own observed prompt and output
   length. A bucket whose cycles read none is priced at the source's shape and

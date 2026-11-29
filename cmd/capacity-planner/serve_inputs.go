@@ -62,32 +62,45 @@ func inputsDoc(f *answerFlags, st *learnreplay.State, pv *pricedVariant, ps *lea
 	return doc
 }
 
+// startRole is the role whose start roleStart reads for role: role itself
+// where the replay learned a start for it, the aggregated role where it
+// learned one for that instead, and "" where it learned neither.
+func startRole(st *learnreplay.State, role string) string {
+	for _, r := range []string{role, domain.RoleBoth} {
+		if s, ok := st.RoleStartSeconds[r]; ok && s > 0 {
+			return r
+		}
+	}
+	return ""
+}
+
 // roleStart is the start time the replay's saturation analyzer learned for
 // role (learnreplay.State.RoleStartSeconds), the aggregated role's where it
 // learned none for role, and whether it is a seed; nil where it learned
 // neither.
 func roleStart(st *learnreplay.State, role string) (*float64, bool) {
-	for _, r := range []string{role, domain.RoleBoth} {
-		if s, ok := st.RoleStartSeconds[r]; ok && s > 0 {
-			return &s, st.RoleStartSeeded[r]
-		}
+	r := startRole(st, role)
+	if r == "" {
+		return nil, false
 	}
-	return nil, false
+	s := st.RoleStartSeconds[r]
+	return &s, st.RoleStartSeeded[r]
 }
 
 // roleStartLead is the other terms of role's scale-up lead the replay read
-// (learnreplay.State.StartLead), the aggregated role's p90 where role has
-// none, as roleStart reads the start; nil where the replay read none.
+// (learnreplay.State.StartLead), with the p90 of the role roleStart reads
+// the start from (startRole): the lead compares the two, so a role with its
+// own start and no kept starts takes no p90, not the aggregated role's. Nil
+// where the replay read none.
 func roleStartLead(st *learnreplay.State, role string) *whatifapi.StartLeadInfo {
 	l := st.StartLead
 	if l == nil {
 		return nil
 	}
 	info := &whatifapi.StartLeadInfo{DetectionSeconds: l.DetectionSeconds, WarmUpSeconds: l.WarmUpSeconds}
-	for _, r := range []string{role, domain.RoleBoth} {
+	if r := startRole(st, role); r != "" {
 		if p, ok := l.RoleStartQuantileSeconds[r]; ok && p > 0 {
 			info.StartP90Seconds = &p
-			break
 		}
 	}
 	return info

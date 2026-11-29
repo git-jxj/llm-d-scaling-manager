@@ -1,6 +1,7 @@
 package whatifapi
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -8,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// Expert review E5: a lead from the source's start is the detection delay,
+// Issue llm-d-incubation/llm-d-scaling-manager#556: a lead from the source's start is the detection delay,
 // plus the p90 of the starts (never under the start sized on), plus the
 // warm-up, where the source read those terms (RoleInfo.StartLead).
 
@@ -19,7 +20,7 @@ func TestDayPlanLead_TermsAddDetectionP90AndWarmUp(t *testing.T) {
 	assert.Equal(t, LeadLearned, l.Source)
 	assert.InDelta(t, 15+141+60, l.Seconds, 1e-12)
 	assert.Equal(t, &LeadTerms{DetectionSeconds: 15, StartSeconds: 141, StartStatistic: leadStartP90, WarmUpSeconds: 60}, l.Terms)
-	assert.Equal(t, "216 s: 15 s to detect, 141 s to start (the p90 of the starts learned), 60 s to warm up", leadWords(l))
+	assert.Equal(t, "216 s: 15 s to detect, 141 s to start (the p90 of the starts learned), 60 s before its readings count", leadWords(l))
 
 	// A p90 under the start sized on (an EWMA moved up by the last starts)
 	// does not shorten the lead.
@@ -49,7 +50,7 @@ func TestDayPlanLead_TermsAddDetectionP90AndWarmUp(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, p.Lead)
 	assert.InDelta(t, 175, p.Lead.Decode.Seconds, 1e-12)
-	assert.Contains(t, p.Notes[0], "decode 175 s: 15 s to detect, 100 s to start (the p90 of the starts learned), 60 s to warm up")
+	assert.Contains(t, p.Notes[0], "decode 175 s: 15 s to detect, 100 s to start (the p90 of the starts learned), 60 s before its readings count")
 }
 
 // The negative control: with no terms read (the switch off), the lead is
@@ -64,4 +65,12 @@ func TestDayPlanLead_NoTermsIsTheStartAlone(t *testing.T) {
 	// No start learned: none, whatever the terms.
 	l = leadOf(RoleLead{}, &RoleInfo{StartLead: &StartLeadInfo{DetectionSeconds: 15, WarmUpSeconds: 60}})
 	assert.Equal(t, RoleLead{Source: LeadNone}, l)
+}
+
+// A term that is not positive, NaN included, adds nothing: Go's max(NaN,
+// 0) is NaN, which no JSON carries.
+func TestDayPlanLead_ANaNTermIsZero(t *testing.T) {
+	start := 70.0
+	terms := leadTermsOf(start, &StartLeadInfo{DetectionSeconds: math.NaN(), WarmUpSeconds: -1})
+	assert.Equal(t, &LeadTerms{StartSeconds: 70, StartStatistic: leadStartEstimate}, terms)
 }

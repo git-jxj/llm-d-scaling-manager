@@ -1307,7 +1307,7 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// orders lands. Planner-only, as the switches above.
 	saturation.SwitchQueueDrainFluidAfterStart: nil,
 
-	// Expert review E5: every admitted start kept, for the day plan's lead.
+	// Issue llm-d-incubation/llm-d-scaling-manager#556: every admitted start kept, for the day plan's lead.
 	// Planner-only, off; it keeps a copy and moves no analyzer output, so
 	// no learner golden moves. Its unit tests hold it.
 	saturation.SwitchStartKeepsAdmittedStarts: nil,

@@ -2,42 +2,58 @@ package saturation
 
 import (
 	"maps"
+	"math"
 	"slices"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
-// The start-time spread the capacity planner's day plan leads on (expert
-// review E5). The estimate the floor sizes on is an EWMA of admitted
+// The start-time spread the capacity planner's day plan leads on (issue
+// llm-d-incubation/llm-d-scaling-manager#556). The estimate the floor sizes on is an EWMA of admitted
 // starts, close to their mean; a replica ordered one mean start before its
 // bucket is late about half the time. The day plan's lead takes a high
 // quantile of the same admitted starts instead, so the kept samples are
 // exactly the ones the estimate folded: the outlier guard, the rollout
 // hold and the warm-pool exclusion all apply first.
 
-// SwitchStartKeepsAdmittedStarts is the replay switch for expert review E5:
-// on, the analyzer keeps every start it admits per start key, and
+// SwitchStartKeepsAdmittedStarts is the replay switch for issue
+// llm-d-incubation/llm-d-scaling-manager#556: on, the analyzer keeps the
+// last keptStartsMax starts it admits per start key, and
 // StartQuantileSecondsByRole reads their spread. A run of
 // startConfirmPods refused starts that confirms a change of the world
 // replaces what was kept with the run's starts, as it replaces the
 // estimate. Off, nothing is kept and nothing reads it. Planner-only: off
-// from the constructor, on in learnreplay.PlannerSwitches. The kept starts
-// are not bounded: a replay is finite, and a controller port needs a bound
-// first (issue llm-d-incubation/llm-d-scaling-manager#169).
+// from the constructor, on in learnreplay.PlannerSwitches. A controller
+// port needs a reader first (issue
+// llm-d-incubation/llm-d-scaling-manager#169).
 const SwitchStartKeepsAdmittedStarts = "start-keeps-admitted-starts"
+
+// keptStartsMax is how many admitted starts a key keeps: the fewest latest
+// starts that carry 99 % of the start estimate's weight. The EWMA at
+// startSecondsAlpha weighs everything older than its last n starts
+// together at (1-startSecondsAlpha)^n, under 1 % from n = 13 at alpha 0.3.
+// The p90 then reads the starts the estimate beside it still weighs, not a
+// world the estimate has forgotten, and a long recording or a live window
+// keeps no more than this per key.
+var keptStartsMax = int(math.Ceil(math.Log(0.01) / math.Log(1-startSecondsAlpha)))
 
 // StartLeadQuantile is the quantile of a role's admitted starts the day
 // plan's lead takes: the review's p90.
 const StartLeadQuantile = 0.9
 
 // keepAdmittedStartLocked keeps sample, a start key admitted, with
-// SwitchStartKeepsAdmittedStarts on. Callers hold a.mu.
+// SwitchStartKeepsAdmittedStarts on, and drops the oldest past
+// keptStartsMax. Callers hold a.mu.
 func (a *SaturationAnalyzer) keepAdmittedStartLocked(key string, sample float64) {
 	if !a.startKeepsAdmitted || !(sample > 0) {
 		return
 	}
-	a.startAdmitted[key] = append(a.startAdmitted[key], sample)
+	kept := append(a.startAdmitted[key], sample)
+	if over := len(kept) - keptStartsMax; over > 0 {
+		kept = slices.Delete(kept, 0, over)
+	}
+	a.startAdmitted[key] = kept
 }
 
 // restartAdmittedStartsLocked replaces what key kept with samples, the

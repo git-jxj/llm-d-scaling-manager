@@ -149,8 +149,8 @@ type State struct {
 	StartLead *StartLead
 }
 
-// StartLead is what a scale-up waits on besides the mean start (expert
-// review E5): the controller's detection delay, a high quantile of the
+// StartLead is what a scale-up waits on besides the mean start (issue
+// llm-d-incubation/llm-d-scaling-manager#556): the controller's detection delay, a high quantile of the
 // starts, and the settle a new replica waits before its reading counts.
 type StartLead struct {
 	// DetectionSeconds is the controller's optimize interval, as its
@@ -450,7 +450,7 @@ type shapeSample struct {
 //   - saturation.SwitchStartKeepsAdmittedStarts: every admitted start kept,
 //     so the day plan's learned lead is the controller's interval, plus the
 //     p90 of the role's starts (never under the start it sizes on), plus
-//     the settle a new replica waits (State.StartLead, expert review E5).
+//     the settle a new replica waits (State.StartLead, issue llm-d-incubation/llm-d-scaling-manager#556).
 //     Off, the lead is the start alone. Only the day plan reads it.
 //   - slo.SwitchTTFTRouterWaitInPrefill: the router's wait past the prefill
 //     onset priced inside the processor-sharing prefill price, at

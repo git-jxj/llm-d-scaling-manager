@@ -211,7 +211,7 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// with it (start_est.go).
 		SwitchStartReadsSeed:          &a.startReadsSeed,
 		SwitchStartBlendsFirstSamples: &a.startBlends,
-		// Expert review E5: every admitted start kept, for the day plan's
+		// Issue llm-d-incubation/llm-d-scaling-manager#556: every admitted start kept, for the day plan's
 		// lead (start_lead.go). Planner-only, off from the constructor.
 		SwitchStartKeepsAdmittedStarts: &a.startKeepsAdmitted,
 

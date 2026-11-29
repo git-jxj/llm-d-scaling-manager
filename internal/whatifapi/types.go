@@ -232,7 +232,7 @@ type RoleInfo struct {
 }
 
 // StartLeadInfo is what a role's scale-up waits on besides its start time
-// (expert review E5).
+// (issue llm-d-incubation/llm-d-scaling-manager#556).
 type StartLeadInfo struct {
 	// DetectionSeconds is the controller's optimize interval: an order due
 	// at an instant is placed on its next cycle.

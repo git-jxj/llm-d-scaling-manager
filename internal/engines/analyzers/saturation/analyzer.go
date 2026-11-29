@@ -1277,6 +1277,14 @@ func (a *SaturationAnalyzer) evictStaleHistory() Evicted {
 			delete(a.startAdmittedAt, key)
 		}
 	}
+	// The kept starts (start_lead.go) go with the estimate they sit beside:
+	// a variant that comes back restarts its estimate, and its p90 must not
+	// read the old world's starts.
+	for key := range a.startAdmitted {
+		if _, ok := a.startSeconds[key]; !ok || a.variantIsStale(key, now, variantTimeout) {
+			delete(a.startAdmitted, key)
+		}
+	}
 	for key := range a.startRestored {
 		if _, ok := a.startSeconds[key]; !ok {
 			delete(a.startRestored, key)
