@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"compress/gzip"
 	"context"
+	"encoding/binary"
 	"io"
 	"os"
 	"os/exec"
@@ -73,9 +74,10 @@ func writePadded(t *testing.T, from, path string, pad int) {
 const ownProcessEnv = "CAPACITY_PLANNER_TEST_OWN_PROCESS"
 
 // inProcessOfItsOwn reports whether t runs in a process of its own. If it
-// does not, it runs t's test alone in the test binary started again, logs
-// what that printed, fails t if it failed, and reports false: the caller
-// returns.
+// does not, it runs t's test alone in the test binary started again, fails t
+// if it failed, and reports false: the caller returns. It logs what the
+// child printed in full if the child failed or did not run the test, and
+// otherwise only the child's measures (its lines in MiB).
 func inProcessOfItsOwn(t *testing.T) bool {
 	t.Helper()
 	if os.Getenv(ownProcessEnv) == t.Name() {
@@ -83,7 +85,9 @@ func inProcessOfItsOwn(t *testing.T) bool {
 	}
 	args := []string{"-test.run=^" + regexp.QuoteMeta(t.Name()) + "$", "-test.count=1", "-test.v"}
 	if d, ok := t.Deadline(); ok {
-		args = append(args, "-test.timeout="+time.Until(d).String())
+		left := time.Until(d)
+		require.Positive(t, left, "no time is left to run the test in a process of its own")
+		args = append(args, "-test.timeout="+left.String())
 	}
 	cmd := exec.Command(os.Args[0], args...)
 	cmd.Env = append(os.Environ(), ownProcessEnv+"="+t.Name())
@@ -146,8 +150,8 @@ func retainedPeak(fn func()) uint64 {
 // small recording it pads while it is resolved, and answers as that one
 // does. Read whole, as serve did, it held the recording near three times
 // over: the bytes, each event's line and data, and the replay's own
-// recording. The measure is held to catch that: a resolve beside which a
-// part of the recording four times the bound is held measures over the
+// recording. The measure is checked against that: a resolve that decodes
+// the recording whole and holds it until it answers measures over the
 // bound.
 //
 // The heap is the process's, so the test measures in a process of its own
@@ -168,14 +172,16 @@ func TestServeResolvesALargeRecordingWithoutHoldingIt(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "plain.jsonl.gz"), b, 0o644))
 	// Each resolve has a source of its own, so none answers from what an
-	// earlier one read.
-	resolve := func(name string) *whatifapi.Resolved {
-		src := &servedSources{recordings: dir, warn: io.Discard}
+	// earlier one read. onOpen, when not nil, is the source's hook, called
+	// with the recording's path as Resolve opens it.
+	resolveWith := func(name string, onOpen func(path string)) *whatifapi.Resolved {
+		src := &servedSources{recordings: dir, warn: io.Discard, onOpen: onOpen}
 		res, err := src.Resolve(context.Background(), whatifapi.InputsRequest{Model: "model-02",
 			Source: &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: name}})
 		require.NoError(t, err)
 		return res
 	}
+	resolve := func(name string) *whatifapi.Resolved { return resolveWith(name, nil) }
 	// A collection at a tenth of the live heap keeps the process small
 	// between the sampler's collections.
 	defer debug.SetGCPercent(debug.SetGCPercent(10))
@@ -188,29 +194,48 @@ func TestServeResolvesALargeRecordingWithoutHoldingIt(t *testing.T) {
 	assert.Less(t, held, bound, "the recording was held: %d MiB of a %d MiB recording, %d MiB unpadded",
 		held>>20, pad>>20, small>>20)
 
-	// The measure catches a held recording: the padded recording's first
-	// bytes, four times the bound, decompressed and held while it is
-	// resolved, as serve held the whole of it when it read it whole. Four
-	// times is the least that misses the bound by a clear margin, and it
-	// keeps the control's own peak near 140 MiB.
+	// The measure catches a held recording: a resolve that, as it opens the
+	// padded recording, decodes it whole and holds it until it answers, as
+	// serve did when it read it whole. The hold is made inside
+	// servedSources.Resolve, by its onOpen hook, so the control runs the
+	// resolve the test measures. The recording is decoded into one buffer
+	// of its size, so the control's peak is the recording's and not the
+	// growth copies of reading it whole.
+	var whole []byte
 	kept := retainedPeak(func() {
-		gz, err := os.Open(paddedPath)
-		require.NoError(t, err)
-		defer func() { require.NoError(t, gz.Close()) }()
-		z, err := gzip.NewReader(gz)
-		require.NoError(t, err)
-		part := make([]byte, 4*bound)
-		_, err = io.ReadFull(z, part)
-		require.NoError(t, err)
-		resolve("padded.jsonl.gz")
-		runtime.KeepAlive(part)
+		resolveWith("padded.jsonl.gz", func(path string) { whole = decodedWhole(t, path) })
+		runtime.KeepAlive(whole)
 	})
-	t.Logf("with %d MiB of the recording held, %d MiB", (4*bound)>>20, kept>>20)
-	assert.GreaterOrEqual(t, kept, bound, "a held recording measures under the bound: %d MiB", kept>>20)
+	t.Logf("with the %d MiB recording held while it is resolved, %d MiB", len(whole)>>20, kept>>20)
+	require.Greater(t, len(whole), pad, "the control held less than the padding")
+	assert.GreaterOrEqual(t, kept, bound, "a resolve that holds the recording measures under the bound: %d MiB", kept>>20)
 
 	assert.Equal(t, "padded.jsonl.gz", padded.Inputs.Source.Name)
 	padded.Inputs.Source.Name = plain.Inputs.Source.Name
 	assert.Equal(t, plain.Inputs, padded.Inputs, "the padding changed the inputs")
 	assert.Equal(t, plain.Series, padded.Series, "the padding changed the series")
 	assert.NotEqual(t, plain.Content, padded.Content, "two recordings of other bytes share an id")
+}
+
+// decodedWhole is the gunzipped recording at path, read into one buffer of
+// its size, which the gzip trailer gives (modulo 4 GiB).
+func decodedWhole(t *testing.T, path string) []byte {
+	t.Helper()
+	f, err := os.Open(path)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, f.Close()) }()
+	fi, err := f.Stat()
+	require.NoError(t, err)
+	var trailer [4]byte
+	_, err = f.ReadAt(trailer[:], fi.Size()-int64(len(trailer)))
+	require.NoError(t, err)
+	z, err := gzip.NewReader(f)
+	require.NoError(t, err)
+	data := make([]byte, binary.LittleEndian.Uint32(trailer[:]))
+	_, err = io.ReadFull(z, data)
+	require.NoError(t, err)
+	n, err := z.Read(make([]byte, 1))
+	require.Zero(t, n, "the recording is longer than its gzip trailer says")
+	require.ErrorIs(t, err, io.EOF)
+	return data
 }
