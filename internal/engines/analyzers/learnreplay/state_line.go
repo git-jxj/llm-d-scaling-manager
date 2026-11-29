@@ -44,6 +44,11 @@ type lineSamples struct {
 	// maxFill is each variant's highest fill a steady row read, off a ramp
 	// (VariantState.MaxFill).
 	maxFill map[string]float64
+	// sequences is each variant's steady readings on the sequence axis
+	// (state_sequence_line.go), collected only where seqAxis says the axis
+	// is on (saturation.SwitchITLSequenceAxis), so off reads nothing.
+	sequences map[string]*itl.SequenceReadings
+	seqAxis   bool
 	// ratios is each variant's latest busiest/mean rank fill ratios
 	// (domain.ReplicaMetrics.BusiestRankFillRatio), at most
 	// busiestRatioRows of them, from rows whose busiest rank fills at least
@@ -98,7 +103,7 @@ func newLineSamples() *lineSamples {
 	return &lineSamples{steady: map[string][]whatif.LineRow{}, ramps: map[string][]whatif.LineRow{},
 		above: map[string][]whatif.LineRow{}, fills: map[string][]fillAt{}, below: map[string][]itl.Observation{},
 		ratios: map[string][]float64{}, fit: map[string][]whatif.LineRow{}, ownFitAt: map[string]time.Time{},
-		belowSequences: map[string][]float64{}, maxFill: map[string]float64{}}
+		belowSequences: map[string][]float64{}, maxFill: map[string]float64{}, sequences: map[string]*itl.SequenceReadings{}}
 }
 
 // noteOwnFit notes that variant's line at is its own fit, not held or
@@ -216,6 +221,9 @@ func (l *lineSamples) note(in domain.AnalyzerInput, cycle int, at time.Time, bus
 		if !ramp && k > l.maxFill[rm.VariantName] {
 			l.maxFill[rm.VariantName] = k
 		}
+		if l.seqAxis && !ramp && k > 0 {
+			l.noteSequences(rm, roles[rm.VariantName], k, drafts, at)
+		}
 		if !ramp && k > 0 && k < bottom && rm.ITLState() == domain.ITLFinite && rm.AvgITL > 0 && !math.IsInf(rm.AvgITL, 0) {
 			b := l.below[rm.VariantName]
 			b = append(b, itl.Observation{K: k, ITLSec: rm.AvgITL, Timestamp: at})
@@ -244,6 +252,7 @@ func (l *lineSamples) note(in domain.AnalyzerInput, cycle int, at time.Time, bus
 		}
 	}
 	l.pruneFit(at)
+	l.pruneSequences(at)
 }
 
 // pruneFit drops the fit rows older than fitRowsAge before now, or before
