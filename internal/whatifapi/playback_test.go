@@ -3,6 +3,7 @@ package whatifapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -225,7 +226,7 @@ func TestPlaybackWarmsUntilTheRecordingIsRead(t *testing.T) {
 	release := make(chan struct{})
 	s.playback.snapshots = func(ctx context.Context, _ *playback) (InputsResponse, map[int]string, error) {
 		<-release
-		return InputsResponse{}, nil, fmt.Errorf("the recording broke")
+		return InputsResponse{}, nil, errors.New("the recording broke")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

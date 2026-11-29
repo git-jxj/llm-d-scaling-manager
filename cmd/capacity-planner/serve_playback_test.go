@@ -96,4 +96,31 @@ func TestServeReplayFiguresAreADirectInputsAtTheCycle(t *testing.T) {
 	}
 	// The check above is not vacuous: every snapshot is a state of its own.
 	assert.Len(t, ids, 4, "each snapshot has its own inputs")
+
+	// The Live check: the planner at an earlier snapshot predicting a later
+	// one is the later one split at the earlier's cycle, its fit read again.
+	byCycle := map[int]string{}
+	for id, c := range ids {
+		byCycle[c] = id
+	}
+	fitAt := replayGet(t, h, whatifapi.PlaybackRequest{SeekCycle: st.Snapshots[0]}).At
+	code, replayed := apiPost(t, h, "/v1/backtest", whatifapi.BacktestRequest{InputsID: byCycle[st.Snapshots[0]],
+		TestInputsID: byCycle[st.Snapshots[2]], Step: "5m"})
+	require.Equal(t, http.StatusOK, code, "%s", replayed)
+	code, want := apiPost(t, direct, "/v1/backtest", whatifapi.BacktestRequest{InputsID: byCycle[st.Snapshots[2]],
+		FitUntil: fitAt.UTC().Format(time.RFC3339Nano), Step: "5m"})
+	require.Equal(t, http.StatusOK, code, "%s", want)
+	// The fit is the same state under another id (a split's fit names its
+	// variants), so the ids are set aside, and every figure compared.
+	var got, exp map[string]any
+	require.NoError(t, json.Unmarshal(replayed, &got))
+	require.NoError(t, json.Unmarshal(want, &exp))
+	assert.Equal(t, byCycle[st.Snapshots[0]], got["fit"].(map[string]any)["inputsId"], "the fit is the snapshot")
+	for _, m := range []map[string]any{got, exp} {
+		delete(m, "backtestId")
+		delete(m["fit"].(map[string]any), "inputsId")
+	}
+	assert.Equal(t, exp, got, "the Live check is the split at the fit's cycle")
+	steps, _ := got["steps"].([]any)
+	require.NotEmpty(t, steps, "a check with steps to compare")
 }

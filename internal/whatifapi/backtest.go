@@ -831,6 +831,13 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 		if test, ok = s.inputs.get(req.TestInputsID); !ok {
 			return nil, errUnknownInputs
 		}
+		// The fit an earlier cycle of the test's own recording (replay
+		// mode's Live check): the source split at the fit's cycle, as
+		// fitUntil splits it, with the fit already read.
+		if c, ok := earlierCycleOf(fit, test); ok {
+			cutoff = fit.series[c-1].At
+			split = "fit until " + cutoff.UTC().Format(time.RFC3339)
+		}
 	default:
 		var cycle int
 		var err error
@@ -1026,6 +1033,26 @@ func splitOf(e *inputsEntry, split, fitUntil string) (int, time.Time, string, er
 			cutoff.UTC().Format(time.RFC3339), last.UTC().Format(time.RFC3339))
 	}
 	return cycle, e.series[cycle-1].At, words, nil
+}
+
+// earlierCycleOf is fit's cycle where fit is test's own recording, model
+// and fleet read at an earlier cycle; false otherwise. Both then hold the
+// recording's every cycle (Resolved.Series), so the fit's cycle is a split
+// of the test's.
+func earlierCycleOf(fit, test *inputsEntry) (int, bool) {
+	f, t := fit.doc, test.doc
+	switch {
+	case f.Source.Kind != SourceRecording || t.Source.Kind != SourceRecording || f.Source.Name != t.Source.Name,
+		f.Model != t.Model, f.Fleet.Decode.Variant != t.Fleet.Decode.Variant, (f.Fleet.Prefill == nil) != (t.Fleet.Prefill == nil),
+		f.Fleet.Prefill != nil && f.Fleet.Prefill.Variant != t.Fleet.Prefill.Variant,
+		f.Source.TotalCycles != t.Source.TotalCycles, len(fit.series) != len(test.series), len(fit.series) != f.Source.TotalCycles,
+		f.Source.Cycle < 1 || f.Source.Cycle >= t.Source.Cycle:
+		return 0, false
+	}
+	if !fit.series[0].At.Equal(test.series[0].At) || !fit.series[len(fit.series)-1].At.Equal(test.series[len(test.series)-1].At) {
+		return 0, false
+	}
+	return f.Source.Cycle, true
 }
 
 // refitRequest is the inputs request that reads e's source at cycle, the
