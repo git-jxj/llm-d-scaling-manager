@@ -13,6 +13,12 @@ Figure.extrapolated boolean
 Figure.flags array
 Figure.flags[] string
 Figure.floor number
+Figure.kappa number
+Figure.loopGain object
+Figure.loopGain.gain number
+Figure.loopGain.kneeGain number
+Figure.loopGain.move number
+Figure.loopGain.saturates boolean
 Figure.prefillOnlyRate number
 Figure.refused Refusal
 Figure.sensitivity object
@@ -578,6 +584,7 @@ inputs.cachedTokenCost.phi number
 inputs.cachedTokenCost.secondHalf number
 inputs.cachedTokenCost.steps number
 inputs.cachedTokenCost.why string
+inputs.decodeLoopGain boolean
 inputs.experimentalTTFT boolean
 inputs.fleet object
 inputs.fleet.decode object
@@ -597,6 +604,9 @@ inputs.fleet.decode.engine.stepBudgetBinding.boundTokens number
 inputs.fleet.decode.engine.stepBudgetBinding.class string
 inputs.fleet.decode.engine.stepBudgetBinding.nearTokens number
 inputs.fleet.decode.engine.stepBudgetBinding.overShare number
+inputs.fleet.decode.engine.stepBudgetBinding.promptBoundTokens number
+inputs.fleet.decode.engine.stepBudgetBinding.promptOverShare number
+inputs.fleet.decode.engine.stepBudgetBinding.prompts number
 inputs.fleet.decode.engine.stepBudgetBinding.reason string
 inputs.fleet.decode.engine.stepBudgetBinding.share number
 inputs.fleet.decode.engine.stepBudgetBinding.topOpen boolean
@@ -627,6 +637,9 @@ inputs.fleet.prefill.engine.stepBudgetBinding.boundTokens number
 inputs.fleet.prefill.engine.stepBudgetBinding.class string
 inputs.fleet.prefill.engine.stepBudgetBinding.nearTokens number
 inputs.fleet.prefill.engine.stepBudgetBinding.overShare number
+inputs.fleet.prefill.engine.stepBudgetBinding.promptBoundTokens number
+inputs.fleet.prefill.engine.stepBudgetBinding.promptOverShare number
+inputs.fleet.prefill.engine.stepBudgetBinding.prompts number
 inputs.fleet.prefill.engine.stepBudgetBinding.reason string
 inputs.fleet.prefill.engine.stepBudgetBinding.share number
 inputs.fleet.prefill.engine.stepBudgetBinding.topOpen boolean
@@ -988,6 +1001,7 @@ inputs.ttftModel.measuredUpTo number
 inputs.ttftModel.model string
 inputs.whatifSchema string
 inputsRequest object
+inputsRequest.decodeLoopGain boolean
 inputsRequest.decodeVariant string
 inputsRequest.experimentalTTFT boolean
 inputsRequest.model string
@@ -1354,6 +1368,9 @@ report.fleet.decodeEngine.stepBudgetBinding.boundTokens number
 report.fleet.decodeEngine.stepBudgetBinding.class string
 report.fleet.decodeEngine.stepBudgetBinding.nearTokens number
 report.fleet.decodeEngine.stepBudgetBinding.overShare number
+report.fleet.decodeEngine.stepBudgetBinding.promptBoundTokens number
+report.fleet.decodeEngine.stepBudgetBinding.promptOverShare number
+report.fleet.decodeEngine.stepBudgetBinding.prompts number
 report.fleet.decodeEngine.stepBudgetBinding.reason string
 report.fleet.decodeEngine.stepBudgetBinding.share number
 report.fleet.decodeEngine.stepBudgetBinding.topOpen boolean
@@ -1381,6 +1398,9 @@ report.fleet.prefillEngine.stepBudgetBinding.boundTokens number
 report.fleet.prefillEngine.stepBudgetBinding.class string
 report.fleet.prefillEngine.stepBudgetBinding.nearTokens number
 report.fleet.prefillEngine.stepBudgetBinding.overShare number
+report.fleet.prefillEngine.stepBudgetBinding.promptBoundTokens number
+report.fleet.prefillEngine.stepBudgetBinding.promptOverShare number
+report.fleet.prefillEngine.stepBudgetBinding.prompts number
 report.fleet.prefillEngine.stepBudgetBinding.reason string
 report.fleet.prefillEngine.stepBudgetBinding.share number
 report.fleet.prefillEngine.stepBudgetBinding.topOpen boolean

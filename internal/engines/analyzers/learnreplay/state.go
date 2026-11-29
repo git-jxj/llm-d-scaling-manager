@@ -22,7 +22,6 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/learn"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/learnrec"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/prefill"
-	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/shape"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
@@ -218,8 +217,11 @@ type VariantState struct {
 	// its rows of every cycle up to the one asked
 	// (capacity.StepTokens.Add of domain.ReplicaMetrics.IterationTokensBuckets):
 	// whether its step budget binds (StepBudgetBinding). Empty (no Samples)
-	// where no row carried the series.
-	StepTokens capacity.StepTokens
+	// where no row carried the series. With
+	// saturation.SwitchStepBudgetPromptReading on it also pools the computed
+	// prompts (noteStepTokens), and stepBudgetPrompts says so.
+	StepTokens        capacity.StepTokens
+	stepBudgetPrompts bool
 	// Shape is the traffic the variant served (shapeOf).
 	Shape MeasuredShape
 	// Resident is the KV a running request held, measured over the same
@@ -375,6 +377,12 @@ type shapeSample struct {
 //     priced at fall, and the line is read at the knee's lower fill, so the
 //     ITL and TPOT at the knee fall with it. No committed recording runs a
 //     budget under its cap times 1 + k, so no golden moves with it on.
+//   - saturation.SwitchStepBudgetPromptReading: the step-budget class
+//     (VariantState.StepBudgetBinding) read from the computed prompts longer
+//     than the budget beside the iterations (capacity.BindingOptions; issue
+//     llm-d-incubation/llm-d-scaling-manager#533). Report only: no figure
+//     reads the class. No committed recording carries the tokens-per-iteration
+//     series, so no golden moves with it on.
 //   - slo.SwitchTTFTHopUnqueued: the router hop of the decode term read off
 //     windows whose prefill pods held no queue. The planner reads its own
 //     decode term windows (state_ttft.go), so it reads the switch from here
@@ -412,6 +420,12 @@ type shapeSample struct {
 //     (both off, below) it deepens two Qwen3-32B A-off TTFT steps already
 //     under (mean 0.69 to 0.46 of measured): look at those again before
 //     the hold and the lift go on.
+//   - saturation.SwitchQueueDrainFluidAfterStart: the drain price of a
+//     queued role counted from when the capacity it orders lands, the queue
+//     carried there by the replicas already serving (queueing review F7).
+//     Off, a queue is priced to clear within max(60 s, start) of now, which
+//     leaves capacity ordered now no time to work once the start is 60 s or
+//     more. Off from the controller's constructor.
 //   - slo.SwitchTTFTRouterWaitInPrefill: the router's wait past the prefill
 //     onset priced inside the processor-sharing prefill price, at
 //     whatif.DefaultRouterWaitInPrefill (issue
@@ -424,6 +438,15 @@ type shapeSample struct {
 //     llm-d-incubation/llm-d-scaling-manager#300). The planner's
 //     --imbalance-across-counts takes its default from here and overrides
 //     it.
+//   - slo.SwitchV2EmptyGateAbstains: a v2 latency fit whose held-out folds
+//     scored no step is not used; it does not pass with no evidence.
+//   - slo.SwitchV2HeldOutFoldSpread: each v2 TTFT fold fitted, spread
+//     included, as the learner would fit its steps alone, as the planner's
+//     own main view scores them (whatif.DefaultRankMixtureHeldOutFoldSpread).
+//     Today the planner's replay runs no v2 learner (slo.SwitchV2Inputs is
+//     off and its goldens observe none), so neither moves a golden; they are
+//     listed so that one
+//     list says what is on for the planner.
 //
 // slo.SwitchTTFTHopWindowMeans, planner-only, reads the router hop on its
 // windows' means: the median of at least prefill.MinHopMeanWindows windows,
@@ -611,7 +634,9 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchPrefillVPFloorServed:         true,
 		saturation.SwitchPrefillVPServedUnqueued:      true,
 		saturation.SwitchPlannerCapAtStepBudget:       true,
+		saturation.SwitchStepBudgetPromptReading:      true,
 		saturation.SwitchBacktestStepOutputDispersion: true,
+		saturation.SwitchQueueDrainFluidAfterStart:    true,
 		saturation.SwitchITLBandIntercept:             true,
 		saturation.SwitchITLBaselineFromFloor:         false,
 		saturation.SwitchITLFloorBaselineHeld:         false,
@@ -621,6 +646,8 @@ func PlannerSwitches() map[string]map[string]bool {
 		slo.SwitchSpecAcceptedAtMostK:       true,
 		slo.SwitchTTFTRouterWaitInPrefill:   whatif.DefaultRouterWaitInPrefill,
 		slo.SwitchTTFTImbalanceAcrossCounts: whatif.DefaultPlannerImbalanceAcrossCounts,
+		slo.SwitchV2EmptyGateAbstains:       true,
+		slo.SwitchV2HeldOutFoldSpread:       whatif.DefaultRankMixtureHeldOutFoldSpread,
 	}}
 }
 
@@ -738,6 +765,7 @@ func StatesFrom(ctx context.Context, src Source, opts Options, q StateQuery, als
 	burst := opts.Switches[PackageSaturation][saturation.SwitchDecodeBurstFill]
 	acceptedAtMostK := opts.Switches[PackageSLO][slo.SwitchSpecAcceptedAtMostK]
 	stepSpread := opts.Switches[PackageSaturation][saturation.SwitchBacktestStepOutputDispersion]
+	stepBudgetPrompts := opts.Switches[PackageSaturation][saturation.SwitchStepBudgetPromptReading]
 	ttft.prefixAttention = opts.Switches[PackageSLO][slo.SwitchTTFTPrefixAttention]
 	ttft.computedHit = opts.Switches[PackageSLO][slo.SwitchTTFTComputedHit]
 	ttft.tierLoad = opts.Switches[PackageSLO][slo.SwitchTTFTTierLoad]
@@ -800,7 +828,7 @@ func StatesFrom(ctx context.Context, src Source, opts Options, q StateQuery, als
 		if len(times) > 1 {
 			since = times[len(times)-1].Sub(times[len(times)-2])
 		}
-		noteStepTokens(steps, in.ReplicaMetrics, since)
+		noteStepTokens(steps, in.ReplicaMetrics, since, stepBudgetPrompts)
 		noteResident(resident, in, n)
 		ttft.note(in, n, ev.Now)
 		args := func(variant string) string {
@@ -834,6 +862,7 @@ func StatesFrom(ctx context.Context, src Source, opts Options, q StateQuery, als
 				if s := steps[v.Variant]; s != nil {
 					v.StepTokens = s.Clone()
 				}
+				v.stepBudgetPrompts = stepBudgetPrompts
 				if domain.CanonicalRole(v.Role) != domain.RolePrefill {
 					v.Resident = residentOf(resident[v.Variant], v.Shape)
 				}
@@ -1104,7 +1133,7 @@ func shapeOf(samples []shapeSample) MeasuredShape {
 		total += s.req
 	}
 	var out MeasuredShape
-	var readWeight, readMean, readSquared float64
+	cycles := make([]fleet.OutputCycle, 0, len(samples))
 	for _, s := range samples {
 		w := 1 / float64(len(samples))
 		if total > 0 {
@@ -1113,14 +1142,12 @@ func shapeOf(samples []shapeSample) MeasuredShape {
 		out.InputTokens += w * s.il
 		out.OutputTokens += w * s.ol
 		out.PrefixHitRate += w * s.hit
-		if s.squared > 0 {
-			readWeight += w
-			readMean += w * s.ol
-			readSquared += w * s.squared
-		}
+		cycles = append(cycles, fleet.OutputCycle{Weight: w, Mean: s.ol, Squared: s.squared})
 	}
-	if readWeight > 0 {
-		out.OutputDispersion = shape.Dispersion(readMean/readWeight, readSquared/readWeight)
+	// D pools the cycles that read E[O^2] (fleet.OutputPool's zero pool),
+	// as a backtest step's own D pools its step.
+	if d, ok := (fleet.OutputPool{}).Dispersion(cycles); ok {
+		out.OutputDispersion = d
 	}
 	out.FromCycle, out.ToCycle, out.Cycles = samples[0].cycle, samples[len(samples)-1].cycle, len(samples)
 	return out
