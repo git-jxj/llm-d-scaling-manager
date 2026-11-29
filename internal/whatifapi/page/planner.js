@@ -362,6 +362,9 @@ async function start() {
   if (s.upload) {
     el("uphint").textContent = `.jsonl or .jsonl.gz, at most ${mib(s.upload.maxBytes)}. The server keeps the last 4 until it restarts; everyone who opens this page sees them, with their file names.`;
   }
+  // A server in replay mode (replay.js) plays its recording back: the page
+  // follows its cursor, and loads no other source.
+  if (typeof replayStart === "function" && await replayStart()) return;
   // The page opens on a Prometheus window, the last hour ending now; a
   // server with recordings alone opens on its first.
   let kind = s.prometheus ? "prometheus" : s.recordings.length ? "recording" : "";
@@ -433,18 +436,20 @@ function sourceRequest() {
 // linkAtLoadEnd decide: the newest load takes the link over; the page's link
 // waits for the first load that succeeds; a scenario whose load fails puts
 // back what was there, and no later load applies it.
-async function loadInputs() {
+async function loadInputs(asked) {
   const seq = ++state.seq;
   state.link = linkAtLoadStart(state.link, seq);
   el("load").disabled = true;
   let tick = 0;
   let source = null;
   try {
-    const req = {source: sourceRequest()};
+    // asked, when given, is the whole request (replay mode's snapshot,
+    // replay.js), sent as it is so that it is a reopen.
+    const req = asked ? Object.assign({}, asked) : {source: sourceRequest()};
     source = req.source;
-    if (el("model").value.trim()) req.model = el("model").value.trim();
-    if (el("pvariant").value.trim()) req.prefillVariant = el("pvariant").value.trim();
-    if (el("dvariant").value.trim()) req.decodeVariant = el("dvariant").value.trim();
+    if (!asked && el("model").value.trim()) req.model = el("model").value.trim();
+    if (!asked && el("pvariant").value.trim()) req.prefillVariant = el("pvariant").value.trim();
+    if (!asked && el("dvariant").value.trim()) req.decodeVariant = el("dvariant").value.trim();
     const loading = req.source.kind === "prometheus" ? "Reading the Prometheus window (seconds to a minute)" :
       "Replaying the recording (a day-long one takes a minute or two)";
     setStatus(loading + "...");

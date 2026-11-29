@@ -8,8 +8,8 @@
 # the colour tokens against WCAG 2.1 AA (check-planner-contrast.mjs), the boxes that show
 # the value the source learned (check-planner-learned.mjs), and the day plan while it runs
 # (check-planner-dayprogress.mjs), and the capacity panel's Live view and tied traffic boxes
-# (check-planner-panel.mjs), and how a latency estimate and its band are printed
-# (check-planner-estimates.mjs).
+# (check-planner-panel.mjs), how a latency estimate and its band are printed
+# (check-planner-estimates.mjs), and replay mode's badge and window (check-planner-replay.mjs).
 #
 # The page saves scenarios in the browser and imports them from files, and
 # both are untrusted when read back. The Go tests can only read the page's
@@ -48,3 +48,5 @@ node hack/check-planner-panel.mjs internal/whatifapi/page/scenario.js internal/w
   cmd/capacity-planner/testdata/day-plan-ols-sweep-json.golden cmd/capacity-planner/testdata/backtest-q32-split-json.golden
 node hack/check-planner-estimates.mjs internal/whatifapi/page/scenario.js internal/whatifapi/page/dayplan.js internal/whatifapi/page/backtest.js \
   internal/whatifapi/page/planner.js
+node hack/check-planner-replay.mjs internal/whatifapi/page/scenario.js internal/whatifapi/page/dayplan.js internal/whatifapi/page/panel.js \
+  internal/whatifapi/page/replay.js cmd/capacity-planner/testdata/day-plan-ols-sweep-json.golden cmd/capacity-planner/testdata/backtest-q32-split-json.golden

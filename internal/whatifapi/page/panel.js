@@ -493,7 +493,12 @@ async function runLive() {
     renderLive();
     let bt = null;
     try {
-      bt = await api("POST", "v1/backtest", {inputsId, step: "5m", split: (el("btsplit").value || "50") + "%"});
+      // In replay mode the check is the planner at a snapshot before the
+      // window predicting it (replay.js): no refit of the source.
+      const replayed = typeof replayActive === "function" && replayActive();
+      const req = replayed ? await replayBacktestRequest(inputsId) : {inputsId, step: "5m", split: (el("btsplit").value || "50") + "%"};
+      if (req) bt = await api("POST", "v1/backtest", req);
+      else el("livelatnote").textContent = "Measured against predicted: no snapshot before the window to fit on yet.";
     } catch (e) {
       el("livelatnote").textContent = "Measured against predicted: the check of the planner could not run (" + e.message + ").";
     }
@@ -513,7 +518,8 @@ async function runLive() {
 
 // runLiveGrid prices each candidate fleet at the latest bucket's rate.
 async function runLiveGrid(inputsId) {
-  const live = panelLive(panel.day, panel.bt, panelWin(state.inputs));
+  let live = panelLive(panel.day, panel.bt, panelWin(state.inputs));
+  if (typeof replayActive === "function" && replayActive()) live = replayClip(live, replayWindow(replay.st));
   const last = [...live.traffic].reverse().find(r => r.lambda > 0 && r.provided);
   if (!last) { panel.grid = {rate: null, rows: []}; renderLiveGrid(); return; }
   const hasPrefill = !!state.inputs.fleet.prefill;
@@ -541,7 +547,10 @@ function renderLive() {
   const box = el("liveout");
   if (!panel.day) { box.hidden = true; return; }
   box.hidden = false;
-  const live = panelLive(panel.day, panel.bt, panelWin(state.inputs));
+  let live = panelLive(panel.day, panel.bt, panelWin(state.inputs));
+  // In replay mode the window ends at the cursor (replay.js).
+  const replayed = typeof replayActive === "function" && replayActive();
+  if (replayed) live = replayClip(live, replayWindow(replay.st));
   panel.live = live;
   const ctx = panelCtx(panel.bt, state.inputs);
   for (const m of ["requests", "tokens"]) el("livemode-" + m).setAttribute("aria-pressed", String(panel.mode === m));
@@ -566,7 +575,8 @@ function renderLive() {
   el("livereplicas").innerHTML = roles.map(r => `<figure class="pcell" data-role="${r}"><figcaption>${r[0].toUpperCase() + r.slice(1)} replicas` +
     ` <span class="hint">provided (solid) · suggested by the planner at this SLO (dashed)</span> <span class="pval" data-role-val="${r}"></span></figcaption>` +
     panelReplicaChart(live, r) + `<div class="pwhyline">${esc(panelWhy(live, r))}</div></figure>`).join("");
-  el("livelatnote").textContent = panel.bt ? `Measured against predicted over the check's test steps (${panel.bt.split || "split"}): the planner fitted on the part before them.` : "";
+  el("livelatnote").textContent = !panel.bt ? "" : replayed ? replayFitNote() :
+    `Measured against predicted over the check's test steps (${panel.bt.split || "split"}): the planner fitted on the part before them.`;
   wireCrosshair();
   renderLiveGrid();
 }

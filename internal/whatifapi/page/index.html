@@ -10,6 +10,7 @@
 <script src="page/dayplan.js" defer></script>
 <script src="page/backtest.js" defer></script>
 <script src="page/panel.js" defer></script>
+<script src="page/replay.js" defer></script>
 <script src="page/planner.js" defer></script>
 </head>
 <body>
@@ -18,6 +19,17 @@
     <div class="progbar"><div class="progfill" id="progfill"></div></div>
     <span id="progtext"></span>
     <button type="button" id="progcancel">Cancel</button>
+  </div>
+  <div class="replaybar" id="replaybar" role="region" aria-label="Replay" hidden>
+    <span class="replaybadge" id="replaybadge" role="status" aria-live="polite"></span>
+    <button type="button" id="replayplay" disabled>Play</button>
+    <span class="pmodes" role="group" aria-label="Replay speed">
+      <button type="button" id="replayspeed-1" aria-pressed="false" disabled>1×</button>
+      <button type="button" id="replayspeed-10" aria-pressed="false" disabled>10×</button>
+      <button type="button" id="replayspeed-60" aria-pressed="false" disabled>60×</button>
+    </span>
+    <input type="range" id="replayseek" min="1" max="1" value="1" step="1" aria-label="Seek to a cycle" disabled>
+    <span class="hint" id="replaynote"></span>
   </div>
   <header>
     <h1>Capacity planner</h1>

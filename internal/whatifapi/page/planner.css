@@ -435,3 +435,9 @@ svg.pchart .pcross { stroke: var(--axis); stroke-width: 1; }
 .tierow { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 6px 0; }
 .tierow label { font-size: 12px; color: var(--text-secondary); }
 .tierow input[type=number] { width: 96px; }
+/* Replay mode (replay.js): the badge and the cursor's controls, kept in view. */
+.replaybar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center;
+  background: var(--surface-1); border: 2px solid var(--accent); border-radius: 10px; padding: 8px 12px; margin-bottom: 10px; }
+.replaybadge { font-weight: 600; color: var(--text-primary); }
+.replaybadge.warming { color: var(--text-warning); }
+.replaybar input[type=range] { flex: 1 1 200px; min-width: 120px; }
