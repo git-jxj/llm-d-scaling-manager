@@ -2,6 +2,7 @@ package whatifapi
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,7 +17,8 @@ import (
 
 // aggTrue is the aggregated fleet the backtest's synthetic recording is
 // drawn from: four pods of a small dense model, its step t = B + A k + c x
-// and its Z.
+// and its Z. A test that recovers it from cycles drawn from it shows the fit
+// is self-consistent, not that it reads a real recording.
 func aggTrue() whatif.RankMixture {
 	step := whatif.StepCost{B: 0.006, A: 0.004, C: 3e-6, InvKV: 1 / 2e6, S0Floor: 0.004, Service: whatif.AggServiceHybrid, Output: 250}
 	m := whatif.RankMixture{V: 60000, Shares: []float64{0.25, 0.25, 0.25, 0.25}, Step: &step,
@@ -162,6 +164,60 @@ func TestBacktest_RankMixtureAggRefusesPastTheKnee(t *testing.T) {
 
 	none := btRun(t, fit, test, BacktestRequest{})
 	assert.Nil(t, none.RankMixture, "the default carries no trace of the model")
+}
+
+// A step whose cycles read no router arrival rate is priced at the pods'
+// completions (whatif.MixtureStep.PriceRate) and flagged
+// AggregatedAtCompletions: past the knee at the router's arrivals, it is
+// still priced, since the arrivals were not read. Steps that read the rate
+// carry no such flag.
+func TestBacktest_RankMixtureAggPricesAtCompletionsWithNoArrival(t *testing.T) {
+	r := &stubResolver{noPrefillRole: true}
+	knee := 280.0
+	under := func(k int) (float64, float64) {
+		x := knee * 0.6 * (0.25 + 0.75*float64(k%11)/10)
+		return x, x
+	}
+	fs, fl, fc := aggCycles(t, 720, btT0.Add(-24*time.Hour), under)
+	fit := btEntry(t, r, "fit", fs, fl, btConfig("H100"))
+	fit.mixture, fit.doc.Source.Cycle = fc, 0
+	const blind = 12 * 20
+	ts, tl, tc := aggCycles(t, 360, btT0, func(k int) (float64, float64) {
+		if k >= blind/20 {
+			return 1.4 * knee, 0.6 * knee
+		}
+		return under(k)
+	})
+	for i := blind; i < len(ts); i++ {
+		// No router rate: the cycle's rate is the pods' completions.
+		ts[i].Rate, ts[i].RateKnown = ts[i].EngineRate, false
+	}
+	test := btEntry(t, r, "test", ts, tl, btConfig("H100"))
+	test.mixture = tc
+
+	out := btRun(t, fit, test, BacktestRequest{TTFTModel: string(whatif.QueueRankMixtureAgg), RankMixtureMinFitWindow: "2h"})
+	require.NotNil(t, out.RankMixture)
+	require.Empty(t, out.RankMixture.Abstained)
+	from := btT0.Add(blind * btCycle)
+	flagged := 0
+	for _, st := range out.Steps {
+		if st.RankMixture == nil || st.Excluded != "" {
+			continue
+		}
+		assert.False(t, st.RankMixture.Saturated, "no step is past the knee at its completions: %v", st.Start)
+		at := false
+		for _, p := range st.TTFT {
+			at = at || slices.Contains(p.Predicted.Flags, string(whatif.AggregatedAtCompletions))
+		}
+		switch {
+		case at:
+			flagged++
+			assert.False(t, st.Start.Before(from.Add(-5*time.Minute)), "a step that read the rate is not flagged: %v", st.Start)
+		case !st.Start.Before(from) && st.RankMixture.Refused == "":
+			t.Errorf("a priced step with no arrival rate is not flagged %s: %v", whatif.AggregatedAtCompletions, st.Start)
+		}
+	}
+	assert.Positive(t, flagged, "the steps with no arrival rate")
 }
 
 // An aggregated source has no prefill variant. The aggregated model

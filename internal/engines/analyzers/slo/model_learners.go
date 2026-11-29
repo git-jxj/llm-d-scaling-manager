@@ -495,7 +495,10 @@ func (a *Analyzer) refitModel(namespace, modelID string, w *modelWindow, now tim
 // modelMixtureSwitches is the TTFT learner's fit switches: v2 with the
 // stratified service moments, as the capacity planner fits it by default.
 // The planner's other switches (the variant QueueRankMixtureNLLine, its
-// modes, a shorter fit window) have no slo switch yet.
+// modes, a shorter fit window, and the aggregated model Agg) have no slo
+// switch yet. Agg is planner-only and off here: v2 refuses a window of
+// aggregated pods (TestModelLearners_TheAggregatedModelIsOff), and carrying
+// the model to the controller is tracked under #169.
 var modelMixtureSwitches = whatif.RankMixtureSwitches{Stratified: whatif.DefaultRankMixtureStratified}
 
 // fitModel fits a model's two learners on cycles, the window of the prefill

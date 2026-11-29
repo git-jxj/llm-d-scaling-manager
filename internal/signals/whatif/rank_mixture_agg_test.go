@@ -268,7 +268,8 @@ func TestRankMixtureAgg_RefusesPastTheKnee(t *testing.T) {
 // drew it: K selected or read, its own fit window priced (mean and p90
 // within v2nl-line's bounds, so it does not abstain), and the queue and
 // prefill time of held-out steps within 0.8-1.25; past the knee it
-// refuses.
+// refuses. The steps are drawn from the model the fit assumes, so this
+// shows the fit is self-consistent, not that it reads a real recording.
 func TestFitRankMixtureAgg_RecoversASyntheticFleet(t *testing.T) {
 	for _, sc := range aggScenarios() {
 		t.Run(sc.name, func(t *testing.T) {
@@ -303,6 +304,37 @@ func TestFitRankMixtureAgg_RecoversASyntheticFleet(t *testing.T) {
 			assert.NotNil(t, u, "the fitted model refuses past the true knee")
 		})
 	}
+}
+
+// ArrivalIn is the router's mean arrival rate over (from, to], known only
+// where every cycle in it read the rate and one read a positive rate; a
+// step that is not known prices at its completions (PriceRate).
+func TestArrivalIn(t *testing.T) {
+	t0 := time.Unix(1000, 0)
+	at := func(i int, rate float64, known bool) FitCycle {
+		return FitCycle{At: t0.Add(time.Duration(i) * time.Minute), Rate: rate, RateKnown: known}
+	}
+	from, to := t0, t0.Add(3*time.Minute)
+	rate, known := ArrivalIn([]FitCycle{at(0, 99, true), at(1, 2, true), at(2, 4, true), at(3, 6, true), at(4, 99, true)}, from, to)
+	assert.True(t, known)
+	assert.InDelta(t, 4, rate, 1e-12, "the mean over (from, to]: the cycles at from and past to are left out")
+	_, known = ArrivalIn([]FitCycle{at(1, 2, true), at(2, 4, false), at(3, 6, true)}, from, to)
+	assert.False(t, known, "one cycle with no router rate")
+	_, known = ArrivalIn([]FitCycle{at(1, 2, true), at(2, math.NaN(), true)}, from, to)
+	assert.False(t, known, "a rate that is not finite")
+	_, known = ArrivalIn([]FitCycle{at(1, 0, true), at(2, 0, true)}, from, to)
+	assert.False(t, known, "no positive rate")
+	_, known = ArrivalIn([]FitCycle{at(5, 2, true)}, from, to)
+	assert.False(t, known, "no cycle in the window")
+
+	st := MixtureStep{Rate: 3, Arrival: 5, ArrivalKnown: true}
+	r, ok := st.PriceRate()
+	assert.True(t, ok)
+	assert.Equal(t, 5.0, r)
+	st.ArrivalKnown = false
+	r, ok = st.PriceRate()
+	assert.False(t, ok)
+	assert.Equal(t, 3.0, r, "the completions")
 }
 
 // The non-negative least squares holds every coefficient at 0 or above

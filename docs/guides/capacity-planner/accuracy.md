@@ -455,6 +455,12 @@ prices is flagged `RankMixtureTTFT` and reads `OUTSIDE VALIDATED REGION`.
 `backtest` takes it, and so do `serve`, `at-replicas` and `day-plan`, where it
 prices the report's tables only: the plan's limits stay the planner's.
 
+**It has no score yet.** On the one aggregated recording it was run on, about
+an hour long, it abstains on every step: it needs a fit window of 12 h. With a
+shorter-window rule that is not part of this model, it priced 62 % of that
+recording's TTFT means, where it had priced none. That is coverage, described
+only: no accuracy has been scored, so do not size a fleet on its figures.
+
 **How it prices:**
 
 - **Steps.** A prompt is served inside the pods' decode steps. A step takes

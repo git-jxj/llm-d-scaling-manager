@@ -297,6 +297,21 @@ separate decision with its own replay and GPU validation, as #169 requires;
 until then every active decision is the default models', and a passive or
 shadow model's v2 sizing is would-be only.
 
+## Planner-only rules
+
+Some of the planner's fit switches are not carried to the controller yet.
+Each is planner-only, off in the slo analyzer's TTFT learner
+(`modelMixtureSwitches`), with no slo switch that turns it on, and carrying
+it is tracked under #169:
+
+- The aggregated model (`whatif.RankMixtureSwitches.Agg`,
+  `--experimental-ttft=v2agg`, `ttftModel` `rank-mixture-agg`). It has no
+  score yet, so it is not carried until a scored pass on aggregated
+  recordings. `whatif.MixtureCycleOf` reads both-role rows as ranks on a
+  model with no prefill role, in the controller too; v2 refuses such a
+  window, and `TestModelLearners_TheAggregatedModelIsOff` holds the
+  learner to that.
+
 ## What waits for the Dec 6 freeze
 
 - The frozen forms of the two models: they change the fit cores in
