@@ -171,6 +171,10 @@ type clScenario struct {
 	noHold bool
 	window int
 	noITL  bool
+	// capAt, when positive, lowers the scale target's maximum to capTo from
+	// that cycle on: a quota cut, which KEDA applies at once, past its
+	// window, releasing Ready replicas whatever their queues.
+	capAt, capTo int
 	// coldStart starts KEDA's window empty, so the first published target
 	// can release at once. Off, the window holds n0 for its whole length.
 	coldStart bool
@@ -199,6 +203,9 @@ type clRun struct {
 	readyCycles   int // replica-cycles Ready
 	restarted     bool
 	restoredFrom  bool // the restarted engine found the old one's snapshot
+	// dropped is the requests queued on the Ready replicas KEDA released,
+	// and moved what the Ready survivors' queues grew by in those cycles.
+	dropped, moved float64
 	// line is the decode line the controller's own ITL tracker holds at the
 	// end, refitted from its steady window (lineN readings), and lineSE its
 	// slope's OLS standard error; lineSource is the learner's source.
@@ -546,9 +553,13 @@ func runClosedLoop(t *testing.T, sc clScenario) clRun {
 		for i := max(0, len(published)-window); i < len(published); i++ {
 			windowMax = max(windowMax, published[i])
 		}
+		scaleTo := target
+		if sc.capAt > 0 && c >= sc.capAt {
+			scaleTo, windowMax = min(scaleTo, sc.capTo), min(windowMax, sc.capTo)
+		}
 		switch {
 		case sc.frozen:
-		case target > len(pods):
+		case scaleTo > len(pods):
 			for range target - len(pods) {
 				addPod(c + 1 + clStartCycles)
 			}
@@ -565,12 +576,21 @@ func runClosedLoop(t *testing.T, sc clScenario) clRun {
 			removed := pods[len(pods)-drop:]
 			pods = pods[:len(pods)-drop]
 			var survivors []*clReplica
+			gained := 0.0
 			for _, p := range pods {
 				if p.readyAt <= c {
 					survivors = append(survivors, p)
+					gained -= p.queue
 				}
 			}
+			for _, p := range removed {
+				res.dropped += p.queue
+			}
 			clCarry(survivors, removed)
+			for _, p := range survivors {
+				gained += p.queue
+			}
+			res.moved += gained
 		}
 	}
 	res.learnedLine(e)
@@ -675,8 +695,8 @@ func TestClosedLoopHarness_NegativeControls(t *testing.T) {
 
 // A released replica's queue reaches the survivors by weight: 6 over
 // weights 1 and 2 is 2 and 4. With no survivor, or nothing queued, nothing
-// moves. (A run does not show it: without the window the noisy case releases
-// only on empty queues, so the carry is tested here, directly.)
+// moves. The loop's own release is tested by
+// TestClosedLoopHarness_AQuotaCutCarriesTheQueue.
 func TestClosedLoopHarness_ARemovedQueueReachesTheSurvivors(t *testing.T) {
 	a, b := &clReplica{weight: 1}, &clReplica{weight: 2}
 	if got := clCarry([]*clReplica{a, b}, []*clReplica{{weight: 1, queue: 6}}); got != 6 {
@@ -693,6 +713,29 @@ func TestClosedLoopHarness_ARemovedQueueReachesTheSurvivors(t *testing.T) {
 	}
 	if got := clCarry(nil, []*clReplica{{weight: 1, queue: 6}}); got != 0 {
 		t.Errorf("with no survivor carried %v, want 0", got)
+	}
+}
+
+// A quota cut under load releases queued Ready replicas, and the loop
+// hands their queues to the survivors: what the survivors gain in the
+// release cycle is what the released replicas held. Without the window the
+// noisy case releases only on empty queues, so this is the run that shows
+// the carry. The fleet runs at twice the rate four replicas carry at
+// u 0.8, past the knee, so every replica queues from the first cycle; at
+// cycle 10 the maximum drops to 2.
+func TestClosedLoopHarness_AQuotaCutCarriesTheQueue(t *testing.T) {
+	p, rate := clPlantFor(0.5, 0.80, 4)
+	sc := clScenario{plant: p, rate: fixedRate(2 * rate), n0: 4, cycles: 20, seed: 7, capAt: 10, capTo: 2}
+	r := runClosedLoop(t, sc)
+	t.Logf("releases %+v, dropped %.2f, moved %.2f, trace %s", r.releases, r.dropped, r.moved, clTrace(r))
+	if len(r.releases) == 0 || r.releases[0].release != sc.capAt+1 || r.ready[sc.capAt+1] != sc.capTo {
+		t.Fatalf("releases %+v, Ready %v: want the cut to %d Ready at cycle %d", r.releases, r.ready, sc.capTo, sc.capAt+1)
+	}
+	if !(r.dropped > 1) {
+		t.Fatalf("the released replicas held %.2f requests, want a standing queue", r.dropped)
+	}
+	if math.Abs(r.moved-r.dropped) > 1e-9*r.dropped {
+		t.Errorf("the survivors gained %.2f requests, want the %.2f the released replicas held", r.moved, r.dropped)
 	}
 }
 
