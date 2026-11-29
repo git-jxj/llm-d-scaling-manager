@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -46,6 +47,16 @@ import (
 // k = cB/(1-cA)). At or past a replica's knee it runs at the knee's fill and
 // the excess queues on it. KEDA scales up at once and down to the highest
 // target published in its window; a new replica is Ready after the start.
+//
+// KEDA starts warm: its window holds the starting count, as an HPA that ran
+// before the controller holds the running count (coldStart starts it empty).
+//
+// Not in the loop, besides the slo and throughput analyzers, the enforcer,
+// the limiter and the share: optimizeV2's notePresentVariants,
+// evictStaleLearnedState, pruneLastDecided, observeModelInputs and
+// publishLearnerReports, and the no-decision CarryPublished. One variant is
+// always present and decided every cycle, so the first three have nothing to
+// evict or prune, and the last two only publish.
 //
 // Determinism: every draw comes from one source seeded per run, the
 // analyzer reads the engine's fake clock set to the cycle instant, and the
@@ -160,6 +171,9 @@ type clScenario struct {
 	noHold bool
 	window int
 	noITL  bool
+	// coldStart starts KEDA's window empty, so the first published target
+	// can release at once. Off, the window holds n0 for its whole length.
+	coldStart bool
 	// tpot is the objective a cycle is scored against: the Ready replicas'
 	// mean ITL over it is a miss. Zero scores the plant's ITL at the KV
 	// threshold.
@@ -184,7 +198,8 @@ type clRun struct {
 	overSLO       int // cycles over the objective
 	readyCycles   int // replica-cycles Ready
 	restarted     bool
-	restoredFrom  bool // the restarted engine found the old one's snapshot
+	restoredFrom  bool    // the restarted engine found the old one's snapshot
+	carried       float64 // requests a release handed from removed replicas to the survivors
 	// line is the decode line the controller's own ITL tracker holds at the
 	// end, refitted from its steady window (lineN readings), and lineSE its
 	// slope's OLS standard error; lineSource is the learner's source.
@@ -340,8 +355,17 @@ func runClosedLoop(t *testing.T, sc clScenario) clRun {
 		p.readySince = start.Add(-time.Hour)
 	}
 
+	window := clHPAWindow
+	if sc.window > 0 {
+		window = sc.window
+	}
 	var res clRun
-	published := make([]int, 0, sc.cycles)
+	published := make([]int, 0, window+sc.cycles)
+	if !sc.coldStart {
+		for range window {
+			published = append(published, sc.n0)
+		}
+	}
 	havePublished, lastPub, pubAt := false, 0, start
 	prevReady, prevFill := sc.n0, 0.0
 	open := -1 // index into res.releases of the release a re-order would pair with
@@ -378,13 +402,17 @@ func runClosedLoop(t *testing.T, sc clScenario) clRun {
 			sumW += p.weight
 		}
 		rows := make([]domain.ReplicaMetrics, 0, len(ready))
-		fillSum, itlSum, queued := 0.0, 0.0, false
+		fillSum, itlSum, truthSum, queued := 0.0, 0.0, 0.0, false
 		for _, p := range ready {
 			share := lam * p.weight / sumW
 			var k float64
 			if sc.linearAt > 0 {
 				// The fleet holds a fixed KV; this replica its weight's part.
-				k0, _ := sc.plant.fill(lam / float64(sc.linearAt))
+				// Past linearAt's knee, they run at the knee's fill.
+				k0, ok := sc.plant.fill(lam / float64(sc.linearAt))
+				if !ok {
+					k0 = kneeFill
+				}
 				k = k0 * float64(sc.linearAt) * p.weight / sumW
 				p.queue = 0
 				if k > kneeFill {
@@ -403,8 +431,13 @@ func runClosedLoop(t *testing.T, sc clScenario) clRun {
 					queued = true
 				}
 			}
-			lat := sc.plant.line.ITLAt(k) * lognormal(sc.itlSigma)
+			truth := sc.plant.line.ITLAt(k)
+			lat := truth * lognormal(sc.itlSigma)
+			// A replica draining a backlog serves at its knee rate.
 			served := min(share, kneeRate)
+			if p.queue > 0 {
+				served = kneeRate
+			}
 			row := clRow(p.name, k, lat, int(math.Round(p.queue)), served, p.readySince)
 			if sc.noITL {
 				row.AvgITL, row.AvgITLKnown = 0, false
@@ -412,15 +445,18 @@ func runClosedLoop(t *testing.T, sc clScenario) clRun {
 			rows = append(rows, row)
 			fillSum += k
 			itlSum += lat
+			truthSum += truth
 		}
-		meanFill, meanITL := 0.0, 0.0
+		meanFill, meanITL, meanTruth := 0.0, 0.0, 0.0
 		if len(ready) > 0 {
-			meanFill, meanITL = fillSum/float64(len(ready)), itlSum/float64(len(ready))
+			n := float64(len(ready))
+			meanFill, meanITL, meanTruth = fillSum/n, itlSum/n, truthSum/n
 		}
 		if queued {
 			res.saturated++
 		}
-		if meanITL > tpot {
+		// Scored on the plant's truth, not on the noisy reading.
+		if meanTruth > tpot {
 			res.overSLO++
 		}
 		res.readyCycles += len(ready)
@@ -457,16 +493,18 @@ func runClosedLoop(t *testing.T, sc clScenario) clRun {
 			release()
 			t.Fatalf("cycle %d: %v", c, err)
 		}
-		target := len(pods)
+		target, decided := len(pods), false
 		if req != nil {
 			decisions := optimizer.Optimize(ctx, []allocation.ModelScalingRequest{*req}, nil)
 			if len(decisions) == 1 {
 				d := decisions[0]
 				if !sc.noHold {
+					// As engine.go: the published value, the time of the last
+					// cycle that decided it, and the engine's own age.
 					d, _ = scalingpolicy.HoldPublishedScaleDown(d, lastPub, pubAt, havePublished,
-						scalingpolicy.DefaultMaxAge, now)
+						e.stickyAge(), now)
 				}
-				target = max(d.TargetReplicas, 1)
+				target, decided = max(d.TargetReplicas, 1), true
 			}
 		}
 		e.writeLearnedState(ctx, now)
@@ -477,19 +515,14 @@ func runClosedLoop(t *testing.T, sc clScenario) clRun {
 			res.pairs = append(res.pairs, res.releases[open])
 			open = -1
 		}
-		if !havePublished || target != lastPub {
-			pubAt = now
+		if decided {
+			lastPub, pubAt, havePublished = target, now, true
 		}
-		lastPub, havePublished = target, true
 		published = append(published, target)
 		res.target = append(res.target, target)
 
 		// KEDA: up at once; down to the highest value published in its
 		// window, starting replicas first.
-		window := clHPAWindow
-		if sc.window > 0 {
-			window = sc.window
-		}
 		windowMax := 0
 		for i := max(0, len(published)-window); i < len(published); i++ {
 			windowMax = max(windowMax, published[i])
@@ -508,9 +541,29 @@ func runClosedLoop(t *testing.T, sc clScenario) clRun {
 					drop--
 				}
 			}
-			// Then the newest Ready ones; their queue goes back to the
-			// router, which the next cycle's split carries.
+			// Then the newest Ready ones. Their queue goes back to the
+			// router, which hands it to the survivors by weight.
+			carried := 0.0
+			for _, p := range pods[len(pods)-drop:] {
+				carried += p.queue
+			}
 			pods = pods[:len(pods)-drop]
+			if carried > 0 {
+				w := 0.0
+				for _, p := range pods {
+					if p.readyAt <= c {
+						w += p.weight
+					}
+				}
+				for _, p := range pods {
+					if p.readyAt <= c && w > 0 {
+						p.queue += carried * p.weight / w
+					}
+				}
+				if w > 0 {
+					res.carried += carried
+				}
+			}
 		}
 	}
 	res.learnedLine(e)
@@ -546,8 +599,9 @@ func TestClosedLoopHarness_IsDeterministic(t *testing.T) {
 }
 
 // A known-stable case: loop gain 0.1, settling on 4 replicas from 9. The
-// shipped controller releases once, to 4, and holds it for the two hours:
-// no pair, no cycle past the knee (measured: trace 9x1 4x479).
+// shipped controller releases once, to 4, when KEDA's window has passed,
+// and holds it for the two hours: no pair, no cycle past the knee
+// (measured: trace 9x20 4x460).
 func TestClosedLoopHarness_ALowGainFleetSettles(t *testing.T) {
 	p, rate := clPlantFor(0.1, 0.80, 4)
 	r := runClosedLoop(t, clScenario{plant: p, rate: fixedRate(rate), n0: 9, cycles: clSweepCycles,
@@ -555,6 +609,11 @@ func TestClosedLoopHarness_ALowGainFleetSettles(t *testing.T) {
 	t.Logf("trace %s, pairs %d, past the knee %d", clTrace(r), len(r.pairs), r.saturated)
 	if len(r.pairs) != 0 || r.saturated != 0 {
 		t.Errorf("%d pairs and %d cycles past the knee, want none", len(r.pairs), r.saturated)
+	}
+	// KEDA starts warm: its window holds the 9 it starts on, so nothing is
+	// released inside it. From a cold window the release comes at cycle 1.
+	if len(r.releases) == 0 || r.releases[0].release < clHPAWindow {
+		t.Errorf("releases %+v: want the first at cycle %d or later, once KEDA's window has passed", r.releases, clHPAWindow)
 	}
 	for c, n := range r.ready[clSweepCycles/2:] {
 		if n != r.ready[clSweepCycles/2] {
@@ -571,37 +630,35 @@ func clNoisyHighGain() clScenario {
 		podSigma: clPodSigma, itlSigma: clITLSigma, rateSigma: clRateSigma, seed: 1}
 }
 
-// The known-oscillating case, as the shipped controller runs it: past the
-// first descent it releases 8 -> 7 and orders the eighth back, twice, each
-// landing at a gain of about 0.55 (measured: 3 pairs, one of them re-ordered
-// in hour 2, trace ... 8x71 7x52 8x18 7x9 8x82 7x17 8x178). At gain 0.1 the same
-// controller holds (TestClosedLoopHarness_ALowGainFleetSettles).
-func TestClosedLoopHarness_AHighGainFleetReleasesAndReorders(t *testing.T) {
-	r := runClosedLoop(t, clNoisyHighGain())
-	t.Logf("trace %s, pairs %d (%d in hour 2)", clTrace(r), len(r.pairs), r.latePairs())
-	if r.latePairs() < 1 {
-		t.Errorf("no release -> re-order pair in hour 2")
-	}
-	for _, pr := range r.pairs {
-		if pr.release >= clSweepCycles/2 && !(pr.gainLand > 0.5) {
-			t.Errorf("an hour-2 pair landed at gain %.3f, want above 0.5: %+v", pr.gainLand, pr)
-		}
-	}
-}
-
-// The negative control: a mutation of the real path changes the counts.
-// KEDA's scale-down window is the damper; without it (a window of one
-// cycle) the same fleet chatters about every ten minutes (measured: 33
-// pairs against 3, 110 cycles past the knee against 16). Frozen, the
-// controller still runs but nothing it orders is applied, and the counter
-// counts no release and no pair: the pairs are the loop's, not the noise's.
+// The negative control: the pair counter detects chatter when the real
+// path is mutated to chatter. KEDA's scale-down window is the damper;
+// without it (a window of one cycle) the known-oscillating case chatters
+// about every ten minutes (measured: 32 pairs, 63 cycles past the knee).
+// The shipped run is logged, and bounded only from above: a fix that
+// removes its pairs must not read as a regression (measured: 1 pair, the first descent from 13
+// once the window has passed, 0 in hour 2, 8 cycles past the knee).
+//
+// Frozen, the controller still runs but nothing it orders is applied, and
+// the counter counts no release. That is true by construction (the Ready
+// count falls only through KEDA), so it guards the counter against a
+// refactor; it is not evidence about the loop.
 func TestClosedLoopHarness_NegativeControls(t *testing.T) {
 	shipped := runClosedLoop(t, clNoisyHighGain())
 	noWindow := clNoisyHighGain()
 	noWindow.window = 1
 	mutated := runClosedLoop(t, noWindow)
-	t.Logf("shipped: %d pairs, %d past the knee; no window: %d pairs, %d past the knee, trace %s",
-		len(shipped.pairs), shipped.saturated, len(mutated.pairs), mutated.saturated, clTrace(mutated))
+	t.Logf("shipped: %d pairs (%d in hour 2), %d past the knee, trace %s",
+		len(shipped.pairs), shipped.latePairs(), shipped.saturated, clTrace(shipped))
+	t.Logf("no window: %d pairs, %d past the knee, trace %s",
+		len(mutated.pairs), mutated.saturated, clTrace(mutated))
+	if len(shipped.pairs) > clShippedPairBound {
+		t.Errorf("shipped: %d pairs, more than the bound %d", len(shipped.pairs), clShippedPairBound)
+	}
+	// It releases past the knee, so the released replicas' queues must
+	// reach the survivors, not vanish.
+	if !(mutated.carried > 0) {
+		t.Errorf("without the window no queue was carried over a release (%d cycles past the knee)", mutated.saturated)
+	}
 	if len(mutated.pairs) < 10 || len(mutated.pairs) < 5*len(shipped.pairs) {
 		t.Errorf("without the window %d pairs, want at least 10 and five times the shipped %d",
 			len(mutated.pairs), len(shipped.pairs))
@@ -613,6 +670,10 @@ func TestClosedLoopHarness_NegativeControls(t *testing.T) {
 		t.Errorf("frozen: %d releases and %d pairs, want none", len(f.releases), len(f.pairs))
 	}
 }
+
+// clShippedPairBound bounds the shipped controller's pairs in the
+// known-oscillating case from above only.
+const clShippedPairBound = 5
 
 // latePairs is the pairs re-ordered in the run's second half, past the
 // first descent from 2n+1.
@@ -670,12 +731,64 @@ func TestClosedLoopHarness_RestartsAtAChosenCycle(t *testing.T) {
 	}
 	t.Logf("targets from the restart: none %v; snapshot %v; nothing restored %v",
 		plain.target[at:at+12], withSnap.target[at:at+12], without.target[at:at+12])
+
+	// Known gap (#520's restart demand drop, sweep1127 E3): even with the
+	// snapshot restored, the restarted controller orders below the run
+	// without a restart for its first cycles (measured: [5 5 5 6] against
+	// [8 7 7 8]), then recovers. dip counts the cycles of the first
+	// clRestartSpan where it orders more than one below. A bumpless restart
+	// makes dip 0 and fails this check: then flip it to want 0.
+	dip := 0
+	for c := at; c < at+clRestartSpan; c++ {
+		if withSnap.target[c] < plain.target[c]-1 {
+			dip++
+		}
+	}
+	if dip == 0 {
+		t.Errorf("known gap closed: the restart with the snapshot orders within one of no restart for its first %d cycles; flip this check to want 0", clRestartSpan)
+	}
+	// Past the dip the snapshot is what the run stands on: it is back
+	// within one of the run without a restart, where the run that restored
+	// nothing orders below it (measured: 7-8 against 4-5).
+	var snapSum, lostSum int
+	for c := at + clRestartSpan; c < at+clRestartSpan+clRestartTail; c++ {
+		if d := withSnap.target[c] - plain.target[c]; d < -1 || d > 1 {
+			t.Errorf("cycle %d after the restart: the snapshot run orders %d, the run without a restart %d",
+				c-at, withSnap.target[c], plain.target[c])
+		}
+		snapSum += withSnap.target[c]
+		lostSum += without.target[c]
+	}
+	if snapSum <= lostSum {
+		t.Errorf("past the dip the snapshot run orders %d replica-cycles, the run that restored nothing %d: the snapshot changed nothing",
+			snapSum, lostSum)
+	}
 }
+
+// clRestartSpan is the cycles after a restart the known gap is read over,
+// and clRestartTail the cycles after it the recovery is read over.
+const (
+	clRestartSpan = 5
+	clRestartTail = 7
+)
 
 // (b) A switch flip scored against the switch off: the off run is the run
 // with no switch set, cycle for cycle, and the on run is reported in replica
 // hours, pairs, cycles past the knee and cycles over the objective. A load
 // step that queues gives the drain price something to price.
+//
+// The flip must reach the controller, or the score says nothing. Two
+// switches whose effect at the step is known prove it:
+//   - SwitchQueuePricedAsDrain, on from the constructor: set off, the queue
+//     is priced by occupancy's residency charge, not by its drain time, and
+//     the step orders more (measured: a peak of 45 against 32, 9.93
+//     replica-hours against 8.81);
+//   - the scored flip, SwitchQueueDrainFluidAfterStart, planner-only: on, it
+//     credits the replicas already starting, and the step's last cycles at
+//     the peak order one fewer (measured: 3 cycles differ, 30 against 31).
+//
+// A switch that is never applied leaves both runs equal to the run with no
+// switch set, and fails here.
 func TestClosedLoopHarness_ASwitchFlipIsScoredAgainstOff(t *testing.T) {
 	p, rate := clPlantFor(0.5, 0.80, 4)
 	sc := clScenario{plant: p, rate: stepRate(rate, 2, 120), n0: 4, cycles: 240,
@@ -685,6 +798,8 @@ func TestClosedLoopHarness_ASwitchFlipIsScoredAgainstOff(t *testing.T) {
 	off := runClosedLoop(t, sc)
 	sc.switches = map[string]bool{saturation.SwitchQueueDrainFluidAfterStart: true}
 	on := runClosedLoop(t, sc)
+	sc.switches = map[string]bool{saturation.SwitchQueuePricedAsDrain: false}
+	occupancy := runClosedLoop(t, sc)
 	if fmt.Sprint(off.target) != fmt.Sprint(none.target) {
 		t.Fatalf("the switch set off is not the run with no switch set:\n%v\n%v", off.target, none.target)
 	}
@@ -694,9 +809,18 @@ func TestClosedLoopHarness_ASwitchFlipIsScoredAgainstOff(t *testing.T) {
 	for _, r := range []struct {
 		name string
 		run  clRun
-	}{{"off", off}, {"on", on}} {
-		t.Logf("%s: replica-hours %.2f, pairs %d, past the knee %d, over the objective %d, trace %s",
-			r.name, r.run.replicaHours(), len(r.run.pairs), r.run.saturated, r.run.overSLO, clTrace(r.run))
+	}{{"off", off}, {"on", on}, {"queue priced by occupancy", occupancy}} {
+		t.Logf("%s: replica-hours %.2f, pairs %d, past the knee %d, over the objective %d, peak target %d, trace %s",
+			r.name, r.run.replicaHours(), len(r.run.pairs), r.run.saturated, r.run.overSLO, slices.Max(r.run.target),
+			clTrace(r.run))
+	}
+	if slices.Max(occupancy.target) <= slices.Max(none.target) {
+		t.Errorf("%s off did not reach the controller: peak target %d, %d with no switch set",
+			saturation.SwitchQueuePricedAsDrain, slices.Max(occupancy.target), slices.Max(none.target))
+	}
+	if fmt.Sprint(on.target) == fmt.Sprint(off.target) {
+		t.Errorf("%s on did not reach the controller: the run is the run with it off",
+			saturation.SwitchQueueDrainFluidAfterStart)
 	}
 }
 
@@ -742,6 +866,7 @@ const (
 type clGainStats struct {
 	g                                float64
 	runs, chat, pairs                int
+	late                             int // deterministic pairs re-ordered in hour 2
 	noisyRuns, noisyChat, noisyPairs int
 	noisyLate                        int     // noisy pairs in hour 2
 	lateReady                        float64 // deterministic, mean Ready in hour 2
@@ -788,8 +913,9 @@ type clSweepResult struct {
 	cycles, cells int
 }
 
-// clSweep runs the grid with switches on the saturation analyzer.
-func clSweep(t *testing.T, switches map[string]bool) clSweepResult {
+// clSweep runs the grid with switches on the saturation analyzer, from an
+// empty KEDA window when cold.
+func clSweep(t *testing.T, switches map[string]bool, cold bool) clSweepResult {
 	t.Helper()
 	out := clSweepResult{det: newCLBinned(), noisy: newCLBinned()}
 	for _, g := range clGains {
@@ -798,12 +924,13 @@ func clSweep(t *testing.T, switches map[string]bool) clSweepResult {
 			for _, n := range clSettles {
 				p, rate := clPlantFor(g, u, n)
 				sc := clScenario{plant: p, rate: fixedRate(rate), n0: 2*n + 1, cycles: clSweepCycles,
-					podSigma: clPodSigma, itlSigma: clITLSigma, seed: clReadingSeed, switches: switches}
+					podSigma: clPodSigma, itlSigma: clITLSigma, seed: clReadingSeed, switches: switches, coldStart: cold}
 				r := runClosedLoop(t, sc)
 				out.cycles += sc.cycles
 				out.cells++
 				st.runs++
 				st.pairs += len(r.pairs)
+				st.late += r.latePairs()
 				if len(r.pairs) > 0 {
 					st.chat++
 				}
@@ -851,11 +978,11 @@ func clSweep(t *testing.T, switches map[string]bool) clSweepResult {
 // the releases binned by the gain before them.
 func (s clSweepResult) table() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "\n%-5s | %-4s %-4s %-5s | %-5s %-5s %-6s %-5s | %-7s %-5s %-6s | %-5s %-6s %-6s\n",
-		"g", "runs", "chat", "pairs", "nruns", "nchat", "npairs", "nlate", "ready2h", "sat", "nsat", "lines", "A/A0", "SE/A0")
+	fmt.Fprintf(&b, "\n%-5s | %-4s %-4s %-5s %-4s | %-5s %-5s %-6s %-5s | %-7s %-5s %-6s | %-5s %-6s %-6s\n",
+		"g", "runs", "chat", "pairs", "late", "nruns", "nchat", "npairs", "nlate", "ready2h", "sat", "nsat", "lines", "A/A0", "SE/A0")
 	for _, r := range s.gains {
-		fmt.Fprintf(&b, "%-5.2f | %-4d %-4d %-5d | %-5d %-5d %-6d %-5d | %-7.3f %-5d %-6d | %-5d %-6.3f %-6.3f\n",
-			r.g, r.runs, r.chat, r.pairs, r.noisyRuns, r.noisyChat, r.noisyPairs, r.noisyLate,
+		fmt.Fprintf(&b, "%-5.2f | %-4d %-4d %-5d %-4d | %-5d %-5d %-6d %-5d | %-7.3f %-5d %-6d | %-5d %-6.3f %-6.3f\n",
+			r.g, r.runs, r.chat, r.pairs, r.late, r.noisyRuns, r.noisyChat, r.noisyPairs, r.noisyLate,
 			r.lateReady, r.saturated, r.noisySaturated, r.lines, r.slope, r.slopeSE)
 	}
 	fmt.Fprintf(&b, "\nby the plant gain at the fill before the release (the E1 DEV bins):\n")
@@ -889,20 +1016,22 @@ func clSwitchesFromEnv(t *testing.T) map[string]bool {
 // TestClosedLoopHarness_ReleaseSweep is the scoring run of E1's grid in the
 // closed loop: 200 deterministic and 1000 noisy runs of two hours. It runs
 // only with E4_SWEEP=1 (it takes minutes, not seconds), with the saturation
-// switches of E4_SWEEP_SWITCHES, and asserts only that the whole grid ran;
+// switches of E4_SWEEP_SWITCHES (from an empty KEDA window with
+// E4_SWEEP_COLD=1), and asserts only that the whole grid ran;
 // its table is the score.
 func TestClosedLoopHarness_ReleaseSweep(t *testing.T) {
 	if os.Getenv("E4_SWEEP") != "1" {
 		t.Skip("the scoring sweep runs with E4_SWEEP=1")
 	}
 	sw := clSwitchesFromEnv(t)
-	res := clSweep(t, sw)
+	cold := os.Getenv("E4_SWEEP_COLD") == "1"
+	res := clSweep(t, sw, cold)
 	want := len(clGains) * len(clUtils) * len(clSettles)
 	if res.cells != want || res.cycles != want*(1+len(clSeeds))*clSweepCycles {
 		t.Fatalf("the sweep ran %d cells and %d cycles, want %d and %d", res.cells, res.cycles,
 			want, want*(1+len(clSeeds))*clSweepCycles)
 	}
-	t.Logf("switches %v%s", sw, res.table())
+	t.Logf("switches %v, cold start %v%s", sw, cold, res.table())
 }
 
 // TestClosedLoopHarness_Probe logs single runs, closed and open loop, for
