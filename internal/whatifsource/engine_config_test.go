@@ -132,11 +132,9 @@ func TestCapture_EngineDetailOffIsByteIdentical(t *testing.T) {
 	for _, name := range []string{"PrefillTimeBuckets", "DecodeTimeBuckets", "KVTransferTimeBuckets", "EngineConfigs", `"Schema"`} {
 		assert.NotContains(t, string(rawA), name)
 	}
-	detail := []string{engineConfigQuery(testNS), cacheConfigQuery(testNS)}
-	for _, q := range []string{registration.QueryPrefillTimeBuckets, registration.QueryDecodeTimeBuckets,
-		registration.QueryKVTransferTimeBuckets} {
-		detail = append(detail, promQL(t, q))
-	}
+	detail := []string{engineConfigQuery(testNS), cacheConfigQuery(testNS),
+		promQL(t, registration.QueryPrefillTimeBuckets), promQL(t, registration.QueryDecodeTimeBuckets),
+		promQL(t, registration.QueryKVTransferTimeBuckets)}
 	asked := with.Queries()
 	require.NotEmpty(t, asked)
 	for _, q := range detail {
