@@ -48,24 +48,31 @@ func atReplicasOn(t *testing.T, recording string, extra ...string) (whatifapi.Re
 
 // On a class no entry holds (the q32 warm-up, a P/D lab window under
 // 12 h, which the provisional R=pd,L=long entry does not hold),
-// at-replicas prices the classic models and says why, exactly as with both
-// flags =off: the answer is the same but for the reason it gives.
+// at-replicas prices the classic models, and its answer is the one priced
+// before the table, byte for byte: no models block, and the same bytes as
+// with both flags =off. The JSON goldens (TestGolden: at-replicas,
+// backtest and day-plan on classes no entry holds) are main's bytes.
 func TestModelByClass_UnheldClassIsClassic(t *testing.T) {
+	args := []string{"at-replicas", "--recording", q32Recording, "--ttft", "2s@p90", "-o", "json"}
+	unheld, _ := runCmd(t, args...)
 	r, m := atReplicasQ32(t)
-	require.NotNil(t, r.Models)
-	assert.False(t, r.Models.TTFT.Provisional || r.Models.TPOT.Provisional)
-	assert.Equal(t, "R=pd M=unknown A=unknown B=unknown P=none F=hi T=none N=multi X=unknown L=short", r.Models.TTFT.Class)
-	assert.Equal(t, "classic: v2nl-line not validated for this class", r.Models.TTFT.Reason)
-	assert.Equal(t, "classic: TPOT v2 not validated for this class", r.Models.TPOT.Reason)
+	assert.NotContains(t, m, "models", "no latency chose a model: no models block")
 	assert.Nil(t, r.TTFTModel)
 	assert.Nil(t, r.TPOTModel)
 
-	off, mo := atReplicasQ32(t, "--"+experimentalTTFTFlag+"=off", "--"+experimentalTPOTFlag+"=off")
-	assert.True(t, off.Models.TTFT.Asked)
-	assert.True(t, off.Models.TPOT.Asked)
-	delete(m, "models")
-	delete(mo, "models")
-	assert.Equal(t, mo, m, "the empty table prices what =off prices")
+	off, _ := runCmd(t, append(slices.Clone(args), "--"+experimentalTTFTFlag+"=off", "--"+experimentalTPOTFlag+"=off")...)
+	assert.Equal(t, unheld, off, "=off answers the bytes an unheld class answers")
+	withTable(t, nil)
+	empty, _ := runCmd(t, args...)
+	assert.Equal(t, empty, unheld, "the empty table answers the same bytes")
+
+	// One latency chosen shows the block, and the other says why it is
+	// classic, naming no model.
+	withTable(t, []whatif.ClassModels{{Cell: whatif.MustClassCell("R=pd"), TPOT: whatif.TPOTRenewalLognormal, Evidence: "test"}})
+	one, _ := atReplicasQ32(t)
+	require.NotNil(t, one.Models)
+	assert.Equal(t, "R=pd M=unknown A=unknown B=unknown P=none F=hi T=none N=multi X=unknown L=short", one.Models.TTFT.Class)
+	assert.Equal(t, "classic: no TTFT model validated for this class", one.Models.TTFT.Reason)
 }
 
 // A class the table earns both models is priced with them, the TTFT variant
@@ -87,7 +94,10 @@ func TestModelByClass_EarnedModelsAreTheFlagsRecipe(t *testing.T) {
 	off, _ := atReplicasQ32(t, "--"+experimentalTTFTFlag+"=off", "--"+experimentalTPOTFlag+"=off")
 	assert.Nil(t, off.TTFTModel, "=off overrides the table")
 	assert.Nil(t, off.TPOTModel, "=off overrides the table")
-	assert.Equal(t, "classic, asked", off.Models.TTFT.Reason)
+	assert.Nil(t, off.Models, "both classic: no models block")
+	ttftOff, _ := atReplicasQ32(t, "--"+experimentalTTFTFlag+"=off")
+	require.NotNil(t, ttftOff.Models, "the TPOT model the class earns shows the block")
+	assert.Equal(t, "classic, asked", ttftOff.Models.TTFT.Reason)
 }
 
 // A model the class earns never removes a figure the classic models
@@ -132,8 +142,11 @@ func TestModelByClass_BacktestNamesTheModelThatPriced(t *testing.T) {
 
 // Every command reads the class the same way (classSignalsOf, then
 // whatif.ClassOf): on an aggregated fleet and on a P/D one, at-replicas,
-// day-plan (P/D only), the backtest and serve's inputs name one class.
+// day-plan (P/D only), the backtest and serve's inputs name one class. The
+// table holds TPOT v2 for both roles, so that every answer carries the
+// class in its models block.
 func TestModelByClass_OneClassOnEveryCommand(t *testing.T) {
+	withTable(t, tpotForBothRoles)
 	for name, rec := range map[string]string{"pd": q32Recording, "agg": aggregatedRecording(t, q32Recording, 1)} {
 		t.Run(name, func(t *testing.T) {
 			at, _ := atReplicasOn(t, rec)
@@ -171,6 +184,13 @@ func TestModelByClass_OneClassOnEveryCommand(t *testing.T) {
 	}
 }
 
+// tpotForBothRoles is a table that earns TPOT v2 for an aggregated fleet
+// and a P/D one.
+var tpotForBothRoles = []whatif.ClassModels{
+	{Cell: whatif.MustClassCell("R=pd"), TPOT: whatif.TPOTRenewalLognormal, Evidence: "test"},
+	{Cell: whatif.MustClassCell("R=agg"), TPOT: whatif.TPOTRenewalLognormal, Evidence: "test"},
+}
+
 // serve --experimental-ttft=off and --experimental-tpot=off price the
 // classic models over the table, as the other commands' flags do, and a
 // request's ttftModel and tpotModel "off" do the same.
@@ -191,10 +211,10 @@ func TestModelByClass_ServeOffOverridesTheTable(t *testing.T) {
 		require.Equal(t, 200, code, "%s", body)
 		var in whatifapi.InputsResponse
 		require.NoError(t, json.Unmarshal(body, &in))
-		require.NotNil(t, in.Models)
 		return in
 	}
 	earned := inputs(t, nil, "", "")
+	require.NotNil(t, earned.Models)
 	assert.False(t, earned.Models.TTFT.Asked)
 	assert.NotNil(t, earned.TTFTModel, "the table's model is fitted")
 	assert.NotNil(t, earned.TPOTModel, "the table's model is fitted")
@@ -203,9 +223,7 @@ func TestModelByClass_ServeOffOverridesTheTable(t *testing.T) {
 		"serve =off":  inputs(t, []string{"--" + experimentalTTFTFlag + "=off", "--" + experimentalTPOTFlag + "=off"}, "", ""),
 		"request off": inputs(t, nil, whatif.ModelOff, whatif.ModelOff),
 	} {
-		assert.True(t, in.Models.TTFT.Asked, name)
-		assert.True(t, in.Models.TPOT.Asked, name)
-		assert.Equal(t, "classic, asked", in.Models.TTFT.Reason, name)
+		assert.Nil(t, in.Models, "%s: both classic, no models block", name)
 		assert.Nil(t, in.TTFTModel, name)
 		assert.Nil(t, in.TPOTModel, name)
 	}

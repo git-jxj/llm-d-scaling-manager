@@ -289,10 +289,14 @@ func (f *serveFlags) handler(fs *flag.FlagSet, warn io.Writer) (http.Handler, er
 	if err != nil {
 		return nil, err
 	}
-	if err := f.rankMixtureFit.check(f.rankMixtureTTFT, f.rankMixtureNLLine); err != nil {
+	// The shortest fit window and the fewest fit steps are the server's
+	// defaults for every model that prices, asked by a request or chosen by
+	// the class table as well as asked here: serve takes them without a
+	// model flag. The variant's modes still need =v2nl-line.
+	if err := f.rankMixtureFit.check(true, f.rankMixtureNLLine); err != nil {
 		return nil, err
 	}
-	if err := f.tpotFit.check(tpotModel != ""); err != nil {
+	if err := f.tpotFit.check(true); err != nil {
 		return nil, err
 	}
 	warnKVHoldAlone(warn, f.rankMixtureFit.kvHold, f.rankMixtureFit.remainderSpread)

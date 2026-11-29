@@ -13,8 +13,9 @@ import (
 // at-replicas and day-plan price the fleet with the model its class earns
 // in the table, as serve does (whatifapi.SelectModelsFor), and say which
 // model priced and why. An explicit flag, =off included, overrides the
-// table. The table is empty, so today every class is priced with the
-// classic models.
+// table. The table's one entry is provisional; every other class is
+// priced with the classic models, and its answer carries no models block
+// (whatifapi.ModelSelections.Shown).
 //
 // Every command reads the class from the same signals (classSignalsOf),
 // read off the replayed state: at-replicas directly, the others through
@@ -196,11 +197,13 @@ func givenOn(fs *flag.FlagSet) func(string) bool {
 
 // byClass sets day-plan's flags to the models the fleet res read earns by
 // its class, each whose flag was not given, and says whether it set one:
-// the source is then read again with them (dayPlanFlags.resolve).
-func (f *dayPlanFlags) byClass(res *whatifapi.Resolved) (whatifapi.ModelSelections, bool) {
-	sel := modelChoiceOf(f.given, f.rankMixtureTTFT, f.rankMixtureNLLine, f.tpotModel).selectModels(whatifapi.ClassOfInputs(&res.Inputs))
+// the source is then read again with them (dayPlanFlags.resolve). The
+// choice is returned as made (chose, for ModelSelections.Shown) and as it
+// prices (sel).
+func (f *dayPlanFlags) byClass(res *whatifapi.Resolved) (chose, sel whatifapi.ModelSelections, again bool) {
+	sel = modelChoiceOf(f.given, f.rankMixtureTTFT, f.rankMixtureNLLine, f.tpotModel).selectModels(whatifapi.ClassOfInputs(&res.Inputs))
 	if f.recording == "" {
-		return withoutRecording(sel), false
+		return sel, withoutRecording(sel), false
 	}
 	set := false
 	if on, nl := byClassTTFT(sel); on {
@@ -212,5 +215,5 @@ func (f *dayPlanFlags) byClass(res *whatifapi.Resolved) (whatifapi.ModelSelectio
 		f.tpotDistribution, f.tpotModel = true, m
 		set = true
 	}
-	return sel, set
+	return sel, sel, set
 }

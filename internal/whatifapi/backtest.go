@@ -832,6 +832,10 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 	if !sel.TPOT.Asked && sel.TPOT.Model != "" {
 		req.TPOTModel = sel.TPOT.Model
 	}
+	// The server's switches reach a model the table chose as they reach one
+	// asked: they are read again now that the table has chosen (each fills
+	// only what is unset).
+	s.rankMixtureDefaults(&req)
 	// The engines' flags the models read are the fit's, as the source gives
 	// them, where the request does not state them.
 	if req.TTFTModel != "" && req.PrefillSlots == 0 {
@@ -863,8 +867,7 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 		return nil, err
 	}
 	out.SchemaVersion, out.WhatifSchema = SchemaVersion, s.whatifSchema
-	sel = sel.PricedBacktest(out)
-	out.Models = &sel
+	out.Models = sel.Shown(sel.PricedBacktest(out))
 	return out, nil
 }
 

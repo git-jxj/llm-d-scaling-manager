@@ -83,6 +83,7 @@ func idlePrefill(v any) int {
 // command reads it so through the one reader (classSignalsOf). A reader
 // keyed on whether a prefill variant is named reads it as P/D instead.
 func TestModelByClass_AnIdlePrefillRoleIsAggregatedOnEveryCommand(t *testing.T) {
+	withTable(t, tpotForBothRoles)
 	rec := idlePrefillRecording(t, q32Recording)
 	at, _ := atReplicasOn(t, rec)
 	require.NotNil(t, at.Models)

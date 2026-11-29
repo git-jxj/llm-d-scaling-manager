@@ -323,13 +323,13 @@ func (f *dayPlanFlags) resolve(ctx context.Context, warn io.Writer) (*whatifapi.
 	if res == nil || err != nil {
 		return res, err
 	}
-	sel, again := f.byClass(res)
+	chose, sel, again := f.byClass(res)
 	if again {
 		if res, err = f.readSource(ctx, warn); res == nil || err != nil {
 			return res, err
 		}
 	}
-	res.Inputs.Models = &sel
+	res.Inputs.Models = chose.Shown(sel)
 	return res, nil
 }
 

@@ -55,7 +55,7 @@ func TestModelByClass_TheProvisionalEntry(t *testing.T) {
 		assert.Empty(t, ttft.Model, name)
 		assert.Empty(t, tpot.Model, name)
 		assert.False(t, ttft.Provisional || tpot.Provisional, name)
-		assert.Equal(t, "classic: v2nl-line not validated for this class", ttft.Reason, name)
+		assert.Equal(t, "classic: no TTFT model validated for this class", ttft.Reason, name)
 	}
 
 	a := ttft.Abstained("too few steps")
@@ -160,7 +160,7 @@ func TestSelectModels_MostSpecificCell(t *testing.T) {
 	s.To = s.From.Add(2 * time.Hour)
 	ttft, _ = SelectModels(ClassOf(s), "", "", table)
 	assert.Empty(t, ttft.Model)
-	assert.Equal(t, "classic: v2nl-line not better on class cell R=pd,L=short (pd short)", ttft.Reason)
+	assert.Equal(t, "classic: no TTFT model better on class cell R=pd,L=short (pd short)", ttft.Reason)
 }
 
 // An asked model, =off included, overrides the table.

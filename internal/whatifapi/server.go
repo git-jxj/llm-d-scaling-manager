@@ -521,11 +521,10 @@ func (s *Server) resolveInputs(ctx context.Context, req InputsRequest) ([]byte, 
 			opts, err = s.mainTTFTOptions(req)
 		}
 		if err == nil {
-			res, err = s.resolver.Resolve(r.Context(), req)
+			res, err = s.resolver.Resolve(ctx, req)
 		}
 		if err != nil {
-			writeErr(w, err)
-			return
+			return nil, "", false, err
 		}
 	}
 	doc := res.Inputs
@@ -594,9 +593,8 @@ func (s *Server) resolveInputs(ctx context.Context, req InputsRequest) ([]byte, 
 		}{doc.InputsID, true})
 	}
 	// The models as fitted: one that abstained is named as the classic one
-	// that priced in its place.
-	sel = sel.PricedBy(doc.TTFTModel, doc.TPOTModel)
-	doc.Models = &sel
+	// that priced in its place; none where neither latency chose a model.
+	doc.Models = sel.Shown(sel.PricedBy(doc.TTFTModel, doc.TPOTModel))
 	if check && (doc.Source.Kind == SourceRecording || doc.Source.Kind == SourcePrometheus) {
 		// The self-check is bounded as a plan is; out of time it is not run,
 		// and the inputs are still answered.

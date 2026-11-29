@@ -8,8 +8,11 @@ import (
 // This file names which TTFT and TPOT models priced a source, and why
 // (whatif.SelectModels): a model a request or a flag asked for, else the
 // model the fleet's class earns in whatif.ModelByClass, else the classic
-// one. The table is empty, so a source that asks for no model is priced
-// with the classic models and says each is not validated for its class.
+// one. The table's one entry is provisional; every other class is priced
+// with the classic models. An answer whose latencies chose no model (each
+// classic, by "off" or because the table holds none for its class)
+// carries no models block (ModelSelections.Shown): it is the answer priced
+// before the table, byte for byte.
 //
 // Every command reads the class the same way: from the signals the
 // resolver read off the source (InputsResponse.ClassSignals), through
@@ -22,6 +25,22 @@ import (
 type ModelSelections struct {
 	TTFT whatif.ModelSelection `json:"ttft"`
 	TPOT whatif.ModelSelection `json:"tpot"`
+}
+
+// Chose says m, the choice before pricing, chose a model for either
+// latency: asked, or held for the class by the table.
+func (m ModelSelections) Chose() bool {
+	return m.TTFT.Model != "" || m.TPOT.Model != ""
+}
+
+// Shown is the models block an answer carries for m, the choice before
+// pricing, once priced (priced): nil where m chose no model (Chose), so
+// that the answer is the one priced before the class table.
+func (m ModelSelections) Shown(priced ModelSelections) *ModelSelections {
+	if !m.Chose() {
+		return nil
+	}
+	return &priced
 }
 
 // Priced is m once the models priced: a model that abstained (ttft and

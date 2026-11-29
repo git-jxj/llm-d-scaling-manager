@@ -294,8 +294,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 	default:
 		return usagef("give --recording (split one recording) or --fit and --test (two)")
 	}
-	sel = sel.PricedBacktest(bt)
-	bt.Models = &sel
+	bt.Models = sel.Shown(sel.PricedBacktest(bt))
 	if f.output == outputJSON {
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")

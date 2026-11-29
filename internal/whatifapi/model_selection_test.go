@@ -58,4 +58,15 @@ func TestSelectModelsFor_TheProvisionalEntryReachesTheAnswer(t *testing.T) {
 	assert.Empty(t, lab.TPOT.Model)
 	assert.False(t, lab.TTFT.Provisional || lab.TPOT.Provisional)
 	assert.Contains(t, lab.TTFT.Class, "L=short")
+
+	// An answer shows the block only where a latency chose a model, and
+	// shows it as priced: a model that abstained still shows it.
+	assert.True(t, day.Chose())
+	assert.False(t, lab.Chose())
+	assert.Nil(t, lab.Shown(lab), "the lab window is the answer before the table: no models block")
+	priced := day.Priced("too short", "")
+	require.NotNil(t, day.Shown(priced))
+	assert.Equal(t, priced, *day.Shown(priced))
+	off := SelectModelsFor(ClassOfInputs(inputsOver(24*time.Hour)), whatif.ModelOff, whatif.ModelOff)
+	assert.Nil(t, off.Shown(off), "off on both: no models block")
 }

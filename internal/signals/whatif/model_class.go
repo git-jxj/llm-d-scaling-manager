@@ -418,6 +418,10 @@ const ProvisionalPrefix = "provisional:"
 // fleet and that hold a verdict on that latency, the one with the most
 // terms wins (R=pd,L=long over R=pd), and of two with as many terms, the
 // one first in the table.
+//
+// It is a package variable so that tests can swap it; a second reader
+// (the controller's slo analyzer, issue #169) copies it rather than
+// sharing it.
 var ModelByClass = []ClassModels{{
 	Cell: MustClassCell("R=pd,L=long"), TTFT: string(QueueRankMixture), TPOT: TPOTRenewalLognormal, Provisional: true,
 	Evidence: ProvisionalPrefix + " DEV evidence, not a scored verdict (A4.1 part 1: cross-day TTFT mean median 1.06, 93% within 20%; " +
@@ -435,8 +439,11 @@ func ValidateModelTable(table []ClassModels) error {
 	seen := map[string]bool{}
 	for i, e := range table {
 		cell := e.Cell.String()
-		if _, err := ParseClassCell(cell); err != nil || len(e.Cell) == 0 {
-			return fmt.Errorf("entry %d: cell %q: %v", i, cell, err)
+		if len(e.Cell) == 0 {
+			return fmt.Errorf("entry %d: no cell", i)
+		}
+		if _, err := ParseClassCell(cell); err != nil {
+			return fmt.Errorf("entry %d: cell %q: %w", i, cell, err)
 		}
 		for _, t := range e.Cell {
 			if slices.Contains(OutcomeClassAxes, t.Axis) {
@@ -479,7 +486,7 @@ type ModelSelection struct {
 	// provisional (ClassModels.Provisional): Reason says what it rests on.
 	Provisional bool `json:"provisional,omitempty"`
 	// Reason is the choice in words: "v2nl-line, validated for class cell
-	// R=pd", "classic: v2nl-line not validated for this class", the model
+	// R=pd", "classic: no TTFT model validated for this class", the model
 	// asked, or, where the model chosen abstained (Abstained), "classic:
 	// v2nl-line abstained (why)".
 	Reason string `json:"reason"`
@@ -532,12 +539,14 @@ func modelWords(m string) string {
 // request named ("" none; ModelOff the classic model), each overriding its
 // latency's entries.
 func SelectModels(c ModelClass, askedTTFT, askedTPOT string, table []ClassModels) (ttft, tpot ModelSelection) {
-	ttft = selectOne(c, askedTTFT, table, "v2nl-line", func(e ClassModels) string { return e.TTFT })
-	tpot = selectOne(c, askedTPOT, table, "TPOT v2", func(e ClassModels) string { return e.TPOT })
+	ttft = selectOne(c, askedTTFT, table, "TTFT", func(e ClassModels) string { return e.TTFT })
+	tpot = selectOne(c, askedTPOT, table, "TPOT", func(e ClassModels) string { return e.TPOT })
 	return ttft, tpot
 }
 
-// selectOne is one latency's choice: name is its model in words.
+// selectOne is one latency's choice: name is the latency, "TTFT" or
+// "TPOT". A classic reason names no model: no entry holds one for the
+// class, or the entry holds the classic one.
 func selectOne(c ModelClass, asked string, table []ClassModels, name string, column func(ClassModels) string) ModelSelection {
 	s := ModelSelection{Class: c.String()}
 	if asked != "" {
@@ -559,12 +568,12 @@ func selectOne(c ModelClass, asked string, table []ClassModels, name string, col
 		}
 	}
 	if best < 0 {
-		s.Reason = "classic: " + name + " not validated for this class"
+		s.Reason = "classic: no " + name + " model validated for this class"
 		return s
 	}
 	e := table[best]
 	if m := column(e); m == ModelOff {
-		s.Reason = fmt.Sprintf("classic: %s not better on class cell %s", name, e.Cell)
+		s.Reason = fmt.Sprintf("classic: no %s model better on class cell %s", name, e.Cell)
 	} else if e.Provisional {
 		s.Model, s.Provisional = m, true
 		s.Reason = fmt.Sprintf("%s for class cell %s", modelWords(m), e.Cell)

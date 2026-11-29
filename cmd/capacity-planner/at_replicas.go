@@ -121,6 +121,7 @@ func atReplicas(ctx context.Context, args []string, out, warn io.Writer) error {
 	rep.SchemaVersion = whatifapi.SchemaVersion
 	sel := modelChoiceOf(givenIn(f.set), f.rankMixtureTTFT, f.rankMixtureNLLine, f.tpotModel).
 		selectModels(whatif.ClassOf(classSignalsOf(st, variants[0].state.Variant, ps)))
+	chose := sel
 	if f.recording == "" {
 		sel = withoutRecording(sel)
 	}
@@ -136,8 +137,7 @@ func atReplicas(ctx context.Context, args []string, out, warn io.Writer) error {
 			return err
 		}
 	}
-	sel = sel.PricedBy(rep.TTFTModel, rep.TPOTModel)
-	rep.Models = &sel
+	rep.Models = chose.Shown(sel.PricedBy(rep.TTFTModel, rep.TPOTModel))
 	rep.Source.Recording = f.recording
 	rep.SelfCheck = f.checked
 	// As POST /v1/report: an over the router measured missing its TTFT

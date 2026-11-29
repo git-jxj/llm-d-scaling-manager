@@ -288,9 +288,13 @@ The answer names which model priced and why, in `models.ttft` and
 request chose it, and `reason`. The reason reads, for example:
 
 - "v2nl-line, validated for class cell R=pd (...)", with the verdict cited;
-- "classic: v2nl-line not validated for this class";
+- "classic: no TTFT model validated for this class";
 - "classic: v2nl-line abstained (...)", where the model chosen abstained,
   and `model` is then empty: the classic model priced.
+
+Where neither latency chose a model (both `off`, or a class the table
+holds nothing for), the answer has no `models` block: it is the answer the
+planner gave before the table, byte for byte.
 
 The page shows the reason under the TTFT and TPOT figures.
 
