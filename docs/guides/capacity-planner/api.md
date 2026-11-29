@@ -86,6 +86,28 @@ per pod at each prefill count whose fit is identified (the CLI's
 recordings only: every figure's `validation` reads OUTSIDE VALIDATED REGION,
 and the answer carries `prefillFLoadCurve: true` and its own `inputsId`.
 
+`decodeLoopGain: true` adds `loopGain` to every decode TPOT figure (the
+CLI's `--decode-loop-gain`): the loop gain at the figure's rate (`gain`), at
+the knee (`kneeGain`), and the TPOT a 5% steeper ITL slope prices over the
+figure (`move`, or `saturates`). A figure that slope moves 1.25x or more, or
+saturates, is flagged `DecodeLoopGain` and reads OUTSIDE VALIDATED REGION. No
+figure's value changes. It is off by default, and the answer carries
+`decodeLoopGain: true` and its own `inputsId`.
+
+Every forward decode figure carries `kappa`, with no flag: the decode knee,
+the KV fill and the operating rate, and each TPOT at a rate. It is the
+decode loop's condition number at the figure's rate, g/(1 - g) with g the
+loop gain: a 1% error in the ITL line's slope moves the fill by about
+`kappa`%, and the TPOT read there by as much or more. With no KV pull the
+TPOT moves by `kappa`%; a KV pull (decode's time before the first token)
+adds up to 1 point, since the TPOT moves by A k/(A k + B) x (1 + `kappa`).
+With a batch term, the slope is the line's and the term's together. The knee's is the loop's at the knee's rate,
+the most any rate under it reaches. A rate for a target (an inverse figure)
+carries none: there a slope error moves the rate by at most its own size.
+Nor does a TTFT, or a figure where the gain is not under 1. `kappa` moves no
+figure. The CLI's text notes a `kappa` over 4 (a gain over 0.8), where the
+figure rests mostly on the slope.
+
 `experimentalTTFT: true` prices TTFT with the experimental TTFT model (the
 CLI's `--experimental-ttft`): the seven TTFT switches that are off by
 default, on for this source. It is for demonstration and not validated:
@@ -321,7 +343,11 @@ is the model's own, which the source does not carry.
 
 Every figure is an object holding `value` or `refused`, never both. A refused
 figure has no number, and no refusal is written as 0. A figure's `band` is its
-bootstrap band over the ITL line's readings; its `sensitivity` is the span over
+bootstrap band over the ITL line's readings, with `blocks`, the distinct blocks
+of cycles it was drawn from. Every band is widened about its figure for its
+blocks (3.4x at 2, 1.34x at 5, 1.14x at 10); the text names the blocks under 5,
+where the edges mean little. The widened edges are not held to a physical cap,
+so a fill's `hi` can pass 1. Its `sensitivity` is the span over
 V_P and f, ±15%, with `hiRefused` or `loRefused` where a corner is refused.
 The knees, both points, the TPOT's points and the limits carry `validation`:
 whether a measured run covered the figure, and how far off it read there
@@ -657,6 +683,32 @@ stops at its next figure and is a 503, with no `Retry-After`:
   server from starting.
 
 A cold plan of the worked recording takes under 20 s.
+
+## Where a request's time went
+
+Every response from the API's routes, errors and the page included, has a
+`Server-Timing` header. A request refused by authentication or by the loopback
+check has none. Your browser's developer tools show it under each request's
+timing:
+
+```text
+Server-Timing: curves;dur=812.400;desc="n=1", limits;dur=95.100;desc="n=1", plan;dur=40.300;desc="n=1", other;dur=0.600, total;dur=948.400
+```
+
+- Each entry is one stage's own time in milliseconds, and `n=` is how often it
+  ran. A stage inside another is not counted twice, so the entries add up to
+  `total`.
+- `total` is the request's time in the server, up to the response's header.
+  `other` is the part of it that no stage named.
+- A cached answer names no pricing stage. `wait` means the request waited on
+  another request doing the same work (an open, a plan, a size, a curve set or
+  a limit entry) and was answered its result.
+- The header holds only fixed stage names and numbers: no source, recording,
+  namespace or model name.
+- It costs about a microsecond a request.
+
+The stages, and what each covers, are listed in the
+[developer guide](../../developer-guide/capacity-planner-serve.md#where-a-requests-time-goes-server-timing).
 
 ## In a container
 

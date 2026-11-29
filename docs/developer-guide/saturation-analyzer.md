@@ -908,6 +908,22 @@ over-read `E` over-states the token rate, the direction that under-orders,
 which is why a count above it is withheld rather than clamped. On an SGLang
 engine (`domain.ITLStep.PerToken`) every row is read as it is.
 
+The bound and its rounding allowance are one rule, `domain.AcceptedOverMax`
+(`domain.AcceptedRoundingAllowance`). A count within the allowance is read as
+read, not held at `num_speculative_tokens`.
+
+The v2 TPOT model's decode cycle (`whatif.DecodeCycleAcceptedAtMost`) and the
+planner's line rows (`learnreplay` `rowSequences`) read `E` by the same rule
+under `spec-accepted-at-most-k`. They read `E` as read
+(`domain.ReplicaMetrics.AcceptedPerStep` at 0), not held at k as the step
+budget holds it. Over `num_speculative_tokens` by more than the allowance,
+the row gives no token time, and its sequence count falls back to the running
+gauge. The switch is on in the planner (`learnreplay.PlannerSwitches`) and off
+from the slo analyzer's constructor, where such a row is still read as it is.
+These two and the ITL line are the readers of the rule. The planner's TTFT
+decode term reads a speculating row's count on its own
+(`prefill/decode_term.go`), outside it.
+
 A withheld reading counts as `noITL` in `itl-window`, which an idle replica
 reads too, so `noteITLWithheld` logs `itl-withheld` with the reason once when
 a variant's readings start being withheld or the reasons change (the
@@ -1105,10 +1121,12 @@ measured p90 interpolated in its bucket.
 `saturation.SwitchMoEBusiestRank` (`moe-dp-busiest-rank`, issue
 llm-d-incubation/llm-d-scaling-manager#312) is planner-only, off, and
 replay-only: no CLI flag or API field sets it, and it is not in
-`learnreplay.PlannerSwitches`. vLLM runs the data-parallel ranks of an
-expert-parallel MoE engine in lockstep, so a pod steps at its busiest rank,
-while its balancer evens out request counts, not KV. On, for a vLLM variant
-with expert parallelism over more than one local data-parallel rank
+`learnreplay.PlannerSwitches`. vLLM runs the data-parallel ranks of a MoE
+engine in lockstep, with or without expert parallelism, so a pod steps at its
+busiest rank, while its balancer evens out request counts, not KV. On, for a
+vLLM variant whose MoE class (`capacity.EngineParams.MoEClass`, issue
+llm-d-incubation/llm-d-scaling-manager#503) is `moe-tensor-parallel` or
+`moe-expert-parallel`, over more than one local data-parallel rank
 (`SaturationAnalyzer.BusiestRankFillFor`), `fitLines` hands the ITL tracker
 its rows with each fill carried to the busiest rank (`busiestRankRows`, the
 fill times `domain.ReplicaMetrics.BusiestRankFillRatio`, at most 1), so the

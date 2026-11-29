@@ -103,7 +103,11 @@ func runCapture(ctx context.Context, args []string, out, warn io.Writer) error {
 		if role == "" {
 			role = "both"
 		}
-		fmt.Fprintf(out, "  %s/%s  %s  %d GPU %s  %s\n", v.ModelID, v.Name, role, v.GpuCount, v.Accelerator, engineText(&v.Params))
+		accel := v.Accelerator
+		if v.AcceleratorMiB > 0 {
+			accel = fmt.Sprintf("%s (%d MiB)", accel, v.AcceleratorMiB)
+		}
+		fmt.Fprintf(out, "  %s/%s  %s  %d GPU %s  %s\n", v.ModelID, v.Name, role, v.GpuCount, accel, engineText(&v.Params))
 	}
 	for _, flag := range sum.Flags {
 		fmt.Fprintf(out, "  flag: %s\n", flag)

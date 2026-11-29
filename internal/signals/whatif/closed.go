@@ -79,6 +79,11 @@ type Decode struct {
 	// every fill (itlAt). The zero value prices Line alone. The capacity
 	// planner sets it from a term it fitted; the controller never does.
 	Batch BatchTerm
+	// Prefill is the prefill share of an aggregated replica's GPU time
+	// (PrefillShare): Line is then the decode step's own, and every price at
+	// a rate reads it stretched by 1/(1 - rho) at that rate. The zero value
+	// prices Line as it is, as the controller does.
+	Prefill PrefillShare
 }
 
 // BelowBand is how a Decode reads its line at a fill under the band's bottom.
@@ -187,7 +192,7 @@ func OnDefaultB(tier string, line itl.Model) bool {
 // neither is read below the band.
 func MeasuredIntercept(tier string, line itl.Model) bool {
 	switch tier {
-	case TierOLS:
+	case TierOLS, TierBySequences:
 		return true
 	case TierPinnedB, TierHeld, TierAboveBand:
 		return math.Abs(line.B-itl.DefaultBaselineSec) > defaultBTolerance*itl.DefaultBaselineSec
@@ -477,13 +482,16 @@ func KneeRate(d Decode) Result {
 	if u := d.check(); u != nil {
 		return *u
 	}
+	if !d.Prefill.IsZero() {
+		return d.shareKneeAnswer()
+	}
 	return d.kneeAnswer()
 }
 
 func (d Decode) kneeAnswer() Answer {
 	p := d.full()
 	knee := d.kneeRate()
-	return Answer{Value: knee, Flags: p.flags(), Basis: Basis{Fill: p.fill, KneeRate: knee, BoundBy: []Bound{p.by}, Tier: d.Tier}}
+	return Answer{Value: knee, Flags: p.flags(), Basis: Basis{Fill: p.fill, KneeRate: knee, BoundBy: []Bound{p.by}, Tier: d.Tier, Kappa: d.kappaAt(knee)}}
 }
 
 // checkRate refuses a rate that is not a finite, non-negative number of
@@ -503,6 +511,9 @@ func FillAtRate(d Decode, rate float64) Result {
 	if u := d.check(); u != nil {
 		return *u
 	}
+	if !d.Prefill.IsZero() {
+		return d.shareFillAtRate(rate)
+	}
 	return d.fillAtRate(rate)
 }
 
@@ -518,7 +529,7 @@ func (d Decode) fillAtRate(rate float64) Result {
 	if !ok {
 		return refuse(Saturated, fmt.Sprintf("no fill carries %.4g r/s", rate))
 	}
-	return Answer{Value: k, Basis: Basis{Fill: k, KneeRate: knee, Tier: d.Tier}}
+	return Answer{Value: k, Basis: Basis{Fill: k, KneeRate: knee, Tier: d.Tier, Kappa: d.kappaAt(rate)}}
 }
 
 // TPOTTarget is a TPOT service level: the mean, or a percentile over requests
@@ -696,6 +707,9 @@ func RateForTPOT(d Decode, q RateQuery) Result {
 	if u := d.check(); u != nil {
 		return *u
 	}
+	if !d.Prefill.IsZero() {
+		return d.shareRateForTPOT(q)
+	}
 	t := q.Target
 	if !Finite(t.Seconds) || !(t.Seconds > 0) {
 		return refuse(InvalidInput, fmt.Sprintf("TPOT target %g s", t.Seconds))
@@ -837,6 +851,9 @@ func SLOAtReplicas(d Decode, q ReplicasQuery) DecodeSLO {
 	if u := d.check(); u != nil {
 		return every(DecodeSLO{KneeRate: *u}, *u)
 	}
+	if !d.Prefill.IsZero() {
+		return d.shareSLOAtReplicas(q)
+	}
 	out := DecodeSLO{KneeRate: d.kneeAnswer()}
 	knee := d.kneeRate()
 
@@ -860,8 +877,13 @@ func SLOAtReplicas(d Decode, q ReplicasQuery) DecodeSLO {
 		return every(out, u)
 	}
 	k := res.(Answer).Value
-	out.Rate = Answer{Value: rate, Basis: Basis{Fill: k, KneeRate: knee, BoundBy: rateBy, Tier: d.Tier}}
-	out.MeanTPOT = d.tpotAt(k, knee, one(), nil)
+	// Every figure at the rate carries the loop's condition there, its own
+	// copy; it moves none of them.
+	kappa := func() *float64 { return d.kappaAt(rate) }
+	out.Rate = Answer{Value: rate, Basis: Basis{Fill: k, KneeRate: knee, BoundBy: rateBy, Tier: d.Tier, Kappa: kappa()}}
+	mean := d.tpotAt(k, knee, one(), nil)
+	mean.Basis.Kappa = kappa()
+	out.MeanTPOT = mean
 	if p := q.PercentileTarget; p != nil {
 		if p.Percentile == 0 && !p.OverTokenGaps {
 			// A percentile asked with no percentile is a caller's mistake,
@@ -873,7 +895,9 @@ func SLOAtReplicas(d Decode, q ReplicasQuery) DecodeSLO {
 		if u != nil {
 			out.PercentileTPOT = *u
 		} else {
-			out.PercentileTPOT = d.tpotAt(k, knee, r, flags)
+			pt := d.tpotAt(k, knee, r, flags)
+			pt.Basis.Kappa = kappa()
+			out.PercentileTPOT = pt
 		}
 	}
 	return out

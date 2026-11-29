@@ -231,6 +231,9 @@ type Analyzer struct {
 	// ttftDecodeSpeculatingHeld is SwitchTTFTDecodeSpeculatingHeld (ttft.go):
 	// off from the constructor, planner-only; only a replay turns it on.
 	ttftDecodeSpeculatingHeld bool
+	// specAcceptedAtMostK is SwitchSpecAcceptedAtMostK (spec_accepted.go):
+	// off from the constructor; only a replay turns it on.
+	specAcceptedAtMostK bool
 	// ttftHopWindowMeans is SwitchTTFTHopWindowMeans (ttft.go): off from the
 	// constructor, planner-only; only a replay turns it on.
 	ttftHopWindowMeans bool
@@ -244,6 +247,12 @@ type Analyzer struct {
 	// constructor; the v2 latency models' inputs are neither collected nor
 	// reported until the default is flipped on evidence.
 	v2Inputs bool
+	// v2EmptyGateAbstains is SwitchV2EmptyGateAbstains and
+	// v2HeldOutFoldSpread SwitchV2HeldOutFoldSpread (model_learners.go):
+	// both off from the constructor; the planner's replay turns them on
+	// (learnreplay.PlannerSwitches).
+	v2EmptyGateAbstains bool
+	v2HeldOutFoldSpread bool
 	// kvOutputDispersion is SwitchKVPerRequestOutputDispersion (issue ev-shindin/llm-scaling-manager#276,
 	// output_dispersion.go): on from the constructor; a replay turns it off
 	// (SetSwitchesForReplay).
@@ -270,6 +279,14 @@ type Analyzer struct {
 	modelRefitEvery      time.Duration
 	modelRefitBackground bool
 	modelRefitting       bool
+	// fitMixtureWindow and fitTPOTWindow are the v2 learners' fits,
+	// whatif.FitMixtureWindow and whatif.FitTPOTWindow from the constructor.
+	// A test replaces them on its own analyzer, before it observes, to fail
+	// a refit or hand it a fit of its choosing. They are the analyzer's, not
+	// the package's: a background refit another test left running reads its
+	// own analyzer's, so a test's stub is never raced or called by it.
+	fitMixtureWindow func([]whatif.FitCycle, time.Duration, int, float64, whatif.RankMixtureSwitches) whatif.MixtureWindowFit
+	fitTPOTWindow    func([]whatif.FitCycle, time.Duration, int, int, string, int) whatif.TPOTWindowFit
 	// modelMaxWindows is the most models whose v2 windows are kept at
 	// once: ModelMaxWindows from the constructor.
 	modelMaxWindows int
@@ -370,6 +387,8 @@ func New(router RouterLatencySource, store *capacity.Store) *Analyzer {
 		models:               make(map[string]*modelWindow),
 		modelRefitEvery:      ModelRefitEvery,
 		modelRefitBackground: true,
+		fitMixtureWindow:     whatif.FitMixtureWindow,
+		fitTPOTWindow:        whatif.FitTPOTWindow,
 		modelMaxWindows:      ModelMaxWindows,
 
 		ttftImbalanceAcrossCounts: whatif.DefaultImbalanceAcrossCounts,

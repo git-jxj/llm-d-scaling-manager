@@ -68,6 +68,13 @@ type answerFlags struct {
 	withLatency bool
 	series      []whatifapi.SeriesSample
 	latency     []whatifapi.LatencySample
+	// readSeries, when set, has stateOf read the recording in two passes:
+	// the check, which counts the model's cycles too, and the replay, which
+	// collects the series readSeries names in its own pass, every line
+	// decoded once (learnreplay.StatesRead), into seriesSet. The server sets
+	// it; the CLI reads a pass per reader.
+	readSeries *learnreplay.SeriesWant
+	seriesSet  *learnreplay.SeriesSet
 	// cachedCost is phi as fitted on the source (fitCachedCosts), nil where
 	// none was; cachedPhi is the phi priced, and cachedPhiSet says it was
 	// stated by the fit's own pass (whatifapi.Knobs.CachedTokenCost), not
@@ -169,6 +176,10 @@ type answerFlags struct {
 	// saturation.SwitchPrefillFLoadCurve on (replayOptions), and f is priced
 	// against the load (f_load_curve.go); off by default.
 	fLoadCurve bool
+	// decodeLoopGain is --decode-loop-gain: every decode TPOT carries its
+	// loop gain, and one that amplifies its line's slope is flagged
+	// (decode_loop_gain.go); off by default.
+	decodeLoopGain bool
 	// experimentalTTFT is --experimental-ttft: the replay turns the TTFT
 	// model's off-by-default switches on (replayOptions); off by default.
 	experimentalTTFT bool
@@ -261,6 +272,7 @@ func (f *answerFlags) register(fs *flag.FlagSet) {
 	fs.BoolVar(&f.hitAtCount, hitAtCountFlag, false, hitAtCountUsage)
 	fs.BoolVar(&f.vpServiceLine, vpServiceLineFlag, false, vpServiceLineUsage)
 	fs.BoolVar(&f.fLoadCurve, fLoadCurveFlag, false, fLoadCurveUsage)
+	fs.BoolVar(&f.decodeLoopGain, decodeLoopGainFlag, false, decodeLoopGainUsage)
 	fs.Var(experimentalTTFTValue{switches: &f.experimentalTTFT, v2: &f.rankMixtureTTFT, nlLine: &f.rankMixtureNLLine}, experimentalTTFTFlag,
 		experimentalTTFTUsage+". On at-replicas, =v2 instead prices the tables' TTFT with the experimental rank-mixture model, fitted on "+
 			"the --recording, and "+experimentalTTFTNLLineUsage)
@@ -446,20 +458,34 @@ func (f *answerFlags) readState(ctx context.Context) (*learnreplay.State, error)
 // a file rewritten under the check pass itself reads short or mixed, and
 // that is the change, not the bytes it left.
 func (f *answerFlags) stateOf(ctx context.Context, name string, src *recordingSource) (*learnreplay.State, error) {
-	if err := src.check(name, f.recording); err != nil {
+	cycle, _ := f.cycleNumber()
+	q := learnreplay.StateQuery{Namespace: f.window.namespace, ModelID: f.model, Cycle: cycle}
+	var ro learnreplay.ReadOptions
+	if f.readSeries != nil {
+		// The check reads every line: it counts the model's cycles as it
+		// goes, and the replay is the only other pass.
+		ro = learnreplay.ReadOptions{Models: learnreplay.NewModelCounter(q), Series: f.readSeries}
+		src.observe = ro.Models.Observe
+	}
+	endCheck := whatifapi.StageOf(ctx, whatifapi.StageCheck)
+	err := src.check(name, f.recording)
+	endCheck()
+	src.observe = nil
+	if err != nil {
 		if cerr := src.unchanged(); cerr != nil {
 			return nil, cerr
 		}
 		return nil, err
 	}
-	cycle, _ := f.cycleNumber()
-	st, err := f.readStates(ctx, src.open, learnreplay.StateQuery{Namespace: f.window.namespace, ModelID: f.model, Cycle: cycle})
+	endReplay := whatifapi.StageOf(ctx, whatifapi.StageReplay)
+	st, err := f.readStates(ctx, src.open, q, ro)
+	endReplay()
 	if cerr := src.unchanged(); cerr != nil {
 		return nil, cerr
 	}
-	var q *learnreplay.QueryError
+	var qe *learnreplay.QueryError
 	switch {
-	case errors.As(err, &q):
+	case errors.As(err, &qe):
 		return nil, usagef("%s: %v", name, err)
 	case err != nil:
 		return nil, fmt.Errorf("%s: %w", name, err)
@@ -621,6 +647,9 @@ type pricedVariant struct {
 	// says the question came through the API, whose words a hint uses.
 	itlB interceptAssumption
 	api  bool
+	// loopGain is --decode-loop-gain: each TPOT priced at a rate carries its
+	// loop gain (withLoopGain).
+	loopGain bool
 }
 
 // Where the decode KV per request came from (pricedVariant.residentKV), as
@@ -814,6 +843,9 @@ func (f *answerFlags) decodeVariants(st *learnreplay.State) ([]pricedVariant, er
 			pv.decode.ArrivalCV2 = f.arrivalCV2
 			pv.flags = append(pv.flags, assumedArrivalCV2)
 		}
+		if pv.applySequenceAxis(st) {
+			vs = pv.state
+		}
 		if t := batchTerm(vs, pv.itlB.Applied); !t.IsZero() {
 			pv.decode.Batch = t
 			pv.flags = append(pv.flags, itlBatchTerm)
@@ -846,12 +878,15 @@ func (f *answerFlags) decodeVariants(st *learnreplay.State) ([]pricedVariant, er
 				pv.flags = append(pv.flags, lineMismatch)
 			}
 		}
+		pv.loopGain = f.decodeLoopGain
 		pv.notes = pv.engineNotes()
 		for _, n := range pv.notes {
 			pv.flags = append(pv.flags, n.flag)
 		}
 		if vs.Refitted {
-			fit := whatif.Refit{Tier: vs.Tier, Line: vs.Line, Baseline: vs.Baseline, MinSettled: vs.MinSettled, OneSided: vs.OneSided}
+			fit := whatif.Refit{Tier: vs.Tier, Line: vs.Line, Baseline: vs.Baseline, MinSettled: vs.MinSettled, OneSided: vs.OneSided,
+				BelowBandITL: vs.BelowBandITL, HoldB: pv.itlB.Applied && pv.itlB.Source == itlBStated,
+				DrawB: vs.BandIntercept}
 			if vs.LineAtFloor {
 				// Each resample lifted by the line's rule
 				// (saturation.SwitchITLLineAtFloor), whether or not

@@ -40,12 +40,16 @@ var testReplaySwitches map[string]map[string]bool
 
 // readStates reads the state at the answer's cycle and, when the answer
 // self-checks, the states at the folds' cuts, in one replay.
-func (f *answerFlags) readStates(ctx context.Context, src learnreplay.Source, q learnreplay.StateQuery) (*learnreplay.State, error) {
-	if !f.selfCheckOn() {
-		return learnreplay.StateFrom(ctx, src, f.replayOptions(), q)
+func (f *answerFlags) readStates(ctx context.Context, src learnreplay.Source, q learnreplay.StateQuery, ro learnreplay.ReadOptions) (*learnreplay.State, error) {
+	var also func(int) []int
+	if f.selfCheckOn() {
+		also = whatifapi.SelfCheckCycles
 	}
-	st, folds, err := learnreplay.StatesFrom(ctx, src, f.replayOptions(), q, whatifapi.SelfCheckCycles)
-	f.folds = folds
+	st, folds, set, err := learnreplay.StatesRead(ctx, src, f.replayOptions(), q, also, ro)
+	if also != nil {
+		f.folds = folds
+	}
+	f.seriesSet = set
 	return st, err
 }
 
@@ -55,7 +59,8 @@ func (f *answerFlags) foldFits(decodeVariant, prefillVariant string) []whatifapi
 	for c, st := range f.folds {
 		out = append(out, whatifapi.FoldFit{Cycle: c, At: st.At, Pricer: &servedState{st: st, decodeVariant: decodeVariant,
 			prefillVariant: prefillVariant, hint: f.hintSource(), imbalanceAcrossCounts: f.imbalanceAcrossCounts, loadAwareRouter: f.loadAwareRouter,
-			experimentalTTFT: f.experimentalTTFT, vpServiceLine: f.vpServiceLine, fLoadCurve: f.fLoadCurve}})
+			experimentalTTFT: f.experimentalTTFT, vpServiceLine: f.vpServiceLine, fLoadCurve: f.fLoadCurve,
+			decodeLoopGain: f.decodeLoopGain}})
 	}
 	return out
 }

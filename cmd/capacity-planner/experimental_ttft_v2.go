@@ -152,19 +152,12 @@ func withRankMixture(path string, res *whatifapi.Resolved, keep *whatifapi.Cycle
 // rankMixtureFrom is withRankMixture on a source already open: a recording
 // file or a captured window, as serve reads it.
 func rankMixtureFrom(open learnreplay.Source, res *whatifapi.Resolved) error {
-	v := learnreplay.SeriesVariants{Decode: res.Inputs.Fleet.Decode.Variant}
-	if p := res.Inputs.Fleet.Prefill; p != nil {
-		v.Prefill = p.Variant
-	}
-	cycles, err := learnreplay.MixtureSeriesFrom(open, learnreplay.StateQuery{Namespace: res.Inputs.Namespace, ModelID: res.Inputs.Model}, v)
+	cycles, err := learnreplay.MixtureSeriesFrom(open, learnreplay.StateQuery{Namespace: res.Inputs.Namespace, ModelID: res.Inputs.Model},
+		fleetVariants(res))
 	if err != nil {
 		return err
 	}
-	if len(cycles) != len(res.Series) {
-		return fmt.Errorf("the rank mixture read %d cycles of the recording and the series %d", len(cycles), len(res.Series))
-	}
-	res.Mixture = cycles
-	return nil
+	return setMixture(res, cycles)
 }
 
 // prefillSlotsOf is K, the prompts a prefill rank runs at once, as the
@@ -191,7 +184,7 @@ func (f *answerFlags) experimentalReport(ctx context.Context, rep *whatifapi.Rep
 		return err
 	}
 	req := whatifapi.InputsRequest{Model: f.model, PrefillVariant: f.prefillVariant, DecodeVariant: f.variant, PrefillVPPlateau: f.vpPlateau,
-		PrefillHitAtCount: f.hitAtCount, PrefillVPServiceLine: f.vpServiceLine, PrefillFLoadCurve: f.fLoadCurve, Source: &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: filepath.Base(f.recording), Cycle: cycle}}
+		PrefillHitAtCount: f.hitAtCount, PrefillVPServiceLine: f.vpServiceLine, PrefillFLoadCurve: f.fLoadCurve, DecodeLoopGain: f.decodeLoopGain, Source: &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: filepath.Base(f.recording), Cycle: cycle}}
 	if f.rankMixtureTTFT {
 		req.TTFTModel = rankMixtureModel(f.rankMixtureNLLine)
 	}
