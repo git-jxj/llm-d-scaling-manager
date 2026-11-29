@@ -544,6 +544,10 @@ type SaturationAnalyzer struct {
 	// SwitchPlannerCapAtStepBudget (step_budget_cap.go): both off from the
 	// constructor; the second is planner-only.
 	muAtStepBudget, plannerCapAtStepBudget bool
+	// stepBudgetPromptReading is SwitchStepBudgetPromptReading: off from the
+	// constructor, on in the planner (learnreplay.PlannerSwitches), and never
+	// read here (the planner reads the step-budget class).
+	stepBudgetPromptReading bool
 	// prefillFBusyMinutes is SwitchPrefillFBusyMinutes, and
 	// itlHoldSteadySlope SwitchITLHoldSteadySlope: off from the
 	// constructor, planner-only (learnreplay.PlannerSwitches).
@@ -566,6 +570,10 @@ type SaturationAnalyzer struct {
 	// planner-only; the analyzer accepts it for the planner's replay
 	// (learnreplay.StatesFrom reads it) and reads it nowhere.
 	itlLineAtFloor bool
+	// itlBandIntercept is SwitchITLBandIntercept: off from the
+	// constructor, planner-only; the analyzer accepts it for the planner's
+	// replay (learnreplay.StatesFrom reads it) and reads it nowhere.
+	itlBandIntercept bool
 	// tpotRatioCensored is SwitchTPOTRatioCensored: off from the
 	// constructor, and never read here (the planner reads R_q).
 	tpotRatioCensored bool

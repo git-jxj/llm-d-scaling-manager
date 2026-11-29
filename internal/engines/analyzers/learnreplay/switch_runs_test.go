@@ -1301,6 +1301,11 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// orders lands. Planner-only, as the switches above.
 	saturation.SwitchQueueDrainFluidAfterStart: nil,
 
+	// llm-d-incubation/llm-d-scaling-manager#307: the bands carry the
+	// pinned line's intercept error. Planner-only, off; read by the
+	// planner's bands, not the replay's learners, so no learner golden
+	// moves. Its unit tests hold it.
+	saturation.SwitchITLBandIntercept: nil,
 	// llm-d-incubation/llm-d-scaling-manager#279: R_q by interval-censored
 	// maximum likelihood. Planner-only, off; read by the planner's answer,
 	// not the replay, so no learner golden moves. Its unit tests hold it.
@@ -1401,6 +1406,12 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// tests hold them (heldBy).
 	saturation.SwitchMuAtStepBudget:         nil,
 	saturation.SwitchPlannerCapAtStepBudget: nil,
+	// llm-d-incubation/llm-d-scaling-manager#533: the step-budget class read
+	// from the computed prompts too. Planner-only, off from the constructor and on in the
+	// planner; a report the replay reads, no figure, and no committed
+	// recording carries the tokens-per-iteration series, so no learner golden
+	// moves. Its unit tests hold it.
+	saturation.SwitchStepBudgetPromptReading: nil,
 	// llm-d-incubation/llm-d-scaling-manager#312 reads a data-parallel MoE
 	// engine's line at its busiest rank: off from the constructor, so every
 	// golden replay runs it off, and off alone from all on moves nothing. On,
@@ -1741,12 +1752,22 @@ var heldBy = map[string][]heldTest{
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
 		{"../saturation", "TestStepBudgetCap_PlannerCapAtTheBudgetsBatch"},
 	},
+	// llm-d-incubation/llm-d-scaling-manager#533: the replay runs it on and
+	// off and asserts both; the reading's own cases are capacity's.
+	saturation.SwitchStepBudgetPromptReading: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{".", "TestStateAt_StepBudgetBindsOnPromptsOverTheBudget"},
+		{".", "TestStateAt_StepBudgetWithoutPromptsIsUnchanged"},
+		{"../../../signals/capacity", "TestStepTokens_PromptsOverTheBudgetBindOnAnAggregatedPod"},
+		{"../../../signals/capacity", "TestStepTokens_PromptsBindPastTheIterationsLastBound"},
+		{"../../../signals/capacity", "TestStepTokens_ConcurrentPromptsUnderTheBudgetReadDoesNotBind"},
+	},
 	// llm-d-incubation/llm-d-scaling-manager#312: off from the constructor,
 	// and the reading, the planner's rows and its price run on and off.
 	saturation.SwitchMoEBusiestRank: {
 		{"../saturation", "TestMoEBusiestRank_OffFromTheConstructor"},
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
-		{"../saturation", "TestMoEBusiestRank_OnlyExpertParallelDataParallel"},
+		{"../saturation", "TestMoEBusiestRank_WithoutConfigTheFlagDecides"},
 		{"../saturation", "TestMoEBusiestRank_LineReadAtTheBusiestRank"},
 		{"../saturation", "TestBusiestRankRows"},
 		{".", "TestLineSamples_BusiestRankRowsAndRatio"},
@@ -1983,6 +2004,13 @@ var heldBy = map[string][]heldTest{
 		{"../../../signals/whatif", "TestBootstrapLines_ResamplesAreLiftedAsTheLineIs"},
 		{".", "TestITLLineAtFloor_TheStaircaseLineThroughItsFloor"},
 		{".", "TestITLLineAtFloor_OnlyAPDDecodeRole"},
+	},
+	saturation.SwitchITLBandIntercept: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../../../signals/whatif", "TestBandInterceptOffIsTheBandBefore"},
+		{"../../../signals/whatif", "TestPinnedResamplesDrawB"},
+		{"../../../signals/whatif", "TestPinnedBandHoldsAndCentresItsPoint"},
+		{"../../../../cmd/capacity-planner", "TestBandInterceptSwitch"},
 	},
 	saturation.SwitchTPOTRatioCensored: {
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},

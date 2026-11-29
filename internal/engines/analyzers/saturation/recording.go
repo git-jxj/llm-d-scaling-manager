@@ -137,7 +137,7 @@ func (a *SaturationAnalyzer) WithRecorder(rec *learnrec.Recorder) *SaturationAna
 // SwitchPrefillFLoadCurve,
 // SwitchPrefillALowLoadByRate, SwitchPrefillAMedianOverhead,
 // SwitchITLAdaptiveBandFloor,
-// SwitchITLHoldSteadySlope, SwitchITLLineAtFloor, SwitchMoEBusiestRank,
+// SwitchITLHoldSteadySlope, SwitchITLLineAtFloor, SwitchITLBandIntercept, SwitchMoEBusiestRank,
 // SwitchITLBatchTerm, SwitchTPOTRatioCensored,
 // SwitchDecodeResidencePull, SwitchDecodeBurstFill,
 // SwitchBacktestStepOutputDispersion, SwitchK2DecodeBudgetAtComputedPrompt, SwitchDecodeLandedNeedsABound,
@@ -148,7 +148,8 @@ func (a *SaturationAnalyzer) WithRecorder(rec *learnrec.Recorder) *SaturationAna
 // SwitchQueuePricedAsDrain, SwitchQueueDrainFluidAfterStart,
 // SwitchFloorTrustReadsCompletions, SwitchPrefillKeepsRouterPrompts, SwitchPrefillBusyShareBound,
 // SwitchLowerBoundCapsRouterShare, SwitchDecodeOwesRouterBacklog,
-// SwitchMuAtStepBudget and SwitchPlannerCapAtStepBudget; a name
+// SwitchMuAtStepBudget, SwitchPlannerCapAtStepBudget and
+// SwitchStepBudgetPromptReading; a name
 // it does not know is an error, and sets nothing. Never called on a
 // production path; a test holds that.
 func (a *SaturationAnalyzer) SetSwitchesForReplay(switches map[string]bool) error {
@@ -343,6 +344,10 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// (itl_line_at_floor.go). Off from the constructor; the analyzer
 		// does not read it.
 		SwitchITLLineAtFloor: &a.itlLineAtFloor,
+		// The planner's bands carry the pinned line's intercept error
+		// (itl_band_intercept.go). Off from the constructor; the analyzer
+		// does not read it.
+		SwitchITLBandIntercept: &a.itlBandIntercept,
 		// The planner's R_q by interval-censored maximum likelihood
 		// (tpot_ratio_censored.go). Off from the constructor; the analyzer
 		// does not read it.
@@ -422,6 +427,10 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// (step_budget_cap.go). Both off from the constructor.
 		SwitchMuAtStepBudget:         &a.muAtStepBudget,
 		SwitchPlannerCapAtStepBudget: &a.plannerCapAtStepBudget,
+		// llm-d-incubation/llm-d-scaling-manager#533: the step-budget class
+		// read from the prompts too (step_budget_cap.go). Off from the
+		// constructor.
+		SwitchStepBudgetPromptReading: &a.stepBudgetPromptReading,
 	}
 }
 
