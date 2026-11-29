@@ -6,7 +6,9 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"runtime/debug"
 	"runtime/metrics"
@@ -66,17 +68,42 @@ func writePadded(t *testing.T, from, path string, pad int) {
 	require.Positive(t, perEvent, "a recording of %d events and %d bytes of padding", len(rec.Events), pad)
 }
 
-// heapPeak samples the heap that each collection found live, every few
-// milliseconds while fn runs, and returns the most it saw above what was
-// live before fn ran. Garbage not yet swept is not counted: it is the
-// collector's lag, not what fn holds.
-func heapPeak(fn func()) uint64 {
+// ownProcessEnv, set to the test's name, says the test binary was started
+// to run that test alone (inProcessOfItsOwn).
+const ownProcessEnv = "CAPACITY_PLANNER_TEST_OWN_PROCESS"
+
+// inProcessOfItsOwn reports whether t runs in a process of its own. If it
+// does not, it runs t's test alone in the test binary started again, logs
+// what that printed, fails t if it failed, and reports false: the caller
+// returns.
+func inProcessOfItsOwn(t *testing.T) bool {
+	t.Helper()
+	if os.Getenv(ownProcessEnv) == t.Name() {
+		return true
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^"+regexp.QuoteMeta(t.Name())+"$", "-test.count=1", "-test.v",
+		"-test.timeout=20m")
+	cmd.Env = append(os.Environ(), ownProcessEnv+"="+t.Name())
+	out, err := cmd.CombinedOutput()
+	t.Logf("in a process of its own:\n%s", out)
+	require.NoError(t, err, "the test failed in a process of its own")
+	require.Contains(t, string(out), "--- PASS: "+t.Name(), "the test did not run in a process of its own")
+	return false
+}
+
+// retainedPeak runs fn and returns the most heap it saw retained above what
+// was retained before fn ran. While fn runs, a sampler forces a collection
+// and reads the heap that collection found live, again and again: what fn
+// holds at that moment. It does not wait for the collector's own pace, which
+// a loaded machine slows, so garbage the collector has not reached yet is
+// not counted as held.
+func retainedPeak(fn func()) uint64 {
 	sample := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
 	read := func() uint64 {
+		runtime.GC()
 		metrics.Read(sample)
 		return sample[0].Value.Uint64()
 	}
-	runtime.GC()
 	before := read()
 	var peak atomic.Uint64
 	done := make(chan struct{})
@@ -90,7 +117,7 @@ func heapPeak(fn func()) uint64 {
 			select {
 			case <-done:
 				return
-			case <-time.After(2 * time.Millisecond):
+			case <-time.After(time.Millisecond):
 			}
 		}
 	}()
@@ -108,30 +135,58 @@ func heapPeak(fn func()) uint64 {
 // small recording it pads while it is resolved, and answers as that one
 // does. Read whole, as serve did, it held the recording near three times
 // over: the bytes, each event's line and data, and the replay's own
-// recording.
+// recording. The measure is held to catch that: a resolve beside which the
+// decoded recording is held measures over the bound.
+//
+// The heap is the process's, so the test measures in a process of its own
+// (inProcessOfItsOwn): in the package's, what an earlier test's goroutines
+// still hold or allocate is weighed with the resolve.
 func TestServeResolvesALargeRecordingWithoutHoldingIt(t *testing.T) {
+	if !inProcessOfItsOwn(t) {
+		return
+	}
 	const pad = 256 << 20
 	dir := t.TempDir()
-	writePadded(t, olsSweep, filepath.Join(dir, "padded.jsonl.gz"), pad)
+	paddedPath := filepath.Join(dir, "padded.jsonl.gz")
+	writePadded(t, olsSweep, paddedPath, pad)
 	b, err := os.ReadFile(olsSweep)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "plain.jsonl.gz"), b, 0o644))
-	src := &servedSources{recordings: dir, warn: io.Discard}
+	// Each resolve has a source of its own, so none answers from what an
+	// earlier one read.
 	resolve := func(name string) *whatifapi.Resolved {
+		src := &servedSources{recordings: dir, warn: io.Discard}
 		res, err := src.Resolve(context.Background(), whatifapi.InputsRequest{Model: "model-02",
 			Source: &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: name}})
 		require.NoError(t, err)
 		return res
 	}
-	// A collection at a tenth of the live heap: the garbage each pass leaves
-	// is not what the test weighs.
+	// A collection at a tenth of the live heap keeps the process small
+	// between the sampler's collections.
 	defer debug.SetGCPercent(debug.SetGCPercent(10))
 	var plain, padded *whatifapi.Resolved
-	small := heapPeak(func() { plain = resolve("plain.jsonl.gz") })
-	held := heapPeak(func() { padded = resolve("padded.jsonl.gz") })
-	t.Logf("resolving the recording held %d MiB at most, padded to %d MiB %d MiB", small>>20, pad>>20, held>>20)
-	assert.Less(t, held, small+pad/8, "the recording was held: %d MiB of a %d MiB recording, %d MiB unpadded",
+	small := retainedPeak(func() { plain = resolve("plain.jsonl.gz") })
+	held := retainedPeak(func() { padded = resolve("padded.jsonl.gz") })
+	bound := small + pad/8
+	t.Logf("resolving the recording held %d MiB at most, padded to %d MiB %d MiB, bound %d MiB",
+		small>>20, pad>>20, held>>20, bound>>20)
+	assert.Less(t, held, bound, "the recording was held: %d MiB of a %d MiB recording, %d MiB unpadded",
 		held>>20, pad>>20, small>>20)
+
+	// The measure catches a held recording: the padded recording decoded and
+	// held while it is resolved, as serve held it when it read it whole.
+	kept := retainedPeak(func() {
+		raw, err := os.ReadFile(paddedPath)
+		require.NoError(t, err)
+		raw, err = gunzipped(raw)
+		require.NoError(t, err)
+		rec, err := learnrec.Read(raw)
+		require.NoError(t, err)
+		resolve("padded.jsonl.gz")
+		runtime.KeepAlive(rec)
+	})
+	t.Logf("with the decoded recording held, %d MiB", kept>>20)
+	assert.GreaterOrEqual(t, kept, bound, "a held recording measures under the bound: %d MiB", kept>>20)
 
 	assert.Equal(t, "padded.jsonl.gz", padded.Inputs.Source.Name)
 	padded.Inputs.Source.Name = plain.Inputs.Source.Name
