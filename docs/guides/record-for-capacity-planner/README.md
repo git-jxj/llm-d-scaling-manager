@@ -76,8 +76,10 @@ For an operator collecting a window for someone else to plan from.
 - [ ] kube-state-metrics in the same Prometheus, for readiness and roles,
   with `--metric-labels-allowlist=pods=[llm-d.ai/role],nodes=[nvidia.com/gpu.product]`
   so it exports each Pod's role and each node's accelerator, and, optionally,
-  `--metric-annotations-allowlist=deployments=[scaling-manager.llmd.ai/vllm-version]`
-  so it exports the [vLLM release](#the-vllm-release) annotation.
+  `--metric-annotations-allowlist=deployments=[scaling-manager.llmd.ai/vllm-version,scaling-manager.llmd.ai/model-config]`
+  so it exports the [vLLM release](#the-vllm-release) and
+  [model config](#the-model-config-and-the-gpu) annotations. Add
+  `nvidia.com/gpu.memory` to the `nodes=[...]` list for each GPU's memory.
   For a LeaderWorkerSet or DisaggregatedSet fleet, add
   `leaderworkerset.sigs.k8s.io/name`, `leaderworkerset.sigs.k8s.io/group-index`,
   `leaderworkerset.sigs.k8s.io/worker-index`, `disaggregatedset.x-k8s.io/name`
@@ -722,6 +724,34 @@ its owner only (mode 0600).
 What a capture cannot know, and flags: engine parameters (always from flags),
 rollouts (never seen), readiness without kube-state-metrics (every Pod reads as
 Ready), and LeaderWorkerSets (use `--role-of`). The `flag:` lines name each.
+
+## The model config and the GPU
+
+A capture records, with every variant, what the served model's `config.json`
+says: its attention kind and MoE class, and the sizes, dtype and quantization
+a later study prices from. It reads the config as the controller does, from
+the Deployment's `scaling-manager.llmd.ai/model-config` annotation, when
+kube-state-metrics exports it
+(`--metric-annotations-allowlist=deployments=[scaling-manager.llmd.ai/model-config]`),
+or from `--model-config`, which wins. kube-state-metrics exports no
+LeaderWorkerSet annotations: give `--model-config` for one.
+
+The annotation reaches Prometheus as one label value,
+`annotation_scaling_manager_llmd_ai_model_config` on
+`kube_deployment_annotations`, holding the whole `config.json`: 1 to 10 KB,
+more for a multimodal model. A Prometheus with `label_value_length_limit` set
+below that fails the whole scrape of kube-state-metrics, so every
+kube-state-metrics series is lost with it, readiness and roles included; a
+remote-write or receiver limit may drop the series or the whole batch. A value truncated on
+the way reads as a config error, with no classes and no sizes. Check the
+limit before you allowlist the annotation; where it is too low, leave the
+annotation out and give `--model-config`.
+
+It records each variant's memory of one GPU, in MiB, from its nodes'
+`nvidia.com/gpu.memory` label, when kube-state-metrics exports it
+(`--metric-labels-allowlist=nodes=[nvidia.com/gpu.product,nvidia.com/gpu.memory]`).
+It is per GPU, not per node or per replica; where a variant's nodes differ, the
+most common value is recorded. The capture prints it beside the accelerator.
 
 ## The vLLM release
 
