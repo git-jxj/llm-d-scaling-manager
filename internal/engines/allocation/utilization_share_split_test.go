@@ -256,6 +256,82 @@ func TestShareSplit_PDOnlyDecodeCarriesAClaim(t *testing.T) {
 	assert.InDelta(t, 152, need(roomy, "PD", domain.RoleDecode), 1e-9, "inside the budget the full need stands")
 }
 
+// nodeGroup is splitGroupOf's X alone, or X and Y, on 8-GPU replicas, none
+// held and none required (minReplicas 0), in a budget of budget GPUs, so a
+// budget below one node places nothing. X's router pinned a growing queue:
+// charged in full, 152 GPUs; its split claim 41. Y has no queue and needs
+// 33.
+func nodeGroup(t *testing.T, budget, models int, split bool) ShareGroup {
+	t.Helper()
+	const gpus = 8
+	req := func(id string, demand float64) ModelScalingRequest {
+		r := shareReqOf(id, demand, 0, gpus)
+		r.VariantStates[0].MinReplicas = ptrInt(0)
+		return r
+	}
+	x := req("X", 15_200*gpus)
+	if split {
+		x.CompositeSignal.Result.RoleSplitDemand = map[string]float64{domain.RoleBoth: 4_100 * gpus}
+	}
+	reqs := []ModelScalingRequest{x}
+	if models == 2 {
+		reqs = append(reqs, req("Y", 3_300*gpus))
+	}
+	groups := BuildShareGroups(reqs,
+		[]*ResourceConstraints{{Pools: map[string]ResourcePool{"A100": {Limit: budget}}}},
+		ShareGroupOptions{ClusterIsQuota: true})
+	require.Len(t, groups, 1)
+	require.Len(t, groups[0].Roles, models)
+	return groups[0]
+}
+
+// A whole-node budget below one replica (7 GPUs) and of exactly one (8),
+// with one model and with two. At 7 nothing is placed and at 8 one node is.
+// Walking the budget one GPU at a time from none to past the full needs'
+// sum (152 GPUs alone, 185 with Y), no role's target moves by more than one
+// replica and the needs move by no more than the GPU of budget added: no
+// cliff at the first node, nor where the budget crosses the needs' sums.
+func TestShareSplit_WholeNodeBudgetAtOneReplica(t *testing.T) {
+	const node, top = 8, 200
+	for _, models := range []int{1, 2} {
+		t.Run(map[int]string{1: "one-model", 2: "two-models"}[models], func(t *testing.T) {
+			for _, b := range []int{node - 1, node} {
+				g := nodeGroup(t, b, models, true)
+				targets := IntegerShareTargets(g.Roles, g.Budget)
+				placed := 0
+				for _, n := range targets {
+					placed += n
+				}
+				t.Logf("budget %d: targets %v", g.Budget, targets)
+				assert.Equal(t, b/node*node, placed, "budget %d places its whole nodes", b)
+			}
+			prev := nodeGroup(t, 0, models, true)
+			prevTargets := IntegerShareTargets(prev.Roles, prev.Budget)
+			worst := 0
+			for b := 1; b <= top; b++ {
+				g := nodeGroup(t, b, models, true)
+				require.Equal(t, b, g.Budget)
+				targets := IntegerShareTargets(g.Roles, g.Budget)
+				moved := 0.0
+				for i, r := range g.Roles {
+					p := prev.Roles[i]
+					require.Equal(t, p.Key, r.Key)
+					assert.GreaterOrEqual(t, r.Need, p.Need-1e-9, "budget %d: %s's need fell", b, r.Key)
+					moved += r.Need - p.Need
+					step := targets[r.Key] - prevTargets[r.Key]
+					worst = max(worst, step, -step)
+					assert.LessOrEqual(t, max(step, -step), node,
+						"budget %d -> %d: %s's target %d -> %d", b-1, b, r.Key, prevTargets[r.Key], targets[r.Key])
+				}
+				assert.LessOrEqual(t, moved, 1+1e-9, "budget %d: the needs moved %.3f GPUs on one GPU of budget", b, moved)
+				prev, prevTargets = g, targets
+			}
+			t.Logf("largest target step %d GPUs over budgets 0 to %d", worst, top)
+			assert.LessOrEqual(t, worst, node, "the largest step is one replica")
+		})
+	}
+}
+
 // The scarcity cut is continuous in the budget (scarcitySplit). Walking the
 // budget one GPU at a time across the whole range, from under the split
 // needs' sum S to past the full needs' sum F:
