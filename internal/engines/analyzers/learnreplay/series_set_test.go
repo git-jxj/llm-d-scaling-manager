@@ -189,8 +189,10 @@ func TestSeriesSetHoldsThePairsOfTheFirstCycle(t *testing.T) {
 		require.True(t, ok)
 		assert.Equal(t, want.mixture, mixture, "%+v: the rank mixture", v)
 		decodes := make([]whatif.DecodeCycle, 0, len(cycles))
+		// No scale target is filed in these cycles, so no k is known: the
+		// rows read as they are.
 		for _, c := range cycles {
-			decodes = append(decodes, decodeCycleOf(c.in, c.ev.Now, v))
+			decodes = append(decodes, decodeCycleOf(c.in, c.ev.Now, v, nil))
 		}
 		got, ok, _ := set.Decode(v)
 		require.True(t, ok)
@@ -261,7 +263,7 @@ func TestSeriesSetHoldsItsPairsSeriesAlone(t *testing.T) {
 				decoded[v.Decode] = true
 				d := make([]whatif.DecodeCycle, 0, len(cycles))
 				for _, c := range cycles {
-					d = append(d, decodeCycleOf(c.in, c.ev.Now, v))
+					d = append(d, decodeCycleOf(c.in, c.ev.Now, v, nil))
 				}
 				runtime.KeepAlive(d)
 			}
