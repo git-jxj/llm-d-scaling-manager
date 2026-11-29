@@ -3,8 +3,10 @@ package whatifapi
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -155,4 +157,59 @@ func TestPageSessionCountsMatchTheHooks(t *testing.T) {
 	for _, s := range steps {
 		assert.Contains(t, s.Timing, StageTotal, s.Name)
 	}
+}
+
+// Opens of one source at once share one call: each caller that waited on
+// another's names wait once, for at least the time the call was held, and
+// the caller that ran it names none. The wait is charged at the top level,
+// so each caller's entries still add up to its total.
+func TestServerTimingNamesTheWaitOfASharedOpen(t *testing.T) {
+	const held = 20 * time.Millisecond
+	r := &versionedResolver{version: "v1", gate: make(chan struct{})}
+	s := New(Config{Resolver: r, WhatifSchema: "schema-v3"})
+	h := s.Handler()
+	key, _ := s.openKey(context.Background(), openReq("model-01"), "")
+	require.NotEmpty(t, key)
+	body, err := json.Marshal(openReq("model-01"))
+	require.NoError(t, err)
+	const n = 3
+	codes := make([]int, n)
+	headers := make([]string, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Go(func() {
+			req := httptest.NewRequest(http.MethodPost, "/v1/inputs", bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			codes[i], headers[i] = rec.Code, rec.Header().Get("Server-Timing")
+		})
+	}
+	require.Eventually(t, func() bool { return s.openFlight.waiters(key) == n-1 }, 10*time.Second, time.Millisecond,
+		"the opens did not join one flight")
+	time.Sleep(held)
+	close(r.gate)
+	wg.Wait()
+	require.EqualValues(t, 1, r.resolves.Load(), "premise: the opens shared one resolve")
+
+	waited := 0
+	for i := range n {
+		require.Equal(t, http.StatusOK, codes[i])
+		got, _, err := apitest.ParseServerTiming(headers[i])
+		require.NoError(t, err, headers[i])
+		if w, ok := got[StageWait]; ok {
+			waited++
+			assert.Equal(t, 1, w.Calls, headers[i])
+			assert.GreaterOrEqual(t, w.Ms, float64(held.Microseconds())/1000, "the wait is shorter than the call was held: %s", headers[i])
+		}
+		sum := 0.0
+		for name, e := range got {
+			if name != StageTotal {
+				sum += e.Ms
+			}
+		}
+		// Each entry is rounded to the microsecond.
+		assert.InDelta(t, got[StageTotal].Ms, sum, 0.001*float64(len(got)), headers[i])
+	}
+	assert.Equal(t, n-1, waited, "every caller but the one that ran the open names wait, and that one does not")
 }
