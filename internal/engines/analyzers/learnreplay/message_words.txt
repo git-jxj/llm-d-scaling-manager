@@ -314,6 +314,7 @@ Minimum
 MoE
 Mode
 Model
+ModelWindow
 N
 NANOSECONDS
 NIXL
@@ -1133,6 +1134,7 @@ defect
 defined
 definition
 delay
+delete
 deleted
 deletion
 deltaUtil
@@ -1242,6 +1244,7 @@ e
 e.g
 each
 earlier
+early
 edge
 edges
 effect
@@ -1274,6 +1277,7 @@ enabled
 enables
 encode
 encoding
+end
 ended
 endpoint
 ends
@@ -1325,6 +1329,7 @@ everything
 evict
 evicted
 eviction
+evidence
 exactly
 example
 exceed
@@ -1460,6 +1465,7 @@ forget
 forgets
 forgotten
 forgotten|
+format
 formula
 found
 fp8
@@ -2006,6 +2012,8 @@ listed
 lists
 live
 liveness
+llm-d.ai/model-id
+llm-d.ai/model-namespace
 llm-d.ai/role
 llm-d.ai/utilization-share-transfer
 llm_config
@@ -2236,6 +2244,7 @@ mode
 model
 model-config
 model-near-knee
+model-windows
 modelAvgInputTokens
 modelAvgOutputTokens
 modelCount
@@ -2536,6 +2545,7 @@ over-ordered
 over-priced
 over-state
 over-stated
+overLimit
 overMax
 overQuotaGPUs
 overdue
@@ -3156,6 +3166,7 @@ scaling-manager-scaling-policy-config
 scaling-manager-settings
 scaling-manager-system
 scaling-manager-utilization-share-history
+scaling-manager-v2-window-
 scaling-manager.llmd.ai/model-config
 scaling-policy
 scalingModifiers
@@ -3339,6 +3350,7 @@ slo-ttft-variant
 slo-v2-empty-gate-abstains
 slo-v2-held-out-fold-spread
 slo-v2-inputs
+slo-v2-window-evidence
 slo-variant
 slo.Analyze
 slo.BeginCycle
@@ -3700,6 +3712,7 @@ unlimited
 unmark
 unmeasured
 unmet
+unpacks
 unparseable
 unread
 unreadAt
@@ -3756,6 +3769,8 @@ utilizations
 v
 v100
 v2
+v2-window
+v2w1
 vLLM
 v_head_dim
 va
@@ -3920,6 +3935,7 @@ well-known-namespace
 went
 were
 what
+whatif
 whatifsource
 when
 where

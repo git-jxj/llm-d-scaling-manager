@@ -115,9 +115,14 @@ var reviewed = map[reflect.Type]buckets{
 		// ModelV2At replays them through the learners from those.
 		// ModelPrefillAsk is their would-be ask, published by the engine for
 		// passive and shadow models only; RefitModel refits them at once, for
-		// ModelV2At alone.
+		// ModelV2At alone. KeepsModelWindows, ExportModelWindows and
+		// RestoreModelWindows (slo.SwitchV2WindowEvidence) carry the v2
+		// learners' window across a restart, and are not recorded either, for the same reason: no
+		// decision reads the window, so a replay across a restart starts it
+		// again, as a controller without the switch does.
 		readers: []string{"Name", "StateTimeout", "SlopeHoldFor", "Judging", "PathCounts", "TakeLearnerReports",
-			"ReadsModelInputs", "ObserveModelInputs", "ModelPrefillAsk", "RefitModel"},
+			"ReadsModelInputs", "ObserveModelInputs", "ModelPrefillAsk", "RefitModel", "KeepsModelWindows",
+			"ExportModelWindows", "RestoreModelWindows"},
 		// WithSettleView hands the slo line the engine's settle tracker; the
 		// replay hands it its own, as it does k2's (settle.go).
 		// WithPrefillEstimates hands it the saturation analyzer's prefill

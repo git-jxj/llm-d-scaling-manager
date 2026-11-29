@@ -110,8 +110,8 @@ func (a *Analyzer) SlopeHoldFor() time.Duration { return a.slopeHoldFor }
 // SwitchTTFTDecodeSpeculatingHeld, SwitchTTFTJointInputs,
 // SwitchTTFTPromptSupport, SwitchSpecAcceptedAtMostK,
 // SwitchKVPerRequestOutputDispersion, SwitchV2Inputs,
-// SwitchV2EmptyGateAbstains, SwitchV2HeldOutFoldSpread and
-// SwitchLatencyEstimates; a name it
+// SwitchV2EmptyGateAbstains, SwitchV2HeldOutFoldSpread,
+// SwitchLatencyEstimates and SwitchV2WindowEvidence; a name it
 // does not know is an error, and sets nothing. Never called on a production
 // path; a test holds that.
 func (a *Analyzer) SetSwitchesForReplay(switches map[string]bool) error {
@@ -254,6 +254,9 @@ func (a *Analyzer) switchFields() map[string]*bool {
 		// The capacity planner's latency estimates beside a refused figure
 		// (latency_estimates.go). Off from the constructor.
 		SwitchLatencyEstimates: &a.latencyEstimates,
+		// The v2 windows kept as steps, and across a restart
+		// (model_window_evidence.go). Off from the constructor.
+		SwitchV2WindowEvidence: &a.v2WindowEvidence,
 
 		// Issue ev-shindin/llm-scaling-manager#276: the spread of output lengths in the KV per request
 		// (output_dispersion.go).

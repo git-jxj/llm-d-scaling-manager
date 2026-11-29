@@ -257,6 +257,10 @@ type Analyzer struct {
 	// off from the constructor; the planner's replay turns it on
 	// (learnreplay.PlannerSwitches). Analyze does not read it.
 	latencyEstimates bool
+	// v2WindowEvidence is SwitchV2WindowEvidence (model_window_evidence.go):
+	// off from the constructor; the v2 windows are kept as cycles and lost
+	// on a restart until the default is flipped on evidence.
+	v2WindowEvidence bool
 	// kvOutputDispersion is SwitchKVPerRequestOutputDispersion (issue ev-shindin/llm-scaling-manager#276,
 	// output_dispersion.go): on from the constructor; a replay turns it off
 	// (SetSwitchesForReplay).

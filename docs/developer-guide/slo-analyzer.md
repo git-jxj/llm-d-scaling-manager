@@ -504,7 +504,43 @@ The engine holds the analyzer as `sloAnalyzer`, an interface
   `slo-itl-own-settle-reads-a-long-gap-as-first-seen`; off, a model
   `EvictStale` did not evict reads the gap as an absence and settles;
 - `metrics.SweepSLO` every cycle, and `metrics.DeleteSLOModel` in
-  `pruneAnalyzerSeries` and `evictAllAnalyzerSeries`.
+  `pruneAnalyzerSeries` and `evictAllAnalyzerSeries`;
+- `restoreModelWindows` and `writeModelWindows`
+  (`internal/engines/steadystate/model_window_store.go`): the v2 learners'
+  windows, one ConfigMap per model. They run only with `LEARNED_STATE_SNAPSHOT`
+  on and `slo.SwitchV2WindowEvidence` on (`KeepsModelWindows`), which is off
+  from the constructor; off, they make no API call. The analyzer side is
+  `ExportModelWindows` and `RestoreModelWindows` (`model_window_evidence.go`):
+  a window is kept as `whatif.FitStep`s plus its last cycles, encoded by
+  `whatif.EncodeFitWindow` (format `v2w1`: packed, gzipped, base64). The
+  store wraps it in a `modelWindowDoc` (`version`, `writer`, `model` as
+  `namespace|model`, `window`) under the data key `v1` of the ConfigMap
+  `scaling-manager-v2-window-<first 20 hex of sha256(namespace|model)>`.
+  - **Restore.** On the first cycle the store lists the ConfigMaps by label.
+    A list that fails is retried each minute, and nothing is written until
+    one succeeds. A document of another version, from another namespace, or
+    naming another model than its ConfigMap's name is not handed over; the
+    analyzer then leaves out a window whose `Seen` (its last use) is older
+    than `ModelWindow` or `StateTimeout`. Each one left out is logged with
+    its reason (`ModelWindowsRestore.Reasons`), and its model starts empty.
+  - **Write.** At most one pass a minute. A model's window is written when
+    its digest (variant pair, engine arguments, last step, step count)
+    changed, so about once per `ModelStep`, or after `learnedStateRefresh`.
+    Each write is a get then create or update, retried on a conflict or a
+    lost create (`retry.OnError`). A document over `modelWindowMaxBytes`
+    (900 KiB), or over what other versions' documents leave of
+    `modelWindowMaxData` (960 KiB), is not written and never cut: the
+    window stays in memory and the error is logged once.
+  - **Cleanup.** A ConfigMap whose model the analyzer no longer exports
+    (deleted, forgotten, evicted, or not restored) is deleted, with the
+    listed UID and resourceVersion as preconditions. The models live in
+    other namespaces, so an owner reference cannot do it.
+  - **Size.** A large P/D model's full window measured 326 KiB as a
+    document (`TestModelWindowEvidence_FitsAsTheCyclesFit` logs the
+    evidence size).
+  - **Tests.** `model_window_store_test.go` (fake client) and
+    `TestModelWindowStore_OnAnAPIServer` (envtest, run as a service account
+    bound to the rendered Roles only).
 
 The name `slo` is reserved: `reconcileExternalAnalyzers` does not run an
 external analyzer by that name.

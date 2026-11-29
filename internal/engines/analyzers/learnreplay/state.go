@@ -466,6 +466,11 @@ type shapeSample struct {
 //     listed so that one
 //     list says what is on for the planner.
 //
+// slo.SwitchV2WindowEvidence, the v2 learners' window kept as steps and
+// across a restart, is controller-only and not listed: the planner fits a
+// recording's whole window, which no restart cuts and no trailing window
+// trims.
+//
 // slo.SwitchTTFTHopWindowMeans, planner-only, reads the router hop on its
 // windows' means: the median of at least prefill.MinHopMeanWindows windows,
 // held at their median prompt (prefill.DecodeTermCycle.HopWindowMeans). It is

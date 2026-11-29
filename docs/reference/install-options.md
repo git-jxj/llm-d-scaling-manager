@@ -394,9 +394,10 @@ admin (counted from `kubectl kustomize config/overlays/<scope>/<platform>`):
 | `cluster-scoped/openshift` | 4 | 5 | the same, plus `cluster-monitoring-view` |
 
 Each overlay also carries namespaced Roles in the controller's namespace:
-5 Roles and 5 RoleBindings for namespace-scoped (`manager`, `leader-election`,
-`controller-status`, `utilization-share-history`, `learned-state`), 4 and 4 for
-cluster-scoped (the same without `manager`, which is a ClusterRole there).
+6 Roles and 6 RoleBindings for namespace-scoped (`manager`, `leader-election`,
+`controller-status`, `utilization-share-history`, `learned-state`,
+`model-window`), 5 and 5 for cluster-scoped (the same without `manager`,
+which is a ClusterRole there).
 
 A namespace admin can still own a namespace-scoped controller: a cluster admin
 creates the cluster-scoped half once with `make setup-prereqs`
@@ -1128,6 +1129,34 @@ to keep, `learned state not restored`) follows for each on its first cycle. Writ
 reports it as an optional prerequisite. See
 [troubleshooting](troubleshooting.md#capacity-priced-high-after-a-restart) for
 what the log lines mean when it does not work, and how to flush the store.
+
+#### The slo analyzer's v2 windows
+
+**Not on in this release.** The slo analyzer's v2 TTFT and TPOT models fit
+on a window of up to 12 hours, which a restart empties. With
+`LEARNED_STATE_SNAPSHOT` on and the analyzer's window switch
+(`slo-v2-window-evidence`) on, each model's window is kept in its own
+ConfigMap and restored on the next controller's first cycle. The switch is
+off in the controller and has no setting: this section says what the
+cluster will hold once it is turned on.
+
+| | |
+| --- | --- |
+| ConfigMap | `scaling-manager-v2-window-<hash>` in the controller's namespace, one per model; the hash is of the model's namespace and ID |
+| labels | `app.kubernetes.io/component=v2-window`, `app.kubernetes.io/part-of=scaling-manager` |
+| annotations | `llm-d.ai/model-namespace`, `llm-d.ai/model-id`: whose window it is |
+| size | up to about 330 KiB for a large P/D model's full window; a window over 900 KiB is not written, and stays in memory |
+| writes | at most once a minute, a model's window about every 5 minutes |
+| Role | `scaling-manager-model-window-role`: create, update and delete on ConfigMaps in the controller's namespace |
+
+A window is not restored, and its model starts empty, when its document is
+of another version, was written in another namespace, names another model
+than its ConfigMap, or was last used more than 12 hours ago (or the variant
+timeout). Each case is logged on the `model-windows` logger with a `reason`.
+The ConfigMap of a model whose window is no longer kept (the model was
+deleted, forgotten or evicted) is deleted on the next pass. `make undeploy-scaling-manager`
+deletes them all by label; so does
+`kubectl delete configmap -n <controller-namespace> -l app.kubernetes.io/component=v2-window`.
 
 ### The throughput analyzer's line
 

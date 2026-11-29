@@ -212,6 +212,11 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	// golden replay prices one. No golden moves; its unit tests hold it
 	// (heldBy).
 	slo.SwitchLatencyEstimates: nil,
+	// The v2 learners' window kept as steps and across a restart
+	// (model_window_evidence.go). Only the v2 learners' window reads it,
+	// and no golden replay observes one. No golden moves; its unit tests
+	// and the restart sweep hold it (heldBy).
+	slo.SwitchV2WindowEvidence: nil,
 	// ev-shindin/llm-scaling-manager#495's one slow pod (mu_slow_pod.go), four switches, measured each
 	// alone against all off:
 	//
@@ -2328,6 +2333,15 @@ var heldBy = map[string][]heldTest{
 		{"../slo", "TestLatencyEstimates_OffFromTheConstructor"},
 		{"../../../whatifapi", "TestBacktestEstimates_OnlyWithTheSwitch"},
 		{"../../../whatifapi", "TestPlanEstimates_OnlyWithTheSwitch"},
+	},
+	// The first runs the switch off from the constructor; the others with
+	// it on, against the window of cycles and across a restart.
+	slo.SwitchV2WindowEvidence: {
+		{"../slo", "TestModelWindowEvidence_OffFromTheConstructor"},
+		{"../slo", "TestModelWindowEvidence_FitsAsTheCyclesFit"},
+		{"../slo", "TestModelWindowEvidence_ARestartAtEveryCycleRefitsTheSame"},
+		{".", "TestModelWindowEvidence_ARestartAtEveryCycleOfARecording"},
+		{"../../steadystate", "TestModelWindowStore_SurvivesARestart"},
 	},
 	slo.SwitchV2HeldOutFoldSpread: {
 		{"../slo", "TestModelLearners_TheFoldSpreadSwitchReachesTheFit"},

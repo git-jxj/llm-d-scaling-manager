@@ -50,6 +50,13 @@ go test ./internal/engines/steadystate/ -run TestSaturationEngine \
 
 Three packages start an envtest API server and need `KUBEBUILDER_ASSETS`:
 `internal/controller`, `internal/actuator` and `internal/engines/steadystate`.
+In `internal/engines/steadystate`, `TestModelWindowStore_OnAnAPIServer` starts
+its own API server outside the Ginkgo suite and skips without
+`KUBEBUILDER_ASSETS`; run it with `-v` and check it reports `PASS`, not `SKIP`:
+
+```bash
+go test ./internal/engines/steadystate/ -run TestModelWindowStore_OnAnAPIServer -v
+```
 
 Always read the spec count. A focus that matches nothing runs 0 specs and
 exits 0. E2E specs also `Skip()` at runtime on environment flags (for example

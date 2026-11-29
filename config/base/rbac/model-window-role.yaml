@@ -1,0 +1,28 @@
+# The slo analyzer can keep each model's v2 latency window across a controller
+# restart, one ConfigMap per model in the controller's own namespace, when
+# LEARNED_STATE_SNAPSHOT is on and its window switch (slo-v2-window-evidence)
+# is on; the switch is off in this release, so nothing uses this Role yet.
+# The ConfigMaps are named scaling-manager-v2-window-<hash of the model> and
+# labelled app.kubernetes.io/component=v2-window. The manager Role reads and
+# lists ConfigMaps here; this Role writes them.
+#
+# A namespaced Role, so it installs in both scopes. update and delete cannot be
+# limited by name, because the names are made per model, nor by label, which
+# RBAC does not read: they cover every ConfigMap in this namespace. delete is
+# the cleanup of a model whose window is no longer kept; its window's
+# namespace is another than this one, so an owner reference cannot do it.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    app.kubernetes.io/name: scaling-manager
+  name: model-window-role
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - configmaps
+  verbs:
+  - create
+  - update
+  - delete
