@@ -23,12 +23,14 @@ func pdSignals() ClassSignals {
 		FloorSeconds: 0.008, LineTier: itl.TierPinnedB, From: from, To: from.Add(24 * time.Hour)}
 }
 
-// The table holds one provisional entry: a P/D fleet fitted on a day takes
-// v2 as shipped and TPOT v2, and says the entry is provisional and why; a
-// P/D fleet on a short lab window, and an aggregated one, stay classic.
+// The table holds two provisional entries. A P/D fleet fitted on a day
+// takes v2 as shipped, with v2nl-line without its modes behind it, and
+// TPOT v2; a P/D fleet on a short lab window takes v2nl-line without its
+// modes and the classic TPOT model; an aggregated fleet stays classic.
+// Each says its entry is provisional and why.
 func TestModelByClass_TheProvisionalEntry(t *testing.T) {
 	require.NoError(t, ValidateModelTable(ModelByClass))
-	require.Len(t, ModelByClass, 1)
+	require.Len(t, ModelByClass, 2)
 	e := ModelByClass[0]
 	assert.Equal(t, "R=pd,L=long", e.Cell.String())
 	assert.True(t, e.Provisional)
@@ -41,6 +43,8 @@ func TestModelByClass_TheProvisionalEntry(t *testing.T) {
 	ttft, tpot := SelectModels(ClassOf(day), "", "", ModelByClass)
 	assert.Equal(t, string(QueueRankMixture), ttft.Model)
 	assert.True(t, ttft.Provisional)
+	assert.False(t, ttft.NoModes)
+	assert.Equal(t, string(QueueRankMixtureNLLine), ttft.Fallback, "v2nl-line is behind v2")
 	assert.Equal(t, "v2 for class cell R=pd,L=long ("+why+")", ttft.Reason)
 	assert.Equal(t, TPOTRenewalLognormal, tpot.Model)
 	assert.True(t, tpot.Provisional)
@@ -48,19 +52,59 @@ func TestModelByClass_TheProvisionalEntry(t *testing.T) {
 
 	lab := pdSignals()
 	lab.To = lab.From.Add(3 * time.Hour)
+	short := "provisional: DEV evidence. v2 abstains on short windows; v2nl-line without modes covers them (production " +
+		"cross-day mean within 20% on 72% against v2's 93%, so v2 is first where it prices)."
+	assert.Equal(t, short, ModelByClass[1].Evidence)
+	lt, lp := SelectModels(ClassOf(lab), "", "", ModelByClass)
+	assert.Equal(t, string(QueueRankMixtureNLLine), lt.Model, "a short window takes v2nl-line")
+	assert.True(t, lt.NoModes, "without its modes")
+	assert.True(t, lt.Provisional)
+	assert.Empty(t, lt.Fallback)
+	assert.Equal(t, "v2nl-line without modes for class cell R=pd,L=short ("+short+")", lt.Reason)
+	assert.Empty(t, lp.Model, "the short entry holds no TPOT verdict")
+	assert.Equal(t, "classic: no TPOT model validated for this class", lp.Reason)
+
 	agg := pdSignals()
 	agg.PrefillRole, agg.DecodeRole = false, domain.RoleBoth
-	for name, s := range map[string]ClassSignals{"lab": lab, "agg": agg} {
-		ttft, tpot := SelectModels(ClassOf(s), "", "", ModelByClass)
-		assert.Empty(t, ttft.Model, name)
-		assert.Empty(t, tpot.Model, name)
-		assert.False(t, ttft.Provisional || tpot.Provisional, name)
-		assert.Equal(t, "classic: no TTFT model validated for this class", ttft.Reason, name)
-	}
+	at, ap := SelectModels(ClassOf(agg), "", "", ModelByClass)
+	assert.Empty(t, at.Model)
+	assert.Empty(t, ap.Model)
+	assert.False(t, at.Provisional || ap.Provisional)
+	assert.Equal(t, "classic: no TTFT model validated for this class", at.Reason)
 
-	a := ttft.Abstained("too few steps")
-	assert.False(t, a.Provisional, "an abstained model did not price")
-	assert.Equal(t, "classic: v2 abstained (too few steps)", a.Reason)
+	a := lt.Abstained("too few steps")
+	assert.False(t, a.Provisional || a.NoModes, "an abstained model did not price")
+	assert.Equal(t, "classic: v2nl-line without modes abstained (too few steps)", a.Reason)
+}
+
+// The long entry's chain: v2, then v2nl-line without its modes where v2
+// abstains, then the classic model (and its band) where that abstains too.
+// A model with no fallback goes straight to the classic one.
+func TestModelSelection_FellBack(t *testing.T) {
+	ttft, _ := SelectModels(ClassOf(pdSignals()), "", "", ModelByClass)
+	fell := ttft.FellBack("a0 negative", "")
+	assert.Equal(t, string(QueueRankMixtureNLLine), fell.Model, "the fallback priced")
+	assert.True(t, fell.NoModes)
+	assert.True(t, fell.Provisional)
+	assert.Empty(t, fell.Fallback)
+	assert.Equal(t, "v2nl-line without modes, after v2 abstained (a0 negative); "+ttft.Reason, fell.Reason)
+
+	both := ttft.FellBack("a0 negative", "too few steps")
+	assert.Empty(t, both.Model, "the classic model priced")
+	assert.False(t, both.Provisional || both.NoModes)
+	assert.Equal(t, "classic: v2 abstained (a0 negative); v2nl-line without modes abstained (too few steps)", both.Reason)
+
+	plain := ttft
+	plain.Fallback = ""
+	assert.Equal(t, plain.Abstained("a0 negative"), plain.FellBack("a0 negative", ""), "no fallback: classic")
+
+	for _, bad := range []ClassModels{
+		{Cell: MustClassCell("R=pd"), TTFT: string(QueueRankMixture), TTFTNoModes: true, Evidence: "x"},
+		{Cell: MustClassCell("R=pd"), TTFT: string(QueueRankMixture), TTFTFallback: string(QueueRankMixture), Evidence: "x"},
+		{Cell: MustClassCell("R=pd"), TPOT: TPOTRenewalLognormal, TTFTFallback: string(QueueRankMixtureNLLine), Evidence: "x"},
+	} {
+		assert.Error(t, ValidateModelTable([]ClassModels{bad}), "%+v", bad)
+	}
 }
 
 // The axes and their values are the study classifier's columns (its AXES

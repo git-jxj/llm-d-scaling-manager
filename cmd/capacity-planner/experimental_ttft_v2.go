@@ -200,8 +200,9 @@ func (f *answerFlags) experimentalReport(ctx context.Context, rep *whatifapi.Rep
 		return err
 	}
 	if f.rankMixtureTTFT {
-		rep.TTFTModel = whatifapi.ApplyTTFTModel(res, rep, q,
-			f.rankMixtureFit.options(req.TTFTModel, stratifiedOr(f.rankMixtureStratified)))
+		o := f.rankMixtureFit.options(req.TTFTModel, stratifiedOr(f.rankMixtureStratified))
+		o.Fallback = f.ttftFallback
+		rep.TTFTModel = whatifapi.ApplyTTFTModel(res, rep, q, o)
 	}
 	if f.tpotDistribution {
 		rep.TPOTModel = whatifapi.ApplyTPOTModel(res, rep, q, f.tpotFit.steps())

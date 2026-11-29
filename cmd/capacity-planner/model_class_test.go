@@ -46,25 +46,32 @@ func atReplicasOn(t *testing.T, recording string, extra ...string) (whatifapi.Re
 	return r, m
 }
 
-// On a class no entry holds (the q32 warm-up, a P/D lab window under
-// 12 h, which the provisional R=pd,L=long entry does not hold),
-// at-replicas prices the classic models, and its answer is the one priced
-// before the table, byte for byte: no models block, and the same bytes as
-// with both flags =off. The JSON goldens (TestGolden: at-replicas,
-// backtest and day-plan on classes no entry holds) are main's bytes.
+// On a class no entry holds (the q32 warm-up rewritten as an aggregated
+// fleet; every table entry is P/D), at-replicas prices the classic
+// models, and its answer is the one priced before the table, byte for
+// byte: no models block, and the same bytes as with both flags =off and
+// as with the empty table. Both flags =off on a class the table holds (the
+// q32 warm-up itself) are the empty table's bytes too.
 func TestModelByClass_UnheldClassIsClassic(t *testing.T) {
-	args := []string{"at-replicas", "--recording", q32Recording, "--ttft", "2s@p90", "-o", "json"}
+	args := []string{"at-replicas", "--recording", aggregatedRecording(t, q32Recording, 1), "--ttft", "2s@p90", "-o", "json"}
 	unheld, _ := runCmd(t, args...)
-	r, m := atReplicasQ32(t)
+	var r whatifapi.ReportResponse
+	require.NoError(t, json.Unmarshal([]byte(unheld), &r), unheld)
+	var m map[string]any
+	require.NoError(t, json.Unmarshal([]byte(unheld), &m))
 	assert.NotContains(t, m, "models", "no latency chose a model: no models block")
 	assert.Nil(t, r.TTFTModel)
 	assert.Nil(t, r.TPOTModel)
 
 	off, _ := runCmd(t, append(slices.Clone(args), "--"+experimentalTTFTFlag+"=off", "--"+experimentalTPOTFlag+"=off")...)
 	assert.Equal(t, unheld, off, "=off answers the bytes an unheld class answers")
+	q32 := []string{"at-replicas", "--recording", q32Recording, "--ttft", "2s@p90", "-o", "json"}
+	q32Off, _ := runCmd(t, append(slices.Clone(q32), "--"+experimentalTTFTFlag+"=off", "--"+experimentalTPOTFlag+"=off")...)
 	withTable(t, nil)
 	empty, _ := runCmd(t, args...)
 	assert.Equal(t, empty, unheld, "the empty table answers the same bytes")
+	q32Empty, _ := runCmd(t, q32...)
+	assert.Equal(t, q32Empty, q32Off, "=off on a held class answers the empty table's bytes")
 
 	// One latency chosen shows the block, and the other says why it is
 	// classic, naming no model.
@@ -235,12 +242,13 @@ func TestModelByClass_ServeOffOverridesTheTable(t *testing.T) {
 func TestModelByClass_TableIsValid(t *testing.T) {
 	require.NoError(t, whatif.ValidateModelTable(whatif.ModelByClass))
 	for _, e := range whatif.ModelByClass {
-		on, _ := byClassTTFT(whatifapi.ModelSelections{TTFT: whatif.ModelSelection{Model: e.TTFT}})
+		on, _, modes := byClassTTFT(whatifapi.ModelSelections{TTFT: whatif.ModelSelection{Model: e.TTFT, NoModes: e.TTFTNoModes}})
+		assert.False(t, e.TTFTNoModes && modes, "%s: priced without its modes", e.Cell)
 		assert.True(t, e.TTFT == "" || e.TTFT == whatif.ModelOff || on, "%s: TTFT %q", e.Cell, e.TTFT)
 	}
 	for m, wantNL := range map[whatif.QueueModel]bool{whatif.QueueRankMixtureNLLine: true, whatif.QueueRankMixture: false} {
 		require.NoError(t, whatif.ValidateModelTable([]whatif.ClassModels{{Cell: whatif.MustClassCell("R=pd"), TTFT: string(m), Evidence: "x"}}))
-		on, nl := byClassTTFT(whatifapi.ModelSelections{TTFT: whatif.ModelSelection{Model: string(m)}})
+		on, nl, _ := byClassTTFT(whatifapi.ModelSelections{TTFT: whatif.ModelSelection{Model: string(m)}})
 		assert.True(t, on, "%s: the commands price it", m)
 		assert.Equal(t, wantNL, nl, "%s: the variant takes its modes, v2 is priced as shipped", m)
 	}

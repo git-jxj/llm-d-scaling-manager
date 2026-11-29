@@ -728,7 +728,7 @@ func probeKnobs(g *dayGroup) Knobs {
 // where it carries each cycle's decode, each as POST /v1/inputs fits it.
 func withModels(e *inputsEntry, res *Resolved, o TTFTModelOptions) {
 	if res.Mixture != nil {
-		e.ttftModel = fitMainMixture(&inputsEntry{doc: e.doc, series: res.Series, latency: res.Latency, mixture: res.Mixture, engine: res.Engine}, o.switches())
+		e.ttftModel = fitMainMixtureOf(&inputsEntry{doc: e.doc, series: res.Series, latency: res.Latency, mixture: res.Mixture, engine: res.Engine}, o)
 	}
 	if res.Decode != nil {
 		e.tpotModel = fitMainTPOT(&inputsEntry{doc: e.doc, series: res.Series, latency: res.Latency, decode: res.Decode, engine: res.Engine}, res.TPOTModel, res.TPOTMinFitSteps)

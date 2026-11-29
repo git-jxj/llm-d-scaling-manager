@@ -386,6 +386,11 @@ type BacktestRequest struct {
 	// is flagged TPOTDistributionShortFit. At least MinTPOTDistFitStepsFloor;
 	// only with a TPOTModel.
 	TPOTDistMinFitSteps int `json:"tpotDistMinFitSteps,omitempty"`
+	// TTFTFallback is the TTFT model fitted, without the variant's modes,
+	// where TTFTModel abstains on the fit: the class table's chain
+	// (whatif.ClassModels.TTFTFallback), set by the table, never by a
+	// request.
+	TTFTFallback string `json:"-"`
 }
 
 // BacktestResponse is POST /v1/backtest's answer, and capacity-planner
@@ -824,8 +829,8 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 	// inputs were resolved by the same table.
 	sel := SelectModelsFor(ClassOfBacktest(&fit.doc, &test.doc, req.TestInputsID == ""), askedTTFT, askedTPOT)
 	if !sel.TTFT.Asked && sel.TTFT.Model != "" {
-		req.TTFTModel = sel.TTFT.Model
-		if sel.TTFT.Model == string(whatif.QueueRankMixtureNLLine) {
+		req.TTFTModel, req.TTFTFallback = sel.TTFT.Model, sel.TTFT.Fallback
+		if sel.TTFT.Model == string(whatif.QueueRankMixtureNLLine) && !sel.TTFT.NoModes {
 			req.RankMixtureKVHold, req.RankMixtureRemainderSpread = true, true
 		}
 	}
@@ -834,8 +839,12 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 	}
 	// The server's switches reach a model the table chose as they reach one
 	// asked: they are read again now that the table has chosen (each fills
-	// only what is unset).
+	// only what is unset). A variant the table prices without its modes
+	// takes none of the server's.
 	s.rankMixtureDefaults(&req)
+	if !sel.TTFT.Asked && sel.TTFT.NoModes {
+		req.RankMixtureKVHold, req.RankMixtureRemainderSpread, req.RankMixtureRemainderServer = false, false, false
+	}
 	// The engines' flags the models read are the fit's, as the source gives
 	// them, where the request does not state them.
 	if req.TTFTModel != "" && req.PrefillSlots == 0 {
@@ -1255,6 +1264,19 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 			}
 		}
 		q.mixture.report.Model = string(sw.model())
+		if f := req.TTFTFallback; q.mixture.report.Abstained != "" && f != "" && f != req.TTFTModel && len(test.mixture) == len(test.series) {
+			// The table's chain: the fallback, without the variant's modes,
+			// in the place of the model that abstained.
+			fw := sw
+			fw.nlLine, fw.kvHold, fw.remainderSpread, fw.remainderServer = f == string(whatif.QueueRankMixtureNLLine), false, false, false
+			from, why := q.mixture.report.Model, q.mixture.report.Abstained
+			if fitted, ferr := fitRankMixture(fit, fitIdx, q.step, req.PrefillSlots, fw); ferr != nil {
+				q.mixture = abstainedMixture(ferr.Error())
+			} else {
+				q.mixture = fitted.identified().withHitAtCount(fit, fitIdx)
+			}
+			q.mixture.report.Model, q.mixture.report.FellFrom, q.mixture.report.FellWhy = string(fw.model()), from, why
+		}
 		q.assumed = append(q.assumed, q.mixture.assumedLines()...)
 	default:
 		return nil, InputErrorf("ttftModel %q, want %q, %q or none", req.TTFTModel, whatif.QueueRankMixture, whatif.QueueRankMixtureNLLine)

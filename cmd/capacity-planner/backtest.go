@@ -80,6 +80,9 @@ type backtestFlags struct {
 	// mixture's variant with Z measured part by part
 	// (whatif.QueueRankMixtureNLLine).
 	rankMixtureNLLine bool
+	// ttftFallback is the TTFT model fitted where the one the class table
+	// chose abstains (whatif.ClassModels.TTFTFallback), "" none.
+	ttftFallback string
 	// rankMixtureKVHold and rankMixtureRemainderSpread are
 	// --rank-mixture-kv-hold and --rank-mixture-remainder-spread, the
 	// variant's modes (whatifapi.BacktestRequest RankMixtureKVHold and
@@ -324,6 +327,7 @@ func (f *backtestFlags) rankMixture(req *whatifapi.BacktestRequest, testPath str
 	req.RankMixtureKVHold, req.RankMixtureRemainderSpread = f.rankMixtureKVHold, f.rankMixtureRemainderSpread
 	req.RankMixtureRemainderServer = f.rankMixtureRemainderServer
 	req.RankMixtureMinFitWindow = f.fitWindow.windowField()
+	req.TTFTFallback = f.ttftFallback
 	if err := withRankMixture(testPath, test, nil); err != nil {
 		return err
 	}

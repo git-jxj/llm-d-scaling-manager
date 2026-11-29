@@ -72,6 +72,9 @@ type dayPlanFlags struct {
 	// (rank_mixture_fit.go): the TTFT model is fitted as serve fits it.
 	rankMixtureNLLine bool
 	rankMixtureFit    rankMixtureFit
+	// ttftFallback is the TTFT model fitted where the one the class table
+	// chose abstains (whatif.ClassModels.TTFTFallback), "" none.
+	ttftFallback string
 	// tpotFit is --tpot-dist-min-fit-steps (rank_mixture_fit.go).
 	tpotFit tpotDistFit
 	// given is whether each flag was given (nil none): a latency model
@@ -308,6 +311,7 @@ func (f *dayPlanFlags) readSource(ctx context.Context, warn io.Writer) (*whatifa
 	}
 	if res != nil && f.rankMixtureTTFT {
 		res.TTFTModel = f.rankMixtureFit.options(in.TTFTModel, whatif.DefaultRankMixtureStratified)
+		res.TTFTModel.Fallback = f.ttftFallback
 	}
 	if res != nil && f.tpotDistribution {
 		res.TPOTMinFitSteps = f.tpotFit.steps()

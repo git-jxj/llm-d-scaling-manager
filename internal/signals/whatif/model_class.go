@@ -391,12 +391,20 @@ func (k ClassCell) Matches(c ModelClass) bool {
 // earned on development evidence, before a scored verdict: its Evidence
 // starts "provisional:" and says what it rests on, and the answer says so
 // (ModelSelection.Provisional).
+//
+// TTFTNoModes prices TTFT's QueueRankMixtureNLLine without its two modes
+// (the KV hold and the remainder's spread), as --experimental-ttft=v2nl-line
+// alone does. TTFTFallback is the TTFT model fitted in TTFT's place where
+// TTFT abstains on the fit, priced without the modes, before the classic
+// figure and its fallback band: the chain v2, then v2nl-line, then the band.
 type ClassModels struct {
-	Cell        ClassCell
-	TTFT        string
-	TPOT        string
-	Evidence    string
-	Provisional bool
+	Cell         ClassCell
+	TTFT         string
+	TPOT         string
+	Evidence     string
+	Provisional  bool
+	TTFTNoModes  bool
+	TTFTFallback string
 }
 
 // ProvisionalPrefix starts a provisional entry's Evidence.
@@ -407,12 +415,16 @@ const ProvisionalPrefix = "provisional:"
 // the axes the planner reads (ValidateModelTable); every class no entry
 // holds is priced with the classic models.
 //
-// Its one entry is provisional: the production P/D class on a long fit
-// window (R=pd,L=long) takes v2 as shipped (the rank mixture,
-// --experimental-ttft=v2) and TPOT v2, on development evidence. It is
-// revisited when the study's part 2 and its A2R re-run are scored. Where v2
-// abstains, the classic figure and its fallback band stand, as on any
-// abstention.
+// Its two entries are provisional, on development evidence, and are
+// revisited when the study's part 2 and its A2R re-run are scored:
+//
+//   - the production P/D class on a long fit window (R=pd,L=long) takes v2
+//     as shipped (the rank mixture, --experimental-ttft=v2) and TPOT v2.
+//     Where v2 abstains on the fit, v2nl-line without its modes is fitted in
+//     its place, and where that abstains too, the classic figure and its
+//     fallback band stand, as on any abstention;
+//   - the P/D class on a short fit window (R=pd,L=short) takes v2nl-line
+//     without its modes for TTFT: v2 abstains there. Its TPOT stays classic.
 //
 // Each latency is chosen on its own: of the entries whose cell holds the
 // fleet and that hold a verdict on that latency, the one with the most
@@ -424,8 +436,13 @@ const ProvisionalPrefix = "provisional:"
 // sharing it.
 var ModelByClass = []ClassModels{{
 	Cell: MustClassCell("R=pd,L=long"), TTFT: string(QueueRankMixture), TPOT: TPOTRenewalLognormal, Provisional: true,
+	TTFTFallback: string(QueueRankMixtureNLLine),
 	Evidence: ProvisionalPrefix + " DEV evidence, not a scored verdict (A4.1 part 1: cross-day TTFT mean median 1.06, 93% within 20%; " +
 		"TPOT p90 2 against 317 certain misses)",
+}, {
+	Cell: MustClassCell("R=pd,L=short"), TTFT: string(QueueRankMixtureNLLine), TTFTNoModes: true, Provisional: true,
+	Evidence: ProvisionalPrefix + " DEV evidence. v2 abstains on short windows; v2nl-line without modes covers them (production " +
+		"cross-day mean within 20% on 72% against v2's 93%, so v2 is first where it prices).",
 }}
 
 // ValidateModelTable is why table cannot be priced, nil where it can:
@@ -463,6 +480,16 @@ func ValidateModelTable(table []ClassModels) error {
 		if e.TTFT == "" && e.TPOT == "" {
 			return fmt.Errorf("entry %d (%s): no verdict on TTFT or TPOT", i, cell)
 		}
+		if e.TTFTNoModes && e.TTFT != string(QueueRankMixtureNLLine) {
+			return fmt.Errorf("entry %d (%s): no modes is %q's, not TTFT %q's", i, cell, QueueRankMixtureNLLine, e.TTFT)
+		}
+		switch f := e.TTFTFallback; {
+		case f == "":
+		case e.TTFT != string(QueueRankMixtureNLLine) && e.TTFT != string(QueueRankMixture):
+			return fmt.Errorf("entry %d (%s): TTFT fallback %q, but no TTFT model to fall from", i, cell, f)
+		case f == e.TTFT || f != string(QueueRankMixtureNLLine) && f != string(QueueRankMixture):
+			return fmt.Errorf("entry %d (%s): TTFT fallback %q, want the other of %q and %q", i, cell, f, QueueRankMixture, QueueRankMixtureNLLine)
+		}
 		if strings.TrimSpace(e.Evidence) == "" {
 			return fmt.Errorf("entry %d (%s): no evidence cited", i, cell)
 		}
@@ -485,6 +512,13 @@ type ModelSelection struct {
 	// Provisional says the table's entry that chose the model is
 	// provisional (ClassModels.Provisional): Reason says what it rests on.
 	Provisional bool `json:"provisional,omitempty"`
+	// NoModes says the TTFT variant (QueueRankMixtureNLLine) is priced
+	// without its two modes (ClassModels.TTFTNoModes, or a fallback).
+	NoModes bool `json:"noModes,omitempty"`
+	// Fallback is the TTFT model fitted, without the modes, where Model
+	// abstains (ClassModels.TTFTFallback); once priced (FellBack) it is
+	// empty, and Model and Reason name the model that priced.
+	Fallback string `json:"fallback,omitempty"`
 	// Reason is the choice in words: "v2nl-line, validated for class cell
 	// R=pd", "classic: no TTFT model validated for this class", the model
 	// asked, or, where the model chosen abstained (Abstained), "classic:
@@ -514,8 +548,8 @@ func (s ModelSelection) classicFor(did, why string) ModelSelection {
 	if s.Asked {
 		asked = " asked, but"
 	}
-	s.Reason = fmt.Sprintf("classic: %s%s %s (%s)", modelWords(s.Model), asked, did, why)
-	s.Model, s.Provisional = "", false
+	s.Reason = fmt.Sprintf("classic: %s%s %s (%s)", s.words(), asked, did, why)
+	s.Model, s.Provisional, s.NoModes, s.Fallback = "", false, false, ""
 	return s
 }
 
@@ -539,24 +573,61 @@ func modelWords(m string) string {
 // request named ("" none; ModelOff the classic model), each overriding its
 // latency's entries.
 func SelectModels(c ModelClass, askedTTFT, askedTPOT string, table []ClassModels) (ttft, tpot ModelSelection) {
-	ttft = selectOne(c, askedTTFT, table, "TTFT", func(e ClassModels) string { return e.TTFT })
-	tpot = selectOne(c, askedTPOT, table, "TPOT", func(e ClassModels) string { return e.TPOT })
+	var at int
+	ttft, at = selectOne(c, askedTTFT, table, "TTFT", func(e ClassModels) string { return e.TTFT })
+	if at >= 0 && ttft.Model != "" {
+		ttft.NoModes, ttft.Fallback = table[at].TTFTNoModes, table[at].TTFTFallback
+		if ttft.NoModes {
+			ttft.Reason = strings.Replace(ttft.Reason, modelWords(ttft.Model), ttft.words(), 1)
+		}
+	}
+	tpot, _ = selectOne(c, askedTPOT, table, "TPOT", func(e ClassModels) string { return e.TPOT })
 	return ttft, tpot
+}
+
+// words is s's model in words, its modes off said ("v2nl-line without
+// modes").
+func (s ModelSelection) words() string {
+	if s.NoModes {
+		return modelWords(s.Model) + " without modes"
+	}
+	return modelWords(s.Model)
+}
+
+// FellBack is s, a TTFT model chosen by the table with a fallback, once
+// its model abstained (why) and the fallback was fitted in its place: the
+// fallback priced where fwhy is "", and the classic model, after both,
+// where it abstained too (fwhy).
+func (s ModelSelection) FellBack(why, fwhy string) ModelSelection {
+	if s.Model == "" || s.Fallback == "" {
+		return s.Abstained(why)
+	}
+	first := fmt.Sprintf("%s abstained (%s)", modelWords(s.Model), why)
+	next := ModelSelection{Model: s.Fallback, NoModes: true}
+	if fwhy == "" {
+		s.Reason = fmt.Sprintf("%s, after %s; %s", next.words(), first, s.Reason)
+		s.Model, s.NoModes, s.Fallback = s.Fallback, true, ""
+		return s
+	}
+	s.Reason = fmt.Sprintf("classic: %s; %s abstained (%s)", first, next.words(), fwhy)
+	s.Model, s.NoModes, s.Fallback, s.Provisional = "", false, "", false
+	return s
 }
 
 // selectOne is one latency's choice: name is the latency, "TTFT" or
 // "TPOT". A classic reason names no model: no entry holds one for the
 // class, or the entry holds the classic one.
-func selectOne(c ModelClass, asked string, table []ClassModels, name string, column func(ClassModels) string) ModelSelection {
+// The entry's index is returned too, -1 where none chose.
+func selectOne(c ModelClass, asked string, table []ClassModels, name string, column func(ClassModels) string) (ModelSelection, int) {
 	s := ModelSelection{Class: c.String()}
 	if asked != "" {
 		s.Asked = true
 		if asked == ModelOff {
 			s.Reason = "classic, asked"
-			return s
+			return s, -1
 		}
 		s.Model, s.Reason = asked, asked+", asked"
-		return s
+		return s, -1
 	}
 	best := -1
 	for i, e := range table {
@@ -569,7 +640,7 @@ func selectOne(c ModelClass, asked string, table []ClassModels, name string, col
 	}
 	if best < 0 {
 		s.Reason = "classic: no " + name + " model validated for this class"
-		return s
+		return s, -1
 	}
 	e := table[best]
 	if m := column(e); m == ModelOff {
@@ -582,5 +653,5 @@ func selectOne(c ModelClass, asked string, table []ClassModels, name string, col
 		s.Reason = fmt.Sprintf("%s, validated for class cell %s", modelWords(m), e.Cell)
 	}
 	s.Reason += " (" + e.Evidence + ")"
-	return s
+	return s, best
 }

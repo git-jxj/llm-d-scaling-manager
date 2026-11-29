@@ -235,7 +235,8 @@ evidence does. Every other class gets the classic models.
 | model | where it is used |
 |---|---|
 | TTFT: `v2` as shipped (`--experimental-ttft=v2`) | a P/D fleet fitted on 12 h or more (`R=pd,L=long`), provisionally |
-| TPOT percentiles: the per-request distribution (`--experimental-tpot=v2`) | the same class, provisionally |
+| TTFT: `v2nl-line` without its modes (`--experimental-ttft=v2nl-line`) | a P/D fleet on a shorter window (`R=pd,L=short`), provisionally; and on `R=pd,L=long` where `v2` abstains |
+| TPOT percentiles: the per-request distribution (`--experimental-tpot=v2`) | a P/D fleet fitted on 12 h or more, provisionally |
 | TTFT: `v2nl-line` with both its modes (`--experimental-ttft=v2nl-line --rank-mixture-kv-hold --rank-mixture-remainder-spread`) | a class the table lists for it (none yet) |
 | the classic TTFT model and TPOT percentiles | every other class |
 
@@ -262,11 +263,18 @@ evidence does. Every other class gets the classic models.
   model each latency takes there, or `off` for the classic one. An entry is
   added only from a per-class validation study's verdict, and it cites that
   verdict.
-- **One entry is provisional.** `R=pd,L=long` takes `v2` and TPOT `v2` on
-  development evidence, before a scored verdict. The answer marks it
-  (`provisional` true) and its reason says what it rests on. It is revisited
-  when the study's remaining parts are scored. A lab window under 12 h, and
-  an aggregated fleet, stay classic.
+- **Two entries are provisional**, on development evidence, before a scored
+  verdict. The answer marks each (`provisional` true) and its reason says
+  what it rests on. Both are revisited when the study's remaining parts are
+  scored. An aggregated fleet stays classic.
+  - `R=pd,L=long` takes `v2` and TPOT `v2`. Where `v2` abstains on the fit,
+    `v2nl-line` without its modes is fitted in its place; where that
+    abstains too, the classic figure and its band price. `models.ttft` names
+    the model that priced, and the reason says which abstained and why.
+  - `R=pd,L=short` takes `v2nl-line` without its modes: `v2` abstains on
+    short windows. Its TPOT stays classic. Both models still need the
+    12 h shortest fit window, or a lower `--rank-mixture-min-fit-window`, to
+    price; below it they abstain and the classic figure stands.
 - **The most specific cell wins.** Of the cells that hold the fleet, the one
   with the most axes chooses, each latency on its own. Of two as specific,
   the first in the table chooses.

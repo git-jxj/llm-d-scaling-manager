@@ -53,17 +53,42 @@ func TestSelectModelsFor_TheProvisionalEntryReachesTheAnswer(t *testing.T) {
 	assert.False(t, req.RankMixtureKVHold || req.RankMixtureRemainderSpread, "v2 as shipped: the variant's modes are not set")
 	assert.Equal(t, whatif.TPOTRenewalLognormal, req.TPOTModel)
 
+	assert.Equal(t, string(whatif.QueueRankMixtureNLLine), day.TTFT.Fallback, "v2nl-line is behind v2")
+
+	// A short window takes v2nl-line without its modes, and the classic
+	// TPOT model.
 	lab := SelectModelsFor(ClassOfInputs(inputsOver(3*time.Hour)), "", "")
-	assert.Empty(t, lab.TTFT.Model)
+	assert.Equal(t, string(whatif.QueueRankMixtureNLLine), lab.TTFT.Model)
+	assert.True(t, lab.TTFT.NoModes)
+	assert.True(t, lab.TTFT.Provisional)
 	assert.Empty(t, lab.TPOT.Model)
-	assert.False(t, lab.TTFT.Provisional || lab.TPOT.Provisional)
 	assert.Contains(t, lab.TTFT.Class, "L=short")
+	short := InputsRequest{}
+	require.True(t, byClass(&short, lab))
+	assert.Equal(t, string(whatif.QueueRankMixtureNLLine), short.TTFTModel)
+	assert.False(t, short.RankMixtureKVHold || short.RankMixtureRemainderSpread, "v2nl-line without its modes")
+
+	// The chain, as the answer names it: v2 abstained and v2nl-line priced
+	// in its place.
+	fell := day.PricedBy(&TTFTModelInfo{Model: string(whatif.QueueRankMixtureNLLine), FellFrom: string(whatif.QueueRankMixture),
+		FellWhy: "a0 negative"}, nil)
+	assert.Equal(t, string(whatif.QueueRankMixtureNLLine), fell.TTFT.Model)
+	assert.Contains(t, fell.TTFT.Reason, "v2nl-line without modes, after v2 abstained (a0 negative)")
+	both := day.PricedBy(&TTFTModelInfo{Model: string(whatif.QueueRankMixtureNLLine), Abstained: "too short",
+		FellFrom: string(whatif.QueueRankMixture), FellWhy: "a0 negative"}, nil)
+	assert.Empty(t, both.TTFT.Model, "the classic model and its band")
+	assert.Equal(t, "classic: v2 abstained (a0 negative); v2nl-line without modes abstained (too short)", both.TTFT.Reason)
 
 	// An answer shows the block only where a latency chose a model, and
 	// shows it as priced: a model that abstained still shows it.
+	agg := inputsOver(3 * time.Hour)
+	agg.Fleet.Prefill = nil
+	agg.ClassSignals.PrefillRole, agg.ClassSignals.DecodeRole, agg.ClassSignals.PrefillPods = false, domain.RoleBoth, -1
+	unheld := SelectModelsFor(ClassOfInputs(agg), "", "")
 	assert.True(t, day.Chose())
-	assert.False(t, lab.Chose())
-	assert.Nil(t, lab.Shown(lab), "the lab window is the answer before the table: no models block")
+	assert.True(t, lab.Chose())
+	assert.False(t, unheld.Chose())
+	assert.Nil(t, unheld.Shown(unheld), "an aggregated fleet is the answer before the table: no models block")
 	priced := day.Priced("too short", "")
 	require.NotNil(t, day.Shown(priced))
 	assert.Equal(t, priced, *day.Shown(priced))

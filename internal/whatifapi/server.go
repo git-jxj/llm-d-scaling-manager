@@ -527,6 +527,14 @@ func (s *Server) resolveInputs(ctx context.Context, req InputsRequest) ([]byte, 
 			return nil, "", false, err
 		}
 	}
+	if !sel.TTFT.Asked && sel.TTFT.Model != "" {
+		// The table's chain, and a variant it prices without its modes,
+		// which takes none of the server's.
+		opts.Fallback = sel.TTFT.Fallback
+		if sel.TTFT.NoModes {
+			opts.KVHold, opts.RemainderSpread, opts.RemainderServer = false, false, false
+		}
+	}
 	doc := res.Inputs
 	doc.SchemaVersion, doc.WhatifSchema = SchemaVersion, s.whatifSchema
 	doc.InputsID = contentID("inputs", res.Content)
@@ -542,8 +550,8 @@ func (s *Server) resolveInputs(ctx context.Context, req InputsRequest) ([]byte, 
 		}{res.Content, model})
 		opts.Stratified = stratified
 		endFit := StageOf(ctx, StageFitTTFT)
-		mm = fitMainMixture(&inputsEntry{doc: doc, series: res.Series, latency: res.Latency, mixture: res.Mixture, engine: res.Engine},
-			opts.switches())
+		mm = fitMainMixtureOf(&inputsEntry{doc: doc, series: res.Series, latency: res.Latency, mixture: res.Mixture, engine: res.Engine},
+			opts)
 		endFit()
 		info := mm.info
 		doc.TTFTModel = &info
@@ -583,6 +591,13 @@ func (s *Server) resolveInputs(ctx context.Context, req InputsRequest) ([]byte, 
 			KVHold, RemainderSpread bool
 			MinFitWindow            time.Duration
 		}{doc.InputsID, opts.KVHold, opts.RemainderSpread, opts.MinFitWindow})
+	}
+	if model != "" && opts.Fallback != "" {
+		// And so is the model with the table's fallback behind it.
+		doc.InputsID = contentID("inputs", struct {
+			ID       string
+			Fallback string
+		}{doc.InputsID, opts.Fallback})
 	}
 	if model != "" && opts.RemainderServer {
 		// And so is the remainder drawn from the pods' API servers, hashed

@@ -119,20 +119,21 @@ func classSignalsOf(st *learnreplay.State, decodeVariant string, ps *learnreplay
 }
 
 // byClassTTFT says sel chose a rank mixture by class (on), for a command
-// whose flag was not given, and whether it is the variant (nlLine): the
-// command then prices the variant with both its modes, as the table's
-// recipe is, and v2 as shipped.
-func byClassTTFT(sel whatifapi.ModelSelections) (on, nlLine bool) {
+// whose flag was not given, whether it is the variant (nlLine), and
+// whether with its modes (modes): the command then prices the variant with
+// both its modes, as the table's recipe is, unless the entry prices it
+// without them (whatif.ModelSelection.NoModes), and v2 as shipped.
+func byClassTTFT(sel whatifapi.ModelSelections) (on, nlLine, modes bool) {
 	if sel.TTFT.Asked {
-		return false, false
+		return false, false, false
 	}
 	switch whatif.QueueModel(sel.TTFT.Model) {
 	case whatif.QueueRankMixtureNLLine:
-		return true, true
+		return true, true, !sel.TTFT.NoModes
 	case whatif.QueueRankMixture:
-		return true, false
+		return true, false, false
 	}
-	return false, false
+	return false, false, false
 }
 
 // byClassTPOT is the TPOT model sel chose by class, "" where it chose
@@ -152,9 +153,9 @@ func (f *backtestFlags) byClass(fit, test *whatifapi.Resolved, sameSource bool) 
 	tpot, _ := experimentalTPOTOf(f.experimentalTPOT)
 	sel := modelChoiceOf(givenIn(f.set), f.rankMixtureTTFT, f.rankMixtureNLLine, tpot).
 		selectModels(whatifapi.ClassOfBacktest(&fit.Inputs, &test.Inputs, sameSource))
-	if on, nl := byClassTTFT(sel); on {
-		f.rankMixtureTTFT, f.rankMixtureNLLine = true, nl
-		f.rankMixtureKVHold, f.rankMixtureRemainderSpread = nl, nl
+	if on, nl, modes := byClassTTFT(sel); on {
+		f.rankMixtureTTFT, f.rankMixtureNLLine, f.ttftFallback = true, nl, sel.TTFT.Fallback
+		f.rankMixtureKVHold, f.rankMixtureRemainderSpread = modes, modes
 	}
 	if m := byClassTPOT(sel); m != "" {
 		f.experimentalTPOT = tpotFlagOf(m)
@@ -206,9 +207,9 @@ func (f *dayPlanFlags) byClass(res *whatifapi.Resolved) (chose, sel whatifapi.Mo
 		return sel, withoutRecording(sel), false
 	}
 	set := false
-	if on, nl := byClassTTFT(sel); on {
-		f.rankMixtureTTFT, f.rankMixtureNLLine = true, nl
-		f.rankMixtureFit.kvHold, f.rankMixtureFit.remainderSpread = nl, nl
+	if on, nl, modes := byClassTTFT(sel); on {
+		f.rankMixtureTTFT, f.rankMixtureNLLine, f.ttftFallback = true, nl, sel.TTFT.Fallback
+		f.rankMixtureFit.kvHold, f.rankMixtureFit.remainderSpread = modes, modes
 		set = true
 	}
 	if m := byClassTPOT(sel); m != "" {

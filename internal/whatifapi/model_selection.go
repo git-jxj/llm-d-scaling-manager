@@ -53,27 +53,39 @@ func (m ModelSelections) Priced(ttft, tpot string) ModelSelections {
 // PricedBy is m priced with the main view's models, as fitted (either nil
 // where none was).
 func (m ModelSelections) PricedBy(ttft *TTFTModelInfo, tpot *TPOTModelInfo) ModelSelections {
-	var tw, pw string
+	var tw, pw, from, fromWhy string
 	if ttft != nil {
-		tw = ttft.Abstained
+		tw, from, fromWhy = ttft.Abstained, ttft.FellFrom, ttft.FellWhy
 	}
 	if tpot != nil {
 		pw = tpot.Abstained
 	}
-	return m.Priced(tw, pw)
+	return m.pricedChain(from, fromWhy, tw, pw)
+}
+
+// pricedChain is m priced (Priced), where the TTFT model the table chose
+// abstained (fromWhy) and its fallback was fitted in its place (from
+// names the model it fell from; ttft is then the fallback's abstention):
+// the fallback, or the classic model after both, is the one named.
+func (m ModelSelections) pricedChain(from, fromWhy, ttft, tpot string) ModelSelections {
+	out := m.Priced(ttft, tpot)
+	if from != "" {
+		out.TTFT = m.TTFT.FellBack(fromWhy, ttft)
+	}
+	return out
 }
 
 // PricedBacktest is m once bt is priced: a model that abstained on the
 // whole backtest is named as the classic one that priced in its place.
 func (m ModelSelections) PricedBacktest(bt *BacktestResponse) ModelSelections {
-	var ttft, tpot string
+	var ttft, tpot, from, fromWhy string
 	if r := bt.RankMixture; r != nil {
-		ttft = r.Abstained
+		ttft, from, fromWhy = r.Abstained, r.FellFrom, r.FellWhy
 	}
 	if r := bt.TPOTDistribution; r != nil {
 		tpot = r.Abstained
 	}
-	return m.Priced(ttft, tpot)
+	return m.pricedChain(from, fromWhy, ttft, tpot)
 }
 
 // signalsOf is the class signals doc carries, or its fleet's.
@@ -134,12 +146,13 @@ func ClassOfBacktest(fit, test *InputsResponse, sameSource bool) whatif.ModelCla
 
 // byClass sets on req, an inputs request, each model sel chose by class
 // that req did not ask for: the TTFT model (the variant with both its
-// modes, the study's recipe; v2 as shipped), the TPOT model. It reports whether it set one.
+// modes, the study's recipe, unless the entry prices it without them; v2
+// as shipped), the TPOT model. It reports whether it set one.
 func byClass(req *InputsRequest, sel ModelSelections) bool {
 	set := false
 	if !sel.TTFT.Asked && sel.TTFT.Model != "" && req.TTFTModel == "" {
 		req.TTFTModel = sel.TTFT.Model
-		if sel.TTFT.Model == string(whatif.QueueRankMixtureNLLine) {
+		if sel.TTFT.Model == string(whatif.QueueRankMixtureNLLine) && !sel.TTFT.NoModes {
 			req.RankMixtureKVHold, req.RankMixtureRemainderSpread = true, true
 		}
 		set = true
