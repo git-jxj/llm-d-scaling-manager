@@ -152,6 +152,10 @@ func TestFloorTrustOnShrinkingQueue_AStepUpStillDoesNotSwap(t *testing.T) {
 // plus its signed growth, 18.4 - 3.4 = 15 req/s: never under 15 / mu
 // replicas, so the trusted lambda of 6 does not release a replica the
 // arrivals need. On whole-node shapes that replica is a node.
+//
+// The three landed replicas hold half a batch each, so what is resident
+// (2.5 replicas of P) is under the arrivals' 3.26: only the standing price
+// holds the role there, not its occupancy.
 func TestFloorTrustOnShrinkingQueue_AStepUpWithALandedScaleOutHoldsTheArrivals(t *testing.T) {
 	const arrivals, lambda, replicas = 15.0, 6.0, 4
 	completes := replicas * stepDownMu
@@ -162,21 +166,21 @@ func TestFloorTrustOnShrinkingQueue_AStepUpWithALandedScaleOutHoldsTheArrivals(t
 	a.now = func() time.Time { return clock }
 	q := 2000
 	for i := range 6 {
-		var rows []domain.ReplicaMetrics
-		var rcs []capacity.ReplicaCapacity
+		rows := make([]domain.ReplicaMetrics, 0, replicas)
+		rcs := make([]capacity.ReplicaCapacity, 0, replicas)
 		occupancy := 0.0
 		for p := range replicas {
 			pod := fmt.Sprintf("p%d", p)
-			queue := 0
+			queue, running := 0, 16
 			if p == 0 {
-				queue = q
+				queue, running = q, 32
 			}
 			rows = append(rows, domain.ReplicaMetrics{PodName: pod, VariantName: "v", RequestRate: stepDownMu, RequestRateKnown: true,
-				RunningRequests: 32, RunningRequestsKnown: true, AvgServiceTime: 32 / stepDownMu, QueueLength: queue})
+				RunningRequests: running, RunningRequestsKnown: true, AvgServiceTime: float64(running) / stepDownMu, QueueLength: queue})
 			charge := float64(queue) * stepDownPerReq
 			rcs = append(rcs, capacity.ReplicaCapacity{VariantName: "v", PodName: pod, QueueLength: queue,
 				LocalQueueDemand: int64(charge), SaturatedThroughput: stepDownMu, SaturatedThroughputSamples: 2})
-			occupancy += stepDownP + float64(int64(charge))
+			occupancy += float64(running)/32*stepDownP + float64(int64(charge))
 		}
 		in := makeAnalyzerInput(rows, nil)
 		in.ArrivalRate = lambda
