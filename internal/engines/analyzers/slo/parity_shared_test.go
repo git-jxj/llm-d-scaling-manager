@@ -151,12 +151,12 @@ func TestParity_TheTPOTGateHoldsItsBracketRule(t *testing.T) {
 	fold := sc.Score()
 	assert.Equal(t, ModelTPOTFoldRule, fold.Rule)
 	assert.Equal(t, 1, fold.P90Inside)
-	assert.True(t, tpotFoldsPass(whatif.TPOTDistReport{Fold: []whatif.TPOTDistScore{fold}}))
+	assert.True(t, tpotFoldsPass(whatif.TPOTDistReport{Fold: []whatif.TPOTDistScore{fold}}, false))
 
 	// A fold scored by any other rule fails the gate, however many of its
 	// steps read inside: the controller takes a new rule only by name.
 	other := fold
 	other.Rule = "joint-router-engine-v2"
-	assert.False(t, tpotFoldsPass(whatif.TPOTDistReport{Fold: []whatif.TPOTDistScore{fold, other}}))
-	assert.True(t, tpotFoldsPass(whatif.TPOTDistReport{}), "no fold, no gate")
+	assert.False(t, tpotFoldsPass(whatif.TPOTDistReport{Fold: []whatif.TPOTDistScore{fold, other}}, false))
+	assert.True(t, tpotFoldsPass(whatif.TPOTDistReport{}, false), "no fold, no gate off the switch")
 }

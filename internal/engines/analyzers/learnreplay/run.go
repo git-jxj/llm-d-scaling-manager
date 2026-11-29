@@ -120,7 +120,19 @@ type replayer struct {
 // decode: the series' read ends there, with the error SeriesFrom's own pass
 // would meet.
 func (r *replayer) seriesPast(ev learnrec.RawEvent) bool {
-	if r.opts.series == nil || ev.Kind != saturation.KindAnalyze {
+	if r.opts.series == nil {
+		return true
+	}
+	if ev.Kind == capacity.KindFileScaleTarget {
+		var d capacity.FileScaleTargetEvent
+		if err := decodeData(ev, &d); err != nil {
+			r.opts.series.fail(fmt.Errorf("learnreplay: seq %d %s: %w", ev.Seq, ev.Kind, err))
+			return false
+		}
+		r.opts.series.file(d)
+		return true
+	}
+	if ev.Kind != saturation.KindAnalyze {
 		return true
 	}
 	_, in, err := r.analyzedOf(ev)

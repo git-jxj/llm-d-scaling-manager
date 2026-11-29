@@ -260,10 +260,19 @@ second, give `--accelerator`.
 | `kube_pod_start_time` | gauge | | start time | optional |
 | `kube_pod_deletion_timestamp` | gauge | | a Pod being deleted, dropped | optional |
 | `kube_pod_container_resource_requests` | gauge | `resource="nvidia_com_gpu"` | GPUs per replica | optional |
-| `kube_node_labels` | gauge | `node`, `label_nvidia_com_gpu_product` (no `namespace`, no `pod`) | the accelerator; needs kube-state-metrics' `--metric-labels-allowlist=nodes=[nvidia.com/gpu.product]` | optional |
+| `kube_node_labels` | gauge | `node`, `label_nvidia_com_gpu_product`, `label_nvidia_com_gpu_memory` (no `namespace`, no `pod`) | the accelerator, and its memory in MiB; needs kube-state-metrics' `--metric-labels-allowlist=nodes=[nvidia.com/gpu.product,nvidia.com/gpu.memory]` | optional |
 | `kube_deployment_spec_replicas` | gauge | `deployment` (no `pod`) | desired replicas; variants parked at zero | optional |
 | `kube_pod_container_info` | gauge | `container`, `image_spec`, `image` | the vLLM release a `vllm-openai` image tag names | optional |
-| `kube_deployment_annotations` | gauge | `deployment`, `annotation_scaling_manager_llmd_ai_vllm_version` (no `pod`) | the vLLM release the annotation states; needs kube-state-metrics' `--metric-annotations-allowlist=deployments=[scaling-manager.llmd.ai/vllm-version]` | optional |
+| `kube_deployment_annotations` | gauge | `deployment`, `annotation_scaling_manager_llmd_ai_vllm_version`, `annotation_scaling_manager_llmd_ai_model_config` (no `pod`) | the vLLM release and the model config the annotations state; needs kube-state-metrics' `--metric-annotations-allowlist=deployments=[scaling-manager.llmd.ai/vllm-version,scaling-manager.llmd.ai/model-config]` | optional |
+
+`label_nvidia_com_gpu_memory` is the memory of one GPU, not of the node.
+`annotation_scaling_manager_llmd_ai_model_config` carries the whole
+`config.json` in one label value, 1 to 10 KB and more for a multimodal model.
+A Prometheus whose `label_value_length_limit` is below that fails the whole
+kube-state-metrics scrape, and a remote-write or receiver limit may drop it.
+Check the limit before you allowlist the annotation; where it is too low, give
+the capture `--model-config` instead
+([The model config and the GPU](../record-for-capacity-planner/README.md#the-model-config-and-the-gpu)).
 
 ## Cache tiers, offloading and KV transfer
 

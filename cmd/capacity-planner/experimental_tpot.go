@@ -85,8 +85,10 @@ func withDecodeSeries(path string, res *whatifapi.Resolved, keep *whatifapi.Cycl
 // decodeSeriesFrom is withDecodeSeries on a source already open: a
 // recording file or a captured window, as serve reads it.
 func decodeSeriesFrom(open learnreplay.Source, res *whatifapi.Resolved) error {
-	cycles, err := learnreplay.DecodeSeriesFrom(open, learnreplay.StateQuery{Namespace: res.Inputs.Namespace, ModelID: res.Inputs.Model},
-		fleetVariants(res))
+	// No planner flag turns a decode-series switch off: the planner's
+	// switches as they are (learnreplay.PlannerSwitches).
+	cycles, err := learnreplay.DecodeSeriesFrom(open, learnreplay.Options{},
+		learnreplay.StateQuery{Namespace: res.Inputs.Namespace, ModelID: res.Inputs.Model}, fleetVariants(res))
 	if err != nil {
 		return err
 	}
