@@ -1,0 +1,154 @@
+// Runs the capacity panel's functions (internal/whatifapi/page/panel.js) on
+// the day plan and the backtest the CLI's goldens hold, and on figures made
+// to stand for each case a figure can be in: every traffic quantity is drawn
+// and C + U is lambda*I at every bucket, the latency charts draw measured
+// against predicted on the window the traffic charts share, every figure
+// names its model and source and never reads a bare "no result", the tied
+// traffic boxes solve the sticky note's example and stop at a limit, and
+// everything taken from an answer is escaped. Called by
+// hack/check-planner-scenarios.sh.
+//
+// Usage: node hack/check-planner-panel.mjs [scenario.js dayplan.js panel.js day.json backtest.json]
+import fs from "node:fs";
+import vm from "node:vm";
+
+const [scen, day, pan, dayGolden, btGolden] = [
+  process.argv[2] || "internal/whatifapi/page/scenario.js",
+  process.argv[3] || "internal/whatifapi/page/dayplan.js",
+  process.argv[4] || "internal/whatifapi/page/panel.js",
+  process.argv[5] || "cmd/capacity-planner/testdata/day-plan-ols-sweep-json.golden",
+  process.argv[6] || "cmd/capacity-planner/testdata/backtest-q32-split-json.golden",
+];
+const ctx = vm.createContext({URLSearchParams});
+for (const f of [scen, day, pan]) vm.runInContext(fs.readFileSync(f, "utf8"), ctx, {filename: f});
+const {panelLive, panelTrafficCharts, panelLatencyChart, panelLatencyNow, panelProvenance, panelFigureText, panelFigureHTML, panelTieMove,
+  panelTied, panelTieMix, panelGridFleets, panelGridRow, panelReplicaChart, panelWhy, panelTiming, panelCtx} = ctx;
+const dayPlan = JSON.parse(fs.readFileSync(dayGolden, "utf8"));
+const bt = JSON.parse(fs.readFileSync(btGolden, "utf8"));
+
+let passed = 0;
+const failures = [];
+function check(name, ok, detail) {
+  if (ok) passed++;
+  else failures.push(name + (detail === undefined ? "" : ": " + detail));
+}
+const near = (a, b, tol) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
+const series = m => [...m.matchAll(/data-series="([^"]+)"/g)].map(x => x[1]);
+const domain = m => (/data-t0="([^"]+)" data-t1="([^"]+)"/.exec(m) || []).slice(1).join("/");
+
+try {
+  // The goldens hold something to draw: a check that drew nothing would pass.
+  check("the day plan golden has buckets", dayPlan.buckets && dayPlan.buckets.length > 5, dayPlan.buckets && dayPlan.buckets.length);
+  check("the backtest golden has steps", bt.steps && bt.steps.length > 5, bt.steps && bt.steps.length);
+
+  // The golden's engines cache no prefix (h = 0, so C = 0 and C + U = lambda*I
+  // reads true of any U): a copy at a hit of 0.35 tests the identities.
+  const hit = JSON.parse(JSON.stringify(dayPlan));
+  for (const b of hit.buckets) if (b.shape && b.shape.prefixHitRate != null) b.shape.prefixHitRate = 0.35;
+  const live = panelLive(hit, bt, {I: 900, O: 300, h: 0.2});
+  check("a traffic row a bucket", live.traffic.length === dayPlan.buckets.length, `${live.traffic.length} vs ${dayPlan.buckets.length}`);
+  check("a latency row a step", live.latency.length === bt.steps.length);
+  const full = live.traffic.filter(r => r.lambda > 0 && r.C != null);
+  check("buckets with every quantity", full.length > 3, full.length);
+  check("C is lambda*I*h, above 0", full.every(r => r.C > 0 && near(r.C, r.lambda * r.I * r.h, 1e-9)));
+  check("C + U is lambda*I at every bucket", full.every(r => near(r.C + r.U, r.lambda * r.I, 1e-9)));
+  check("G is lambda*O at every bucket", full.every(r => near(r.G, r.lambda * r.O, 1e-9)));
+  check("a bucket's own shape is read", full.some(r => r.shape === "bucket"));
+
+  for (const mode of ["requests", "tokens"]) {
+    const charts = panelTrafficCharts(live, mode);
+    check(mode + ": four charts", charts.length === 4, charts.length);
+    check(mode + ": each draws its series", charts.every(c => series(c.markup).includes(c.key)), charts.map(c => series(c.markup).join("+")).join(" "));
+    check(mode + ": one crosshair each", charts.every(c => (c.markup.match(/class="pcross"/g) || []).length === 1));
+  }
+  const trafficDomain = domain(panelTrafficCharts(live, "requests")[0].markup);
+  for (const kind of ["ttft", "tpot"]) {
+    for (const stat of ["mean", "p50", "p90", "p95"]) {
+      const m = panelLatencyChart(live, kind, stat, 1);
+      const s = series(m);
+      check(`${kind} ${stat}: measured and predicted drawn`, s.includes(`${kind}-${stat}-measured`) && s.includes(`${kind}-${stat}-predicted`), s.join(","));
+      check(`${kind} ${stat}: on the traffic charts' window`, domain(m) === trafficDomain, domain(m) + " vs " + trafficDomain);
+    }
+  }
+  check("the target is drawn", /class="ptarget" data-target="0.5"/.test(panelLatencyChart(live, "ttft", "p90", 0.5)));
+  for (const role of ["prefill", "decode"]) {
+    const s = series(panelReplicaChart(live, role));
+    check(role + ": provided and suggested drawn", s.includes(role + "-provided") && s.includes(role + "-suggested"), s.join(","));
+    check(role + ": why suggested differs says so", /provided/.test(panelWhy(live, role)), panelWhy(live, role));
+  }
+  const now = panelLatencyNow(live, "ttft", "p90", panelCtx(bt, null));
+  check("the latest judged step's TTFT p90", now && now.prov.value != null, JSON.stringify(now));
+  check("its band is the span over V_P and f", now && now.prov.band > 0 && /V_P/.test(now.prov.bandFrom), now && now.prov.bandFrom);
+
+  // Every figure names its model and source, and never reads a bare "no result".
+  const classic = panelProvenance({value: 0.02, unit: "s", band: {lo: 0.018, hi: 0.023}}, "tpot", {});
+  check("a classic figure is classic", classic.model === "classic" && classic.source === "classic");
+  check("its band is the bootstrap's", near(classic.band, 0.15, 1e-9) && /bootstrap/.test(classic.bandFrom), classic.band);
+  check("why this model waits on the per-class table", /not yet available/.test(classic.why), classic.why);
+  const v2 = panelProvenance({value: 0.8, flags: ["RankMixtureTTFT"]}, "ttft",
+    {ttftModel: {model: "rank-mixture-nl-line"}, models: {ttft: {model: "rank-mixture-nl-line", reason: "validated for class R=pd"}}});
+  check("a v2nl-line figure says so", v2.model === "v2nl-line", v2.model);
+  check("and why it was chosen", v2.why === "validated for class R=pd", v2.why);
+  check("a figure with no band says the band is not yet available", panelFigureText(v2).band === "band not yet available", panelFigureText(v2).band);
+  const est = panelProvenance({value: 0.8, flags: ["RankMixtureTTFT"], estimate: {value: 0.8, source: "model", band: {lo: 0.6, hi: 1.0, spread: 0.25, coverage: 0.9, calibration: "class"}}}, "ttft", {});
+  check("an estimate's band is the calibrated one", est.band === 0.25 && est.bandFrom === "class", JSON.stringify(est));
+  check("printed as +-25 %", panelFigureText(est).band === "±25 %", panelFigureText(est).band);
+  const fb = panelProvenance({refused: {reason: "Saturated", detail: "past the knee"},
+    estimate: {value: 2.4, source: "trend", reason: "the model refused: Saturated; a line of the measured steps", band: {lo: 1.2, spread: 0.6, coverage: 0.9, calibration: "own-fit"}}}, "ttft", {});
+  const fbt = panelFigureText(fb);
+  check("a refused figure shows the fallback value", fb.fallback && fb.value === 2.4 && fb.source === "trend", JSON.stringify(fb));
+  check("with its reason and its wider band", /Saturated/.test(fbt.note) && fbt.band === "±60 %" && /fallback/.test(fbt.source), JSON.stringify(fbt));
+  const bare = panelFigureText(panelProvenance({refused: {reason: "NoPrefillCapacity", detail: "V_P unknown"}}, "ttft", {}));
+  check("a refusal with no fallback still says why", /NoPrefillCapacity/.test(bare.note) && /not yet available/.test(bare.note), JSON.stringify(bare));
+  check("never a bare no result", bare.note.length > 20);
+  const abst = panelProvenance({value: 0.4}, "ttft", {ttftModel: {model: "rank-mixture-nl-line", abstained: "the window is short"}});
+  check("a classic figure where v2 abstained says why", /abstained: the window is short/.test(abst.why), abst.why);
+  const html = panelFigureHTML(panelProvenance({refused: {reason: "<script>x</script>", detail: ""}}, "ttft", {}));
+  check("a reason is escaped", !html.includes("<script>") && html.includes("&lt;script&gt;"), html);
+
+  // The tied boxes: the sticky note's example, then each rule and limit.
+  const v = {lambda: 41.8, I: 5000, h: 0.84, O: 250};
+  const t0 = panelTied(v);
+  const u = panelTieMove(v, "U", 50240, {O: true}).v;
+  check("U 33,440 -> 50,240 moves I to 5,401.9", near(u.I, 5401.9, 1e-4), u.I);
+  check("and h to 0.7775", near(u.h, 0.7775, 1e-3), u.h);
+  check("lambda, O and C held", u.lambda === 41.8 && u.O === 250 && near(panelTied(u).C, t0.C, 1e-9));
+  const g = panelTieMove(v, "G", 2 * t0.G, {O: true}).v;
+  check("G with O locked moves lambda", near(g.lambda, 83.6, 1e-9) && g.O === 250);
+  check("and C and U scale with it", near(panelTied(g).C, 2 * t0.C, 1e-9));
+  const g2 = panelTieMove(v, "G", 2 * t0.G, {lambda: true, O: false}).v;
+  check("G with lambda locked moves O", near(g2.O, 500, 1e-9) && g2.lambda === 41.8);
+  const g3 = panelTieMove(v, "G", 2 * t0.G, {lambda: true, O: true});
+  check("G with both locked does not move, and says to unlock one", g3.v === null && /unlock/.test(g3.why), JSON.stringify(g3));
+  const h = panelTieMove(v, "h", 1.5, {O: true});
+  check("h stops at its limit", h.stopped && near(h.v.h, 0.99, 1e-6), JSON.stringify(h));
+  const c = panelTieMove(v, "C", 1e9, {O: true});
+  check("C stops where h reaches its limit", c.stopped && c.v.h <= 0.99 + 1e-9 && near(c.v.h, 0.99, 1e-3), JSON.stringify(c.v));
+  const mix = panelTieMix({}, {v: u, touched: {h: true, I: true}});
+  check("a moved prompt and hit go in the mix", mix.promptTokens === 5402 && near(mix.prefixHitRate, 0.7775, 1e-3), JSON.stringify(mix));
+  const hOnly = panelTieMix({}, {v: u, touched: {h: true}});
+  check("a moved hit sends the prompt it nets", hOnly.promptTokens === 5402 && hOnly.prefixHitRate != null, JSON.stringify(hOnly));
+  check("an untouched one does not",JSON.stringify(panelTieMix({}, {v: u, touched: {}})) === "{}");
+
+  // The grid: each candidate once, the provided and suggested named.
+  const same = panelGridFleets({prefill: 2, decode: 4}, {prefill: 2, decode: 4}, true);
+  check("provided = suggested is one row with both names", same[0].labels.join(",") === "provided,suggested" && same.length === 5, JSON.stringify(same));
+  const one = panelGridFleets({prefill: 1, decode: 1}, {prefill: 1, decode: 1}, true);
+  check("no fleet under one replica", one.every(x => x.fleet.prefill >= 1 && x.fleet.decode >= 1), JSON.stringify(one));
+  const row = panelGridRow(same[0], {ttft: {line: {atRate: {figure: {value: 0.5}}}}, tpot: {atRate: {figure: {value: 0.02}}}, limits: {fleet: {value: 3}}}, 4, {});
+  check("a fleet short of the rate misses", !row.meets && /misses/.test(row.verdict), row.verdict);
+  const refusedRow = panelGridRow(same[0], {ttft: {line: {atRate: {figure: {refused: {reason: "Saturated"}}}}}, limits: {fleet: {refused: {reason: "NoPrefillCapacity"}}}}, 4, {});
+  check("a fleet not priced says why", /not priced: NoPrefillCapacity/.test(refusedRow.verdict), refusedRow.verdict);
+
+  check("Server-Timing is read by stage", panelTiming(12.4, "resolve;dur=3.2, price;dur=7") === "priced in 12 ms (server: resolve 3 ms, price 7 ms)", panelTiming(12.4, "resolve;dur=3.2, price;dur=7"));
+  check("without it the stages are not yet available", /not yet available/.test(panelTiming(12, "")));
+} catch (e) {
+  failures.push("threw: " + (e.stack || e));
+}
+
+if (failures.length) {
+  console.error(`check-planner-panel: ${failures.length} failed, ${passed} passed`);
+  for (const f of failures) console.error("  FAIL " + f);
+  process.exit(1);
+}
+console.log(`check-planner-panel: ${passed} checks passed`);
