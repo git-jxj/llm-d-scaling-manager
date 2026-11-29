@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
+	"io"
 	"time"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/whatifapi"
@@ -65,10 +67,12 @@ func (p *playbackFlags) check(fs *flag.FlagSet, src *servedSources) error {
 	return nil
 }
 
-// config is the server's replay mode configuration; nil without --replay.
-func (p *playbackFlags) config() *whatifapi.PlaybackConfig {
+// config is the server's replay mode configuration, which logs how long
+// the replay and each snapshot's fit took to warn; nil without --replay.
+func (p *playbackFlags) config(warn io.Writer) *whatifapi.PlaybackConfig {
 	if p.source == "" {
 		return nil
 	}
-	return &whatifapi.PlaybackConfig{Source: p.source, Snapshots: p.snapshots, Window: p.window, Start: p.start}
+	return &whatifapi.PlaybackConfig{Source: p.source, Snapshots: p.snapshots, Window: p.window, Start: p.start,
+		Log: func(line string) { _, _ = fmt.Fprintln(warn, "capacity-planner: "+line) }}
 }

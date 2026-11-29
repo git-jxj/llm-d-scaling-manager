@@ -328,7 +328,7 @@ func (f *serveFlags) handler(fs *flag.FlagSet, warn io.Writer) (http.Handler, er
 	if err := f.playback.check(fs, src); err != nil {
 		return nil, err
 	}
-	cfg.Playback = f.playback.config()
+	cfg.Playback = f.playback.config(warn)
 	if f.allowUpload {
 		// Built last, so that no check refusing the flags leaves its
 		// directory behind; the client below is the one step after it.

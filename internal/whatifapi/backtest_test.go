@@ -334,6 +334,43 @@ func TestBacktest_SplitsOneSourceOverHTTP(t *testing.T) {
 	}
 }
 
+// An in-sample backtest prices every step of the source with the fit as it
+// stands, reading nothing again, and says it checks no accuracy; without
+// inSample, the source's own steps are refused, as before.
+func TestBacktest_InSamplePricesTheSourcesOwnSteps(t *testing.T) {
+	r := &btResolver{}
+	h := New(Config{Resolver: r, WhatifSchema: "schema-v3"}).Handler()
+	id := inputsOf(t, h)
+	read := len(r.cycles)
+	code, body := post(t, h, "/v1/backtest", BacktestRequest{InputsID: id, InSample: true, Step: "5m"})
+	require.Equal(t, http.StatusOK, code, string(body))
+	var out BacktestResponse
+	require.NoError(t, json.Unmarshal(body, &out))
+	assert.Len(t, r.cycles, read, "nothing is read again: the fit is the source as it stands")
+	assert.Equal(t, inSampleSplit, out.Split)
+	assert.Equal(t, 240, out.Test.Cycles, "every cycle of the source is a test cycle")
+	assert.Equal(t, btT0, out.Test.From)
+	assert.Equal(t, id, out.Fit.InputsID)
+	require.NotEmpty(t, out.VerdictLines)
+	assert.Equal(t, inSampleVerdict, out.VerdictLines[0], "the verdict says it is no check of accuracy")
+	assert.NotEmpty(t, out.Steps)
+
+	code, body = post(t, h, "/v1/backtest", BacktestRequest{InputsID: id, TestInputsID: id, Step: "5m"})
+	assert.Equal(t, http.StatusBadRequest, code, string(body))
+	assert.Contains(t, string(body), "the fit's own source")
+	for name, req := range map[string]BacktestRequest{
+		"with a test":  {InputsID: id, TestInputsID: id, InSample: true},
+		"with a split": {InputsID: id, Split: "50%", InSample: true},
+		"by load":      {InputsID: id, FitBelow: "p50", TestAbove: "p75", InSample: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			code, body := post(t, h, "/v1/backtest", req)
+			assert.Equal(t, http.StatusBadRequest, code, string(body))
+			assert.Contains(t, string(body), "inSample")
+		})
+	}
+}
+
 // A TTFT target is judged at each step, predicted and measured, and the
 // costly disagreement, predicted met and measured missed, is counted.
 func TestBacktest_JudgesATTFTTarget(t *testing.T) {

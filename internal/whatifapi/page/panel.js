@@ -548,12 +548,11 @@ async function runLive() {
     renderLive();
     let bt = null;
     try {
-      // In replay mode the check is the planner at a snapshot before the
-      // window predicting it (replay.js): no refit of the source.
+      // In replay mode the check is the planner at the snapshot every view
+      // prices on, predicting each step (replay.js): no refit of the source.
       const replayed = typeof replayActive === "function" && replayActive();
-      const req = replayed ? await replayBacktestRequest(inputsId) : {inputsId, step: "5m", split: (el("btsplit").value || "50") + "%"};
-      if (req) bt = await api("POST", "v1/backtest", req);
-      else el("livelatnote").textContent = "Measured against predicted: no snapshot before the window to fit on yet.";
+      const req = replayed ? replayBacktestRequest(inputsId) : {inputsId, step: "5m", split: (el("btsplit").value || "50") + "%"};
+      bt = await api("POST", "v1/backtest", req);
     } catch (e) {
       el("livelatnote").textContent = "Measured against predicted: the check of the planner could not run (" + e.message + ").";
     }
@@ -630,7 +629,7 @@ function renderLive() {
   el("livereplicas").innerHTML = roles.map(r => `<figure class="pcell" data-role="${r}"><figcaption>${r[0].toUpperCase() + r.slice(1)} replicas` +
     ` <span class="hint">provided (solid) · suggested by the planner at this SLO (dashed)</span> <span class="pval" data-role-val="${r}"></span></figcaption>` +
     panelReplicaChart(live, r) + `<div class="pwhyline">${esc(panelWhy(live, r))}</div></figure>`).join("");
-  el("livelatnote").textContent = !panel.bt ? "" : replayed ? replayFitNote() :
+  el("livelatnote").textContent = !panel.bt ? "" : replayed ? replayFitNote(replay.st) :
     `Measured against predicted over the check's test steps (${panel.bt.split || "split"}): the planner fitted on the part before them.`;
   wireCrosshair();
   renderLiveGrid();

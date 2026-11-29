@@ -2,8 +2,8 @@
 // live. The server holds the cursor (GET and POST v1/replay); the page polls
 // it, shows the badge and the controls, loads the snapshot whose figures
 // stand at the cursor (a reopen, a lookup), and draws the Live tab's window
-// ending at the cursor. The What-if tab prices against that snapshot, as it
-// prices against any inputs loaded. Loaded after panel.js, before planner.js.
+// ending at the cursor. Every view prices on that snapshot, the Live check
+// among them. Loaded after panel.js, before planner.js.
 
 // REPLAY_SPEEDS are the speed buttons: recorded seconds a wall second.
 const REPLAY_SPEEDS = [1, 10, 60];
@@ -13,8 +13,9 @@ const REPLAY_POLL_MS = 1000;
 
 // replay is replay mode's state: on once the server says it plays back;
 // st the cursor last read; loaded the snapshot cycle loaded; seeking while
-// the slider is held.
-const replay = {on: false, st: null, loaded: 0, loading: false, seeking: false, timer: 0, fit: {cycle: 0, id: ""}};
+// the slider is held; intent the play or pause last asked, which the
+// controls show until the server's cursor agrees with it.
+const replay = {on: false, st: null, loaded: 0, loading: false, seeking: false, timer: 0, intent: null};
 
 // replayActive reports whether the page plays a recording back.
 function replayActive() { return replay.on; }
@@ -22,26 +23,69 @@ function replayActive() { return replay.on; }
 // replayClock is a time as HH:MM UTC.
 function replayClock(iso) { return iso ? new Date(iso).toISOString().slice(11, 16) : "--:--"; }
 
-// replayBadge is the badge's words for a cursor state.
-function replayBadge(st) {
+// replayPlaying reports whether the cursor plays: the intent asked last,
+// until the server's state agrees with it, else the server's.
+function replayPlaying(st, intent) {
+  if (intent) return intent.playing;
+  return !!st && st.status === "ready" && !st.paused;
+}
+
+// replaySettled is the intent once the server's state is read: dropped
+// where the server agrees with it (or the cursor stopped at the end), kept
+// while the move is still on its way.
+function replaySettled(st, intent) {
+  if (!intent || !st || st.status !== "ready") return intent;
+  if (!intent.sent) return intent;
+  if (intent.playing === !st.paused || st.cycle >= st.totalCycles) return null;
+  return intent;
+}
+
+// replayBadge is the badge's words for a cursor state: the cursor's time,
+// and whether it plays.
+function replayBadge(st, intent) {
   if (!st) return "";
   if (st.status === "warming") {
-    return `REPLAY: ${st.source}, warming: reading the recording at its snapshots, once (${Math.round(st.warmingSeconds || 0)} s; a day takes minutes)`;
+    return `REPLAY: ${st.source}, reading the recording once (${Math.round(st.warmingSeconds || 0)} s; a day takes about a minute)`;
   }
   if (st.status === "failed") return `REPLAY: ${st.source}: could not be opened: ${st.detail || "unknown"}`;
-  let s = `REPLAY: ${st.source}, cycle ${st.cycle} of ${st.totalCycles} (${replayClock(st.at)} UTC)`;
-  if (st.paused) s += ", paused";
-  else s += `, ${st.speed}×`;
+  const speed = intent && intent.playing ? intent.speed : st.speed;
+  return `REPLAY: ${st.source} at ${replayClock(st.at)} UTC, ` + (replayPlaying(st, intent) ? `playing at ${speed}×` : "paused");
+}
+
+// replayFiguresNote says, plainly, which planner the figures are: the
+// snapshot they stand at, by its time, and when they next move.
+function replayFiguresNote(st) {
+  if (!st || st.status !== "ready") return "";
+  const next = st.nextCycle ? ` (next update ${replayClock(st.nextAt)})` : "";
+  if (!st.figuresCycle) {
+    return st.waitingCycle ? `waiting for the fit of the planner as of ${replayClock(replayAt(st, st.waitingCycle))}` :
+      "no snapshot at or before the cursor yet: the figures wait for the first" + next;
+  }
+  let s = `showing the planner as of ${replayClock(st.figuresAt)}` + next;
+  if (st.waitingCycle) s += `; waiting for the fit of ${replayClock(replayAt(st, st.waitingCycle))}`;
   return s;
 }
 
-// replayFiguresNote says which snapshot the figures stand at.
-function replayFiguresNote(st) {
-  if (!st || st.status !== "ready") return "";
-  if (!st.figuresCycle) return "no snapshot at or before the cursor yet: the figures wait for the first";
-  let s = `figures at the snapshot of cycle ${st.figuresCycle} (${replayClock(st.figuresAt)} UTC)`;
-  if (st.resolving) s += `; reading cycle ${st.resolving} again`;
-  return s;
+// replayAt is the time of snapshot cycle, from the snapshots' states; null
+// where it is not one.
+function replayAt(st, cycle) {
+  const s = (st.snapshotStates || []).find(x => x.cycle === cycle);
+  return s ? s.at : null;
+}
+
+// REPLAY_SNAPSHOT_WORDS is how each snapshot state reads on the bar.
+const REPLAY_SNAPSHOT_WORDS = {queued: "queued", fitting: "fitting", held: "ready", dropped: "dropped, read again when reached", failed: "failed"};
+
+// replaySnapshots is the snapshots' states on the bar: each one's time and
+// state, and how many are ready.
+function replaySnapshots(st) {
+  const all = (st && st.snapshotStates) || [];
+  if (!all.length) return {summary: "", items: []};
+  const ready = all.filter(s => s.status === "held").length;
+  const items = all.map(s => ({cycle: s.cycle, status: s.status, text: `${replayClock(s.at)} ${REPLAY_SNAPSHOT_WORDS[s.status] || s.status}`,
+    title: `cycle ${s.cycle}` + (s.fitSeconds ? `, fitted in ${s.fitSeconds.toFixed(1)} s` : "") + (s.detail ? `: ${s.detail}` : "")}));
+  const read = st.readSeconds ? `, recording read in ${Math.round(st.readSeconds)} s` : "";
+  return {summary: `snapshots ${ready} of ${all.length} ready${read}`, items};
 }
 
 // replayWindow is the Live view's window [t0, t1), seconds since the
@@ -60,35 +104,20 @@ function replayClip(live, win) {
   return Object.assign({}, live, {traffic: live.traffic.filter(inside), latency: live.latency.filter(inside), t0: win.t0, t1: win.t1});
 }
 
-// replayFitRequest is the inputs request of the Live check's fit: the
-// snapshot at the window's earlier edge, else the first snapshot before the
-// figures'; null with none.
-function replayFitRequest(st) {
-  if (st.fitInputs) return st.fitInputs;
-  const first = (st.snapshots || [])[0];
-  if (!st.inputs || !first || first >= st.figuresCycle) return null;
-  return Object.assign({}, st.inputs, {source: Object.assign({}, st.inputs.source, {cycle: first})});
-}
-
 // replayBacktestRequest is the Live check in replay mode: the planner at
-// the fit snapshot predicting the snapshot at the cursor, so that every
-// step drawn in the window is one the fit did not see; null with no fit.
-async function replayBacktestRequest(inputsId) {
-  const st = replay.st;
-  const fit = st && replayFitRequest(st);
-  if (!fit) return null;
-  if (replay.fit.cycle !== fit.source.cycle || !replay.fit.id) {
-    const doc = await api("POST", "v1/inputs", fit);
-    replay.fit = {cycle: fit.source.cycle, id: doc.inputsId};
-  }
-  if (replay.fit.id === inputsId) return null;
-  return {inputsId: replay.fit.id, testInputsId: inputsId, step: "5m"};
+// the snapshot every other view prices on, predicting each step of its own
+// source (in-sample), so that the Live charts, the candidate fleets and
+// the answer take their models from one pick on one state.
+function replayBacktestRequest(inputsId) {
+  return {inputsId, inSample: true, step: "5m"};
 }
 
-// replayFitNote says what the Live check fitted on.
-function replayFitNote() {
-  return replay.fit.cycle ? `Measured against predicted: the planner as it stood at the snapshot of cycle ${replay.fit.cycle}, ` +
-    `before the window, predicting every step of it.` : "";
+// replayFitNote says what the Live check priced with.
+function replayFitNote(st) {
+  if (!st || !st.figuresAt) return "";
+  const at = replayClock(st.figuresAt);
+  return `Measured against predicted: the planner as of ${at}, the one every figure on this page uses, predicting each step of the window. ` +
+    `Steps before ${at} are ones it learned from (in-sample); the steps after it, it had not seen.`;
 }
 
 // replayStart asks the server whether it plays back; on yes it shows the
@@ -125,6 +154,7 @@ async function replayTick() {
     return;
   }
   replay.st = st;
+  replay.intent = replaySettled(st, replay.intent);
   renderReplay();
   if (st.status !== "ready") return;
   if (st.figuresCycle && st.figuresCycle !== replay.loaded && !replay.loading) {
@@ -154,32 +184,55 @@ async function replayLoad(st) {
   }
 }
 
-// replayMove posts a move of the cursor and redraws.
-async function replayMove(body) {
+// replayMove posts a move of the cursor and redraws. An intent, when given,
+// is what the controls show from the click on.
+async function replayMove(body, intent) {
+  if (intent) {
+    replay.intent = intent;
+    renderReplay();
+  }
   try {
     replay.st = await api("POST", "v1/replay", body);
   } catch (e) {
+    replay.intent = null;
     el("replaynote").textContent = "The cursor did not move: " + e.message;
+    renderReplay();
     return;
   }
+  if (intent && replay.intent === intent) intent.sent = true;
+  replay.intent = replaySettled(replay.st, replay.intent);
   renderReplay();
   replayTick();
 }
 
-// renderReplay draws the badge, the controls and the slider.
+// replayPlayMove is what the Play button asks, from what it shows: pause a
+// cursor that plays, else play at the speed last set (1× where none was).
+function replayPlayMove(st, intent) {
+  if (replayPlaying(st, intent)) return {body: {speed: 0}, intent: {playing: false, speed: 0}};
+  const speed = intent && intent.speed > 0 ? intent.speed : st && st.speed > 0 ? st.speed : 1;
+  return {body: {speed}, intent: {playing: true, speed}};
+}
+
+// renderReplay draws the badge, the controls, the snapshots and the slider.
 function renderReplay() {
   const st = replay.st;
   if (!st) return;
-  el("replaybadge").textContent = replayBadge(st);
+  const intent = replay.intent;
+  el("replaybadge").textContent = replayBadge(st, intent);
   el("replaybadge").classList.toggle("warming", st.status === "warming");
   el("replaynote").textContent = replayFiguresNote(st);
+  const snaps = replaySnapshots(st);
+  el("replaysnaps").innerHTML = snaps.items.length ? `<span class="hint">${esc(snaps.summary)}:</span> ` +
+    snaps.items.map(s => `<span class="rsnap ${esc(s.status)}" data-cycle="${s.cycle}" title="${esc(s.title)}">${esc(s.text)}</span>`).join("") : "";
   const ready = st.status === "ready";
+  const playing = replayPlaying(st, intent);
   el("replayplay").disabled = !ready;
-  el("replayplay").textContent = ready && !st.paused ? "Pause" : "Play";
+  el("replayplay").textContent = ready && playing ? "Pause" : "Play";
+  const speed = intent && intent.playing ? intent.speed : st.speed;
   for (const v of REPLAY_SPEEDS) {
     const b = el("replayspeed-" + v);
     b.disabled = !ready;
-    b.setAttribute("aria-pressed", String(ready && !st.paused && st.speed === v));
+    b.setAttribute("aria-pressed", String(ready && playing && speed === v));
   }
   const s = el("replayseek");
   s.disabled = !ready;
@@ -192,10 +245,10 @@ function renderReplay() {
 // wireReplay wires the controls.
 function wireReplay() {
   el("replayplay").onclick = () => {
-    const st = replay.st;
-    replayMove({speed: st && !st.paused ? 0 : (st && st.speed > 0 ? st.speed : 1)});
+    const m = replayPlayMove(replay.st, replay.intent);
+    replayMove(m.body, m.intent);
   };
-  for (const v of REPLAY_SPEEDS) el("replayspeed-" + v).onclick = () => replayMove({speed: v});
+  for (const v of REPLAY_SPEEDS) el("replayspeed-" + v).onclick = () => replayMove({speed: v}, {playing: true, speed: v});
   const s = el("replayseek");
   s.oninput = () => {
     replay.seeking = true;

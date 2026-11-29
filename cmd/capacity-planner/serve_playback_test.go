@@ -67,6 +67,14 @@ func TestServeReplayFiguresAreADirectInputsAtTheCycle(t *testing.T) {
 		return st.Status != whatifapi.PlaybackWarming
 	}, 5*time.Minute, 100*time.Millisecond)
 	require.Equal(t, whatifapi.PlaybackReady, st.Status, st.Detail)
+	// The snapshots are fitted after the replay, one at a time.
+	require.Eventually(t, func() bool {
+		st = replayGet(t, h, nil)
+		return st.Resolved == len(st.Snapshots)
+	}, 5*time.Minute, 100*time.Millisecond)
+	for _, x := range st.SnapshotStates {
+		require.Equal(t, whatifapi.SnapshotHeld, x.Status, "cycle %d: %s", x.Cycle, x.Detail)
+	}
 	require.Len(t, st.Snapshots, 4)
 	require.Equal(t, st.TotalCycles, st.Snapshots[3])
 
@@ -123,4 +131,16 @@ func TestServeReplayFiguresAreADirectInputsAtTheCycle(t *testing.T) {
 	assert.Equal(t, exp, got, "the Live check is the split at the fit's cycle")
 	steps, _ := got["steps"].([]any)
 	require.NotEmpty(t, steps, "a check with steps to compare")
+
+	// The page's Live check prices on the snapshot every other view does:
+	// in-sample, every step of the recording, the snapshot's own models.
+	code, body := apiPost(t, h, "/v1/backtest", whatifapi.BacktestRequest{InputsID: byCycle[st.Snapshots[2]], InSample: true, Step: "5m"})
+	require.Equal(t, http.StatusOK, code, "%s", body)
+	var in whatifapi.BacktestResponse
+	require.NoError(t, json.Unmarshal(body, &in))
+	assert.Equal(t, byCycle[st.Snapshots[2]], in.Fit.InputsID, "the fit is the snapshot itself")
+	assert.Equal(t, st.TotalCycles, in.Test.Cycles, "every cycle of the recording is priced")
+	require.NotEmpty(t, in.VerdictLines)
+	assert.Contains(t, in.VerdictLines[0], "In-sample")
+	assert.NotEmpty(t, in.Steps)
 }

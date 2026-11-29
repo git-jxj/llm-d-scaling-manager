@@ -23,8 +23,15 @@ import (
 // one replay reads as it passes them (SnapshotResolver, the self-check's
 // own way of reading its folds), and which are kept in the inputs cache
 // under the request the page sends for each, so that the page's request is
-// a reopen, a lookup. A snapshot dropped from the cache is resolved again,
-// on its own, when the cursor reaches it.
+// a reopen, a lookup.
+//
+// The replay is the one wait before the cursor plays. Each snapshot's fit
+// (the models priced on it, then kept) runs after it, one at a time in the
+// background: the snapshot at the cursor first, then the ones ahead of it,
+// then the ones behind. The page names each snapshot's state, and a cursor
+// on a snapshot not fitted yet waits for it, on the newest one held. A
+// snapshot dropped from the cache is resolved again, on its own, when the
+// cursor reaches it.
 
 // The playback's defaults and bounds.
 const (
@@ -53,6 +60,22 @@ const (
 	PlaybackFailed = "failed"
 )
 
+// The snapshots' states (SnapshotState.Status).
+const (
+	// SnapshotQueued is a snapshot read, its fit waiting its turn.
+	SnapshotQueued = "queued"
+	// SnapshotFitting is the snapshot being fitted, or read again.
+	SnapshotFitting = "fitting"
+	// SnapshotHeld is a snapshot fitted and held: its figures stand.
+	SnapshotHeld = "held"
+	// SnapshotDropped is a snapshot the cache dropped: it is read again,
+	// on its own, when the cursor reaches it.
+	SnapshotDropped = "dropped"
+	// SnapshotFailed is a snapshot that could not be fitted; Detail says
+	// why. It is not tried again.
+	SnapshotFailed = "failed"
+)
+
 // SnapshotResolver is a Resolver that reads a recording at several cycles
 // in one replay: req's own cycle (0 its last), and the earlier ones also
 // picks given it, each resolved as Resolve resolves req at that cycle, and
@@ -79,6 +102,9 @@ type PlaybackConfig struct {
 	Window, Start time.Duration
 	// Now is the wall clock; time.Now when nil.
 	Now func() time.Time
+	// Log, when set, is told how long the replay and each snapshot's fit
+	// took, one line each.
+	Log func(line string)
 }
 
 // PlaybackRequest is POST /v1/replay's body: each field set moves the
@@ -90,6 +116,19 @@ type PlaybackRequest struct {
 	SeekAt    string   `json:"seekAt,omitempty"`
 }
 
+// SnapshotState is one snapshot's state (PlaybackState.SnapshotStates).
+type SnapshotState struct {
+	// Cycle is the snapshot's cycle, At its time.
+	Cycle int       `json:"cycle"`
+	At    time.Time `json:"at"`
+	// Status is SnapshotQueued, SnapshotFitting, SnapshotHeld,
+	// SnapshotDropped or SnapshotFailed; Detail says why it failed.
+	Status string `json:"status"`
+	Detail string `json:"detail,omitempty"`
+	// FitSeconds is how long its fit took, once it is held.
+	FitSeconds float64 `json:"fitSeconds,omitempty"`
+}
+
 // PlaybackState is GET and POST /v1/replay's answer: the cursor, and the
 // snapshot whose figures stand at it.
 type PlaybackState struct {
@@ -98,8 +137,9 @@ type PlaybackState struct {
 	Status        string `json:"status"`
 	Detail        string `json:"detail,omitempty"`
 	// WarmingSeconds is how long the recording has been read, while it
-	// warms.
+	// warms; ReadSeconds how long its replay took, once read.
 	WarmingSeconds float64 `json:"warmingSeconds,omitempty"`
+	ReadSeconds    float64 `json:"readSeconds,omitempty"`
 	// Cycle is the cursor's cycle t, from 1, of TotalCycles; At its time.
 	Cycle       int       `json:"cycle"`
 	TotalCycles int       `json:"totalCycles"`
@@ -111,23 +151,29 @@ type PlaybackState struct {
 	Speed  float64 `json:"speed"`
 	Paused bool    `json:"paused"`
 	// Step is the cycles between two snapshots, Snapshots the cycles they
-	// are at, and WindowSeconds the window the Live graphs draw, ending at
-	// At.
-	Step          int     `json:"step"`
-	Snapshots     []int   `json:"snapshots"`
-	WindowSeconds float64 `json:"windowSeconds"`
+	// are at, SnapshotStates each one's state, and WindowSeconds the window
+	// the Live graphs draw, ending at At.
+	Step           int             `json:"step"`
+	Snapshots      []int           `json:"snapshots"`
+	SnapshotStates []SnapshotState `json:"snapshotStates"`
+	WindowSeconds  float64         `json:"windowSeconds"`
 	// FiguresCycle is the newest snapshot at or below the cursor that is
-	// resolved, whose figures stand at t (0 while none is), and FiguresAt
-	// its time. Inputs is the inputs request that reads it, a lookup;
-	// FitInputs the snapshot at the window's earlier edge, the fit the Live
-	// check of the planner reads (absent while the window reaches before
-	// the first snapshot).
+	// held, whose figures stand at t (0 while none is), and FiguresAt its
+	// time. Inputs is the inputs request that reads it, a lookup; every view
+	// of the page, the Live check among them, prices on it.
 	FiguresCycle int            `json:"figuresCycle"`
 	FiguresAt    *time.Time     `json:"figuresAt,omitempty"`
 	Inputs       *InputsRequest `json:"inputs,omitempty"`
-	FitInputs    *InputsRequest `json:"fitInputs,omitempty"`
-	// Resolving is the snapshot being resolved again, 0 for none, and
-	// Resolved how many are held.
+	// WaitingCycle is the snapshot at or below the cursor where it is not
+	// held yet, its fit still to come (0 where it is held): the figures
+	// wait for it on FiguresCycle's.
+	WaitingCycle int `json:"waitingCycle,omitempty"`
+	// NextCycle is the snapshot after the cursor's, whose figures stand
+	// once the cursor reaches it, and NextAt its time; absent past the last.
+	NextCycle int        `json:"nextCycle,omitempty"`
+	NextAt    *time.Time `json:"nextAt,omitempty"`
+	// Resolving is the snapshot being fitted or resolved again, 0 for none,
+	// and Resolved how many are held.
 	Resolving int `json:"resolving,omitempty"`
 	Resolved  int `json:"resolved"`
 }
@@ -204,6 +250,43 @@ func snapshotOf(cycle, step, total int) int {
 	return cycle / max(step, 1) * max(step, 1)
 }
 
+// fitOrder is the order the snapshots in pending are fitted in, for a
+// cursor whose snapshot is at: that one first, then the ones ahead of it,
+// nearest first, then the ones behind it, nearest first.
+func fitOrder(pending []int, at int) []int {
+	out := slices.Clone(pending)
+	rank := func(c int) (int, int) {
+		switch {
+		case c == at:
+			return 0, 0
+		case c > at:
+			return 1, c - at
+		}
+		return 2, at - c
+	}
+	slices.SortFunc(out, func(a, b int) int {
+		ga, da := rank(a)
+		gb, db := rank(b)
+		if ga != gb {
+			return ga - gb
+		}
+		return da - db
+	})
+	return out
+}
+
+// snapshotFit fits one snapshot the replay read and keeps it: its inputs
+// id.
+type snapshotFit func(ctx context.Context) (string, error)
+
+// snapshotPass is the recording read at its snapshots in one replay: each
+// cycle's time, in order, and each snapshot's fit. A snapshot with no fit
+// (or a nil one) is read again on its own when its turn comes.
+type snapshotPass struct {
+	times []time.Time
+	fits  map[int]snapshotFit
+}
+
 // playback is replay mode's state.
 type playback struct {
 	cfg PlaybackConfig
@@ -213,21 +296,28 @@ type playback struct {
 	// reports whether an inputs id is still in the cache, and seriesOf the
 	// cycles it holds.
 	open      func(ctx context.Context, req InputsRequest) ([]byte, error)
-	snapshots func(ctx context.Context, p *playback) (InputsResponse, map[int]string, error)
+	snapshots func(ctx context.Context, p *playback) (snapshotPass, error)
 	held      func(id string) bool
 	seriesOf  func(id string) []SeriesSample
 
-	mu        sync.Mutex
-	status    string
-	detail    string
-	since     time.Time
-	times     []time.Time
-	step      int
-	cur       cursor
+	mu     sync.Mutex
+	status string
+	detail string
+	since  time.Time
+	// read is how long the replay took.
+	read  time.Duration
+	times []time.Time
+	step  int
+	cur   cursor
+	// fits is each snapshot read and not yet fitted; resolved each one
+	// fitted, by id; resolving the one being fitted or read again, and
+	// fitTook how long each fit took.
+	fits      map[int]snapshotFit
 	resolved  map[int]string
 	resolving int
-	// failed is each snapshot that did not resolve again, with why: it is
-	// not tried again.
+	fitTook   map[int]time.Duration
+	// failed is each snapshot that did not fit or resolve again, with why:
+	// it is not tried again.
 	failed map[int]string
 }
 
@@ -245,6 +335,13 @@ func (p *playback) window() time.Duration {
 	return orDefault(p.cfg.Window, DefaultPlaybackWindow)
 }
 
+// logf tells the configured log a line, if any.
+func (p *playback) logf(format string, args ...any) {
+	if p.cfg.Log != nil {
+		p.cfg.Log(fmt.Sprintf(format, args...))
+	}
+}
+
 // request is the inputs request that reads the recording at cycle, never
 // self-checked: the request the page sends for it, so that the page's is a
 // reopen.
@@ -254,17 +351,17 @@ func (p *playback) request(cycle int) InputsRequest {
 		SelfCheck: &off, Source: &SourceRequest{Kind: SourceRecording, Name: p.cfg.Source, Cycle: cycle}}
 }
 
-// run opens the recording at its snapshots, then resolves again any the
-// cursor reaches that the cache dropped, until ctx ends.
+// run reads the recording at its snapshots, then fits them one at a time,
+// the cursor's first, and resolves again any the cursor reaches that the
+// cache dropped, until ctx ends.
 func (p *playback) run(ctx context.Context) {
 	if !p.warm(ctx) {
 		return
 	}
 	t := time.NewTicker(playbackTick)
 	defer t.Stop()
-	for {
-		if c, ok := p.next(); ok {
-			p.resolve(ctx, c)
+	for ctx.Err() == nil {
+		if p.work(ctx) {
 			continue
 		}
 		select {
@@ -275,13 +372,13 @@ func (p *playback) run(ctx context.Context) {
 	}
 }
 
-// warm reads the recording at every snapshot, and starts the cursor,
-// paused, at Start.
+// warm reads the recording at every snapshot, in one replay, and starts
+// the cursor, paused, at Start. The snapshots are fitted after it (work).
 func (p *playback) warm(ctx context.Context) bool {
-	last, ids, err := p.snapshots(ctx, p)
-	var times []time.Time
-	if err == nil {
-		times, err = p.timesOf(last)
+	start := p.now()
+	pass, err := p.snapshots(ctx, p)
+	if err == nil && len(pass.times) == 0 {
+		err = fmt.Errorf("%s holds no cycles to play back", p.cfg.Source)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -289,15 +386,16 @@ func (p *playback) warm(ctx context.Context) bool {
 		p.status, p.detail = PlaybackFailed, err.Error()
 		return false
 	}
-	p.times = times
-	p.step = snapshotStep(len(times), p.count())
-	first, end := times[0], times[len(times)-1]
-	start := orDefault(p.cfg.Start, p.window())
-	p.cur = cursor{first: first, last: end}.seek(p.now(), first.Add(start))
-	for c, id := range ids {
-		p.resolved[c] = id
+	p.read = p.now().Sub(start)
+	p.times = pass.times
+	p.step = snapshotStep(len(p.times), p.count())
+	first, end := p.times[0], p.times[len(p.times)-1]
+	p.cur = cursor{first: first, last: end}.seek(p.now(), first.Add(orDefault(p.cfg.Start, p.window())))
+	for _, c := range snapshotCycles(len(p.times), p.step) {
+		p.fits[c] = pass.fits[c]
 	}
 	p.status = PlaybackReady
+	p.logf("--replay: read %s at %d snapshots in %.1f s; fitting each, the cursor's first", p.cfg.Source, len(p.fits), p.read.Seconds())
 	return true
 }
 
@@ -330,46 +428,92 @@ func (p *playback) timesOf(doc InputsResponse) ([]time.Time, error) {
 	return times, nil
 }
 
-// next is a snapshot to resolve again: the cursor's, then the window's
-// earlier edge, where the cache dropped it; false with none.
+// cursorSnapshot is the snapshot at or below the cursor at the wall clock
+// now, 0 before the first. The caller holds the lock.
+func (p *playback) cursorSnapshot() int {
+	return snapshotOf(cycleAt(p.times, p.cur.at(p.now())), p.step, len(p.times))
+}
+
+// work does one piece of the playback's background work: fits the next
+// snapshot in fitOrder, else resolves again the cursor's snapshot where the
+// cache dropped it. It reports whether it did any.
+func (p *playback) work(ctx context.Context) bool {
+	if c, fit, ok := p.nextFit(); ok {
+		p.fit(ctx, c, fit)
+		return true
+	}
+	if c, ok := p.next(); ok {
+		p.resolve(ctx, c)
+		return true
+	}
+	return false
+}
+
+// nextFit is the next snapshot to fit, in fitOrder from the cursor's, and
+// its fit (nil: read it on its own); false with none left.
+func (p *playback) nextFit() (int, snapshotFit, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.status != PlaybackReady || len(p.fits) == 0 {
+		return 0, nil, false
+	}
+	c := fitOrder(slices.Collect(maps.Keys(p.fits)), p.cursorSnapshot())[0]
+	fit := p.fits[c]
+	delete(p.fits, c)
+	p.resolving = c
+	return c, fit, true
+}
+
+// fit fits snapshot cycle with fit, or reads it on its own where fit is
+// nil, and keeps its id.
+func (p *playback) fit(ctx context.Context, cycle int, fit snapshotFit) {
+	if fit == nil {
+		p.resolve(ctx, cycle)
+		return
+	}
+	start := p.now()
+	id, err := fit(ctx)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.resolving = 0
+	took := p.now().Sub(start)
+	if err != nil {
+		if ctx.Err() == nil {
+			p.failed[cycle] = err.Error()
+			p.logf("--replay: the snapshot at cycle %d did not fit: %v", cycle, err)
+		}
+		return
+	}
+	p.resolved[cycle], p.fitTook[cycle] = id, took
+	p.logf("--replay: the snapshot at cycle %d is held: fitted in %.1f s", cycle, took.Seconds())
+}
+
+// next is a snapshot to resolve again: the cursor's, where the cache
+// dropped it; false with none.
 func (p *playback) next() (int, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.status != PlaybackReady {
 		return 0, false
 	}
-	now := p.cur.at(p.now())
-	want := []int{snapshotOf(cycleAt(p.times, now), p.step, len(p.times))}
-	if fit, ok := p.fitCycle(now); ok {
-		want = append(want, fit)
+	s := p.cursorSnapshot()
+	if _, bad := p.failed[s]; bad || s < 1 {
+		return 0, false
 	}
-	for _, s := range want {
-		if _, bad := p.failed[s]; bad || s < 1 {
-			continue
-		}
-		if id, ok := p.resolved[s]; !ok || !p.held(id) {
-			delete(p.resolved, s)
-			p.resolving = s
-			return s, true
-		}
+	if _, waits := p.fits[s]; waits {
+		return 0, false
+	}
+	if id, ok := p.resolved[s]; !ok || !p.held(id) {
+		delete(p.resolved, s)
+		p.resolving = s
+		return s, true
 	}
 	return 0, false
 }
 
-// fitCycle is the snapshot at the window's earlier edge, for a cursor at
-// the recorded time now; false while the edge is before the first
-// snapshot.
-func (p *playback) fitCycle(now time.Time) (int, bool) {
-	edge := now.Add(-p.window())
-	if edge.Before(p.times[0]) {
-		return 0, false
-	}
-	s := snapshotOf(cycleAt(p.times, edge), p.step, len(p.times))
-	return s, s >= 1
-}
-
 // resolve resolves snapshot cycle again, on its own, and keeps its id.
 func (p *playback) resolve(ctx context.Context, cycle int) {
+	start := p.now()
 	body, err := p.openRetrying(ctx, p.request(cycle))
 	var doc InputsResponse
 	if err == nil {
@@ -384,7 +528,7 @@ func (p *playback) resolve(ctx context.Context, cycle int) {
 		}
 		return
 	}
-	p.resolved[cycle] = doc.InputsID
+	p.resolved[cycle], p.fitTook[cycle] = doc.InputsID, p.now().Sub(start)
 }
 
 // openRetrying is open, retried while the server is busy.
@@ -402,12 +546,34 @@ func (p *playback) openRetrying(ctx context.Context, req InputsRequest) ([]byte,
 	}
 }
 
+// snapshotStates is each snapshot's state. The caller holds the lock.
+func (p *playback) snapshotStates() []SnapshotState {
+	cycles := snapshotCycles(len(p.times), p.step)
+	out := make([]SnapshotState, 0, len(cycles))
+	for _, c := range cycles {
+		s := SnapshotState{Cycle: c, At: p.times[c-1], Status: SnapshotQueued}
+		id, ok := p.resolved[c]
+		switch why, bad := p.failed[c]; {
+		case bad:
+			s.Status, s.Detail = SnapshotFailed, why
+		case p.resolving == c:
+			s.Status = SnapshotFitting
+		case ok && p.held(id):
+			s.Status, s.FitSeconds = SnapshotHeld, p.fitTook[c].Seconds()
+		case ok:
+			s.Status = SnapshotDropped
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
 // state is the playback's state at the wall clock now.
 func (p *playback) state() PlaybackState {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	st := PlaybackState{SchemaVersion: SchemaVersion, Source: p.cfg.Source, Status: p.status, Detail: p.detail,
-		WindowSeconds: p.window().Seconds(), Snapshots: []int{}, Resolving: p.resolving}
+		WindowSeconds: p.window().Seconds(), Snapshots: []int{}, SnapshotStates: []SnapshotState{}, Resolving: p.resolving}
 	if p.status == PlaybackWarming {
 		st.WarmingSeconds = p.now().Sub(p.since).Seconds()
 	}
@@ -416,26 +582,36 @@ func (p *playback) state() PlaybackState {
 	}
 	n := len(p.times)
 	now := p.cur.at(p.now())
+	st.ReadSeconds = p.read.Seconds()
 	st.Cycle, st.TotalCycles, st.At, st.FirstAt, st.LastAt = cycleAt(p.times, now), n, now, p.times[0], p.times[n-1]
 	st.Speed, st.Step, st.Snapshots = p.cur.speed, p.step, snapshotCycles(n, p.step)
+	st.SnapshotStates = p.snapshotStates()
 	st.Paused = p.cur.speed == 0 || !now.Before(p.times[n-1])
+	held := 0
 	for s, id := range p.resolved {
-		if s <= st.Cycle && s > st.FiguresCycle && p.held(id) {
+		if !p.held(id) {
+			continue
+		}
+		held++
+		if s <= st.Cycle && s > st.FiguresCycle {
 			st.FiguresCycle = s
 		}
 	}
-	st.Resolved = len(p.resolved)
+	st.Resolved = held
+	cs := snapshotOf(st.Cycle, p.step, n)
+	if cs > 0 && cs != st.FiguresCycle {
+		st.WaitingCycle = cs
+	}
+	if i := slices.IndexFunc(st.Snapshots, func(c int) bool { return c > cs }); i >= 0 {
+		st.NextCycle = st.Snapshots[i]
+		next := p.times[st.NextCycle-1]
+		st.NextAt = &next
+	}
 	if st.FiguresCycle > 0 {
 		at := p.times[st.FiguresCycle-1]
 		st.FiguresAt = &at
 		req := p.request(st.FiguresCycle)
 		st.Inputs = &req
-		if fit, ok := p.fitCycle(at); ok && fit < st.FiguresCycle {
-			if id, held := p.resolved[fit]; held && p.held(id) {
-				f := p.request(fit)
-				st.FitInputs = &f
-			}
-		}
 	}
 	return st
 }
@@ -510,9 +686,9 @@ func (s *Server) handlePlayback(w http.ResponseWriter, r *http.Request) {
 }
 
 // RunPlayback plays the configured recording back until ctx ends: it reads
-// the recording at its snapshots, then resolves again any the cursor
-// reaches that the cache dropped. It returns at once on a server not in
-// replay mode.
+// the recording at its snapshots, fits them one at a time, the cursor's
+// first, then resolves again any the cursor reaches that the cache
+// dropped. It returns at once on a server not in replay mode.
 func (s *Server) RunPlayback(ctx context.Context) {
 	if s.playback != nil {
 		s.playback.run(ctx)
@@ -531,6 +707,7 @@ func (s *Server) newPlayback(cfg *PlaybackConfig) *playback {
 		now = time.Now
 	}
 	p := &playback{cfg: *cfg, now: now, status: PlaybackWarming, since: now(), resolved: map[int]string{}, failed: map[int]string{},
+		fits: map[int]snapshotFit{}, fitTook: map[int]time.Duration{},
 		open: s.openInputs, snapshots: s.openSnapshots,
 		held: func(id string) bool { _, ok := s.inputs.get(id); return ok },
 		seriesOf: func(id string) []SeriesSample {
@@ -545,30 +722,35 @@ func (s *Server) newPlayback(cfg *PlaybackConfig) *playback {
 }
 
 // openSnapshots reads p's recording at every snapshot in one replay where
-// the resolver can (SnapshotResolver), else at its last cycle alone, and
-// keeps each under the request the page sends for it, so that the page's
-// is a reopen: the inputs at the last cycle, and each snapshot's id.
-func (s *Server) openSnapshots(ctx context.Context, p *playback) (InputsResponse, map[int]string, error) {
+// the resolver can (SnapshotResolver), else at its last cycle alone. Each
+// snapshot read is fitted later, by its fit, and kept under the request the
+// page sends for it, so that the page's is a reopen.
+func (s *Server) openSnapshots(ctx context.Context, p *playback) (snapshotPass, error) {
 	sr, ok := s.resolver.(SnapshotResolver)
 	if !ok {
 		body, err := p.openRetrying(ctx, p.request(0))
 		if err != nil {
-			return InputsResponse{}, nil, err
+			return snapshotPass{}, err
 		}
 		var doc InputsResponse
 		if err := json.Unmarshal(body, &doc); err != nil {
-			return InputsResponse{}, nil, err
+			return snapshotPass{}, err
 		}
-		return doc, map[int]string{doc.Source.TotalCycles: doc.InputsID}, nil
+		times, err := p.timesOf(doc)
+		if err != nil {
+			return snapshotPass{}, err
+		}
+		id := doc.InputsID
+		return snapshotPass{times: times, fits: map[int]snapshotFit{doc.Source.TotalCycles: func(context.Context) (string, error) { return id, nil }}}, nil
 	}
 	prep, err := s.prepareInputs(p.request(0))
 	if err != nil {
-		return InputsResponse{}, nil, err
+		return snapshotPass{}, err
 	}
 	for !acquire(s.inputSlots) {
 		select {
 		case <-ctx.Done():
-			return InputsResponse{}, nil, ctx.Err()
+			return snapshotPass{}, ctx.Err()
 		case <-time.After(time.Second):
 		}
 	}
@@ -577,36 +759,46 @@ func (s *Server) openSnapshots(ctx context.Context, p *playback) (InputsResponse
 	})
 	<-s.inputSlots
 	if err != nil {
-		return InputsResponse{}, nil, err
+		return snapshotPass{}, err
 	}
 	total := main.Inputs.Source.Cycle
+	if len(main.Series) != total {
+		return snapshotPass{}, fmt.Errorf("%s: the replay read %d cycles' times of %d", p.cfg.Source, len(main.Series), total)
+	}
+	times := make([]time.Time, total)
+	for i, x := range main.Series {
+		times[i] = x.At
+	}
 	all := map[int]*Resolved{total: main}
 	for c, res := range early {
 		all[c] = res
 	}
 	_, version := s.openKey(ctx, p.request(total), "")
-	ids := make(map[int]string, len(all))
-	var last InputsResponse
-	for _, c := range slices.Sorted(maps.Keys(all)) {
-		at := prep
-		src := *prep.req.Source
-		src.Cycle = c
-		at.req.Source = &src
-		body, id, keep, err := s.admitInputs(ctx, at, all[c])
-		if err != nil {
-			return InputsResponse{}, nil, fmt.Errorf("snapshot at cycle %d: %w", c, err)
-		}
-		ids[c] = id
-		if version != "" && keep {
-			if key, _ := s.openKey(ctx, p.request(c), version); key != "" {
-				s.opens.add(key, &openEntry{id: id, body: body})
-			}
-		}
-		if c == total {
-			if err := json.Unmarshal(body, &last); err != nil {
-				return InputsResponse{}, nil, err
-			}
+	pass := snapshotPass{times: times, fits: make(map[int]snapshotFit, len(all))}
+	for c, res := range all {
+		pass.fits[c] = func(ctx context.Context) (string, error) {
+			return s.keepSnapshot(ctx, p, prep, version, c, res)
 		}
 	}
-	return last, ids, nil
+	return pass, nil
+}
+
+// keepSnapshot fits res, the recording read at snapshot cycle, as an
+// inputs request at that cycle is fitted, and keeps it under the request
+// the page sends for it, at the source's version: its id.
+func (s *Server) keepSnapshot(ctx context.Context, p *playback, prep preparedInputs, version string, cycle int, res *Resolved) (string, error) {
+	at := prep
+	src := *prep.req.Source
+	src.Cycle = cycle
+	at.req.Source = &src
+	body, id, keep, err := s.admitInputs(ctx, at, res)
+	if err != nil {
+		return "", fmt.Errorf("snapshot at cycle %d: %w", cycle, err)
+	}
+	if version != "" && keep {
+		if key, _ := s.openKey(ctx, p.request(cycle), version); key != "" {
+			s.opens.add(key, &openEntry{id: id, body: body})
+		}
+	}
+	return id, nil
 }

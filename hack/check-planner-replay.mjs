@@ -1,9 +1,11 @@
 // Runs replay mode's page functions (internal/whatifapi/page/replay.js) on
 // the day plan and the backtest the CLI's goldens hold: the badge names the
-// source, the cycle of all and the time; the Live window ends at the cursor,
-// so that nothing past it is drawn and the readouts are the latest at or
-// before it; and the Live check fits on a snapshot before the window. Called
-// by hack/check-planner-scenarios.sh.
+// source, the cursor's time and whether it plays, and a play asked keeps
+// showing until the server agrees; the note names the planner the figures
+// are, by time, and the next update; each snapshot names its state; the Live
+// window ends at the cursor, so that nothing past it is drawn and the
+// readouts are the latest at or before it; and the Live check prices on the
+// figures' own snapshot. Called by hack/check-planner-scenarios.sh.
 //
 // Usage: node hack/check-planner-replay.mjs [scenario.js dayplan.js panel.js replay.js day.json backtest.json]
 import fs from "node:fs";
@@ -19,7 +21,8 @@ const [scen, day, pan, rep, dayGolden, btGolden] = [
 ];
 const ctx = vm.createContext({URLSearchParams});
 for (const f of [scen, day, pan, rep]) vm.runInContext(fs.readFileSync(f, "utf8"), ctx, {filename: f});
-const {panelLive, panelLatencyNow, replayBadge, replayFiguresNote, replayWindow, replayClip, replayFitRequest} = ctx;
+const {panelLive, panelLatencyNow, replayBadge, replayFiguresNote, replayWindow, replayClip, replayBacktestRequest, replayFitNote,
+  replayPlaying, replaySettled, replayPlayMove, replaySnapshots} = ctx;
 const dayPlan = JSON.parse(fs.readFileSync(dayGolden, "utf8"));
 const bt = JSON.parse(fs.readFileSync(btGolden, "utf8"));
 
@@ -34,15 +37,48 @@ const iso = t => new Date(t * 1000).toISOString().replace(/\.000Z$/, "Z");
 try {
   const ready = {status: "ready", source: "day.jsonl.gz", cycle: 1441, totalCycles: 5761, at: "2026-11-18T00:40:00Z", speed: 60, paused: false,
     windowSeconds: 3600, snapshots: [121, 242, 363, 5761], figuresCycle: 1331, figuresAt: "2026-11-18T00:12:30Z",
-    inputs: {selfCheck: false, source: {kind: "recording", name: "day.jsonl.gz", cycle: 1331}}};
-  check("the badge names the source, the cycle of all and the time", replayBadge(ready) === "REPLAY: day.jsonl.gz, cycle 1441 of 5761 (00:40 UTC), 60×", replayBadge(ready));
-  check("a paused cursor says so", /, paused$/.test(replayBadge(Object.assign({}, ready, {paused: true}))), replayBadge(Object.assign({}, ready, {paused: true})));
+    inputs: {selfCheck: false, source: {kind: "recording", name: "day.jsonl.gz", cycle: 1331}}, nextCycle: 1452, nextAt: "2026-11-18T00:42:45Z",
+    snapshotStates: [{cycle: 1331, at: "2026-11-18T00:12:30Z", status: "held", fitSeconds: 41.2},
+      {cycle: 1452, at: "2026-11-18T00:42:45Z", status: "fitting"}, {cycle: 5761, at: "2026-11-18T18:40:00Z", status: "queued"}],
+    readSeconds: 63.4};
+  const paused = Object.assign({}, ready, {paused: true, speed: 0});
+  check("the badge names the source, the cursor's time and the speed", replayBadge(ready) === "REPLAY: day.jsonl.gz at 00:40 UTC, playing at 60×", replayBadge(ready));
+  check("the badge names no cycle, so it reads as one time", !/cycle/.test(replayBadge(ready)), replayBadge(ready));
+  check("a paused cursor says so", /, paused$/.test(replayBadge(paused)), replayBadge(paused));
   const warm = replayBadge({status: "warming", source: "day.jsonl.gz", warmingSeconds: 93.4});
-  check("warming is a state of its own, with how long", /^REPLAY: day\.jsonl\.gz, warming: .*93 s/.test(warm), warm);
+  check("warming is a state of its own, with how long", /^REPLAY: day\.jsonl\.gz, reading the recording once \(93 s/.test(warm), warm);
   check("a failed open says why", /could not be opened: the recording broke/.test(replayBadge({status: "failed", source: "x", detail: "the recording broke"})));
-  check("the figures name their snapshot", replayFiguresNote(ready) === "figures at the snapshot of cycle 1331 (00:12 UTC)", replayFiguresNote(ready));
-  check("before the first snapshot the figures wait", /no snapshot/.test(replayFiguresNote(Object.assign({}, ready, {figuresCycle: 0}))));
+  check("the note names the planner by its time, and the next update", replayFiguresNote(ready) === "showing the planner as of 00:12 (next update 00:42)", replayFiguresNote(ready));
+  const waiting = Object.assign({}, ready, {cycle: 1460, waitingCycle: 1452, nextCycle: 5761, nextAt: "2026-11-18T18:40:00Z"});
+  check("a cursor past a snapshot not fitted yet waits for it, on the one held", replayFiguresNote(waiting) ===
+    "showing the planner as of 00:12 (next update 18:40); waiting for the fit of 00:42", replayFiguresNote(waiting));
+  check("with none held, the figures wait for the fit", /^waiting for the fit of the planner as of 00:42/.test(replayFiguresNote(Object.assign({}, waiting, {figuresCycle: 0}))));
+  check("before the first snapshot the figures wait", /no snapshot/.test(replayFiguresNote(Object.assign({}, ready, {figuresCycle: 0, waitingCycle: 0}))));
   check("no window while warming", replayWindow({status: "warming"}) === null);
+
+  // Each snapshot names its state, and how many are ready.
+  const snaps = replaySnapshots(ready);
+  check("the snapshots' summary", snaps.summary === "snapshots 1 of 3 ready, recording read in 63 s", snaps.summary);
+  check("each snapshot by its time and state", snaps.items.map(s => s.text).join(" | ") === "00:12 ready | 00:42 fitting | 18:40 queued",
+    snaps.items.map(s => s.text).join(" | "));
+  check("a held snapshot says how long its fit took", /fitted in 41\.2 s/.test(snaps.items[0].title), snaps.items[0].title);
+  check("no snapshots while warming", replaySnapshots({status: "warming"}).items.length === 0);
+
+  // A play asked shows at once and stays while its move is on its way: a
+  // poll that still reads the cursor paused does not turn it back, and a
+  // second press reads what the button shows.
+  const play = replayPlayMove(paused, null);
+  check("Play on a paused cursor plays at 1×", play.body.speed === 1 && play.intent.playing, JSON.stringify(play));
+  const tenX = {playing: true, speed: 10};
+  check("10× pressed shows playing before the server answers", replayPlaying(paused, tenX) && replayBadge(paused, tenX) === "REPLAY: day.jsonl.gz at 00:40 UTC, playing at 10×",
+    replayBadge(paused, tenX));
+  check("a stale poll while the move is on its way keeps the intent", replaySettled(paused, tenX) === tenX);
+  check("the button then reads Pause, so a press pauses", replayPlayMove(paused, tenX).body.speed === 0);
+  const sent = Object.assign({}, tenX, {sent: true});
+  check("once sent, a server that agrees drops the intent", replaySettled(Object.assign({}, ready, {speed: 10}), sent) === null);
+  check("once sent, a stale paused state keeps it until the server agrees", replaySettled(paused, sent) === sent);
+  check("a cursor at the end drops it", replaySettled(Object.assign({}, paused, {cycle: 5761}), sent) === null);
+  check("with no intent, the server's state shows", replayPlaying(ready, null) && !replayPlaying(paused, null));
 
   // The window ends at the cursor, placed inside the goldens' span.
   const live = panelLive(dayPlan, bt, {I: 900, O: 300, h: 0.2});
@@ -64,11 +100,14 @@ try {
   check("the readout is the latest step at or before the cursor", now && now.t < t && (later.length === 0 || now.t < later[0].t), now && now.t);
   check("the readout out of replay is the source's last", panelLatencyNow(live, "ttft", stat, {}).t >= now.t);
 
-  check("the fit is the window's earlier edge when the server names it", replayFitRequest(Object.assign({}, ready, {fitInputs: {source: {cycle: 121}}})).source.cycle === 121);
-  const first = replayFitRequest(ready);
-  check("else the first snapshot before the figures", first.source.cycle === 121 && first.source.name === "day.jsonl.gz" && first.selfCheck === false, JSON.stringify(first));
-  check("the figures' own request is left as it was", ready.inputs.source.cycle === 1331);
-  check("no fit at the first snapshot", replayFitRequest(Object.assign({}, ready, {figuresCycle: 121})) === null);
+  // The Live check prices on the figures' own snapshot, in-sample, so every
+  // view takes its models from one pick on one state.
+  const req = replayBacktestRequest("sha256:fig");
+  check("the Live check is the figures' own inputs, in-sample", req.inputsId === "sha256:fig" && req.inSample === true && !req.testInputsId && !req.split,
+    JSON.stringify(req));
+  const note = replayFitNote(ready);
+  check("the Live note names the planner by time and the in-sample steps", /the planner as of 00:12, the one every figure on this page uses/.test(note) &&
+    /Steps before 00:12 are ones it learned from \(in-sample\)/.test(note), note);
 } catch (e) {
   failures.push("threw: " + (e.stack || e));
 }

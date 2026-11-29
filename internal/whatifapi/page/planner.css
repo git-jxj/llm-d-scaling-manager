@@ -444,3 +444,8 @@ svg.pchart .pcross { stroke: var(--axis); stroke-width: 1; }
 .replaybadge { font-weight: 600; color: var(--text-primary); }
 .replaybadge.warming { color: var(--text-warning); }
 .replaybar input[type=range] { flex: 1 1 200px; min-width: 120px; }
+.replaysnaps { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 12px; }
+.rsnap { border: 1px solid var(--grid); border-radius: 8px; padding: 1px 6px; color: var(--text-secondary); }
+.rsnap.held { color: var(--text-primary); border-color: var(--accent); }
+.rsnap.fitting { color: var(--text-warning); border-color: var(--text-warning); }
+.rsnap.failed { color: var(--critical); }

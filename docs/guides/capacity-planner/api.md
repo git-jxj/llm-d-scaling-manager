@@ -601,6 +601,7 @@ is in [Check the planner](check.md).
 | `testInputsId` | | The source tested on. Without it, `inputsId`'s source is split. |
 | `split`, `fitUntil` | `60%` | Where to split one source: a share of its span, or an RFC 3339 time. The fit is the source read at the split's cycle, resolved as `POST /v1/inputs` resolves it; the test is every cycle after it. |
 | `fitBelow`, `testAbove` | | Split by load, in place of `split` and `fitUntil`: the fit is `inputsId`'s recording read again from the steps whose arrival rate is below `fitBelow` alone, and only the steps at or above `testAbove` are judged. Each is a rate in requests per second (`"12.5"`) or a percentile of its side's step rates (`"p50"`, idle steps left out). With `testInputsId`, `fitBelow` reads `inputsId`'s steps and `testAbove` the test's, the two may cover the same hours, and a test step the fit read a cycle of is not judged. A recording source only; one bound alone, or beside `split`, is a 400. |
+| `inSample` | false | Price every step of `inputsId`'s own source with the fit as it stands, the steps it learned from among them: no split, and no `testInputsId` (either is a 400). A look at what the planner predicts beside what was measured (replay mode's Live check), not a check of its accuracy: the verdict starts by saying so. |
 | `step`, `settle` | `5m`, `2m` | A step's length (`1m` to `1h`), and how long after a change of replicas, and after the test's start, a step is not judged. |
 | `ttft` | | A target (`statistic`, `target` seconds) to judge each step by, predicted and measured. |
 | `arrivalCV2` | Poisson | The test's Ca^2: 1 is random arrivals, higher is burstier. |
@@ -646,21 +647,32 @@ curl -s http://127.0.0.1:8080/v1/backtest -H 'Content-Type: application/json' -d
 
 `serve --replay NAME` plays the recording NAME back as if it were live (the
 page's side: [replay a recording](page-and-commands.md#replay-a-recording-as-if-it-were-live)).
-When the server starts, it reads the recording once and keeps its state at
-each snapshot. `GET /v1/replay` reads the cursor. `POST /v1/replay` moves it
-and answers the same.
+When the server starts, it reads the recording once, in one replay, at
+each snapshot. The cursor is ready then. Each snapshot is fitted after it,
+one at a time in the background: the one at the cursor first, then the ones
+ahead of it, then the ones behind. `GET /v1/replay` reads the cursor.
+`POST /v1/replay` moves it and answers the same.
 
 | Key | What it is |
 | --- | --- |
 | `status` | `warming` while the recording is read (`warmingSeconds` so far), `ready`, or `failed` (`detail` says why). |
+| `readSeconds` | How long the read took, once `ready`. |
 | `cycle`, `totalCycles`, `at` | The cursor's cycle t, from 1, of all, and its time. `firstAt` and `lastAt` are the recording's. |
 | `speed`, `paused` | Recorded seconds a wall second, and whether the cursor stands: a speed of 0, or the last cycle reached. |
 | `step`, `snapshots` | The cycles between two snapshots, and the cycles they are at. |
+| `snapshotStates` | Each snapshot's `cycle`, `at` and `status`: `queued` (read, its fit to come), `fitting`, `held`, `dropped` (read again when the cursor reaches it) or `failed` (`detail` says why; not tried again). A held one carries `fitSeconds`. |
 | `windowSeconds` | The window the Live graphs draw, ending at `at`. |
 | `figuresCycle`, `figuresAt` | The newest snapshot at or before t that is held: the figures at t. 0 before the first. |
 | `inputs` | The `POST /v1/inputs` body that reads it. Sent as it is, it is a lookup. It is the snapshot's cycle with `selfCheck` false, so its answer is the one a direct request at that cycle gets. |
-| `fitInputs` | The snapshot at the window's earlier edge, for a backtest that fits on it and tests `inputs` (`testInputsId`). Absent while the window reaches before the first snapshot. |
-| `resolving`, `resolved` | A snapshot dropped from the cache and being read again, and how many are held. |
+| `waitingCycle` | The snapshot at or before t where it is not held yet: the figures wait for its fit on `figuresCycle`'s. Absent where it is held. |
+| `nextCycle`, `nextAt` | The snapshot after the cursor's, whose figures stand once the cursor reaches it. Absent past the last. |
+| `resolving`, `resolved` | The snapshot being fitted or read again, and how many are held. |
+
+The page's Live check is `POST /v1/backtest` with the snapshot's
+`inputsId` and `inSample` true: the snapshot as it stands prices every step
+of the recording, its own among them, so the check takes its models from
+the same pick, on the same state, as every other view. The verdict starts
+by saying it is in-sample, no check of accuracy.
 
 A move sets any of `speed` (0 pauses, at most 600), `seekCycle` (from 1;
 past the last is the last) and `seekAt` (RFC 3339). A seek comes first, and

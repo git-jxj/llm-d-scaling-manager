@@ -61,13 +61,14 @@ func TestCursorArithmetic(t *testing.T) {
 }
 
 // fakePlayback is a playback of n cycles with snapshots every step on a
-// fake clock: every snapshot is resolved, as "id-<cycle>", and held unless
-// dropped.
+// fake clock: every snapshot is read, fitted as "id-<cycle>" in the order
+// fitted lists, and held unless dropped.
 type fakePlayback struct {
 	mu      sync.Mutex
 	wall    time.Time
 	dropped map[string]bool
 	opened  []int
+	fitted  []int
 }
 
 func (f *fakePlayback) now() time.Time {
@@ -82,18 +83,35 @@ func (f *fakePlayback) advance(d time.Duration) {
 	f.wall = f.wall.Add(d)
 }
 
+// newFakePlayback is a fake playback warmed, with every snapshot fitted.
 func newFakePlayback(t *testing.T, n, snapshots int, window time.Duration) (*Server, *fakePlayback) {
+	t.Helper()
+	s, f := newWarmedPlayback(t, n, snapshots, window)
+	for s.playback.work(context.Background()) {
+	}
+	return s, f
+}
+
+// newWarmedPlayback is a fake playback whose recording is read, its
+// snapshots still to fit (playback.work fits one).
+func newWarmedPlayback(t *testing.T, n, snapshots int, window time.Duration) (*Server, *fakePlayback) {
 	t.Helper()
 	f := &fakePlayback{wall: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC), dropped: map[string]bool{}}
 	s := New(Config{Resolver: &stubResolver{}})
 	s.playback = s.newPlayback(&PlaybackConfig{Source: "day.jsonl.gz", Snapshots: snapshots, Window: window, Now: f.now})
 	times := playTimes(n)
-	s.playback.snapshots = func(context.Context, *playback) (InputsResponse, map[int]string, error) {
-		ids := map[int]string{}
+	s.playback.snapshots = func(context.Context, *playback) (snapshotPass, error) {
+		pass := snapshotPass{times: times, fits: map[int]snapshotFit{}}
 		for _, c := range snapshotCycles(n, snapshotStep(n, snapshots)) {
-			ids[c] = fmt.Sprintf("id-%d", c)
+			pass.fits[c] = func(context.Context) (string, error) {
+				f.mu.Lock()
+				defer f.mu.Unlock()
+				f.fitted = append(f.fitted, c)
+				f.wall = f.wall.Add(2 * time.Second)
+				return fmt.Sprintf("id-%d", c), nil
+			}
 		}
-		return InputsResponse{InputsID: fmt.Sprintf("id-%d", n), Source: SourceInfo{TotalCycles: n, FirstAt: times[0], LastAt: times[n-1]}}, ids, nil
+		return pass, nil
 	}
 	s.playback.held = func(id string) bool {
 		f.mu.Lock()
@@ -155,7 +173,12 @@ func TestPlaybackSeekAndPause(t *testing.T) {
 	assert.Equal(t, 1331, st.Inputs.Source.Cycle)
 	require.NotNil(t, st.Inputs.SelfCheck)
 	assert.False(t, *st.Inputs.SelfCheck, "a snapshot is never self-checked")
-	assert.Nil(t, st.FitInputs, "the window's earlier edge is before the first snapshot")
+	assert.Zero(t, st.WaitingCycle, "every snapshot is held")
+	assert.Equal(t, 1452, st.NextCycle, "the next update is the next snapshot")
+	require.NotNil(t, st.NextAt)
+	assert.Equal(t, playT0.Add(1451*15*time.Second), *st.NextAt)
+	require.Len(t, st.SnapshotStates, 48)
+	assert.Equal(t, SnapshotHeld, st.SnapshotStates[0].Status)
 
 	f.advance(time.Hour)
 	_, st, _ = replayState(t, h, nil)
@@ -177,8 +200,6 @@ func TestPlaybackSeekAndPause(t *testing.T) {
 	_, st, raw = replayState(t, h, PlaybackRequest{SeekCycle: 4000})
 	assert.Equal(t, 4000, st.Cycle, raw)
 	assert.Equal(t, 3993, st.FiguresCycle)
-	require.NotNil(t, st.FitInputs, "6 h back from cycle 3993 is a snapshot")
-	assert.Equal(t, 2541, st.FitInputs.Source.Cycle, "the snapshot at or before 6 h before the figures")
 
 	_, st, raw = replayState(t, h, PlaybackRequest{SeekAt: playT0.Add(time.Hour).Format(time.RFC3339)})
 	assert.Equal(t, 241, st.Cycle, raw)
@@ -204,6 +225,8 @@ func TestPlaybackResolvesADroppedSnapshotAgain(t *testing.T) {
 	f.mu.Unlock()
 	_, st, _ := replayState(t, s.Handler(), nil)
 	assert.Equal(t, 1210, st.FiguresCycle, "the newest snapshot still held stands")
+	assert.Equal(t, 1331, st.WaitingCycle, "and the figures wait for the cursor's")
+	assert.Equal(t, SnapshotDropped, st.SnapshotStates[10].Status, "cycle %d", st.SnapshotStates[10].Cycle)
 	c, ok := s.playback.next()
 	require.True(t, ok)
 	assert.Equal(t, 1331, c)
@@ -211,6 +234,69 @@ func TestPlaybackResolvesADroppedSnapshotAgain(t *testing.T) {
 	assert.Equal(t, []int{1331}, f.opened)
 	_, st, _ = replayState(t, s.Handler(), nil)
 	assert.Equal(t, 1331, st.FiguresCycle)
+}
+
+func TestFitOrder(t *testing.T) {
+	pending := []int{121, 242, 363, 484, 605, 726}
+	assert.Equal(t, []int{363, 484, 605, 726, 242, 121}, fitOrder(pending, 363), "the cursor's, then ahead nearest first, then behind")
+	assert.Equal(t, []int{121, 242, 363, 484, 605, 726}, fitOrder(pending, 0), "before the first snapshot, all are ahead")
+	assert.Equal(t, []int{484, 605, 726, 242, 121}, fitOrder([]int{121, 242, 484, 605, 726}, 363), "the cursor's already fitted")
+	assert.Equal(t, []int{121, 242, 363, 484, 605, 726}, pending, "the pending list is left as it was")
+}
+
+// The recording read, the cursor plays at once: the snapshots are fitted
+// one at a time, the cursor's first, then the ones ahead of it; until the
+// cursor's is held the figures wait for it, and each snapshot names its
+// state.
+func TestPlaybackFitsTheCursorsSnapshotFirst(t *testing.T) {
+	s, f := newWarmedPlayback(t, 5761, 6, 6*time.Hour)
+	h := s.Handler()
+	_, st, raw := replayState(t, h, nil)
+	require.Equal(t, PlaybackReady, st.Status, raw)
+	assert.Equal(t, 1441, st.Cycle)
+	assert.Zero(t, st.FiguresCycle, "no snapshot is fitted yet")
+	assert.Equal(t, 961, st.WaitingCycle, "the figures wait for the cursor's snapshot")
+	assert.Equal(t, 1922, st.NextCycle)
+	require.Len(t, st.SnapshotStates, 6)
+	for _, x := range st.SnapshotStates {
+		assert.Equal(t, SnapshotQueued, x.Status, "cycle %d", x.Cycle)
+	}
+	code, st, raw := replayState(t, h, PlaybackRequest{SeekCycle: 4400, Speed: f64(10)})
+	require.Equal(t, http.StatusOK, code, raw)
+	assert.False(t, st.Paused, "the cursor plays before any snapshot is fitted")
+	assert.Equal(t, 3844, st.WaitingCycle)
+
+	require.True(t, s.playback.work(context.Background()))
+	_, st, _ = replayState(t, h, nil)
+	assert.Equal(t, []int{3844}, f.fitted, "the cursor's snapshot first")
+	assert.Equal(t, 3844, st.FiguresCycle)
+	assert.Zero(t, st.WaitingCycle)
+	assert.Equal(t, SnapshotHeld, st.SnapshotStates[3].Status)
+	assert.InDelta(t, 2, st.SnapshotStates[3].FitSeconds, 1e-9, "how long its fit took")
+	assert.Equal(t, SnapshotQueued, st.SnapshotStates[4].Status)
+	assert.Equal(t, 1, st.Resolved)
+
+	for s.playback.work(context.Background()) {
+	}
+	assert.Equal(t, []int{3844, 4805, 5761, 2883, 1922, 961}, f.fitted, "then ahead of the cursor, then behind it")
+	_, st, _ = replayState(t, h, nil)
+	assert.Equal(t, 6, st.Resolved)
+	assert.Empty(t, f.opened, "nothing was read again")
+}
+
+// A snapshot whose fit fails is named failed, with why, and not tried
+// again; the figures stand at the newest held one.
+func TestPlaybackNamesAFailedFit(t *testing.T) {
+	s, _ := newWarmedPlayback(t, 5761, 6, 6*time.Hour)
+	s.playback.fits[961] = func(context.Context) (string, error) { return "", errors.New("the fit broke") }
+	for s.playback.work(context.Background()) {
+	}
+	_, st, _ := replayState(t, s.Handler(), PlaybackRequest{SeekCycle: 1500})
+	assert.Equal(t, SnapshotFailed, st.SnapshotStates[0].Status)
+	assert.Contains(t, st.SnapshotStates[0].Detail, "the fit broke")
+	assert.Zero(t, st.FiguresCycle)
+	_, ok := s.playback.next()
+	assert.False(t, ok, "a failed snapshot is not read again")
 }
 
 func TestPlaybackIsAbsentOutOfReplayMode(t *testing.T) {
@@ -224,9 +310,9 @@ func TestPlaybackWarmsUntilTheRecordingIsRead(t *testing.T) {
 	f := &fakePlayback{wall: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)}
 	s := New(Config{Resolver: &stubResolver{}, Playback: &PlaybackConfig{Source: "day.jsonl.gz", Now: f.now}})
 	release := make(chan struct{})
-	s.playback.snapshots = func(ctx context.Context, _ *playback) (InputsResponse, map[int]string, error) {
+	s.playback.snapshots = func(ctx context.Context, _ *playback) (snapshotPass, error) {
 		<-release
-		return InputsResponse{}, nil, errors.New("the recording broke")
+		return snapshotPass{}, errors.New("the recording broke")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

@@ -276,6 +276,13 @@ func primaryScore(scores []BacktestScore) *BacktestScore {
 }
 
 // backtestBanner is the backtest's standing in one line.
+// inSampleSplit is an in-sample backtest's split (BacktestRequest.InSample),
+// and inSampleVerdict the line its verdict starts with.
+const (
+	inSampleSplit   = "in-sample: every step priced with the fit as it stands, its own steps among them"
+	inSampleVerdict = "In-sample: the planner priced steps it learned from, so this is not a check of its accuracy."
+)
+
 const backtestBanner = "The planner's figures are a model, not a bound: this check measures how far off they are on this fleet."
 
 // The backtest's statistics, in order: the mean, p50, p90 and p95.
@@ -318,6 +325,12 @@ type BacktestRequest struct {
 	// AllowConfigMismatch prices a test whose configuration differs from
 	// the fit's, with the difference as a caveat; without it, refused.
 	AllowConfigMismatch bool `json:"allowConfigMismatch,omitempty"`
+	// InSample prices every step of InputsID's own source with the fit as
+	// it stands, the steps it learned from among them: no split, and no
+	// TestInputsID. It is a look at what the planner predicts beside what
+	// was measured (replay mode's Live check, on the state every other view
+	// prices on), not a check of its accuracy, and the verdict says so.
+	InSample bool `json:"inSample,omitempty"`
 	// Assume types a term the fit did not learn, as a plan's assume does;
 	// every figure it moves is flagged, and the answer lists it.
 	Assume *Assume `json:"assume,omitempty"`
@@ -812,6 +825,13 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 		return nil, err
 	}
 	switch {
+	case req.InSample:
+		// The test is the fit's own source, every step of it priced with
+		// the fit as it stands.
+		if loadSplitAsked(req) || req.TestInputsID != "" || req.Split != "" || req.FitUntil != "" {
+			return nil, InputErrorf("inSample prices inputsId's own steps: give it without testInputsId, split, fitUntil, fitBelow or testAbove")
+		}
+		split = inSampleSplit
 	case loadSplitAsked(req):
 		// The fit is InputsID's source read again from its steps below
 		// FitBelow alone; the test, TestInputsID's or InputsID's whole.
@@ -1096,14 +1116,16 @@ func refitRequest(e *inputsEntry, cycle int, cutoff time.Time, req BacktestReque
 // backtestQuestion is a backtest's request checked against its sides.
 type backtestQuestion struct {
 	fit, test *inputsEntry
-	cutoff    time.Time
-	split     string
-	step      time.Duration
-	settle    time.Duration
-	measured  string
-	target    *ReportTarget
-	cv2       *float64
-	promptCV  *float64
+	// inSample prices the fit's own steps (BacktestRequest.InSample).
+	inSample bool
+	cutoff   time.Time
+	split    string
+	step     time.Duration
+	settle   time.Duration
+	measured string
+	target   *ReportTarget
+	cv2      *float64
+	promptCV *float64
 	// promptMaxRatio is promptCV's bound (stepInputs.promptMaxRatio).
 	promptMaxRatio float64
 	// contextTokens is the test's engines' context window (contextWindowOf),
@@ -1150,7 +1172,7 @@ func backtestQuestionOf(fit, test *inputsEntry, req BacktestRequest, cutoff time
 // test, and a non-zero until ends the test at that time.
 func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.Time, split string, predictOnly bool) (*backtestQuestion, error) {
 	q := &backtestQuestion{fit: fit, test: test, cutoff: cutoff, split: split, step: DefaultBacktestStep,
-		settle: DefaultBacktestSettle, measured: MeasuredAuto, cv2: req.ArrivalCV2}
+		settle: DefaultBacktestSettle, measured: MeasuredAuto, cv2: req.ArrivalCV2, inSample: req.InSample}
 	var err error
 	if req.Step != "" {
 		if q.step, err = time.ParseDuration(req.Step); err != nil || q.step < minBacktestStep || q.step > maxBacktestStep {
@@ -1181,7 +1203,7 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 	if len(test.latency) != len(test.series) && !predictOnly {
 		return nil, InputErrorf("the test source carries no measured latency to score against")
 	}
-	if fit.id == test.id && cutoff.IsZero() {
+	if fit.id == test.id && cutoff.IsZero() && !req.InSample {
 		return nil, InputErrorf("the test is the fit's own source: a backtest scores a period the planner did not see; split it, or test another recording")
 	}
 	// A P/D fleet is priced with both roles. An aggregated one (no prefill
@@ -1254,7 +1276,7 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 	if int(span/q.step)+1 > maxBacktestSteps {
 		return nil, InputErrorf("the test spans %s: at a step of %s that is more than %d steps; ask a longer step", span, q.step, maxBacktestSteps)
 	}
-	if cutoff.IsZero() && q.load == nil {
+	if cutoff.IsZero() && q.load == nil && !q.inSample {
 		// Two sources: the fit must end before the test starts. A fit that
 		// reaches into the test's time saw its latency; one recorded after
 		// it may open with learned state (an ITL line) the controller
@@ -1644,6 +1666,9 @@ func (q *backtestQuestion) finish(out *BacktestResponse) {
 		out.Assumed = append(out.Assumed, fmt.Sprintf("the prompt-length spread of %d judged steps was not read (no computed-token histogram): %s is priced", unread, from))
 	}
 	out.VerdictLines, out.Excluded = verdictOf(out, q.step, !q.pd())
+	if q.inSample {
+		out.VerdictLines = append([]string{inSampleVerdict}, out.VerdictLines...)
+	}
 	out.Verdict = strings.Join(out.VerdictLines, " ")
 	out.Notes = append(out.Notes, backtestNotes(q)...)
 	if n := batchBeyondFitNote(out.Steps); n != "" {

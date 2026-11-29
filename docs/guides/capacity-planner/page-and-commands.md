@@ -365,28 +365,36 @@ the What-if tab prices against the planner as it stood at that moment.
    ```
 
 2. Open `http://127.0.0.1:8080/`. A bar above the page reads
-   `REPLAY: day.jsonl.gz, warming` while the server reads the recording.
-   It reads it once, at every snapshot, so a day-long recording takes
-   minutes. Open the page before you need it.
-3. When the bar reads `REPLAY: day.jsonl.gz, cycle t of N (hh:mm UTC)`, the
+   `REPLAY: day.jsonl.gz, reading the recording once` while the server
+   reads it, about a minute for a day. Open the page before you need it.
+3. When the bar reads `REPLAY: day.jsonl.gz at hh:mm UTC, paused`, the
    cursor is ready. It starts paused, one Live window into the recording.
 4. Press **1×**, **10×** or **60×** to play, **Pause** to stop, or drag the
-   slider to seek.
+   slider to seek. A speed button plays at once; **Play** is for a paused
+   cursor.
 
 While it plays:
 
 - **The figures stand at a snapshot.** The server reads the recording at
   48 snapshots, evenly spaced (`--replay-snapshots`). The figures at cycle
   t are the ones a plain `POST /v1/inputs` with `source.cycle` set to the
-  snapshot at or before t answers, with no self-check. The bar says which
-  snapshot that is. Moving to a new snapshot is a lookup, not a new replay.
+  snapshot at or before t answers, with no self-check. The bar names it by
+  its time: "showing the planner as of 10:40 (next update 14:40)". Moving
+  to a new snapshot is a lookup, not a new replay.
+- **Each snapshot is fitted after the read**, one at a time: the one at
+  the cursor first, then the ones ahead of it, then the ones behind. The
+  bar lists each snapshot's state (`queued`, `fitting`, `ready`). A cursor
+  on a snapshot not fitted yet keeps playing; the bar says "waiting for the
+  fit of hh:mm", and the figures stay at the newest snapshot that is ready.
 - **The Live graphs show the window ending at t**, 6 hours by default
   (`--replay-window`). Nothing past t is drawn, and each readout is the
   latest at or before t.
-- **Measured against predicted** is the planner at the snapshot 6 hours
-  before t, predicting every step of the window. None of those steps was
-  in its fit. Until a snapshot lies that far back, it fits on the first
-  snapshot.
+- **Measured against predicted** is the planner at the figures' own
+  snapshot, predicting every step of the window, so the Live charts, the
+  candidate fleets and the answer take their models from one pick on one
+  state. The steps before the snapshot are ones it learned from
+  (in-sample), so this is a look at its predictions, not a check of its
+  accuracy; [the check of the planner](check.md) is that.
 - **What if** prices against the snapshot at t. Each figure keeps its
   model, its source and its band, as on any source.
 
