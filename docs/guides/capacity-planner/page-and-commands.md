@@ -28,10 +28,12 @@ Answer prices again, a day plan on screen plans again (another view's waits,
 dimmed, with a note naming the targets it used, and plans again when you open
 it), and a right-size answer is hidden with the targets it was judged at.
 
-The page has four tabs:
+The page has five tabs:
 
 - **Answer**: the answer first, then the figures behind it and the what-if
   controls.
+- **Live**: the source's window, measured, against what the planner predicts
+  and the replicas it suggests. See [The Live tab](#the-live-tab).
 - **Day plan**: the replicas each bucket of the window needed.
 - **Check the planner**: the planner predicting held-out hours of your
   traffic, against what was measured.
@@ -64,7 +66,9 @@ The **Answer** tab, top down:
    side. **Download CSV** and **Download JSON** export the curves and the
    plan.
 6. **What if**: the fleet and the request rate, in one row (one column on a
-   phone). The targets are above the tabs.
+   phone). The targets are above the tabs. Open **Traffic in requests or
+   tokens** to set the traffic as seven tied boxes: see
+   [Traffic in requests or tokens](#traffic-in-requests-or-tokens).
 7. Closed below: saved scenarios, the flags, the inputs and a glossary of the
    planner's symbols.
 
@@ -245,6 +249,92 @@ The `kvPerRequest` term says where its figure came from:
 | `measured below the prefix-hit discount, priced at it` | The reading was below the hit-discounted figure, so the discounted figure is used. |
 | `measured above the context on SGLang, priced at the context` | SGLang reports its busiest rank against the whole pod, so the reading is held at the whole context. |
 | `context, no resident reading` | No usable reading. The whole context is priced: the prompt plus half the output, more where output lengths vary. |
+
+## The Live tab
+
+Press **Read the live window**. The page asks two answers it already has
+endpoints for: a day plan of the source (traffic and replicas, bucket by
+bucket) and a check of the planner (measured against predicted, step by
+step). Then it prices a few candidate fleets at the latest bucket's rate.
+Everything is under the targets above the tabs.
+
+What you see, top down:
+
+1. **Traffic.** Four charts, one traffic mode at a time:
+   - **Requests**: the request rate (λ, r/s), the prompt length (I), the
+     prefix hit (h) and the output length (O).
+   - **Tokens**: prompt tokens (λ·I), cached prompt tokens (C = λ·I·h),
+     computed prompt tokens (U = λ·I·(1−h)) and generated tokens (G = λ·O),
+     each in tokens a second.
+2. **Latency, measured against predicted.** TTFT and TPOT, each with the
+   statistic buttons mean, p50, p90 and p95. A button sets the SLO's
+   statistic above the tabs, so the Answer tab moves with it. The measured
+   line is solid, the planner's prediction dashed, the target a red line.
+   The prediction covers the check's test part of the window only.
+3. **Replicas, provided against suggested.** Per role, the replicas that
+   served (solid) and those the planner's day plan needs at the SLO
+   (dashed), with one line on why the two differ.
+4. **Candidate fleets.** The fleet provided, the fleet suggested, and the
+   suggested one a replica either side of each role: the TTFT and TPOT at
+   the latest rate, the most each serves under the SLO, and whether that
+   reaches the rate.
+
+One crosshair runs across every chart: point at any of them, and each chart
+shows its value at that time.
+
+Each predicted figure says three things beside its value:
+
+- **The model that priced it**: `v2nl-line`, `v2`, `TPOT v2` or `classic`.
+- **Why that model.** The reason the server gives for picking it for your
+  fleet's class, or why the experimental model abstained. Until the server
+  serves that reason, the page says "why this model: not yet available".
+- **A band**, "±xx %". It is the server's calibrated band where it gives
+  one, else the band behind the figure (the ITL line's bootstrap for TPOT,
+  the span over V_P and f for TTFT). Where neither exists, it says "band not
+  yet available".
+
+Where the model refuses a figure, the page shows the fallback figure the
+server gives in its place, marked ≈, with the reason the model refused and
+its wider band. Until the server gives fallback figures, a refused figure
+shows its reason and says the fallback is not yet available. It never shows
+a bare "no result".
+
+What the Live tab does not show yet:
+
+- **The controller's own figures.** The controller publishes its predicted
+  latency (`llmsm_slo_predicted_*`) and the replicas it suggests
+  (`llmsm_replicas_suggested`), but no endpoint of the planner reads them.
+  So the tab shows the planner's figures alone, and says so under each
+  latency chart. When they are served, the two will stand side by side,
+  only where both exist.
+
+### Traffic in requests or tokens
+
+Under **What if** on the Answer tab, **Traffic in requests or tokens** holds
+seven boxes: λ, I, h, O and the token rates C, U and G. They are tied by
+C = λ·I·h, U = λ·I·(1−h) and G = λ·O, so four of them are free:
+
+- Change λ, I, h or O: the token rates follow.
+- Change C or U: I and h move. λ and O are held, and so is the other of C
+  and U.
+- Change G: with **Lock O** (the default), λ moves to G / O and C and U
+  scale with it. With **Lock λ**, O moves instead. With both locked, G does
+  not move, and the note says to unlock one.
+- A box stops where a linked quantity reaches its limit (h at 0.99, U at
+  1 token a second).
+
+λ is the rate slider's, and O the output length box's. I and h are sent with
+the plan only once you move them off the source's own (the request's
+`traffic.mix.promptTokens` and `traffic.mix.prefixHitRate`), and every
+figure priced at them is flagged as an assumed shape. A moved h always goes
+with I: the hit nets the prompt the plan prices. On a P/D fleet the source's
+I is what the prefill pods computed, already net of their cache, so read h
+as the share of that prompt you expect the cache to serve. **Back to the
+source's traffic** puts the source's I and h back.
+
+Under the boxes the page says how long the last price took. Where the
+server names its own stages (a `Server-Timing` header), it lists them;
+until it does, it says those are not yet available.
 
 ## When a term is refused
 
