@@ -6,6 +6,8 @@ import (
 	"io"
 	"time"
 
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/learnreplay"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/slo"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/whatifapi"
 )
@@ -17,6 +19,54 @@ import (
 // (BacktestRequest RankMixtureKVHold, RankMixtureRemainderSpread,
 // RankMixtureMinFitWindow) or, where the CLI fits the model itself, onto
 // whatifapi.TTFTModelOptions.
+
+// rankMixtureMeasuredShapeFlag and rankMixtureFitP90ClosureFlag are
+// backtest's flags for v2's tail switches
+// (whatifapi.BacktestRequest RankMixtureMeasuredShape and
+// RankMixtureFitP90Closure); each takes its default from the planner's
+// switches (learnreplay.PlannerSwitches: slo.SwitchV2MeasuredShape and
+// slo.SwitchV2FitP90Closure, both off).
+const (
+	rankMixtureMeasuredShapeFlag = "rank-mixture-measured-shape"
+	rankMixtureFitP90ClosureFlag = "rank-mixture-fit-p90-closure"
+	rankMixtureKVWaitMeanFlag    = "rank-mixture-kv-wait-mean"
+)
+
+// rankMixtureMeasuredShapeUsage and rankMixtureFitP90ClosureUsage are
+// their help.
+const (
+	rankMixtureMeasuredShapeUsage = "with --experimental-ttft=v2, draw the non-queue part's shape from its measured parts, as " +
+		"v2nl-line draws them, at v2's fitted level: each step's mean is unchanged and only its shape moves; every TTFT is " +
+		"flagged RankMixtureMeasuredShape; off by default"
+	rankMixtureFitP90ClosureUsage = "with --experimental-ttft=v2, close the fit window's own p90 gap after the spread's bisection, " +
+		"a0 floored at the fixed latency the window measures outside the prefill queue (the prefill engine's pre-queue overhead " +
+		"plus the router's hop); every TTFT is flagged RankMixtureFitP90Closed; off by default"
+	rankMixtureKVWaitMeanUsage = "with --experimental-ttft=v2, fit the KV-deferral wait to the engines' measured queue-time mean " +
+		"and the 0.3 s edge in place of the 0.3 s and 1 s edges; every TTFT is flagged RankMixtureKVWaitMean; off by default"
+)
+
+// rankMixtureTail is v2's tail switches as one command was given them.
+type rankMixtureTail struct {
+	measuredShape, fitP90Closure, kvWaitMean bool
+}
+
+// register registers both, each at its default in the planner's switches.
+func (r *rankMixtureTail) register(fs *flag.FlagSet) {
+	on := learnreplay.PlannerSwitches()[learnreplay.PackageSLO]
+	fs.BoolVar(&r.measuredShape, rankMixtureMeasuredShapeFlag, on[slo.SwitchV2MeasuredShape], rankMixtureMeasuredShapeUsage)
+	fs.BoolVar(&r.fitP90Closure, rankMixtureFitP90ClosureFlag, on[slo.SwitchV2FitP90Closure], rankMixtureFitP90ClosureUsage)
+	fs.BoolVar(&r.kvWaitMean, rankMixtureKVWaitMeanFlag, on[slo.SwitchV2KVWaitMean], rankMixtureKVWaitMeanUsage)
+}
+
+// check refuses either, as a usage error, without the model whose tail it
+// changes (v2, not its variant).
+func (r rankMixtureTail) check(rankMixture, nlLine bool) error {
+	if (r.measuredShape || r.fitP90Closure || r.kvWaitMean) && (!rankMixture || nlLine) {
+		return usagef("--%s, --%s and --%s change v2's tail: give them with --experimental-ttft=v2", rankMixtureMeasuredShapeFlag,
+			rankMixtureFitP90ClosureFlag, rankMixtureKVWaitMeanFlag)
+	}
+	return nil
+}
 
 // rankMixtureMinFitWindowFlag is the shortest fit window's flag.
 const rankMixtureMinFitWindowFlag = "rank-mixture-min-fit-window"

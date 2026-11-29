@@ -253,6 +253,14 @@ type Analyzer struct {
 	// (learnreplay.PlannerSwitches).
 	v2EmptyGateAbstains bool
 	v2HeldOutFoldSpread bool
+	// v2MeasuredShape and v2FitP90Closure are SwitchV2MeasuredShape and
+	// SwitchV2FitP90Closure (model_learners.go): both off from the
+	// constructor and in the planner's switches.
+	v2MeasuredShape bool
+	v2FitP90Closure bool
+	// v2KVWaitMean is SwitchV2KVWaitMean (model_learners.go): off from the
+	// constructor and in the planner's switches.
+	v2KVWaitMean bool
 	// latencyEstimates is SwitchLatencyEstimates (latency_estimates.go):
 	// off from the constructor; the planner's replay turns it on
 	// (learnreplay.PlannerSwitches). Analyze does not read it.

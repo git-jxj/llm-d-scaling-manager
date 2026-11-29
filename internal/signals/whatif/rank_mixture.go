@@ -216,6 +216,13 @@ type RankMixture struct {
 	// RemainderServerOff why not, "" where it does.
 	RemainderServer    bool
 	RemainderServerOff string
+	// Shape is Z's shape measured part by part, priced at v2's level
+	// (RankMixtureOptions.MeasuredShape, rank_mixture_tail.go): a request's Z
+	// is A0 + Spread Beta times its step's mean prompt, plus ShapeScale
+	// times its draw from the parts less the draws' mean. nil is v2's Z,
+	// A0 + Spread Beta L. Only v2 sets it; Parts, where set, is drawn instead.
+	Shape      *ZParts
+	ShapeScale float64
 }
 
 // MaxRelaxationShare is the largest relaxation time, as a share of the step
@@ -371,6 +378,14 @@ type RankMixtureDraws struct {
 	// Z is each request's non-queue part where it is drawn (ZParts.draws);
 	// Stats then adds it in place of a0 + sb L.
 	Z []float64
+	// ZShape is each request's draw of the measured shape less the draws'
+	// weighted mean (RankMixture.Shape), LMean the draws' weighted mean
+	// prompt and ShapeScale the shape's scale: Stats then adds
+	// a0 + sb LMean + ShapeScale ZShape in place of a0 + sb L, so the mean
+	// is v2's at any a0 and sb. nil where the model has no measured shape.
+	ZShape     []float64
+	LMean      float64
+	ShapeScale float64
 	// Checks is the assumptions' checks at the rate.
 	Checks RankMixtureChecks
 }
@@ -486,6 +501,10 @@ func (m RankMixture) Draws(rate float64, computed, prompt map[float64]float64, n
 		}
 	}
 	out.Z = m.Parts.draws(out.L)
+	if m.Shape != nil && out.Z == nil {
+		out.ZShape, out.LMean = m.Shape.centred(out.L, out.W)
+		out.ShapeScale = m.ShapeScale
+	}
 	if m.Parts != nil && m.Parts.Remainder.Server.restPastFit(rate) {
 		out.Checks.RemainderRestPastFit = true
 	}
@@ -554,16 +573,20 @@ func gammaDraw(rng *rand.Rand, shape, scale float64) float64 {
 	}
 }
 
-// Stats is the draws' TTFT at Z = a0 + sb L (sb the spread times beta): the
-// mean, and each quantile of qs.
+// Stats is the draws' TTFT at Z = a0 + sb L (sb the spread times beta), or
+// at a0 + sb LMean plus the measured shape where the draws carry one
+// (ZShape): the mean, and each quantile of qs.
 func (d RankMixtureDraws) Stats(a0, sb float64, qs ...float64) (mean float64, quantiles []float64) {
 	type pt struct{ y, w float64 }
 	ps := make([]pt, len(d.QP))
 	var tw float64
 	for i := range d.QP {
 		y := a0 + d.QP[i] + sb*d.L[i]
-		if d.Z != nil {
+		switch {
+		case d.Z != nil:
 			y = d.QP[i] + d.Z[i]
+		case d.ZShape != nil:
+			y = a0 + d.QP[i] + sb*d.LMean + d.ShapeScale*d.ZShape[i]
 		}
 		ps[i] = pt{y, d.W[i]}
 		mean += y * d.W[i]

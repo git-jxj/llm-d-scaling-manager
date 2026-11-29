@@ -351,6 +351,17 @@ type RankMixtureOptions struct {
 	// (rank_mixture_server.go); a mode of FitRankMixtureNL on top of
 	// RemainderSpread, off by default, and nothing without it.
 	RemainderServer bool
+	// MeasuredShape draws v2's Z from its measured parts at v2's fitted
+	// level (RankMixture.Shape), and FitP90Closure closes the fit window's
+	// own p90 gap after the spread's bisection, A0 floored at the measured
+	// fixed latency (rank_mixture_tail.go). Both are v2's, off by default;
+	// FitRankMixtureNL does not read them.
+	MeasuredShape, FitP90Closure bool
+	// KVWaitMean fits each step's KV-deferral wait to its measured
+	// queue-time mean and P(q > 0.3 s) in place of the two edges
+	// (FitKVDeferralMean, rank_mixture_tail.go). v2's, off by default;
+	// FitRankMixtureNL does not read it.
+	KVWaitMean bool
 }
 
 // MinSpreadFitWindow is the shortest fit window the planner calibrates the
@@ -392,7 +403,11 @@ func FitCore(steps []MixtureStep, o RankMixtureOptions) (RankMixture, float64, e
 		fitOn, m.CleanSteps, m.OverloadedSteps = cleanFitSteps(steps, s0, v)
 	}
 	if !o.NoKV {
-		if kv, err := FitKVDeferral(fitOn, s0, v, len(shares)); err == nil {
+		fitKV := FitKVDeferral
+		if o.KVWaitMean {
+			fitKV = FitKVDeferralMean
+		}
+		if kv, err := fitKV(fitOn, s0, v, len(shares)); err == nil {
 			m.KV = kv
 		}
 	}
@@ -510,6 +525,9 @@ type RankMixtureFit struct {
 	// SpreadFloored says the fitted spread was under
 	// RankMixtureOptions.SpreadFloor and is priced at it.
 	SpreadFloored bool
+	// Closure is the p90 closure's diagnostics (RankMixtureOptions
+	// FitP90Closure); nil where it did not run.
+	Closure *FitP90Closure
 }
 
 // fold is one self-check fold: its parameters fitted on what came before
@@ -613,7 +631,8 @@ func FitRankMixture(steps []MixtureStep, o RankMixtureOptions) (RankMixture, Ran
 	// step's own time.
 	diag.Span = span + stepLength(steps)
 	diag.SpreadDefaulted = diag.Span < o.MinSpreadSpan
-	if !o.NoSpread && m.Beta > 0 && !diag.SpreadDefaulted {
+	calibrated := !o.NoSpread && m.Beta > 0 && !diag.SpreadDefaulted
+	if calibrated {
 		s, atBound, ok = spreadFor(folds)
 	}
 	if !ok {
@@ -623,6 +642,11 @@ func FitRankMixture(steps []MixtureStep, o RankMixtureOptions) (RankMixture, Ran
 		s, diag.SpreadFloored = o.SpreadFloor, true
 	}
 	m.Spread, diag.SpreadAtBound = s, atBound
+	if o.MeasuredShape {
+		if err := m.measureShape(steps); err != nil {
+			return RankMixture{}, RankMixtureFit{}, fmt.Errorf("the measured shape: %w", err)
+		}
+	}
 	all := drawSteps(m, steps)
 	a0, ok := a0Of(all, s)
 	if !ok {
@@ -630,5 +654,10 @@ func FitRankMixture(steps []MixtureStep, o RankMixtureOptions) (RankMixture, Ran
 	}
 	m.A0 = a0
 	diag.FitP90, _ = medianP90(all, a0, s)
+	if o.FitP90Closure && calibrated {
+		if err := m.closeFitP90(steps, all, o, &diag); err != nil {
+			return RankMixture{}, RankMixtureFit{}, fmt.Errorf("the p90 closure: %w", err)
+		}
+	}
 	return m, diag, nil
 }

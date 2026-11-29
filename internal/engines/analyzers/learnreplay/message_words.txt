@@ -432,6 +432,9 @@ REST_CLIENT_TIMEOUT
 ROLE
 R_q
 RankMixtureAbstained
+RankMixtureFitP90Closed
+RankMixtureKVWaitMean
+RankMixtureMeasuredShape
 RankMixtureShortFitWindow
 RankMixtureTTFT
 Read
@@ -938,6 +941,7 @@ clearing
 client
 clock|
 closed
+closure
 cluster
 cluster-autoscaler
 cluster-gpu-inventory
@@ -3339,8 +3343,11 @@ slo-ttft-tier-kv-wait
 slo-ttft-tier-load
 slo-ttft-variant
 slo-v2-empty-gate-abstains
+slo-v2-fit-p90-closure
 slo-v2-held-out-fold-spread
 slo-v2-inputs
+slo-v2-kv-wait-mean
+slo-v2-measured-shape
 slo-variant
 slo.Analyze
 slo.BeginCycle

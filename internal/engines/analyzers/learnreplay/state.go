@@ -697,7 +697,14 @@ func PlannerSwitches() map[string]map[string]bool {
 		slo.SwitchTTFTImbalanceAcrossCounts: whatif.DefaultPlannerImbalanceAcrossCounts,
 		slo.SwitchV2EmptyGateAbstains:       true,
 		slo.SwitchV2HeldOutFoldSpread:       whatif.DefaultRankMixtureHeldOutFoldSpread,
-		slo.SwitchLatencyEstimates:          true,
+		// v2's tail switches, off: none has passed a scored check. The
+		// planner's backtest --rank-mixture-measured-shape,
+		// --rank-mixture-fit-p90-closure and --rank-mixture-kv-wait-mean take
+		// their defaults from here.
+		slo.SwitchV2MeasuredShape:  false,
+		slo.SwitchV2FitP90Closure:  false,
+		slo.SwitchV2KVWaitMean:     false,
+		slo.SwitchLatencyEstimates: true,
 	}}
 }
 

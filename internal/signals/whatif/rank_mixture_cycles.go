@@ -101,6 +101,27 @@ type RankMixtureReport struct {
 	// the same: every figure it prices is flagged RankMixtureShortFitWindow.
 	MinFitWindow   string `json:"minFitWindow,omitempty"`
 	ShortFitWindow bool   `json:"shortFitWindow,omitempty"`
+	// MeasuredShape says v2's non-queue part was drawn from its measured
+	// parts at v2's level (RankMixtureSwitches.MeasuredShape), at the
+	// shape's scale ShapeScale (1 unless the p90 closure set it).
+	MeasuredShape bool    `json:"measuredShape,omitempty"`
+	ShapeScale    float64 `json:"shapeScale,omitempty"`
+	// FitP90Closure says the fit window's own p90 gap was closed after the
+	// spread's bisection (RankMixtureSwitches.FitP90Closure): FitP90Before
+	// is the window's median p90 ratio before it (FitP90 the one after),
+	// A0Floor the measured floor on A0, seconds, A0Floored that A0 was
+	// raised to it, A0FloorAboveMean that the spread could not then hold the
+	// window's mean, and ShapeScaleAtBound that the shape's scale did not
+	// close the p90 (FitP90Closure).
+	FitP90Closure     bool    `json:"fitP90Closure,omitempty"`
+	FitP90Before      float64 `json:"fitP90Before,omitempty"`
+	A0Floor           float64 `json:"a0Floor,omitempty"`
+	A0Floored         bool    `json:"a0Floored,omitempty"`
+	A0FloorAboveMean  bool    `json:"a0FloorAboveMean,omitempty"`
+	ShapeScaleAtBound bool    `json:"shapeScaleAtBound,omitempty"`
+	// KVWaitMean says the KV-deferral wait was fitted to the measured
+	// queue-time mean (RankMixtureSwitches.KVWaitMean).
+	KVWaitMean bool `json:"kvWaitMean,omitempty"`
 	// fitWindow is MinFitWindow as a duration, 0 the default.
 	fitWindow time.Duration
 }
@@ -113,14 +134,25 @@ func (r RankMixtureReport) Window() time.Duration {
 	return MinSpreadFitWindow
 }
 
-// ShortFlags is the flags every figure the model prices carries for its fit
-// window: RankMixtureShortFitWindow where the window was under the default,
-// none otherwise.
+// ShortFlags is the flags every figure the model prices carries for its fit:
+// RankMixtureShortFitWindow where the window was under the default,
+// RankMixtureMeasuredShape and RankMixtureFitP90Closed where those switches
+// set the fit, none otherwise.
 func (r RankMixtureReport) ShortFlags() []Flag {
+	var out []Flag
 	if r.ShortFitWindow {
-		return []Flag{RankMixtureShortFitWindow}
+		out = append(out, RankMixtureShortFitWindow)
 	}
-	return nil
+	if r.MeasuredShape {
+		out = append(out, RankMixtureMeasuredShape)
+	}
+	if r.FitP90Closure {
+		out = append(out, RankMixtureFitP90Closed)
+	}
+	if r.KVWaitMean {
+		out = append(out, RankMixtureKVWaitMean)
+	}
+	return out
 }
 
 // RankMixtureZParts is Z measured part by part, seconds and seconds a
@@ -246,6 +278,19 @@ type RankMixtureSwitches struct {
 	// reads it from its switch (slo.SwitchV2HeldOutFoldSpread), off from the
 	// constructor.
 	HeldOutFoldSpread bool
+	// MeasuredShape and FitP90Closure are v2's tail switches
+	// (RankMixtureOptions MeasuredShape and FitP90Closure,
+	// rank_mixture_tail.go): the planner's backtest
+	// --rank-mixture-measured-shape and --rank-mixture-fit-p90-closure; the
+	// slo analyzer's v2 learner reads them from its switches
+	// (slo.SwitchV2MeasuredShape, slo.SwitchV2FitP90Closure), off from the
+	// constructor. The variant does not read them.
+	MeasuredShape, FitP90Closure bool
+	// KVWaitMean is v2's KV-wait switch (RankMixtureOptions.KVWaitMean):
+	// the planner's backtest --rank-mixture-kv-wait-mean, the learner's
+	// slo.SwitchV2KVWaitMean, off from the constructor. The variant does not
+	// read it.
+	KVWaitMean bool
 }
 
 // DefaultRankMixtureHeldOutFoldSpread is the planner's
@@ -269,7 +314,8 @@ func (sw RankMixtureSwitches) Options(slots int) RankMixtureOptions {
 	return RankMixtureOptions{Slots: slots, MinSpreadSpan: sw.FitWindow(),
 		SpreadFloor: MinSpread, CleanFitSteps: sw.FitSteps, SharesAtLoad: sw.FitSteps,
 		StratifiedMoments: sw.Stratified, KVHold: sw.KVHold, RemainderSpread: sw.RemainderSpread,
-		RemainderServer: sw.RemainderServer}
+		RemainderServer: sw.RemainderServer, MeasuredShape: sw.MeasuredShape, FitP90Closure: sw.FitP90Closure,
+		KVWaitMean: sw.KVWaitMean}
 }
 
 // Model is the model sw fits.
@@ -353,6 +399,8 @@ func FitRankMixtureCycles(cycles []FitCycle, step time.Duration, slots int, sw R
 	if slots <= 0 {
 		r.Queue = string(QueueProcessorSharing)
 	}
+	r.tail(m, diag)
+	r.KVWaitMean = sw.KVWaitMean && !sw.NLLine && m.KV.Known
 	if r.FoldSpread == nil {
 		r.FoldSpread = []float64{}
 	}
@@ -553,4 +601,16 @@ func (w MixtureWindowFit) Price(rate, scale float64, qs ...float64) (mean float6
 		}
 	}
 	return mean, quantiles, true
+}
+
+// tail sets r's tail switches' fields (rank_mixture_tail.go) from m and
+// diag; each is absent where its switch is off.
+func (r *RankMixtureReport) tail(m RankMixture, diag RankMixtureFit) {
+	if m.Shape != nil && m.Parts == nil {
+		r.MeasuredShape, r.ShapeScale = true, m.ShapeScale
+	}
+	if c := diag.Closure; c != nil {
+		r.FitP90Closure, r.FitP90Before, r.A0Floor = true, c.FitP90Before, c.A0Floor
+		r.A0Floored, r.A0FloorAboveMean, r.ShapeScaleAtBound = c.A0Floored, c.A0FloorAboveMean, c.ScaleAtBound
+	}
 }

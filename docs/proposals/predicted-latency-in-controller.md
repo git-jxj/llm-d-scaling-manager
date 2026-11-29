@@ -297,6 +297,19 @@ separate decision with its own replay and GPU validation, as #169 requires;
 until then every active decision is the default models', and a passive or
 shadow model's v2 sizing is would-be only.
 
+## v2's tail switches
+
+v2's three tail switches are in the shared fit and reach the controller's TTFT
+learner, off: `slo-v2-measured-shape` (`whatif.RankMixtureSwitches.MeasuredShape`,
+`backtest --rank-mixture-measured-shape`), `slo-v2-fit-p90-closure`
+(`whatif.RankMixtureSwitches.FitP90Closure`, `backtest --rank-mixture-fit-p90-closure`)
+and `slo-v2-kv-wait-mean` (`whatif.RankMixtureSwitches.KVWaitMean`,
+`backtest --rank-mixture-kv-wait-mean`).
+Both are off from the analyzer's constructor and in the planner's switches.
+`TestModelLearners_TheTailSwitchesReachTheFit` holds them off. Turning either
+on in the controller waits for a scored check on held-out production days,
+and is tracked under #169.
+
 ## What waits for the Dec 6 freeze
 
 - The frozen forms of the two models: they change the fit cores in

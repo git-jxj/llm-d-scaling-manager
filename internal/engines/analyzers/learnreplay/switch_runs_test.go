@@ -207,6 +207,12 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	// moves; their unit tests hold them (heldBy).
 	slo.SwitchV2EmptyGateAbstains: nil,
 	slo.SwitchV2HeldOutFoldSpread: nil,
+	// v2's tail: the measured shape and the fit window's p90 closure. Only a
+	// refit of the v2 TTFT learner reads them, and no golden replay refits
+	// one. No golden moves; their unit tests hold them (heldBy).
+	slo.SwitchV2MeasuredShape: nil,
+	slo.SwitchV2FitP90Closure: nil,
+	slo.SwitchV2KVWaitMean:    nil,
 	// The capacity planner's latency estimates beside its figures. Analyze
 	// never reads it: only the planner's answers carry an estimate, and no
 	// golden replay prices one. No golden moves; its unit tests hold it
@@ -2343,6 +2349,20 @@ var heldBy = map[string][]heldTest{
 		{"../slo", "TestLatencyEstimates_OffFromTheConstructor"},
 		{"../../../whatifapi", "TestBacktestEstimates_OnlyWithTheSwitch"},
 		{"../../../whatifapi", "TestPlanEstimates_OnlyWithTheSwitch"},
+	},
+	// The first runs each switch off from the constructor and on and
+	// asserts the fit it asks for; the others hold what each does.
+	slo.SwitchV2MeasuredShape: {
+		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
+		{"../../../signals/whatif", "TestMeasuredShape_HoldsEveryStepsMean"},
+	},
+	slo.SwitchV2FitP90Closure: {
+		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
+		{"../../../signals/whatif", "TestFitP90Closure_ClosesTheWindowsOwnP90"},
+	},
+	slo.SwitchV2KVWaitMean: {
+		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
+		{"../../../signals/whatif", "TestKVWaitMean_HoldsTheMeasuredQueueMean"},
 	},
 	slo.SwitchV2HeldOutFoldSpread: {
 		{"../slo", "TestModelLearners_TheFoldSpreadSwitchReachesTheFit"},

@@ -14,7 +14,8 @@ import (
 
 // The planner's switches are on in StateAt's replay unless the caller sets
 // one, but for the floor's B and the held floor B, and the sequence axis's
-// three (listed off: the study held them), which are off, and every one is a
+// three (listed off: the study held them), and v2's three tail switches (listed
+// off: neither has passed a scored check), which are off, and every one is a
 // switch its package accepts.
 func TestPlannerSwitches_StateAtTurnsThemOn(t *testing.T) {
 	got := withPlannerSwitches(nil)
@@ -30,8 +31,12 @@ func TestPlannerSwitches_StateAtTurnsThemOn(t *testing.T) {
 	}
 	a := saturation.NewSaturationAnalyzer(capacity.NewStore())
 	require.NoError(t, a.SetSwitchesForReplay(got[PackageSaturation]))
+	offSLO := map[string]bool{slo.SwitchV2MeasuredShape: true, slo.SwitchV2FitP90Closure: true, slo.SwitchV2KVWaitMean: true}
 	for name, on := range got[PackageSLO] {
-		assert.True(t, on, name)
+		assert.Equal(t, !offSLO[name], on, name)
+	}
+	for name := range offSLO {
+		assert.Contains(t, got[PackageSLO], name, "the planner sets it off, whatever the constructor says")
 	}
 	require.NoError(t, slo.New(nil, nil).SetSwitchesForReplay(got[PackageSLO]))
 

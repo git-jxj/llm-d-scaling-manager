@@ -289,6 +289,33 @@ The model prices only what its inputs identify. It abstains on the whole backtes
 Every TTFT is then the planner's own, flagged `RankMixtureAbstained`, and `rankMixture.abstained` says why. On
 the public staircases (about an hour each, at one prompt length) it abstains.
 
+Three switches change v2's tail. Both are off by default, `backtest` only, and
+not validated: leave them off until a scored check passes.
+
+- `--rank-mixture-measured-shape` (`rankMixtureMeasuredShape`). v2's
+  non-queue part is fixed by the whole prompt, so it spreads as widely as the
+  prompt lengths do. With the switch, its shape is drawn from the measured
+  parts, as `=v2nl-line` draws them: the prefill engine's pre-queue overhead,
+  the decode engine's first token and the router's remainder. The shape is
+  priced at v2's own fitted level, so each step's mean is v2's, and only the
+  spread moves. Every TTFT is flagged `RankMixtureMeasuredShape`.
+- `--rank-mixture-fit-p90-closure` (`rankMixtureFitP90Closure`). The spread is
+  fitted so that the self-check folds' p90 ratio is 1. `a0` is then refitted
+  on the whole window, and the window's own p90 ratio (`fitP90`) is left off
+  1. With the switch, that gap is closed on the window after the fit, and
+  `a0` is floored at the fixed latency the window measures outside the
+  prefill queue: the prefill engine's pre-queue overhead plus the router's
+  hop. The floor also stops `a0` going negative. `rankMixture` reports
+  `fitP90Before`, `a0Floor` and `a0Floored`, and every TTFT is flagged
+  `RankMixtureFitP90Closed`.
+- `--rank-mixture-kv-wait-mean` (`rankMixtureKVWaitMean`). The KV-deferral
+  wait is read off the queue-time histogram at 0.3 s and 1 s, and nothing
+  holds its mean to the queue time the engines measured; on production days
+  it prices that mean at 2-3x. With the switch, each step's wait is fitted to
+  its measured mean queue time and the share waiting over 0.3 s.
+  `rankMixture.kvWaitMean` says so, and every TTFT is flagged
+  `RankMixtureKVWaitMean`.
+
 The answer's `rankMixture` block names every fitted figure, and each step's
 `rankMixture` block its checks. The model needs a recording made by this version
 or later. It reads each prefill rank's own request rate, prefill time, queue

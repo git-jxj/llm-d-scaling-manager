@@ -119,6 +119,42 @@ func TestModelLearners_TheFoldSpreadSwitchReachesTheFit(t *testing.T) {
 	}
 }
 
+// The TTFT learner asks its fit for v2's tail switches only with
+// SwitchV2MeasuredShape and SwitchV2FitP90Closure, both off from the
+// constructor; carrying either to the controller is tracked under #169.
+func TestModelLearners_TheTailSwitchesReachTheFit(t *testing.T) {
+	a0 := New(nil, nil)
+	assert.False(t, a0.v2MeasuredShape, "off from the constructor")
+	assert.False(t, a0.v2FitP90Closure, "off from the constructor")
+	assert.False(t, a0.v2KVWaitMean, "off from the constructor")
+	assert.False(t, modelMixtureSwitches.MeasuredShape)
+	assert.False(t, modelMixtureSwitches.FitP90Closure)
+	assert.False(t, modelMixtureSwitches.KVWaitMean)
+	for _, name := range []string{SwitchV2MeasuredShape, SwitchV2FitP90Closure, SwitchV2KVWaitMean} {
+		assert.Contains(t, ReplaySwitchNames(), name)
+	}
+	t0 := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
+	for _, c := range []struct{ shape, closure, kv bool }{{false, false, false}, {true, false, false}, {false, true, false},
+		{false, false, true}, {true, true, true}} {
+		clk := clocktesting.NewFakePassiveClock(t0)
+		a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
+		asked := emptyGateFits(a)
+		require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchV2MeasuredShape: c.shape, SwitchV2FitP90Closure: c.closure,
+			SwitchV2KVWaitMean: c.kv}))
+		refitWithAFitInUse(t, a, clk, t0)
+		require.NotEmpty(t, *asked)
+		want := modelMixtureSwitches
+		want.MeasuredShape, want.FitP90Closure, want.KVWaitMean = c.shape, c.closure, c.kv
+		for _, sw := range *asked {
+			assert.Equal(t, want, sw, "switches %+v", c)
+			o := sw.Options(4)
+			assert.Equal(t, c.shape, o.MeasuredShape, "switches %+v", c)
+			assert.Equal(t, c.closure, o.FitP90Closure, "switches %+v", c)
+			assert.Equal(t, c.kv, o.KVWaitMean, "switches %+v", c)
+		}
+	}
+}
+
 // With no fit in use, a refit whose held-out folds scored no step: off, as
 // before, it passes and is installed, and the model prices; with
 // SwitchV2EmptyGateAbstains it does not pass, nothing is installed (no fit

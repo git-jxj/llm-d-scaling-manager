@@ -1,0 +1,112 @@
+package whatifapi
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
+)
+
+// v2's tail switches: each is refused without v2, and with it off the answer
+// carries no trace of them. On, each says what it did in the assumed lines
+// and the report, flags every TTFT the model prices, and the measured shape
+// moves no mean the model prices.
+func TestBacktest_RankMixtureTailSwitches(t *testing.T) {
+	r := &stubResolver{}
+	fit := rmFit(t, r, 3120)
+	ts, tl := btSeries(240, 0, 1)
+	test := btEntry(t, r, "test", ts, tl, btConfig("H100"))
+	test.mixture = btMixture(ts)
+
+	for name, req := range map[string]BacktestRequest{
+		"shape, no model":   {RankMixtureMeasuredShape: true},
+		"closure, no model": {RankMixtureFitP90Closure: true},
+		"shape, variant":    {TTFTModel: string(whatif.QueueRankMixtureNLLine), PrefillSlots: 4, RankMixtureMeasuredShape: true},
+		"closure, variant":  {TTFTModel: string(whatif.QueueRankMixtureNLLine), PrefillSlots: 4, RankMixtureFitP90Closure: true},
+		"kv mean, no model": {RankMixtureKVWaitMean: true},
+		"kv mean, variant":  {TTFTModel: string(whatif.QueueRankMixtureNLLine), PrefillSlots: 4, RankMixtureKVWaitMean: true},
+	} {
+		_, err := backtestQuestionOf(fit, test, req, time.Time{}, "")
+		require.Error(t, err, name)
+		assert.True(t, IsInputError(err), "%s: %v", name, err)
+		assert.Contains(t, err.Error(), string(whatif.QueueRankMixture), name)
+	}
+
+	base := BacktestRequest{TTFTModel: string(whatif.QueueRankMixture), PrefillSlots: 4}
+	off := btRun(t, fit, test, base)
+	require.NotNil(t, off.RankMixture)
+	require.Empty(t, off.RankMixture.Abstained)
+	b, err := json.Marshal(off)
+	require.NoError(t, err)
+	for _, k := range []string{"measuredShape", "shapeScale", "fitP90Closure", "fitP90Before", "a0Floor", "kvWaitMean",
+		string(whatif.RankMixtureMeasuredShape), string(whatif.RankMixtureFitP90Closed), string(whatif.RankMixtureKVWaitMean)} {
+		assert.NotContains(t, string(b), k, "off, the answer has no trace of the tail switches")
+	}
+
+	req := base
+	req.RankMixtureMeasuredShape = true
+	shaped := btRun(t, fit, test, req)
+	require.Empty(t, shaped.RankMixture.Abstained)
+	assert.True(t, shaped.RankMixture.MeasuredShape)
+	assert.Equal(t, 1.0, shaped.RankMixture.ShapeScale)
+	assert.Equal(t, off.RankMixture.Spread, shaped.RankMixture.Spread)
+	assert.InDelta(t, off.RankMixture.A0, shaped.RankMixture.A0, 1e-9)
+	assert.Contains(t, strings.Join(shaped.Assumed, "; "), "--rank-mixture-measured-shape")
+	means := 0
+	for i, st := range shaped.Steps {
+		for j, p := range st.TTFT {
+			if p.Predicted.Value == nil || !strings.Contains(strings.Join(p.Predicted.Flags, ","), string(whatif.RankMixtureTTFT)) {
+				continue
+			}
+			assert.Contains(t, p.Predicted.Flags, string(whatif.RankMixtureMeasuredShape))
+			if p.Statistic == "mean" {
+				ov := off.Steps[i].TTFT[j].Predicted.Value
+				require.NotNil(t, ov)
+				assert.InEpsilon(t, *ov, *p.Predicted.Value, 1e-6, "step %d: the mean is v2's", i)
+				means++
+			}
+		}
+	}
+	assert.GreaterOrEqual(t, means, 10)
+
+	req = base
+	req.RankMixtureFitP90Closure = true
+	closed := btRun(t, fit, test, req)
+	require.Empty(t, closed.RankMixture.Abstained)
+	assert.True(t, closed.RankMixture.FitP90Closure)
+	assert.Equal(t, off.RankMixture.FitP90, closed.RankMixture.FitP90Before)
+	assert.Contains(t, strings.Join(closed.Assumed, "; "), "--rank-mixture-fit-p90-closure")
+	flagged := 0
+	for _, st := range closed.Steps {
+		for _, p := range st.TTFT {
+			if p.Predicted.Value != nil && strings.Contains(strings.Join(p.Predicted.Flags, ","), string(whatif.RankMixtureTTFT)) {
+				assert.Contains(t, p.Predicted.Flags, string(whatif.RankMixtureFitP90Closed))
+				flagged++
+			}
+		}
+	}
+	assert.Greater(t, flagged, 20)
+
+	req = base
+	req.RankMixtureKVWaitMean = true
+	kv := btRun(t, fit, test, req)
+	require.Empty(t, kv.RankMixture.Abstained)
+	assert.True(t, kv.RankMixture.KVWaitMean)
+	require.NotNil(t, kv.RankMixture.KV)
+	assert.Contains(t, strings.Join(kv.Assumed, "; "), "--rank-mixture-kv-wait-mean")
+	flagged = 0
+	for _, st := range kv.Steps {
+		for _, p := range st.TTFT {
+			if p.Predicted.Value != nil && strings.Contains(strings.Join(p.Predicted.Flags, ","), string(whatif.RankMixtureTTFT)) {
+				assert.Contains(t, p.Predicted.Flags, string(whatif.RankMixtureKVWaitMean))
+				flagged++
+			}
+		}
+	}
+	assert.Greater(t, flagged, 20)
+}

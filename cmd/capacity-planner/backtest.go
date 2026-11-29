@@ -89,6 +89,10 @@ type backtestFlags struct {
 	// variant's remainder server on top of the spread
 	// (whatifapi.BacktestRequest.RankMixtureRemainderServer).
 	rankMixtureRemainderServer bool
+	// rankMixtureTail is --rank-mixture-measured-shape and
+	// --rank-mixture-fit-p90-closure, v2's tail switches
+	// (rank_mixture_fit.go).
+	rankMixtureTail rankMixtureTail
 	// fitWindow is --rank-mixture-min-fit-window and tpotFit
 	// --tpot-dist-min-fit-steps (rank_mixture_fit.go).
 	fitWindow rankMixtureFit
@@ -164,6 +168,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		"the router's remainder from the router's measured request-processing time where the fit window recorded it "+
 		"(its line where not, as off); off by default")
 	fs.BoolVar(&f.rankMixtureRemainderServer, rankMixtureRemainderServerFlag, false, rankMixtureRemainderServerUsage)
+	f.rankMixtureTail.register(fs)
 	f.fitWindow.registerWindow(fs)
 	f.tpotFit.register(fs)
 	fs.StringVar(&f.experimentalTPOT, experimentalTPOTFlag, "", experimentalTPOTUsage)
@@ -187,6 +192,9 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		return err
 	}
 	if err := f.fitWindow.check(f.rankMixtureTTFT, f.rankMixtureNLLine); err != nil {
+		return err
+	}
+	if err := f.rankMixtureTail.check(f.rankMixtureTTFT, f.rankMixtureNLLine); err != nil {
 		return err
 	}
 	tpotModel, err := experimentalTPOTOf(f.experimentalTPOT)
@@ -319,6 +327,8 @@ func (f *backtestFlags) rankMixture(req *whatifapi.BacktestRequest, testPath str
 	req.RankMixtureKVHold, req.RankMixtureRemainderSpread = f.rankMixtureKVHold, f.rankMixtureRemainderSpread
 	req.RankMixtureRemainderServer = f.rankMixtureRemainderServer
 	req.RankMixtureMinFitWindow = f.fitWindow.windowField()
+	req.RankMixtureMeasuredShape, req.RankMixtureFitP90Closure = f.rankMixtureTail.measuredShape, f.rankMixtureTail.fitP90Closure
+	req.RankMixtureKVWaitMean = f.rankMixtureTail.kvWaitMean
 	if err := withRankMixture(testPath, test, nil); err != nil {
 		return err
 	}

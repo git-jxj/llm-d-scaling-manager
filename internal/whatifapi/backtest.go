@@ -366,6 +366,25 @@ type BacktestRequest struct {
 	// window under 12h is flagged RankMixtureShortFitWindow. Only with a
 	// TTFTModel.
 	RankMixtureMinFitWindow string `json:"rankMixtureMinFitWindow,omitempty"`
+	// RankMixtureMeasuredShape draws v2's non-queue part from its measured
+	// parts at v2's fitted level, so each step's mean is unchanged and only
+	// its shape moves (whatif.RankMixtureSwitches.MeasuredShape);
+	// RankMixtureFitP90Closure closes the fit window's own p90 gap after
+	// the spread's bisection, a0 floored at the window's measured fixed
+	// latency (whatif.RankMixtureSwitches.FitP90Closure). Each is off by
+	// default (the slo analyzer's slo-v2-measured-shape and
+	// slo-v2-fit-p90-closure in learnreplay.PlannerSwitches); only with
+	// TTFTModel rank-mixture. Every TTFT priced with one is flagged
+	// RankMixtureMeasuredShape or RankMixtureFitP90Closed.
+	RankMixtureMeasuredShape bool `json:"rankMixtureMeasuredShape,omitempty"`
+	RankMixtureFitP90Closure bool `json:"rankMixtureFitP90Closure,omitempty"`
+	// RankMixtureKVWaitMean fits v2's KV-deferral wait to the measured
+	// queue-time mean and the 0.3 s edge in place of the two edges
+	// (whatif.RankMixtureSwitches.KVWaitMean). Off by default (the slo
+	// analyzer's slo-v2-kv-wait-mean in learnreplay.PlannerSwitches); only
+	// with TTFTModel rank-mixture. Every TTFT priced with it is flagged
+	// RankMixtureKVWaitMean.
+	RankMixtureKVWaitMean bool `json:"rankMixtureKVWaitMean,omitempty"`
 	// PrefillSlots is the prefill engine's max-num-seqs, read by
 	// TTFTModel's limited-PS check; 0 not known.
 	PrefillSlots int `json:"prefillSlots,omitempty"`
@@ -1200,6 +1219,11 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 	}
 	if err := checkRemainderServer(req.RankMixtureRemainderServer, req.RankMixtureRemainderSpread, req.TTFTModel); err != nil {
 		return nil, err
+	}
+	if (req.RankMixtureMeasuredShape || req.RankMixtureFitP90Closure || req.RankMixtureKVWaitMean) &&
+		req.TTFTModel != string(whatif.QueueRankMixture) {
+		return nil, InputErrorf("rankMixtureMeasuredShape, rankMixtureFitP90Closure and rankMixtureKVWaitMean change v2's tail: "+
+			"give them with ttftModel %q", whatif.QueueRankMixture)
 	}
 	switch req.TTFTModel {
 	case "":

@@ -242,6 +242,28 @@ const SwitchV2EmptyGateAbstains = "slo-v2-empty-gate-abstains"
 // turns it on (learnreplay.PlannerSwitches).
 const SwitchV2HeldOutFoldSpread = "slo-v2-held-out-fold-spread"
 
+// SwitchV2MeasuredShape and SwitchV2FitP90Closure are the replay switches
+// for v2's tail (whatif.RankMixtureSwitches MeasuredShape and
+// FitP90Closure, the planner's backtest --rank-mixture-measured-shape and
+// --rank-mixture-fit-p90-closure): the non-queue part's shape drawn from its
+// measured parts at v2's level, and the fit window's own p90 gap closed
+// after the spread's bisection, A0 floored at the window's measured fixed
+// latency. Off, as before, the TTFT learner fits v2 as it did. Off from the
+// constructor and in the planner's switches (learnreplay.PlannerSwitches):
+// neither has passed a scored check yet, and carrying either to the
+// controller is tracked under llm-d-incubation/llm-d-scaling-manager#169.
+const (
+	SwitchV2MeasuredShape = "slo-v2-measured-shape"
+	SwitchV2FitP90Closure = "slo-v2-fit-p90-closure"
+)
+
+// SwitchV2KVWaitMean is the replay switch for v2's KV-deferral wait fitted
+// to the measured queue-time mean (whatif.RankMixtureSwitches.KVWaitMean,
+// the planner's backtest --rank-mixture-kv-wait-mean). Off from the
+// constructor and in the planner's switches; carrying it to the controller
+// is tracked under llm-d-incubation/llm-d-scaling-manager#169.
+const SwitchV2KVWaitMean = "slo-v2-kv-wait-mean"
+
 // HeldOutPasses says a TTFT fit's held-out folds put at least
 // ModelMinHeldOutShare of their steps within the tolerance; a fit with no
 // held-out step passes (the planner's identifiability checks stand alone).
@@ -495,7 +517,9 @@ func (a *Analyzer) refitModel(namespace, modelID string, w *modelWindow, now tim
 // modelMixtureSwitches is the TTFT learner's fit switches: v2 with the
 // stratified service moments, as the capacity planner fits it by default.
 // The planner's other switches (the variant QueueRankMixtureNLLine, its
-// modes, a shorter fit window) have no slo switch yet.
+// modes, a shorter fit window) have no slo switch yet; v2's tail switches
+// are SwitchV2MeasuredShape, SwitchV2FitP90Closure and SwitchV2KVWaitMean,
+// off from the constructor (#169).
 var modelMixtureSwitches = whatif.RankMixtureSwitches{Stratified: whatif.DefaultRankMixtureStratified}
 
 // fitModel fits a model's two learners on cycles, the window of the prefill
@@ -518,6 +542,8 @@ func (a *Analyzer) fitModel(namespace, modelID, pv, dv string, cycles []whatif.F
 	if pv != "" {
 		sw := modelMixtureSwitches
 		sw.HeldOutFoldSpread = a.v2HeldOutFoldSpread
+		sw.MeasuredShape, sw.FitP90Closure = a.v2MeasuredShape, a.v2FitP90Closure
+		sw.KVWaitMean = a.v2KVWaitMean
 		tt = a.fitMixtureWindow(cycles, ModelStep, a.engineParams(namespace, modelID, pv).PrefillSlots(), modelHeldOutTolerance,
 			sw)
 	} else {

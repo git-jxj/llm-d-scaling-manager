@@ -208,6 +208,13 @@ type rankMixtureSwitches struct {
 	// whatif.MinSpreadFitWindow, the default. A model priced from a window
 	// under the default is flagged whatif.RankMixtureShortFitWindow.
 	minFitWindow time.Duration
+	// measuredShape and fitP90Closure are v2's tail switches
+	// (whatif.RankMixtureSwitches MeasuredShape and FitP90Closure):
+	// BacktestRequest RankMixtureMeasuredShape and RankMixtureFitP90Closure.
+	measuredShape, fitP90Closure bool
+	// kvWaitMean is v2's KV-wait switch (whatif.RankMixtureSwitches
+	// KVWaitMean): BacktestRequest.RankMixtureKVWaitMean.
+	kvWaitMean bool
 }
 
 // rankMixtureSwitchesOf is the switches req turns on. The server has set
@@ -220,7 +227,10 @@ func rankMixtureSwitchesOf(req BacktestRequest) rankMixtureSwitches {
 		kvHold:          req.RankMixtureKVHold,
 		remainderSpread: req.RankMixtureRemainderSpread,
 		remainderServer: req.RankMixtureRemainderServer,
-		minFitWindow:    minFitWindowOf(req.RankMixtureMinFitWindow)}
+		minFitWindow:    minFitWindowOf(req.RankMixtureMinFitWindow),
+		measuredShape:   req.RankMixtureMeasuredShape,
+		fitP90Closure:   req.RankMixtureFitP90Closure,
+		kvWaitMean:      req.RankMixtureKVWaitMean}
 }
 
 // model is the model sw fits.
@@ -245,7 +255,8 @@ func (sw rankMixtureSwitches) options(slots int) whatif.RankMixtureOptions {
 func (sw rankMixtureSwitches) shared() whatif.RankMixtureSwitches {
 	return whatif.RankMixtureSwitches{FitSteps: sw.fitSteps, Stratified: sw.stratified, NLLine: sw.nlLine,
 		KVHold: sw.kvHold, RemainderSpread: sw.remainderSpread, RemainderServer: sw.remainderServer, MinFitWindow: sw.minFitWindow,
-		HeldOutFoldSpread: whatif.DefaultRankMixtureHeldOutFoldSpread}
+		HeldOutFoldSpread: whatif.DefaultRankMixtureHeldOutFoldSpread, MeasuredShape: sw.measuredShape, FitP90Closure: sw.fitP90Closure,
+		KVWaitMean: sw.kvWaitMean}
 }
 
 // stratifiedOf is a request's rankMixtureStratified: the value where it
@@ -317,6 +328,7 @@ func (rq *rankMixtureQ) assumedLines() []string {
 		out = append(out, fmt.Sprintf("the fit window is shorter than %s, priced all the same down to the %s asked: every TTFT the "+
 			"model prices is also flagged %s", whatif.MinSpreadFitWindow, rq.report.Window(), whatif.RankMixtureShortFitWindow))
 	}
+	out = append(out, tailLines(rq.report)...)
 	if rq.report.SpreadFloored {
 		out = append(out, fmt.Sprintf("the folds fitted the prompt term's spread under %g: it is priced at %g", whatif.MinSpread, whatif.MinSpread))
 	}
@@ -405,4 +417,37 @@ func (q *backtestQuestion) priceMixture(pred *prediction, out *BacktestStep, st 
 	}
 	out.RelaxationSeconds = ptr(chk.RelaxationSeconds)
 	out.Unsettled = !settles(chk.RelaxationSeconds, st.windowSeconds)
+}
+
+// tailLines is the assumed lines of v2's tail switches
+// (whatif.RankMixtureReport MeasuredShape and FitP90Closure): none where
+// both are off.
+func tailLines(r whatif.RankMixtureReport) []string {
+	var out []string
+	if r.MeasuredShape {
+		out = append(out, fmt.Sprintf("the non-queue part's shape is drawn from its measured parts (the prefill engine's pre-queue "+
+			"overhead, the decode engine's first token and the router's remainder, as v2nl-line draws them) at v2's fitted level, so "+
+			"each step's mean is v2's (--rank-mixture-measured-shape), at scale %.3g: every TTFT is also flagged %s",
+			r.ShapeScale, whatif.RankMixtureMeasuredShape))
+	}
+	if r.FitP90Closure {
+		line := fmt.Sprintf("the fit window's own p90 gap is closed after the spread's bisection (--rank-mixture-fit-p90-closure): "+
+			"its median p90 ratio %.3g before, %.3g after; a0 is floored at the fixed latency the window measures outside the prefill "+
+			"queue, the prefill engine's pre-queue overhead plus the router's hop, %.3g s", r.FitP90Before, r.FitP90, r.A0Floor)
+		switch {
+		case r.A0FloorAboveMean:
+			line += ", which a0 was raised to; the spread reached its floor first, so the fit window's mean reads high"
+		case r.A0Floored:
+			line += ", which a0 was raised to, the spread re-solved to hold the fit window's mean"
+		}
+		if r.ShapeScaleAtBound {
+			line += "; the measured shape's scale did not close the p90 and is its bound"
+		}
+		out = append(out, line+": every TTFT is also flagged "+string(whatif.RankMixtureFitP90Closed))
+	}
+	if r.KVWaitMean {
+		out = append(out, "the KV-deferral wait is fitted to the engines' measured queue-time mean and P(q > 0.3 s) in place of "+
+			"the 0.3 s and 1 s edges (--rank-mixture-kv-wait-mean): every TTFT is also flagged "+string(whatif.RankMixtureKVWaitMean))
+	}
+	return out
 }
