@@ -13,12 +13,15 @@ import (
 )
 
 // The planner's switches are on in StateAt's replay unless the caller sets
-// one, but for the floor's B and the held floor B, which are off, and every
-// one is a switch its package accepts.
+// one, but for the floor's B and the held floor B, and the sequence axis's
+// three (listed off: the study held them), which are off, and every one is a
+// switch its package accepts.
 func TestPlannerSwitches_StateAtTurnsThemOn(t *testing.T) {
 	got := withPlannerSwitches(nil)
 	require.Equal(t, PlannerSwitches(), got)
-	off := map[string]bool{saturation.SwitchITLBaselineFromFloor: true, saturation.SwitchITLFloorBaselineHeld: true}
+	off := map[string]bool{saturation.SwitchITLBaselineFromFloor: true, saturation.SwitchITLFloorBaselineHeld: true,
+		saturation.SwitchITLSequenceAxis: true, saturation.SwitchITLLineRowWeighted: true,
+		saturation.SwitchITLAggregatedPrefillShare: true}
 	for name, on := range got[PackageSaturation] {
 		assert.Equal(t, !off[name], on, name)
 	}

@@ -470,7 +470,9 @@ func (f *answerFlags) stateOf(ctx context.Context, name string, src *recordingSo
 		ro = learnreplay.ReadOptions{Models: learnreplay.NewModelCounter(q), Series: f.readSeries}
 		src.observe = ro.Models.Observe
 	}
+	endCheck := whatifapi.StageOf(ctx, whatifapi.StageCheck)
 	err := src.check(name, f.recording)
+	endCheck()
 	src.observe = nil
 	if err != nil {
 		if cerr := src.unchanged(); cerr != nil {
@@ -478,7 +480,9 @@ func (f *answerFlags) stateOf(ctx context.Context, name string, src *recordingSo
 		}
 		return nil, err
 	}
+	endReplay := whatifapi.StageOf(ctx, whatifapi.StageReplay)
 	st, err := f.readStates(ctx, src.open, q, ro)
+	endReplay()
 	if cerr := src.unchanged(); cerr != nil {
 		return nil, cerr
 	}
@@ -841,6 +845,9 @@ func (f *answerFlags) decodeVariants(st *learnreplay.State) ([]pricedVariant, er
 			// its wait probability is not raised with the fill.
 			pv.decode.ArrivalCV2 = f.arrivalCV2
 			pv.flags = append(pv.flags, assumedArrivalCV2)
+		}
+		if pv.applySequenceAxis(st) {
+			vs = pv.state
 		}
 		if t := batchTerm(vs, pv.itlB.Applied); !t.IsZero() {
 			pv.decode.Batch = t

@@ -428,6 +428,7 @@ PromptSpreadAbovePeak
 PromptSpreadClamped
 Published
 PullUnseen
+R
 R2
 REGION
 REST_CLIENT_TIMEOUT
@@ -549,6 +550,7 @@ V2
 VA
 VALIDATED
 VAs
+VIF
 VLLM_ALL2ALL_BACKEND
 VLLM_USE_V1
 VPAboveSlopeBound
@@ -701,6 +703,7 @@ answered
 answers
 any
 anything
+apart
 app
 app.kubernetes.io/component
 app.kubernetes.io/part-of
@@ -751,6 +754,7 @@ avgOutputTokens
 awaiting-in-flight
 awaiting-return
 awq
+axis
 b
 b100
 b200
@@ -775,6 +779,7 @@ baselines
 bash
 basis
 batch
+batch-cap-before-kv
 batch-cap-declared
 batch-cap-decode-view
 batch-cap-derived-mu
@@ -867,6 +872,7 @@ busyMinutes
 busyMinutesOn
 but
 by
+by-sequences
 byRole
 bytes
 c
@@ -949,6 +955,7 @@ cold
 coldVariants
 collect
 collecting
+collinear
 combined
 come
 comes
@@ -1028,6 +1035,7 @@ cooldown
 cooldowns
 cost
 cost-aware
+costs
 could
 count
 countBorrowable
@@ -1204,6 +1212,7 @@ donorUnresolved
 donorVariant
 donors
 doubles
+doubling
 down
 downstreamSaturated
 dp_size
@@ -1339,6 +1348,8 @@ expert_parallel
 expert_parallel_size
 experts
 experts_int8
+explain
+explains
 export
 exported
 exported_namespace
@@ -1386,6 +1397,7 @@ figures
 file
 filed
 fill
+fill-under-band
 filled
 filling
 fills
@@ -1655,6 +1667,7 @@ inferencepool
 inferencepools
 inferred
 infers
+infinite
 info
 infrastructure
 inline
@@ -1691,6 +1704,7 @@ itl
 itl-adaptive-band-floor
 itl-aggregated-lift
 itl-aggregated-no-occupancy
+itl-aggregated-prefill-share
 itl-aggregated-sglang-unverified
 itl-aggregated-shape-moved
 itl-aggregated-shape-term
@@ -1710,6 +1724,7 @@ itl-line-at-floor
 itl-line-borrowed
 itl-line-fits-aggregated
 itl-line-none
+itl-line-row-weighted
 itl-mean
 itl-ols
 itl-per-accepted-token
@@ -1717,6 +1732,7 @@ itl-pinned
 itl-reads-the-finite-pod-mean
 itl-reads-the-settle-tracker
 itl-restart-under-its-name-settles
+itl-sequence-axis
 itl-waits-after-controller-restart
 itl-window
 itl-window-cleared
@@ -1919,6 +1935,7 @@ last
 lastAccelerator
 lastKnown
 latency
+latent-or-hybrid-attention
 later
 latest
 launcher
@@ -3366,6 +3383,7 @@ something
 sorted
 source
 spaces
+span
 spare
 spec
 spec-accepted-at-most-k
@@ -3446,6 +3464,7 @@ status
 stay
 stayed
 stays
+steady
 steadyFor
 steadyGate.carry
 steadyGate.idleRows

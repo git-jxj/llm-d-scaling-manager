@@ -133,7 +133,9 @@ func (s *servedSources) Resolve(ctx context.Context, req whatifapi.InputsRequest
 	default:
 		return nil, whatifapi.InputErrorf("source.kind %q, want %s or %s", src.Kind, whatifapi.SourcePrometheus, whatifapi.SourceRecording)
 	}
+	endSource := whatifapi.StageOf(ctx, whatifapi.StageSource)
 	name, data, err := f.recordingSource(ctx)
+	endSource()
 	if err != nil {
 		return nil, hidePath(apiError(err), hide, info.Name)
 	}
@@ -154,7 +156,9 @@ func (s *servedSources) Resolve(ctx context.Context, req whatifapi.InputsRequest
 	res, err := s.resolved(ctx, &f, st, data, info)
 	var serr error
 	if err == nil {
+		endV2 := whatifapi.StageOf(ctx, whatifapi.StageV2Series)
 		serr = s.experimentalSeries(data, f.seriesSet, res, req.TTFTModel != "", req.TPOTModel != "")
+		endV2()
 		res.TPOTModel = req.TPOTModel
 	}
 	// The series, and the experimental models' after it, are the last
@@ -397,7 +401,9 @@ func (s *servedSources) resolved(ctx context.Context, f *answerFlags, st *learnr
 	if q.q == 0 {
 		q = ttftQuestion{q: 0.9}
 	}
+	endFleets := whatifapi.StageOf(ctx, whatifapi.StageFleets)
 	fleets, err := f.ttftFleets(st, q, variants)
+	endFleets()
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -408,7 +414,9 @@ func (s *servedSources) resolved(ctx context.Context, f *answerFlags, st *learnr
 	}
 	content := strings.Join([]string{hex.EncodeToString(sum[:]), st.Namespace, st.ModelID, strconv.Itoa(st.Cycle), prefill,
 		variants[0].state.Variant, f.prefillVariant, f.variant}, "\x00")
+	endSeries := whatifapi.StageOf(ctx, whatifapi.StageSeries)
 	series, latency, err := f.seriesAndLatency(data.open, st, learnreplay.SeriesVariants{Prefill: prefill, Decode: variants[0].state.Variant})
+	endSeries()
 	if err != nil {
 		return nil, apiError(err)
 	}
@@ -464,7 +472,9 @@ func (s *servedSources) resolved(ctx context.Context, f *answerFlags, st *learnr
 		res.Inputs.ExperimentalTTFT = true
 		res.Content += "\x00" + experimentalTTFTFlag
 	}
+	endCosts := whatifapi.StageOf(ctx, whatifapi.StageCosts)
 	f.fitCachedCosts(ctx, ps, res, pricer)
+	endCosts()
 	res.Bytes = heapEstimate(sizeOf(pricer) + sizeOf(series) + sizeOf(latency) + sizeOf(res.Inputs))
 	return res, nil
 }
@@ -671,6 +681,16 @@ func (sf *servedFleet) WithTPOTRatio(r whatifapi.ModelRatio) whatifapi.Fleet {
 	c.ratio = resolvedRatio{ratio: whatif.TPOTRatio{Value: r.Value}, flags: append([]whatif.Flag{r.Flag}, r.More...)}
 	c.model = &r
 	c.assumed = append(slices.Clone(sf.assumed), r.Assumed)
+	return &c
+}
+
+// WithTiming is sf charging the corners of its bands to t
+// (whatifapi.TimedFleet). Only the timing differs: every figure is the same.
+func (sf *servedFleet) WithTiming(t *whatifapi.Timing) whatifapi.Fleet {
+	pf := *sf.pf
+	pf.timing = t
+	c := *sf
+	c.pf = &pf
 	return &c
 }
 
