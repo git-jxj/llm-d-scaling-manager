@@ -237,6 +237,9 @@ type rankMixtureSwitches struct {
 	// SlowestPod): BacktestRequest RankMixturePerRequestSlope and
 	// RankMixtureSlowestPod.
 	perRequestSlope, slowestPod bool
+	// structural is v2's structural TTFT switch (whatif.RankMixtureSwitches
+	// Structural): BacktestRequest.RankMixtureStructural.
+	structural bool
 	// agg fits the aggregated model whatif.QueueRankMixtureAgg
 	// (BacktestRequest.TTFTModel) on the aggregated pods' engine flags
 	// aggEngine (BacktestRequest.AggregatedEngine).
@@ -260,6 +263,7 @@ func rankMixtureSwitchesOf(req BacktestRequest) rankMixtureSwitches {
 		kvWaitMean:      req.RankMixtureKVWaitMean,
 		perRequestSlope: req.RankMixturePerRequestSlope,
 		slowestPod:      req.RankMixtureSlowestPod,
+		structural:      req.RankMixtureStructural,
 		agg:             req.TTFTModel == string(whatif.QueueRankMixtureAgg),
 		aggEngine:       aggEngineOf(req.AggregatedEngine)}
 }
@@ -299,7 +303,7 @@ func (sw rankMixtureSwitches) shared() whatif.RankMixtureSwitches {
 		KVHold: sw.kvHold, RemainderSpread: sw.remainderSpread, RemainderServer: sw.remainderServer, MinFitWindow: sw.minFitWindow,
 		Agg: sw.agg, Engine: sw.aggEngine, HeldOutFoldSpread: whatif.DefaultRankMixtureHeldOutFoldSpread,
 		MeasuredShape: sw.measuredShape, FitP90Closure: sw.fitP90Closure,
-		KVWaitMean: sw.kvWaitMean, PerRequestSlope: sw.perRequestSlope, SlowestPod: sw.slowestPod}
+		KVWaitMean: sw.kvWaitMean, PerRequestSlope: sw.perRequestSlope, SlowestPod: sw.slowestPod, Structural: sw.structural}
 }
 
 // stratifiedOf is a request's rankMixtureStratified: the value where it
@@ -361,6 +365,11 @@ func (rq *rankMixtureQ) assumedLines() []string {
 	}
 	out := []string{rq.report.Assumed + "; spread fitted on the fit window's self-check folds so that their median p90 ratio is 1 " +
 		"(p95 is not fitted); every TTFT is flagged " + string(whatif.RankMixtureTTFT) + " and is OUTSIDE VALIDATED REGION"}
+	if rq.report.Structural != nil {
+		out[0] = rq.report.Assumed + fmt.Sprintf("; nothing calibrated to the router's spread (the fit window prices its own "+
+			"mean at %.3g of measured); every TTFT is flagged %s and %s and is OUTSIDE VALIDATED REGION",
+			rq.report.Structural.FitMean, whatif.RankMixtureTTFT, whatif.RankMixtureStructural)
+	}
 	if rq.report.ZParts != nil {
 		out[0] = rq.report.Assumed + fmt.Sprintf("; nothing calibrated to the router (the fit window prices its own mean at %.3g of "+
 			"measured); every TTFT is flagged %s and is OUTSIDE VALIDATED REGION", rq.report.FitMean, whatif.RankMixtureTTFT)
@@ -401,7 +410,10 @@ func (rq *rankMixtureQ) price(cycles []whatif.MixtureCycle, at time.Time, stepSe
 // priceStep is price on a step already pooled. The aggregated model prices
 // it at its own load (whatif.RankMixture.AtStep) and at the router's
 // arrivals where the step read them (MixtureStep.PriceRate), flagged
-// whatif.AggregatedAtCompletions where it did not.
+// whatif.AggregatedAtCompletions where it did not. The structural TTFT
+// prices it at its own measured inputs and its own rate: it reads the
+// step's pods, not the fitted ranks' shares, so the rate is not scaled to
+// the fit's pods.
 func (rq *rankMixtureQ) priceStep(st whatif.MixtureStep, stepSeconds float64, testPrefill int) ([]Figure, RankMixtureCheck, bool) {
 	m, rate := rq.m, st.Rate
 	var extra []whatif.Flag
@@ -412,7 +424,11 @@ func (rq *rankMixtureQ) priceStep(st whatif.MixtureStep, stepSeconds float64, te
 			extra = append(extra, whatif.AggregatedAtCompletions)
 		}
 	}
-	d, u := m.Draws(rate*rq.rateScale(testPrefill), rq.computedAt(st, testPrefill), st.Prompt, whatif.DefaultMixtureDraws)
+	scale := rq.rateScale(testPrefill)
+	if m.Structural != nil {
+		m, scale = m.AtStep(st), 1
+	}
+	d, u := m.Draws(rate*scale, rq.computedAt(st, testPrefill), st.Prompt, whatif.DefaultMixtureDraws)
 	if u != nil {
 		return nil, RankMixtureCheck{Refused: u.Error(), Saturated: u.Reason == whatif.Saturated}, false
 	}
@@ -514,7 +530,16 @@ func tailLines(r whatif.RankMixtureReport) []string {
 			"each step's mean is v2's (--rank-mixture-measured-shape), at scale %.3g: every TTFT is also flagged %s",
 			r.ShapeScale, whatif.RankMixtureMeasuredShape))
 	}
-	if r.FitP90Closure {
+	if r.FitP90Closure && r.Structural != nil {
+		line := fmt.Sprintf("the fit window's own p90 gap is closed by the shape's scale, which moves no mean "+
+			"(--rank-mixture-fit-p90-closure): its median p90 ratio %.3g before, %.3g after, at scale %.3g; the structural "+
+			"TTFT's level is its own costs, so a0 has no floor", r.FitP90Before, r.FitP90, r.ShapeScale)
+		if r.ShapeScaleAtBound {
+			line += "; the shape's scale did not close the p90 and is its bound"
+		}
+		out = append(out, line+": every TTFT is also flagged "+string(whatif.RankMixtureFitP90Closed))
+	}
+	if r.FitP90Closure && r.Structural == nil {
 		line := fmt.Sprintf("the fit window's own p90 gap is closed after the spread's bisection (--rank-mixture-fit-p90-closure): "+
 			"its median p90 ratio %.3g before, %.3g after; a0 is floored at the fixed latency the window measures outside the prefill "+
 			"queue, the prefill engine's pre-queue overhead plus the router's hop, %.3g s", r.FitP90Before, r.FitP90, r.A0Floor)
@@ -550,5 +575,38 @@ func tailLines(r whatif.RankMixtureReport) []string {
 	case r.SlowestPodOff != "":
 		out = append(out, "the TTFT's quantiles stay pooled (--rank-mixture-slowest-pod): "+r.SlowestPodOff)
 	}
+	if s := r.Structural; s != nil {
+		out = append(out, structuralLine(*s))
+	}
 	return out
+}
+
+// structuralLine is the structural TTFT's assumed line: what it prices, and
+// each cost's n_eff, fitted, held or not known.
+func structuralLine(s whatif.RankMixtureStructuralReport) string {
+	line := fmt.Sprintf("v2's a0, prompt slope, KV-deferral wait and prefill queue are replaced by the structural TTFT "+
+		"(--rank-mixture-structural): %.3g s fixed, the router's hop (%.3g s where the step records none), the step's measured "+
+		"engine queue and each token tier's cost, fitted across the prefill pods within each step (%d pod readings on %d steps)",
+		s.Fixed, s.Hop, s.Rows, s.Steps)
+	held := false
+	for _, c := range []struct {
+		name string
+		t    whatif.RankMixtureTokenCost
+	}{{"uncached", s.Uncached}, {"device-cached", s.DeviceCached}, {"host-cached", s.HostCached}} {
+		switch {
+		case c.t.Fitted:
+			line += fmt.Sprintf("; %s %.3g us a token (n_eff %.0f)", c.name, 1e6*c.t.Cost, c.t.NEff)
+		case c.t.Held:
+			held = true
+			line += fmt.Sprintf("; %s %.3g us a token, held at its previous value (n_eff %.0f, under %g)", c.name, 1e6*c.t.Cost,
+				c.t.NEff, whatif.MinStructuralNEff)
+		default:
+			line += fmt.Sprintf("; %s not known (%s): a step with such tokens is refused", c.name, c.t.Off)
+		}
+	}
+	line += ": every TTFT is also flagged " + string(whatif.RankMixtureStructural)
+	if held {
+		line += " and " + string(whatif.RankMixtureStructuralHeld)
+	}
+	return line
 }

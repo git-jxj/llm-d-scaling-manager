@@ -372,7 +372,7 @@ The model prices only what its inputs identify. It abstains on the whole backtes
 Every TTFT is then the planner's own, flagged `RankMixtureAbstained`, and `rankMixture.abstained` says why. On
 the public staircases (about an hour each, at one prompt length) it abstains.
 
-Five switches change v2's tail. All are off by default, `backtest` only, and
+Six switches change v2's tail. All are off by default, `backtest` only, and
 not validated: leave them off until a scored check passes.
 
 - `--rank-mixture-measured-shape` (`rankMixtureMeasuredShape`). v2's
@@ -415,6 +415,22 @@ not validated: leave them off until a scored check passes.
   the excess the fit window's per-pod TTFT measures over the pool. The
   mean stays the pool's. `rankMixture.slowestPodExcess` gives the excess,
   and every TTFT is flagged `RankMixtureSlowestPod`.
+- `--rank-mixture-structural` (`rankMixtureStructural`). v2's constant, its
+  prompt slope fitted between steps and its single cost per prompt token
+  do not hold across the regimes of one day. With the switch, the TTFT is a
+  fixed latency, plus the router's hop, plus the step's measured engine
+  queue, plus a cost for each uncached, device-cached and host-cached token
+  at the step's own measured means. The costs are fitted across the prefill
+  pods within each step, one intercept per step, on each pod's engine TTFT
+  less its queue. A cost is fitted only where the fit window's pods vary
+  that tier's tokens enough (n_eff 500 or more); otherwise a step with such
+  tokens is refused, and the reason counts against coverage. Each request's
+  uncached tokens come from the step's own histogram. The model prices a
+  step at its own rate only. It needs the pods' cached tokens by tier
+  (`vllm:prompt_tokens_cached_by_source`, vLLM 0.32 or later). It is not
+  given with the measured shape, the KV-wait mean or the per-request slope,
+  which change parts it replaces. `rankMixture.structural` reports each
+  cost and its n_eff, and every TTFT is flagged `RankMixtureStructural`.
 
 The answer's `rankMixture` block names every fitted figure, and each step's
 `rankMixture` block its checks. The model needs a recording made by this version

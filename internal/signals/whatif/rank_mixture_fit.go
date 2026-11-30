@@ -99,6 +99,10 @@ type MixtureStep struct {
 	// completed, which stops rising at the knee; the arrivals do not.
 	Arrival      float64
 	ArrivalKnown bool
+	// TokenRows is each prefill pod's reading at each cycle of the step
+	// (MixtureCycle.TokenRows): only the structural TTFT reads them
+	// (RankMixtureOptions.Structural).
+	TokenRows []TokenRow
 }
 
 // minRankRate is the least rate a rank's means are read at: below it a
@@ -425,6 +429,16 @@ type RankMixtureOptions struct {
 	// the pooled one. v2's, off by default; FitRankMixtureNL does not read
 	// it.
 	SlowestPod bool
+	// Structural fits v2 as the structural TTFT (RankMixture.Structural,
+	// rank_mixture_structural.go) in place of its own equation; with it on
+	// MeasuredShape, KVWaitMean and PerRequestSlope are not read (each
+	// changes a part it replaces), FitP90Closure closes the window's p90 on
+	// the shape's scale alone and SlowestPod reads as v2's. StructuralHeld is
+	// the previous fit's costs, held where the window's n_eff for one is
+	// under MinStructuralNEff; nil holds none. v2's, off by default;
+	// FitRankMixtureNL does not read them.
+	Structural     bool
+	StructuralHeld *StructuralCosts
 	// Agg is the aggregated pods' engine flags as read, where the fit is
 	// QueueRankMixtureAgg's (FitRankMixtureAgg); nil otherwise.
 	Agg *AggEngine
@@ -621,6 +635,9 @@ type RankMixtureFit struct {
 	// SlowestPod is the slowest pod's diagnostics (RankMixtureOptions
 	// SlowestPod); nil where it did not run.
 	SlowestPod *SlowestPodFit
+	// Structural is the structural TTFT's diagnostics (RankMixtureOptions
+	// Structural); nil where it did not run.
+	Structural *StructuralFit
 }
 
 // fold is one self-check fold: its parameters fitted on what came before
@@ -690,10 +707,14 @@ func stepsBetween(steps []MixtureStep, from, to time.Time) []MixtureStep {
 // the window, cut at half and three quarters of its span, each fold's
 // parameters fitted on the steps before its cut and priced on the steps up
 // to the next (half to three quarters, three quarters to the end); and A0
-// in-sample on the whole window at that spread.
+// in-sample on the whole window at that spread. With o.Structural it fits
+// the structural TTFT in place of all of it (fitStructuralMixture).
 func FitRankMixture(steps []MixtureStep, o RankMixtureOptions) (RankMixture, RankMixtureFit, error) {
 	if len(steps) < 8 {
 		return RankMixture{}, RankMixtureFit{}, fmt.Errorf("the rank mixture needs at least 8 steps to fit, got %d", len(steps))
+	}
+	if o.Structural {
+		return fitStructuralMixture(steps, o)
 	}
 	m, cv, err := FitCore(steps, o)
 	if err != nil {

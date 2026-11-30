@@ -450,6 +450,8 @@ RankMixtureMeasuredShape
 RankMixturePerRequestSlope
 RankMixtureShortFitWindow
 RankMixtureSlowestPod
+RankMixtureStructural
+RankMixtureStructuralHeld
 RankMixtureTTFT
 Read
 Ready
@@ -1196,6 +1198,7 @@ desiredReplicas
 detail
 detected
 device
+device-cached
 device_memory_utilization
 diagnostic
 did
@@ -1262,6 +1265,7 @@ drainSeconds
 drains
 draw
 drawn
+draws
 drift
 dropped
 droppedRoles
@@ -1288,6 +1292,7 @@ effectiveNamespaceQuotas
 effective_max_batched_tokens
 either
 election
+else
 elsewhere
 emit
 emitted
@@ -1652,6 +1657,7 @@ hopRefused
 horizon
 horizons
 host
+host-cached
 hot-rank-hold
 hotRankHeld
 hotRankHolds
@@ -2017,6 +2023,7 @@ length
 lengthen
 lengths
 lent
+less
 let
 levels
 lfm2
@@ -2381,6 +2388,7 @@ nDecGPS
 nDecModel
 nITL
 nSteady
+n_eff
 n_routed_experts
 n_shared_experts
 naive
@@ -2982,6 +2990,7 @@ refusing
 registered
 registering
 registry
+regression
 rejected
 rejoined
 relation
@@ -3348,6 +3357,7 @@ since
 single
 single-accelerator
 single-sample
+singular
 sit
 size
 sized
@@ -3423,6 +3433,7 @@ slo-v2-nl-line
 slo-v2-per-request-slope
 slo-v2-remainder-spread
 slo-v2-slowest-pod
+slo-v2-structural
 slo-variant
 slo.Analyze
 slo.BeginCycle
@@ -3570,6 +3581,7 @@ str
 stream
 strict
 string
+structural
 subjects
 succeeds
 success
@@ -3771,6 +3783,7 @@ unattributable
 unattributedGPUs
 unavailable
 unbounded
+uncached
 unchecked
 uncovered
 under
@@ -4036,6 +4049,7 @@ withList
 withheld
 withheldByNamespace
 within
+within-step
 without
 withoutList
 woke

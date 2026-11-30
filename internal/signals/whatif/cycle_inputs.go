@@ -84,6 +84,11 @@ func MixtureCycleOf(in domain.AnalyzerInput, at time.Time, prefillVariant, decod
 			c.Queue[b.UpperBound] += b.Rate
 		}
 		c.PrefillTTFTHist = addBuckets(c.PrefillTTFTHist, rm.TTFTBuckets)
+		if role == domain.RolePrefill {
+			if r, ok := tokenRowOf(rm, rate); ok {
+				c.TokenRows = append(c.TokenRows, r)
+			}
+		}
 		// An aggregated row is read by row: its decode side is the row's.
 		if engines := rm.GroupEngines; len(engines) > 0 && engineRatesRead(engines) && role != domain.RoleBoth {
 			for _, e := range engines {
@@ -128,6 +133,30 @@ func MixtureCycleOf(in domain.AnalyzerInput, at time.Time, prefillVariant, decod
 		}
 	}
 	return c
+}
+
+// tokenRowOf is a prefill pod's row as the structural TTFT reads it
+// (TokenRow), at its request rate: its engine TTFT less its queue time, and
+// its computed-token rate and its cached-token rate from the device and the
+// host tiers (domain.ReplicaMetrics.CachedTokenRateBySource), each over its
+// request rate. ok is false where any is not read: a pod with no split by
+// source has none, not 0. A source the pod does not list served it no
+// tokens; the other tiers (disk, p2p, a connector) are not priced.
+func tokenRowOf(rm domain.ReplicaMetrics, rate float64) (TokenRow, bool) {
+	if !(rate > 0) || !rm.AvgTTFTKnown || !rm.AvgQueueTimeKnown || !rm.PrefillComputedTokenRateKnown ||
+		len(rm.CachedTokenRateBySource) == 0 {
+		return TokenRow{}, false
+	}
+	r := TokenRow{Rate: rate, Engine: rm.AvgTTFT - rm.AvgQueueTime, Uncached: rm.PrefillComputedTokenRate / rate}
+	for _, s := range rm.CachedTokenRateBySource {
+		switch s.Source {
+		case SourceDevice:
+			r.Device += s.Rate / rate
+		case SourceHost:
+			r.Host += s.Rate / rate
+		}
+	}
+	return r, r.usable()
 }
 
 // aggregatedOnly says the model's variants hold an aggregated ("both")

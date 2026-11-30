@@ -331,10 +331,10 @@ func (sc *StepCost) service(x, td, v float64) float64 {
 	return sc.S0Floor + td + x/v
 }
 
-// atStep is m priced at st's own load (AtStep), or m where it is not the
-// aggregated model.
+// atStep is m priced at st's own load (AtStep), or m where it is neither
+// the aggregated model nor the structural TTFT.
 func (m RankMixture) atStep(st MixtureStep) RankMixture {
-	if m.Step == nil {
+	if m.Step == nil && m.Structural == nil {
 		return m
 	}
 	return m.AtStep(st)
@@ -342,8 +342,14 @@ func (m RankMixture) atStep(st MixtureStep) RankMixture {
 
 // AtStep is the aggregated model priced at st's own means: its computed
 // and whole prompt, and its pods' output and accepted drafts where read;
-// what st does not read stays the fit window's.
+// what st does not read stays the fit window's. The structural TTFT
+// (RankMixture.Structural) is priced at st's measured queue, hop and token
+// means. Any other model is m.
 func (m RankMixture) AtStep(st MixtureStep) RankMixture {
+	if m.Structural != nil {
+		m.Structural = m.Structural.atStep(st)
+		return m
+	}
 	if m.Step == nil {
 		return m
 	}

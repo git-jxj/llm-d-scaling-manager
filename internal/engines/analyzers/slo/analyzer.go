@@ -266,6 +266,9 @@ type Analyzer struct {
 	// in the planner's switches.
 	v2PerRequestSlope bool
 	v2SlowestPod      bool
+	// v2Structural is SwitchV2Structural (model_learners.go): off from the
+	// constructor and in the planner's switches.
+	v2Structural bool
 	// latencyEstimates is SwitchLatencyEstimates (latency_estimates.go):
 	// off from the constructor; the planner's replay turns it on
 	// (learnreplay.PlannerSwitches). Analyze does not read it.

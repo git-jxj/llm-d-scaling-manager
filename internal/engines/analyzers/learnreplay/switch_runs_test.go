@@ -217,6 +217,9 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	// only a refit of the v2 TTFT learner reads them. No golden moves.
 	slo.SwitchV2PerRequestSlope: nil,
 	slo.SwitchV2SlowestPod:      nil,
+	// v2's structural TTFT: as the tail switches above, only a refit of the
+	// v2 TTFT learner reads it. No golden moves.
+	slo.SwitchV2Structural: nil,
 	// The capacity planner's latency estimates beside its figures. Analyze
 	// never reads it: only the planner's answers carry an estimate, and no
 	// golden replay prices one. No golden moves; its unit tests hold it
@@ -2404,6 +2407,11 @@ var heldBy = map[string][]heldTest{
 	slo.SwitchV2SlowestPod: {
 		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
 		{"../../../signals/whatif", "TestSlowestPod_ReadsTheQuantilesAtTheSlowestPod"},
+	},
+	slo.SwitchV2Structural: {
+		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
+		{"../../../signals/whatif", "TestStructural_ReadsTheWithinStepCosts"},
+		{"../../../signals/whatif", "TestStructural_GatesEachCostOnItsNEff"},
 	},
 	slo.SwitchV2HeldOutFoldSpread: {
 		{"../slo", "TestModelLearners_TheFoldSpreadSwitchReachesTheFit"},

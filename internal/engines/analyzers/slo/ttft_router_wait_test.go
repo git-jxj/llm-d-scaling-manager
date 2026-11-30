@@ -149,6 +149,8 @@ var notOnTheTTFTPath = map[string]string{
 	"RankMixtureFitP90Closed":    "planner backtest only: --rank-mixture-fit-p90-closure; the learner's slo-v2-fit-p90-closure is off from the constructor (#169)",
 	"RankMixturePerRequestSlope": "planner backtest only: --rank-mixture-per-request-slope; the learner's slo-v2-per-request-slope is off from the constructor (#169)",
 	"RankMixtureSlowestPod":      "planner backtest only: --rank-mixture-slowest-pod; the learner's slo-v2-slowest-pod is off from the constructor (#169)",
+	"RankMixtureStructural":      "planner backtest only: --rank-mixture-structural; the learner's slo-v2-structural is off from the constructor (#169)",
+	"RankMixtureStructuralHeld":  "planner backtest only: --rank-mixture-structural; the learner's slo-v2-structural is off from the constructor (#169)",
 	"LimitedPSHeavyTraffic":      "planner backtest only: --experimental-ttft=v2",
 	"KVDeferralOutside":          "planner backtest only: --experimental-ttft=v2",
 	"RelaxationLong":             "planner backtest only: --experimental-ttft=v2",

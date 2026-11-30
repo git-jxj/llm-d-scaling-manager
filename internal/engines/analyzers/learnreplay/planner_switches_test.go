@@ -32,7 +32,7 @@ func TestPlannerSwitches_StateAtTurnsThemOn(t *testing.T) {
 	a := saturation.NewSaturationAnalyzer(capacity.NewStore())
 	require.NoError(t, a.SetSwitchesForReplay(got[PackageSaturation]))
 	offSLO := map[string]bool{slo.SwitchV2MeasuredShape: true, slo.SwitchV2FitP90Closure: true, slo.SwitchV2KVWaitMean: true,
-		slo.SwitchV2PerRequestSlope: true, slo.SwitchV2SlowestPod: true}
+		slo.SwitchV2PerRequestSlope: true, slo.SwitchV2SlowestPod: true, slo.SwitchV2Structural: true}
 	for name, on := range got[PackageSLO] {
 		assert.Equal(t, !offSLO[name], on, name)
 	}

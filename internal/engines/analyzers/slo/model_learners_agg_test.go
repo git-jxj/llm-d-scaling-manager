@@ -52,6 +52,6 @@ func TestModelLearners_TheAggregatedModelIsOff(t *testing.T) {
 		cycles = append(cycles, whatif.FitCycleOf(in, router, t0.Add(time.Duration(i)*15*time.Second), "", "agg"))
 	}
 	require.True(t, cycles[0].Mixture.Aggregated, "the window is an aggregated fleet's")
-	tt, _, _ := New(nil, nil).fitModel("ns", "m", "agg", "", cycles)
+	tt, _, _ := New(nil, nil).fitModel("ns", "m", "agg", "", cycles, nil)
 	assert.Contains(t, tt.Abstained(), "aggregated fleet", "the learner's v2 does not fit an aggregated fleet")
 }

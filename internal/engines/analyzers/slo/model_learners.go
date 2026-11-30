@@ -277,6 +277,17 @@ const (
 	SwitchV2SlowestPod      = "slo-v2-slowest-pod"
 )
 
+// SwitchV2Structural is the replay switch for v2's structural TTFT
+// (whatif.RankMixtureSwitches.Structural, the planner's backtest
+// --rank-mixture-structural): the fixed latency, the router's hop, the
+// step's measured queue and each token tier's cost fitted within steps.
+// Off from the constructor and in the planner's switches; carrying it to the
+// controller is tracked under llm-d-incubation/llm-d-scaling-manager#169.
+// Off, the window keeps no pod token rows (windowCycle). On, a refit holds
+// a cost the window does not identify at the fit in use's
+// (whatif.RankMixtureSwitches.StructuralHeld).
+const SwitchV2Structural = "slo-v2-structural"
+
 // HeldOutPasses says a TTFT fit's held-out folds put at least
 // ModelMinHeldOutShare of their steps within the tolerance; a fit with no
 // held-out step passes (the planner's identifiability checks stand alone).
@@ -423,7 +434,7 @@ func (a *Analyzer) observeModelLocked(in domain.AnalyzerInput, router *domain.Ro
 		// the last one kept is priced only.
 		if n := len(w.cycles); n == 0 || c.At.Sub(w.cycles[n-1].At) >= ModelCycleSpacing {
 			w.counts[modelAdmitted]++
-			w.cycles = append(w.cycles, windowCycle(c))
+			w.cycles = append(w.cycles, windowCycle(c, a.v2Structural))
 		}
 	}
 	cut := 0
@@ -499,9 +510,16 @@ func ownedRouter(r *domain.RouterLatency, processing bool) *domain.RouterLatency
 // And it keeps the computed-token, prompt and queue-time histograms as
 // exact-sized buckets, not maps (whatif.MixtureCycle.Compact), which
 // MixtureStepOf pools to the same step.
-func windowCycle(c whatif.FitCycle) whatif.FitCycle {
+//
+// It keeps the prefill pods' token rows (whatif.MixtureCycle.TokenRows)
+// only where tokenRows says the structural TTFT reads them
+// (SwitchV2Structural): off, the window holds what it held before it.
+func windowCycle(c whatif.FitCycle, tokenRows bool) whatif.FitCycle {
 	c.Mixture.RouterProcessingHist = nil
 	c.Mixture.RankDecodes = nil
+	if !tokenRows {
+		c.Mixture.TokenRows = nil
+	}
 	c.Mixture = c.Mixture.Compact()
 	return c
 }
@@ -515,10 +533,11 @@ func (a *Analyzer) refitModel(namespace, modelID string, w *modelWindow, now tim
 	cycles := slices.Clone(w.cycles)
 	pv, dv := w.prefill, w.decode
 	prefillPods := w.lastPrefillPods
+	held := a.structuralHeld(w.ttft.fit)
 	a.mu.Unlock()
 
 	start := time.Now()
-	tt, tp, defaultRatio := a.fitModel(namespace, modelID, pv, dv, cycles)
+	tt, tp, defaultRatio := a.fitModel(namespace, modelID, pv, dv, cycles, held)
 	cost := time.Since(start)
 
 	a.mu.Lock()
@@ -590,8 +609,8 @@ var modelMixtureSwitches = whatif.RankMixtureSwitches{Stratified: whatif.Default
 // with the analyzer's v2 switches set (SwitchV2HeldOutFoldSpread,
 // SwitchV2NLLine, SwitchV2KVHold, SwitchV2RemainderSpread, and v2's tail
 // switches SwitchV2MeasuredShape, SwitchV2FitP90Closure and
-// SwitchV2KVWaitMean, SwitchV2PerRequestSlope and SwitchV2SlowestPod, off
-// from the constructor under #169). The planner
+// SwitchV2KVWaitMean, SwitchV2PerRequestSlope, SwitchV2SlowestPod and
+// SwitchV2Structural, off from the constructor under #169). The planner
 // fits the same struct from its own flags (whatifapi.TTFTModelOptions).
 func (a *Analyzer) mixtureSwitches() whatif.RankMixtureSwitches {
 	sw := modelMixtureSwitches
@@ -600,15 +619,29 @@ func (a *Analyzer) mixtureSwitches() whatif.RankMixtureSwitches {
 	sw.MeasuredShape, sw.FitP90Closure = a.v2MeasuredShape, a.v2FitP90Closure
 	sw.KVWaitMean = a.v2KVWaitMean
 	sw.PerRequestSlope, sw.SlowestPod = a.v2PerRequestSlope, a.v2SlowestPod
+	sw.Structural = a.v2Structural
 	return sw
+}
+
+// structuralHeld is the costs of fit, the TTFT learner's fit in use, as the
+// structural TTFT holds them where a refit's window does not identify one
+// (whatif.RankMixtureSwitches.StructuralHeld); nil where the switch is off
+// or the fit has none.
+func (a *Analyzer) structuralHeld(fit whatif.MixtureWindowFit) *whatif.StructuralCosts {
+	if !a.v2Structural || fit.Fitted == nil || fit.Fitted.M.Structural == nil {
+		return nil
+	}
+	c := fit.Fitted.M.Structural.Costs
+	return &c
 }
 
 // fitModel fits a model's two learners on cycles, a copy of the window of
 // the prefill variant pv and the decode variant dv, and reads the default
-// model's R_q from the same window. A panic in a fit core fails the refit,
+// model's R_q from the same window. held is the structural TTFT's costs to
+// hold (structuralHeld), nil none. A panic in a fit core fails the refit,
 // not the controller: it is logged and both fits abstain, so the fits in use
 // are held as after any refit that does not pass.
-func (a *Analyzer) fitModel(namespace, modelID, pv, dv string, cycles []whatif.FitCycle) (
+func (a *Analyzer) fitModel(namespace, modelID, pv, dv string, cycles []whatif.FitCycle, held *whatif.StructuralCosts) (
 	tt whatif.MixtureWindowFit, tp whatif.TPOTWindowFit, defaultRatio [2]float64) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -621,8 +654,9 @@ func (a *Analyzer) fitModel(namespace, modelID, pv, dv string, cycles []whatif.F
 		}
 	}()
 	if pv != "" {
-		tt = a.fitMixtureWindow(cycles, ModelStep, a.engineParams(namespace, modelID, pv).PrefillSlots(), modelHeldOutTolerance,
-			a.mixtureSwitches())
+		sw := a.mixtureSwitches()
+		sw.StructuralHeld = held
+		tt = a.fitMixtureWindow(cycles, ModelStep, a.engineParams(namespace, modelID, pv).PrefillSlots(), modelHeldOutTolerance, sw)
 	} else {
 		tt = whatif.MixtureWindowFit{Fitted: whatif.AbstainedRankMixture("the model has not one prefill variant")}
 	}

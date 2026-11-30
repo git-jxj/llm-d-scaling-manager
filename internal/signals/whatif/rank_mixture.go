@@ -239,6 +239,13 @@ type RankMixture struct {
 	// under that. The mean stays the pooled one. Only v2 sets it.
 	SlowestPodOn     bool
 	SlowestPodExcess float64
+	// Structural is the structural TTFT (RankMixtureOptions.Structural,
+	// rank_mixture_structural.go): set, a request's TTFT is its fixed
+	// latency, the router's hop, the step's measured queue and each token
+	// tier's cost, priced at a step's own inputs (AtStep), and A0, Beta,
+	// Spread, the service line and the KV-deferral wait are not read; nil is
+	// v2's. Only v2 sets it.
+	Structural *StructuralTTFT
 	// Step is an aggregated pod's step cost (QueueRankMixtureAgg,
 	// rank_mixture_agg.go): set, each rank's prompt is served inside the
 	// decode steps it shares, and a rate whose step-time equation has no
@@ -424,6 +431,13 @@ type RankMixtureDraws struct {
 	// at the mean prompt.
 	SlopeOn bool
 	Slope   float64
+	// Structural says the draws are the structural TTFT's
+	// (RankMixture.Structural): Stats then reads each request's TTFT as
+	// Level + ShapeScale Slope (L - LMean), L its uncached tokens, LMean
+	// their weighted mean and Slope the step's uncached cost over it, so the
+	// mean is Level; a0, sb and QP are not read.
+	Structural bool
+	Level      float64
 	// Per is the draws per rank, rank by rank in the order of the shares
 	// (RankMixtureDraws.slowest reads one rank's).
 	Per int
@@ -443,6 +457,9 @@ const mixtureSeed = 0x5eed
 // rank's utilization reaches 1, and (NoPrefillCapacity) where a histogram holds
 // nothing or the line is not set.
 func (m RankMixture) Draws(rate float64, computed, prompt map[float64]float64, n int) (RankMixtureDraws, *Unanswerable) {
+	if m.Structural != nil {
+		return m.structuralDraws(rate, computed, n)
+	}
 	if !(m.V > 0) || len(m.Shares) == 0 || !(rate > 0) || !Finite(rate) {
 		u := refuse(NoPrefillCapacity, "the rank mixture needs a service line, the ranks' shares and a rate")
 		return RankMixtureDraws{}, &u
@@ -723,6 +740,8 @@ func (d RankMixtureDraws) Stats(a0, sb float64, qs ...float64) (mean float64, qu
 // ttft is draw i's TTFT at a0 and sb, as Stats reads it.
 func (d RankMixtureDraws) ttft(i int, a0, sb float64) float64 {
 	switch {
+	case d.Structural:
+		return d.structuralTTFT(i)
 	case d.Z != nil:
 		return d.QP[i] + d.Z[i]
 	case d.SlopeOn:
@@ -764,6 +783,9 @@ func (m RankMixture) DrawStats(d RankMixtureDraws, qs ...float64) (mean float64,
 
 // Assumed is the model's parameters in words, for an answer's assumed line.
 func (m RankMixture) Assumed() string {
+	if m.Structural != nil {
+		return m.assumedStructural()
+	}
 	if m.Step != nil {
 		return m.assumedAgg()
 	}

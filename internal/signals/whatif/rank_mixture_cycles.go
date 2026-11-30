@@ -151,6 +151,10 @@ type RankMixtureReport struct {
 	SlowestPod       bool    `json:"slowestPod,omitempty"`
 	SlowestPodExcess float64 `json:"slowestPodExcess,omitempty"`
 	SlowestPodOff    string  `json:"slowestPodOff,omitempty"`
+	// Structural is the structural TTFT's fit (RankMixtureSwitches
+	// Structural), absent where it is off; the shape's scale is ShapeScale
+	// and Queue is "measured".
+	Structural *RankMixtureStructuralReport `json:"structural,omitempty"`
 	// FellFrom is the model the class table chose, which abstained on the
 	// fit for FellWhy, before this one was fitted in its place without the
 	// variant's modes (the table's chain); both absent otherwise.
@@ -171,8 +175,9 @@ func (r RankMixtureReport) Window() time.Duration {
 // ShortFlags is the flags every figure the model prices carries for its fit:
 // RankMixtureShortFitWindow where the window was under the default,
 // RankMixtureMeasuredShape, RankMixtureFitP90Closed, RankMixtureKVWaitMean,
-// RankMixturePerRequestSlope and RankMixtureSlowestPod where those
-// switches set the fit, none otherwise.
+// RankMixturePerRequestSlope, RankMixtureSlowestPod and
+// RankMixtureStructural (with RankMixtureStructuralHeld where a cost was
+// held) where those switches set the fit, none otherwise.
 func (r RankMixtureReport) ShortFlags() []Flag {
 	var out []Flag
 	if r.ShortFitWindow {
@@ -192,6 +197,12 @@ func (r RankMixtureReport) ShortFlags() []Flag {
 	}
 	if r.SlowestPod {
 		out = append(out, RankMixtureSlowestPod)
+	}
+	if r.Structural != nil {
+		out = append(out, RankMixtureStructural)
+		if r.Structural.held() {
+			out = append(out, RankMixtureStructuralHeld)
+		}
 	}
 	return out
 }
@@ -348,6 +359,15 @@ type RankMixtureSwitches struct {
 	// slo.SwitchV2SlowestPod, off from the constructor. The variant does
 	// not read it.
 	SlowestPod bool
+	// Structural is v2's structural TTFT switch (RankMixtureOptions
+	// Structural): the planner's backtest --rank-mixture-structural, the
+	// learner's slo.SwitchV2Structural, off from the constructor; with it on
+	// MeasuredShape, KVWaitMean and PerRequestSlope are not read.
+	// StructuralHeld is the costs the fit holds where the window does not
+	// identify one (RankMixtureOptions.StructuralHeld): the learner's fit in
+	// use; nil holds none. The variant does not read them.
+	Structural     bool
+	StructuralHeld *StructuralCosts
 }
 
 // DefaultRankMixtureHeldOutFoldSpread is the planner's
@@ -372,7 +392,8 @@ func (sw RankMixtureSwitches) Options(slots int) RankMixtureOptions {
 		SpreadFloor: MinSpread, CleanFitSteps: sw.FitSteps, SharesAtLoad: sw.FitSteps,
 		StratifiedMoments: sw.Stratified, KVHold: sw.KVHold, RemainderSpread: sw.RemainderSpread,
 		RemainderServer: sw.RemainderServer, MeasuredShape: sw.MeasuredShape, FitP90Closure: sw.FitP90Closure,
-		KVWaitMean: sw.KVWaitMean, PerRequestSlope: sw.PerRequestSlope, SlowestPod: sw.SlowestPod}
+		KVWaitMean: sw.KVWaitMean, PerRequestSlope: sw.PerRequestSlope, SlowestPod: sw.SlowestPod,
+		Structural: sw.Structural, StructuralHeld: sw.StructuralHeld}
 	if sw.Agg {
 		e := sw.Engine
 		o.Agg = &e
@@ -526,6 +547,9 @@ func (rq *RankMixtureFitted) Identified() *RankMixtureFitted {
 	case string(QueueRankMixtureAgg):
 		return rq.identifiedAgg()
 	}
+	if rq.Report.Structural != nil {
+		return rq.identifiedStructural()
+	}
 	r := rq.Report
 	var why []string
 	if len(r.BetaUnidentified) > 0 {
@@ -594,6 +618,19 @@ func (rq *RankMixtureFitted) identifiedNL() *RankMixtureFitted {
 	return rq
 }
 
+// identifiedStructural is Identified for the structural TTFT. Its costs are
+// gated one by one on their n_eff, and a step that needs a cost not known is
+// refused on its own (StructuralTTFT.levelOf), so v2's checks on Beta, the
+// spread, A0 and the service line do not apply; nor do the ranks' own rates
+// or K, which no term of it reads. The shortest fit window holds as for v2:
+// under it the model abstains.
+func (rq *RankMixtureFitted) identifiedStructural() *RankMixtureFitted {
+	if rq.Report.SpreadDefaulted {
+		rq.Report.Abstained = fmt.Sprintf("fit window under %s: too short for its own checks", rq.Report.Window())
+	}
+	return rq
+}
+
 // MixtureWindowFit is the model fitted on a window of cycles for pricing at
 // any load, as the capacity planner's main view prices it and the slo
 // analyzer prices its current load.
@@ -659,6 +696,8 @@ func mixtureHeldOut(steps []MixtureStep, rq *RankMixtureFitted, sw RankMixtureSw
 		return RankMixtureAggHeldOut(steps, o, tolerance)
 	case sw.NLLine:
 		return RankMixtureNLHeldOut(steps, o, tolerance)
+	case sw.Structural:
+		return RankMixtureStructuralHeldOut(steps, o, tolerance)
 	case sw.HeldOutFoldSpread:
 		calibrated := !o.NoSpread && rq.M.Beta > 0 && !rq.Report.SpreadDefaulted
 		return RankMixtureHeldOutFoldSpread(steps, o, rq.M.Spread, calibrated, tolerance)
@@ -711,4 +750,58 @@ func (r *RankMixtureReport) tail(m RankMixture, diag RankMixtureFit) {
 		r.FitP90Closure, r.FitP90Before, r.A0Floor = true, c.FitP90Before, c.A0Floor
 		r.A0Floored, r.A0FloorAboveMean, r.ShapeScaleAtBound = c.A0Floored, c.A0FloorAboveMean, c.ScaleAtBound
 	}
+	if s, f := m.Structural, diag.Structural; s != nil && f != nil {
+		r.Structural = structuralReportOf(*s, *f, diag.FitMean)
+		r.ShapeScale = m.ShapeScale
+		r.Queue = structuralQueue
+	}
+}
+
+// structuralQueue is the report's Queue for the structural TTFT: the step's
+// measured engine queue, no queue model.
+const structuralQueue = "measured"
+
+// RankMixtureStructuralReport is the structural TTFT's fit, as the report carries
+// it (RankMixtureSwitches.Structural): Fixed the fixed latency, seconds; Hop
+// the fit window's median router hop, seconds, priced on a step that
+// records none; each tier's cost; the pod rows and steps the within-step
+// regression read (Rows, Steps), and the fit steps F was read on
+// (FixedFrom); FitMean the fit window's median ratio of the priced mean to
+// the router's.
+type RankMixtureStructuralReport struct {
+	Fixed        float64              `json:"fixed"`
+	Hop          float64              `json:"hop"`
+	Uncached     RankMixtureTokenCost `json:"uncached"`
+	DeviceCached RankMixtureTokenCost `json:"deviceCached"`
+	HostCached   RankMixtureTokenCost `json:"hostCached"`
+	Rows         int                  `json:"rows"`
+	Steps        int                  `json:"steps"`
+	FixedFrom    int                  `json:"fixedFrom"`
+	FitMean      float64              `json:"fitMean"`
+}
+
+// RankMixtureTokenCost is one token tier's cost in the structural TTFT:
+// Cost its seconds a token, NEff its n_eff over the fit window, Fitted that
+// it was fitted (n_eff at least MinStructuralNEff), Held that it was held at
+// the previous value, and Off why it is neither ("" where it is one).
+type RankMixtureTokenCost struct {
+	Cost   float64 `json:"cost"`
+	NEff   float64 `json:"nEff"`
+	Fitted bool    `json:"fitted,omitempty"`
+	Held   bool    `json:"held,omitempty"`
+	Off    string  `json:"off,omitempty"`
+}
+
+// structuralReportOf is s and its fit f as the report carries them.
+func structuralReportOf(s StructuralTTFT, f StructuralFit, fitMean float64) *RankMixtureStructuralReport {
+	c := func(j int) RankMixtureTokenCost {
+		return RankMixtureTokenCost{Cost: s.Costs.Cost[j], NEff: f.NEff[j], Fitted: f.Fitted[j], Held: s.Held[j], Off: s.Off[j]}
+	}
+	return &RankMixtureStructuralReport{Fixed: s.Fixed, Hop: s.Hop, Uncached: c(TierUncached), DeviceCached: c(TierDevice),
+		HostCached: c(TierHost), Rows: f.Rows, Steps: f.Steps, FixedFrom: f.FixedFrom, FitMean: fitMean}
+}
+
+// held says a cost was held at its previous value.
+func (s RankMixtureStructuralReport) held() bool {
+	return s.Uncached.Held || s.DeviceCached.Held || s.HostCached.Held
 }

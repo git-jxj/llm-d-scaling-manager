@@ -61,6 +61,12 @@ type MixtureCycle struct {
 	// window that does not fit the aggregated model).
 	Aggregated  bool
 	RankDecodes []RankDecode
+	// TokenRows is each prefill pod's engine TTFT less its queue time and
+	// its uncached, device-cached and host-cached tokens a request, where
+	// the pod read all of them (MixtureCycleOf); only the structural TTFT
+	// reads them (RankMixtureOptions.Structural). A window that does not fit
+	// it may drop them.
+	TokenRows []TokenRow
 }
 
 // Compact is c as a long window keeps it: the computed-token, prompt and
@@ -201,6 +207,7 @@ func MixtureStepOf(cycles []MixtureCycle, at time.Time) MixtureStep {
 				a.gen += max(d.GenRate, 0)
 			}
 		}
+		out.TokenRows = append(out.TokenRows, c.TokenRows...)
 		poolInto(out.Computed, c.Computed, c.ComputedBuckets, n)
 		poolInto(out.Prompt, c.Prompt, c.PromptBuckets, n)
 		poolInto(out.Queue, c.Queue, c.QueueBuckets, n)

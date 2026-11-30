@@ -397,6 +397,17 @@ type BacktestRequest struct {
 	// RankMixtureSlowestPod.
 	RankMixturePerRequestSlope bool `json:"rankMixturePerRequestSlope,omitempty"`
 	RankMixtureSlowestPod      bool `json:"rankMixtureSlowestPod,omitempty"`
+	// RankMixtureStructural prices v2 as the structural TTFT: the fixed
+	// latency, the router's hop, the step's measured engine queue and each
+	// token tier's cost (uncached, device-cached, host-cached) fitted across
+	// the prefill pods within each step, gated on its n_eff
+	// (whatif.RankMixtureSwitches.Structural). Off by default (the slo
+	// analyzer's slo-v2-structural in learnreplay.PlannerSwitches); only with
+	// TTFTModel rank-mixture, and not with RankMixtureMeasuredShape,
+	// RankMixtureKVWaitMean or RankMixturePerRequestSlope, which change parts
+	// it replaces. Every TTFT priced with it is flagged
+	// RankMixtureStructural.
+	RankMixtureStructural bool `json:"rankMixtureStructural,omitempty"`
 	// PrefillSlots is the prefill engine's max-num-seqs, read by
 	// TTFTModel's limited-PS check; 0 not known.
 	PrefillSlots int `json:"prefillSlots,omitempty"`
@@ -1297,10 +1308,15 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 		return nil, err
 	}
 	if (req.RankMixtureMeasuredShape || req.RankMixtureFitP90Closure || req.RankMixtureKVWaitMean || req.RankMixturePerRequestSlope ||
-		req.RankMixtureSlowestPod) && req.TTFTModel != string(whatif.QueueRankMixture) {
+		req.RankMixtureSlowestPod || req.RankMixtureStructural) && req.TTFTModel != string(whatif.QueueRankMixture) {
 		return nil, InputErrorf("rankMixtureMeasuredShape, rankMixtureFitP90Closure, rankMixtureKVWaitMean, "+
-			"rankMixturePerRequestSlope and rankMixtureSlowestPod change v2's tail: "+
+			"rankMixturePerRequestSlope, rankMixtureSlowestPod and rankMixtureStructural change v2's tail: "+
 			"give them with ttftModel %q", whatif.QueueRankMixture)
+	}
+	if req.RankMixtureStructural && (req.RankMixtureMeasuredShape || req.RankMixtureKVWaitMean || req.RankMixturePerRequestSlope) {
+		return nil, InputErrorf("rankMixtureStructural replaces v2's a0, prompt slope and KV-deferral wait, which " +
+			"rankMixtureMeasuredShape, rankMixtureKVWaitMean and rankMixturePerRequestSlope change: give it alone, or with " +
+			"rankMixtureFitP90Closure or rankMixtureSlowestPod")
 	}
 	switch req.TTFTModel {
 	case "":
