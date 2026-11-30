@@ -95,8 +95,8 @@ type backtestFlags struct {
 	// variant's remainder server on top of the spread
 	// (whatifapi.BacktestRequest.RankMixtureRemainderServer).
 	rankMixtureRemainderServer bool
-	// rankMixtureTail is --rank-mixture-measured-shape and
-	// --rank-mixture-fit-p90-closure, v2's tail switches
+	// rankMixtureTail is v2's seven tail switches,
+	// --rank-mixture-measured-shape to --rank-mixture-structural-level
 	// (rank_mixture_fit.go).
 	rankMixtureTail rankMixtureTail
 	// rankMixtureIdentSpread is --rank-mixture-ident-spread, v2's
@@ -205,7 +205,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 	if err := f.fitWindow.check(f.rankMixtureTTFT, f.rankMixtureNLLine); err != nil {
 		return err
 	}
-	if err := f.rankMixtureTail.check(f.rankMixtureTTFT, f.rankMixtureNLLine); err != nil {
+	if err := f.rankMixtureTail.check(f.rankMixtureTTFT && !f.rankMixtureAgg, f.rankMixtureNLLine); err != nil {
 		return err
 	}
 	if err := f.checkIdentSpread(); err != nil {
@@ -335,8 +335,10 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 
 // checkIdentSpread refuses --rank-mixture-ident-spread, as a usage error,
 // without the model whose spread it rules (v2, not its variant or the
-// aggregated model), and with
-// --rank-mixture-min-fit-window, whose minimum the rule replaces.
+// aggregated model), with --rank-mixture-min-fit-window, whose minimum
+// the rule replaces, and with --rank-mixture-structural, which has no
+// spread, or --rank-mixture-fit-p90-closure, which solves again for the
+// spread the rule priced at 1.
 func (f *backtestFlags) checkIdentSpread() error {
 	switch {
 	case !f.rankMixtureIdentSpread:
@@ -345,6 +347,9 @@ func (f *backtestFlags) checkIdentSpread() error {
 	case f.fitWindow.window() > 0:
 		return usagef("--%s fits the spread on a fit window of any length, in place of the minimum --%s sets: give one",
 			rankMixtureIdentSpreadFlag, rankMixtureMinFitWindowFlag)
+	case f.rankMixtureTail.structural || f.rankMixtureTail.fitP90Closure:
+		return usagef("--%s rules v2's spread, which --%s replaces and --%s solves for again on the fit window: give it "+
+			"without either", rankMixtureIdentSpreadFlag, rankMixtureStructuralFlag, rankMixtureFitP90ClosureFlag)
 	}
 	return nil
 }

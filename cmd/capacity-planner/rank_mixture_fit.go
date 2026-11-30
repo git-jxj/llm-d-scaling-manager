@@ -20,12 +20,11 @@ import (
 // RankMixtureMinFitWindow) or, where the CLI fits the model itself, onto
 // whatifapi.TTFTModelOptions.
 
-// rankMixtureMeasuredShapeFlag and rankMixtureFitP90ClosureFlag are
-// backtest's flags for v2's tail switches
-// (whatifapi.BacktestRequest RankMixtureMeasuredShape and
-// RankMixtureFitP90Closure); each takes its default from the planner's
-// switches (learnreplay.PlannerSwitches: slo.SwitchV2MeasuredShape and
-// slo.SwitchV2FitP90Closure, both off).
+// rankMixtureMeasuredShapeFlag and the rest are backtest's flags for v2's
+// seven tail switches (whatifapi.BacktestRequest RankMixtureMeasuredShape
+// to RankMixtureStructuralLevel); each takes its default from the planner's
+// switches (learnreplay.PlannerSwitches: slo.SwitchV2MeasuredShape to
+// slo.SwitchV2StructuralLevel).
 const (
 	rankMixtureMeasuredShapeFlag   = "rank-mixture-measured-shape"
 	rankMixtureFitP90ClosureFlag   = "rank-mixture-fit-p90-closure"
@@ -36,8 +35,7 @@ const (
 	rankMixtureStructuralLevelFlag = "rank-mixture-structural-level"
 )
 
-// rankMixtureMeasuredShapeUsage and rankMixtureFitP90ClosureUsage are
-// their help.
+// rankMixtureMeasuredShapeUsage and the rest are their help.
 const (
 	rankMixtureMeasuredShapeUsage = "with --experimental-ttft=v2, draw the non-queue part's shape from its measured parts, as " +
 		"v2nl-line draws them, at v2's fitted level: each step's mean is unchanged and only its shape moves; every TTFT is " +
@@ -72,7 +70,8 @@ type rankMixtureTail struct {
 	structuralLevel                          bool
 }
 
-// register registers both, each at its default in the planner's switches.
+// register registers the seven, each at its default in the planner's
+// switches.
 func (r *rankMixtureTail) register(fs *flag.FlagSet) {
 	on := learnreplay.PlannerSwitches()[learnreplay.PackageSLO]
 	fs.BoolVar(&r.measuredShape, rankMixtureMeasuredShapeFlag, on[slo.SwitchV2MeasuredShape], rankMixtureMeasuredShapeUsage)

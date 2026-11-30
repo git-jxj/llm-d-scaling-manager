@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"io"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/whatifapi"
 )
 
 // --rank-mixture-structural is off by default, needs v2, and is refused
@@ -74,5 +77,44 @@ func TestRankMixtureTail_StructuralLevelComposesOnlyWithSlowestPod(t *testing.T)
 		assert.NoError(t, c.check(true, false), name)
 		assert.Error(t, c.check(false, false), "%s without v2", name)
 		assert.Error(t, c.check(true, true), "%s on the variant", name)
+	}
+}
+
+// Each tail flag reaches its own request field, and with every flag off the
+// request asks for none.
+func TestRankMixtureTail_EachFlagReachesItsField(t *testing.T) {
+	read := func(req whatifapi.BacktestRequest) [7]bool {
+		return [7]bool{req.RankMixtureMeasuredShape, req.RankMixtureFitP90Closure, req.RankMixtureKVWaitMean,
+			req.RankMixturePerRequestSlope, req.RankMixtureSlowestPod, req.RankMixtureStructural, req.RankMixtureStructuralLevel}
+	}
+	flags := []string{rankMixtureMeasuredShapeFlag, rankMixtureFitP90ClosureFlag, rankMixtureKVWaitMeanFlag,
+		rankMixturePerRequestSlopeFlag, rankMixtureSlowestPodFlag, rankMixtureStructuralFlag, rankMixtureStructuralLevelFlag}
+	for i := -1; i < len(flags); i++ {
+		f := backtestFlags{rankMixtureTTFT: true}
+		fs := flag.NewFlagSet("backtest", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		f.rankMixtureTail.register(fs)
+		var args []string
+		var want [7]bool
+		if i >= 0 {
+			args, want[i] = []string{"--" + flags[i]}, true
+		}
+		require.NoError(t, fs.Parse(args))
+		var req whatifapi.BacktestRequest
+		f.rankMixtureRequest(&req, &whatifapi.Resolved{})
+		assert.Equal(t, want, read(req), "%v", args)
+	}
+}
+
+// The tail switches are v2's: backtest refuses them with the aggregated
+// model as with the variant or no model, as a usage error, before any
+// recording is read.
+func TestBacktest_TailFlagsRefuseTheAggregatedModel(t *testing.T) {
+	for _, model := range []string{"--experimental-ttft=v2agg", "--experimental-ttft=v2nl-line"} {
+		args := []string{"backtest", "--recording", "r.jsonl.gz", "--fit", "f.jsonl.gz", model, "--" + rankMixtureStructuralLevelFlag}
+		err := run(context.Background(), args, io.Discard, io.Discard)
+		require.Error(t, err, model)
+		assert.Equal(t, 2, exitCode(err), model)
+		assert.Contains(t, err.Error(), "change v2's tail", model)
 	}
 }

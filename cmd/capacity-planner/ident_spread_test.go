@@ -56,6 +56,9 @@ func TestCheckIdentSpread(t *testing.T) {
 		{rankMixtureTTFT: true, rankMixtureIdentSpread: true},
 		{rankMixtureTTFT: true, rankMixtureIdentSpread: true, fitWindow: rankMixtureFit{minFitWindow: 12 * time.Hour}},
 		{rankMixtureTTFT: true, fitWindow: rankMixtureFit{minFitWindow: 2 * time.Hour}},
+		{rankMixtureTTFT: true, rankMixtureIdentSpread: true, rankMixtureTail: rankMixtureTail{structuralLevel: true, slowestPod: true}},
+		{rankMixtureTTFT: true, rankMixtureIdentSpread: true, rankMixtureTail: rankMixtureTail{measuredShape: true, kvWaitMean: true,
+			perRequestSlope: true}},
 	}
 	for _, f := range ok {
 		assert.NoError(t, f.checkIdentSpread(), "%+v", f)
@@ -64,6 +67,8 @@ func TestCheckIdentSpread(t *testing.T) {
 		{rankMixtureIdentSpread: true},
 		{rankMixtureTTFT: true, rankMixtureNLLine: true, rankMixtureIdentSpread: true},
 		{rankMixtureTTFT: true, rankMixtureIdentSpread: true, fitWindow: rankMixtureFit{minFitWindow: 2 * time.Hour}},
+		{rankMixtureTTFT: true, rankMixtureIdentSpread: true, rankMixtureTail: rankMixtureTail{structural: true}},
+		{rankMixtureTTFT: true, rankMixtureIdentSpread: true, rankMixtureTail: rankMixtureTail{fitP90Closure: true}},
 	}
 	for _, f := range bad {
 		assert.Error(t, f.checkIdentSpread(), "%+v", f)

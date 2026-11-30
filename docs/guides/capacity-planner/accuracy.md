@@ -457,7 +457,16 @@ not validated: leave them off until a scored check passes.
   pod, whose quantiles it then moves; not with the other tail switches,
   which change or replace the shape it reads. `rankMixture.structuralLevel`
   reports the costs, as `rankMixture.structural` does, and every TTFT is
-  flagged `RankMixtureStructuralLevel`.
+  flagged `RankMixtureStructuralLevel`. On a test fleet with other prefill
+  pods than the fit's, the level is still the step's own, and v2's shape
+  under it is drawn at the load on the fit's pods, as v2 alone is.
+
+`--rank-mixture-ident-spread` is refused with `--rank-mixture-structural`,
+which has no spread, and with `--rank-mixture-fit-p90-closure`, which
+solves for the spread again after the rule priced it at 1. The tail
+switches change `=v2` only: `=v2nl-line` and `=v2agg` refuse them. The
+structural TTFT and its level price a step at its own measured queue, so
+they price only the step's own rate, not another load.
 
 The answer's `rankMixture` block names every fitted figure, and each step's
 `rankMixture` block its checks. The model needs a recording made by this version

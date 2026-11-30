@@ -1350,6 +1350,10 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 		return nil, InputErrorf("rankMixtureIdentSpread fits the spread on a fit window of any length, in place of the minimum " +
 			"rankMixtureMinFitWindow sets: give one")
 	}
+	if req.RankMixtureIdentSpread && (req.RankMixtureStructural || req.RankMixtureFitP90Closure) {
+		return nil, InputErrorf("rankMixtureIdentSpread rules v2's spread, which rankMixtureStructural replaces and " +
+			"rankMixtureFitP90Closure solves for again on the fit window: give it without either")
+	}
 	switch req.TTFTModel {
 	case "":
 		if req.RankMixtureFitSteps {
