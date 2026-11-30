@@ -64,6 +64,7 @@ func (e *Engine) beginCollectorCycle(
 	modelGroups map[string][]llmdvariant.Variant,
 ) {
 	e.ReplicaMetricsCollector.BeginRecordingCycleWith(e.learnRec.Active(), e.LearnerRecording.Timings)
+	e.ReplicaMetricsCollector.RecordRouterDetail(e.LearnerRecording.RouterDetail)
 	e.ReplicaMetricsCollector.ReadTTFTInputsIn(e.ttftNamespaces(modelGroups))
 	e.ReplicaMetricsCollector.ReadPredictionInputsIn(e.predictionNamespaces(modelGroups))
 }

@@ -169,6 +169,37 @@ role (the role map's). vLLM v0.34 publishes no scheduler or parallel
 configuration series (`cache_config_info` is its only info series), and no
 LMCache release is pinned, so no LMCache transfer time is recorded.
 
+## Router detail
+
+`--record-router-detail` (`whatifsource.Options.RecordRouterDetail`) adds
+the router's per-request token histograms to every step's
+`Input.RouterLatency`. It costs four more range queries, all in
+`--namespace`, at the capture's step, over the router's own 5-minute window.
+Off, a capture is the same bytes as before
+(`TestCapture_RouterDetailOffIsByteIdentical`).
+
+| Field | Series (llm-d router v1.0.0) | Read |
+| --- | --- | --- |
+| `InputTokenBuckets` | `llm_d_epp_request_input_tokens_bucket` | per model, as `TTFTBuckets` |
+| `CachedTokenBuckets` | `llm_d_epp_request_cached_tokens_bucket` | per model; filled only where the model server reports cached tokens in `usage` |
+| `OutputTokenBuckets` | `llm_d_epp_request_output_tokens_bucket` | per model |
+| `PrefixPredictedBuckets` | `llm_d_epp_prefix_predicted_cached_tokens_bucket` | per producer (`plugin_name`, `endpoint_role`), from the router Pods that serve the model, as `PrefixProducers` |
+
+The collector asks them only in a recording cycle on which
+`RecordRouterDetail(true)` was called after `BeginRecordingCycleWith`
+(`routerDetailQueries` in `internal/collector/router_latency.go`). A
+controller asks them with `--learner-recording-router-detail`
+(`LEARNER_RECORDING_ROUTER_DETAIL=true`). The start line then names
+`Schema: 3` (`learnrec.SchemaRouterDetail`), with or without the engine
+detail. Every reader of this build reads schemas 1 to 3; an older one
+refuses schema 3 by name. Nothing reads the histograms yet.
+
+The other router series the TTFT model may want are recorded already,
+without an option: the router's TTFT histogram (`TTFTBuckets`), the
+flow-control wait histogram (`FlowControlWaitBuckets`), the prefix
+producers' `_sum` and `_count` (`PrefixProducers`), and the per-Pod
+placements, queue and in-flight load (`Endpoints`).
+
 ## Optional series
 
 `whatifsource.OptionalSeriesList` is the cache-tier, offloading and
@@ -254,6 +285,7 @@ present, absent and NaN.
 | `AvgFrontendTime`, `AvgRenderTime`, `RenderRate` (and each engine's of an LWS group) | `AvgHTTPGenerationTime` less `AvgE2ELatency`, `AvgHTTPRenderTime`, `HTTPRenderRate` (the HTTP series carry no model labels: attached by instance to the Pods the model's own series name) |
 | `Input.SchedulerQueue`, `Input.ArrivalRate` | `SchedulerQueueSize`, `SchedulerQueueBytes`, `ModelArrivalRate` |
 | `Input.RouterLatency` | `SLORouterTTFTBuckets`, `SLORouterTPOTSum`, `SLORouterTPOTCount`, `SLORouterTPOTBuckets`, `FlowControlWaitBuckets`, `SLORouterProcessingBuckets`, `SLORouterProcessingSum`, `SLORouterProcessingCount`, `SLORouterRenderSum`, `SLORouterRenderCount`, `SLORouterPrefixPredicted`, `SLORouterPrefixBestAvailable` (no model labels: joined to the one model the router's TTFT names in the namespace); `Endpoints` and `PrefixProducers` from `SLORouterEndpointPlacements`, `SLORouterEndpointQueue`, `SLORouterEndpointInFlightRequests`, `SLORouterEndpointInFlightTokens` and the five `SLORouterPrefix...` queries (read from the router Pods whose placements name the model alone) |
+| `RouterLatency.InputTokenBuckets`, `CachedTokenBuckets`, `OutputTokenBuckets`, `PrefixPredictedBuckets` (with `--record-router-detail` only) | `SLORouterInputTokenBuckets`, `SLORouterCachedTokenBuckets`, `SLORouterOutputTokenBuckets`, `SLORouterPrefixPredictedBuckets` (the last read from the router Pods whose placements name the model alone) |
 | `Input.FlowControlPools` | `FlowControlPoolModels`, `FlowControlPoolSaturation`, `FlowControlOutcomes` |
 | `Ready`, `ReadySince`, `StartSeconds`, `Revision`; a deleted Pod's series dropped | `kube_pod_status_phase`, `kube_pod_status_ready`, `kube_pod_status_ready_time`, `kube_pod_created`, `kube_pod_start_time`, `kube_pod_deletion_timestamp`, and the ReplicaSet in `kube_pod_owner` |
 | Variant, role | `kube_pod_owner` and `kube_replicaset_owner` (the Deployment), `label_llm_d_ai_role` in `kube_pod_labels`; or `--role-of` |

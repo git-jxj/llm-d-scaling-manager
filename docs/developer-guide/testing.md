@@ -268,6 +268,13 @@ What it writes:
   three more queries per namespace a cycle, and a larger recording. The start
   line then names `Schema: 2`. Off by default; off, a recording is written as
   before.
+- With `LEARNER_RECORDING_ROUTER_DETAIL=true` (or
+  `--learner-recording-router-detail`), the router's per-request prompt,
+  cached-prompt, output and predicted-cached token histograms on every router
+  latency (`InputTokenBuckets`, `CachedTokenBuckets`, `OutputTokenBuckets`,
+  `PrefixPredictedBuckets`): four more queries per namespace a cycle. The
+  start line then names `Schema: 3`, with or without the timings. Off by
+  default; off, a recording is written as before.
 - How long a recording lasts. The in-process acceptance run measured about
   1.7 KB per replica per cycle for each analyzer a model lists (each
   `Analyze` carries its input), before the TTFT inputs
