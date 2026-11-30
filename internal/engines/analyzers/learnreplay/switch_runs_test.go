@@ -2371,10 +2371,12 @@ var heldBy = map[string][]heldTest{
 		{"../slo", "TestModelLearners_AnEmptyGateWithNoFitInUse"},
 	},
 	// The first holds it off from the constructor and on for the planner;
+	// the second runs the controller's report-only v2 figures off and on;
 	// the others run a backtest and a plan with it off and on, and assert
 	// both.
 	slo.SwitchLatencyEstimates: {
 		{"../slo", "TestLatencyEstimates_OffFromTheConstructor"},
+		{"../slo", "TestLatencyEstimates_TheV2FiguresCarryThePlannersBand"},
 		{"../../../whatifapi", "TestBacktestEstimates_OnlyWithTheSwitch"},
 		{"../../../whatifapi", "TestPlanEstimates_OnlyWithTheSwitch"},
 	},

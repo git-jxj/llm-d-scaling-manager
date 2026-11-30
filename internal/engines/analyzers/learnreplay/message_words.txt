@@ -2605,6 +2605,7 @@ overriddenSource
 override
 overrides
 own
+own-fit
 own-k1
 ownCapacity
 ownPerReplicaCapacity
@@ -3798,6 +3799,7 @@ unsigned
 unsizable
 unsteady
 unsupported
+untested
 until
 unusable
 unusually

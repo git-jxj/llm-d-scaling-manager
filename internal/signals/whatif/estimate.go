@@ -262,6 +262,63 @@ type EstimateBandRow struct {
 // own quantile. A row with more clusters was.
 func (r EstimateBandRow) HeldOutTested() bool { return r.Clusters > MinCalibrationClusters }
 
+// The calibrations an estimate's band names (EstimateBandRow.Calibration).
+const (
+	// EstimateCalibratedClass is a band calibrated on held-out figures of
+	// the figure's own statistic and topology.
+	EstimateCalibratedClass = "class"
+	// EstimateCalibratedPooled is one calibrated on a pool wider than the
+	// figure's class: its class had too few recording clusters
+	// (MinCalibrationClusters).
+	EstimateCalibratedPooled = "pooled"
+	// EstimateCalibratedOwnFit is a trend's band from the trend's own steps,
+	// each left out in turn: no calibration covers it, and the steps are of
+	// one recording, so it may hold less than it says.
+	EstimateCalibratedOwnFit = "own-fit"
+	// EstimateCalibratedUntested is a band calibrated on a cell of exactly
+	// MinCalibrationClusters clusters: it meets the rule, but no
+	// leave-one-cluster-out fold had enough clusters to calibrate it, so
+	// its coverage was never tested on held-out recordings (HeldOutTested).
+	EstimateCalibratedUntested = "untested"
+)
+
+// Calibration is what the row calibrates a figure of statistic stat on: a
+// cell no held-out fold tested (EstimateCalibratedUntested), a cell of its
+// class at its statistic (EstimateCalibratedClass), or a pool
+// (EstimateCalibratedPooled).
+func (r EstimateBandRow) Calibration(stat string) string {
+	if !r.HeldOutTested() {
+		return EstimateCalibratedUntested
+	}
+	if r.Axis != "" && r.Statistic == stat {
+		return EstimateCalibratedClass
+	}
+	return EstimateCalibratedPooled
+}
+
+// EstimateClass is the class axes a figure's band is read by
+// (EstimateBand), with the class matrix's values: the serving role
+// (AxisRole, "pd" or "agg"); on a P/D fleet, how V_P was learned (AxisVP,
+// vp, left out where empty) and the prefill pods (AxisPrefillPods, "single"
+// or "multi", left out with none).
+func EstimateClass(pd bool, vp string, prefill int) map[string]string {
+	c := map[string]string{AxisRole: "agg"}
+	if !pd {
+		return c
+	}
+	c[AxisRole] = "pd"
+	if vp != "" {
+		c[AxisVP] = vp
+	}
+	switch {
+	case prefill == 1:
+		c[AxisPrefillPods] = "single"
+	case prefill > 1:
+		c[AxisPrefillPods] = "multi"
+	}
+	return c
+}
+
 // EstimateBand is the calibrated cell an estimate's band is read from,
 // for a figure whose class holds a value for some axes: of the cells with
 // MinCalibrationClusters, the widest that names one of the figure's axis

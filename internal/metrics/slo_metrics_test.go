@@ -132,6 +132,33 @@ var _ = Describe("PublishSLO", func() {
 			Expect(series(constants.LLMSMSLOPredictedTPOTSeconds)).To(BeEmpty())
 		})
 
+		It("publishes a predicted figure's band beside it, by bound and calibration, and drops it when gone", func() {
+			snap := snapshot("m")
+			snap.Predicted = []SLOPrediction{
+				{Objective: constants.SLOObjectiveTTFT, Variant: "pre", Statistic: "p90", Learner: "ttft-mixture", Seconds: 1.4,
+					Band: &SLOPredictionBand{Lower: 0.9, Upper: 2.1, Calibration: "untested"}},
+				{Objective: constants.SLOObjectiveTPOT, Variant: "dec", Statistic: "mean", Learner: "slo", Seconds: 0.02,
+					Band: &SLOPredictionBand{Lower: 0.0125, Upper: 0.032, Calibration: "class"}},
+				{Objective: constants.SLOObjectiveTPOT, Variant: "dec", Statistic: "p95", Learner: "tpot-distribution", Seconds: 0.05},
+			}
+			PublishSLO(snap, t0)
+			bands := map[string]float64{}
+			for _, m := range family(constants.LLMSMSLOPredictedBandSeconds) {
+				bands[label(m, constants.LabelObjective)+"/"+label(m, constants.LabelVariantName)+"/"+
+					label(m, constants.LabelStatistic)+"/"+label(m, constants.LabelLearner)+"/"+
+					label(m, constants.LabelBound)+"/"+label(m, constants.LabelCalibration)] = m.GetGauge().GetValue()
+			}
+			Expect(bands).To(Equal(map[string]float64{
+				"ttft/pre/p90/ttft-mixture/lower/untested": 0.9, "ttft/pre/p90/ttft-mixture/upper/untested": 2.1,
+				"tpot/dec/mean/slo/lower/class": 0.0125, "tpot/dec/mean/slo/upper/class": 0.032,
+			}), "a figure with no band publishes none")
+
+			snap.Predicted[0].Band, snap.Predicted[1].Band = nil, nil
+			PublishSLO(snap, t0)
+			Expect(family(constants.LLMSMSLOPredictedBandSeconds)).To(BeEmpty(), "a band no longer carried is deleted")
+			Expect(family(constants.LLMSMSLOPredictedTPOTSeconds)).To(HaveLen(2), "the figures stand")
+		})
+
 		It("publishes the joint model beside the reading, its flags on its own flag series", func() {
 			publish(reading())
 			Expect(family(constants.LLMSMSLOTTFTJointInput)).To(BeEmpty(), "no joint reading, no joint series")

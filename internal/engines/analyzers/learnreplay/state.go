@@ -467,7 +467,9 @@ type shapeSample struct {
 //     a calibrated band: the model's figure, else the source's measured
 //     trend against load per pod, else that trend as a bound past the load
 //     measured. No figure moves. Off from the controller's constructor:
-//     the controller still refuses and holds.
+//     the controller still refuses and holds; on there, its report-only v2
+//     figures carry the same band for a priced figure
+//     (llmsm_slo_predicted_band_seconds).
 //   - slo.SwitchV2NLLine, slo.SwitchV2KVHold and slo.SwitchV2RemainderSpread:
 //     the v2 TTFT learner fits the planner's default TTFT, v2nl-line with
 //     the KV-deferral hold and the remainder spread

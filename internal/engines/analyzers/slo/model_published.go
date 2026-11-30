@@ -104,7 +104,9 @@ func (a *Analyzer) modelPredictions(input domain.AnalyzerInput, lines map[string
 	}
 	defaultRatio := w.tpot.defaultRatio
 	means := a.tpotMeansLocked(w, input.ReplicaMetrics, lines)
+	banded, prefillPods := a.latencyEstimates, w.lastPrefillPods
 	a.mu.Unlock()
+	pd := prefillVariant != ""
 
 	var out []metrics.SLOPrediction
 	// The mean, p90, p95 and the objective's percentile where it is another
@@ -112,7 +114,7 @@ func (a *Analyzer) modelPredictions(input domain.AnalyzerInput, lines map[string
 	for _, s := range slices.Sorted(maps.Keys(ttft)) {
 		if v := ttft[s]; whatif.Finite(v) {
 			out = append(out, metrics.SLOPrediction{Objective: constants.SLOObjectiveTTFT, Variant: prefillVariant, Statistic: s,
-				Learner: learn.TTFTMixture, Seconds: v})
+				Learner: learn.TTFTMixture, Seconds: v, Band: predictionBand(banded, whatif.EstimateTTFT, s, v, pd, prefillPods)})
 		}
 	}
 	for _, vs := range input.VariantStates {
@@ -126,7 +128,7 @@ func (a *Analyzer) modelPredictions(input domain.AnalyzerInput, lines map[string
 		tpot := func(statistic, learner string, v float64) {
 			if v > 0 && !math.IsInf(v, 0) && !math.IsNaN(v) {
 				out = append(out, metrics.SLOPrediction{Objective: constants.SLOObjectiveTPOT, Variant: vs.VariantName,
-					Statistic: statistic, Learner: learner, Seconds: v})
+					Statistic: statistic, Learner: learner, Seconds: v, Band: predictionBand(banded, whatif.EstimateTPOT, statistic, v, pd, prefillPods)})
 			}
 		}
 		tpot(constants.SLOStatisticMean, learn.SLO, mean)
@@ -138,6 +140,31 @@ func (a *Analyzer) modelPredictions(input domain.AnalyzerInput, lines map[string
 		}
 	}
 	return out
+}
+
+// predictionBand is the band of a figure v of family (whatif.EstimateTTFT,
+// EstimateTPOT) at statistic its model priced, under SwitchLatencyEstimates
+// (on): the capacity planner's band for a figure its model priced, the
+// calibrated cell of the default envelope (whatif.Envelope.EstimateBand,
+// source whatif.EstimateModel) for its class (whatif.EstimateClass: P/D or
+// aggregated, V_P learned for a TTFT, and the serving prefill pods). Nil
+// with the switch off, or where no cell is calibrated for it. The v2 TTFT
+// is the rank mixture's, which the planner never reads as near its knee, so
+// no near-knee band applies.
+func predictionBand(on bool, family, statistic string, v float64, pd bool, prefillPods int) *metrics.SLOPredictionBand {
+	if !on {
+		return nil
+	}
+	vp := ""
+	if family == whatif.EstimateTTFT {
+		vp = "learned"
+	}
+	r, ok := whatif.DefaultEnvelope().EstimateBand(whatif.EstimateModel, "", family, statistic, whatif.EstimateClass(pd, vp, prefillPods))
+	if !ok {
+		return nil
+	}
+	lo, hi := whatif.EstimateBounds(v, r.Q, "")
+	return &metrics.SLOPredictionBand{Lower: lo, Upper: hi, Calibration: r.Calibration(statistic)}
 }
 
 // modelReports is the v2 learners' reports of a model observed this cycle,
