@@ -25,8 +25,8 @@ import (
 // flag was given, and what it asked.
 type modelChoice struct {
 	ttftGiven, tpotGiven bool
-	// ttftModel is the TTFT model the flag asked (whatif.QueueRankMixture or
-	// QueueRankMixtureNLLine), whatif.ModelOff for any other value (the
+	// ttftModel is the TTFT model the flag asked (whatif.QueueRankMixture,
+	// QueueRankMixtureNLLine or QueueRankMixtureAgg), whatif.ModelOff for any other value (the
 	// classic model, its switches included).
 	ttftModel string
 	// tpotModel is the TPOT model the flag asked, whatif.ModelOff for =off.
@@ -46,16 +46,16 @@ func (c modelChoice) asked() (ttft, tpot string) {
 }
 
 // modelChoiceOf is c from the flags given (given; nil none), the TTFT
-// flag's fields and the TPOT flag's model (experimentalTPOTOf; "" for
+// flag's fields (agg its =v2agg) and the TPOT flag's model (experimentalTPOTOf; "" for
 // =off). A model set is a model asked, whatever given says.
-func modelChoiceOf(given func(string) bool, rankMixture, nlLine bool, tpotModel string) modelChoice {
+func modelChoiceOf(given func(string) bool, rankMixture, nlLine, agg bool, tpotModel string) modelChoice {
 	if given == nil {
 		given = func(string) bool { return false }
 	}
 	c := modelChoice{ttftGiven: given(experimentalTTFTFlag) || rankMixture, tpotGiven: given(experimentalTPOTFlag) || tpotModel != "",
 		ttftModel: whatif.ModelOff, tpotModel: whatif.ModelOff}
 	if rankMixture {
-		c.ttftModel = rankMixtureModel(nlLine)
+		c.ttftModel = rankMixtureModel(nlLine, agg)
 	}
 	if tpotModel != "" {
 		c.tpotModel = tpotModel
@@ -151,7 +151,7 @@ func byClassTPOT(sel whatifapi.ModelSelections) string {
 // for the answer to name.
 func (f *backtestFlags) byClass(fit, test *whatifapi.Resolved, sameSource bool) whatifapi.ModelSelections {
 	tpot, _ := experimentalTPOTOf(f.experimentalTPOT)
-	sel := modelChoiceOf(givenIn(f.set), f.rankMixtureTTFT, f.rankMixtureNLLine, tpot).
+	sel := modelChoiceOf(givenIn(f.set), f.rankMixtureTTFT, f.rankMixtureNLLine, f.rankMixtureAgg, tpot).
 		selectModels(whatifapi.ClassOfBacktest(&fit.Inputs, &test.Inputs, sameSource))
 	if on, nl, modes := byClassTTFT(sel); on {
 		f.rankMixtureTTFT, f.rankMixtureNLLine, f.ttftFallback = true, nl, sel.TTFT.Fallback
@@ -202,7 +202,7 @@ func givenOn(fs *flag.FlagSet) func(string) bool {
 // choice is returned as made (chose, for ModelSelections.Shown) and as it
 // prices (sel).
 func (f *dayPlanFlags) byClass(res *whatifapi.Resolved) (chose, sel whatifapi.ModelSelections, again bool) {
-	sel = modelChoiceOf(f.given, f.rankMixtureTTFT, f.rankMixtureNLLine, f.tpotModel).selectModels(whatifapi.ClassOfInputs(&res.Inputs))
+	sel = modelChoiceOf(f.given, f.rankMixtureTTFT, f.rankMixtureNLLine, f.rankMixtureAgg, f.tpotModel).selectModels(whatifapi.ClassOfInputs(&res.Inputs))
 	if f.recording == "" {
 		return sel, withoutRecording(sel), false
 	}
