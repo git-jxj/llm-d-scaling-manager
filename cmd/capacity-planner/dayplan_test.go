@@ -30,7 +30,7 @@ import (
 // request is priced once (planDay). A replay of a staircase takes seconds;
 // the commands below ask about the same few dozen times.
 var (
-	resolved   sync.Map // key: recording, model, variants -> func() (*whatifapi.Resolved, error)
+	resolved   sync.Map // key: recording, model, variants, models asked, class table -> func() (resolvedDay, error)
 	planned    sync.Map // key: *Resolved and the request -> func() (*whatifapi.DayPlanResponse, error)
 	realResolv = resolveDay
 	realPlan   = planDay
@@ -43,12 +43,24 @@ func init() {
 		}
 		// A recording resolved for an experimental model reads the series
 		// the model is fitted on: another resolution.
+		// The class table chooses the models a source is read with, so it is
+		// part of the key too.
 		key := strings.Join([]string{f.recording, f.model, f.prefillVariant, f.decodeVariant,
-			strconv.FormatBool(f.rankMixtureTTFT), strconv.FormatBool(f.tpotDistribution)}, "\x00")
-		once, _ := resolved.LoadOrStore(key, sync.OnceValues(func() (*whatifapi.Resolved, error) {
-			return realResolv(context.Background(), f, io.Discard)
+			strconv.FormatBool(f.rankMixtureTTFT), strconv.FormatBool(f.tpotDistribution), f.tpotModel,
+			fmt.Sprintf("%+v", whatif.ModelByClass)}, "\x00")
+		mine := *f
+		once, _ := resolved.LoadOrStore(key, sync.OnceValues(func() (resolvedDay, error) {
+			g := mine
+			res, err := realResolv(context.Background(), &g, io.Discard)
+			return resolvedDay{res: res, f: g}, err
 		}))
-		return once.(func() (*whatifapi.Resolved, error))()
+		rd, err := once.(func() (resolvedDay, error))()
+		// The flags as the resolve left them: the models the class table
+		// chose, set on every caller as on the first.
+		f.rankMixtureTTFT, f.rankMixtureNLLine, f.ttftFallback = rd.f.rankMixtureTTFT, rd.f.rankMixtureNLLine, rd.f.ttftFallback
+		f.rankMixtureFit.kvHold, f.rankMixtureFit.remainderSpread = rd.f.rankMixtureFit.kvHold, rd.f.rankMixtureFit.remainderSpread
+		f.tpotDistribution, f.tpotModel = rd.f.tpotDistribution, rd.f.tpotModel
+		return rd.res, err
 	}
 	planDay = func(ctx context.Context, res *whatifapi.Resolved, req whatifapi.DayPlanRequest, schema string) (*whatifapi.DayPlanResponse, error) {
 		b, err := json.Marshal(req)
@@ -64,6 +76,13 @@ func init() {
 		}))
 		return once.(func() (*whatifapi.DayPlanResponse, error))()
 	}
+}
+
+// resolvedDay is one cached resolve of a day plan's source, with the
+// flags as the resolve left them.
+type resolvedDay struct {
+	res *whatifapi.Resolved
+	f   dayPlanFlags
 }
 
 // dayArgs are the day plan's golden question on the guide's sample
@@ -263,7 +282,8 @@ func dayPlanParity() map[string]struct {
 			Assume: &whatifapi.Assume{VP: fp(30000)}, MinRequests: minReq, Step: "5m0s"}},
 		"day-plan-staircase-b-on-json": {dayPlanFlags{recording: stair("ttft-staircase-b-on")}, whatifapi.DayPlanRequest{
 			MinRequests: minReq, Step: "5m0s"}},
-		"day-plan-staircase-b-on-v2-json": {dayPlanFlags{recording: stair("ttft-staircase-b-on"), rankMixtureTTFT: true, tpotDistribution: true},
+		"day-plan-staircase-b-on-v2-json": {dayPlanFlags{recording: stair("ttft-staircase-b-on"), rankMixtureTTFT: true, tpotDistribution: true,
+			tpotModel: whatif.TPOTRenewalLognormal},
 			whatifapi.DayPlanRequest{MinRequests: minReq, Step: "5m0s", ExperimentalModels: true}},
 	}
 }
@@ -294,6 +314,9 @@ func TestDayPlanAPIParity(t *testing.T) {
 			require.NoError(t, json.Unmarshal(body, &in))
 			req := c.req
 			req.InputsID = in.InputsID
+			// The command line prices a day plan with the models the class
+			// table chose (it sets their flags); the API, where the plan asks.
+			req.ExperimentalModels = req.ExperimentalModels || c.flags.rankMixtureTTFT || c.flags.tpotDistribution
 			code, body = apiPost(t, h, "/v1/dayplan", req)
 			require.Equal(t, 200, code, "%s", body)
 			var api whatifapi.DayPlanResponse
