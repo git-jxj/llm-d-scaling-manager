@@ -226,6 +226,7 @@ GPSObs
 GPU
 GPU-usage
 GPUs
+Generate
 Give
 GlobalTPOTRatio
 Go
@@ -1413,6 +1414,7 @@ figure
 figures
 file
 filed
+files
 fill
 fill-under-band
 filled
@@ -1800,6 +1802,7 @@ itl|
 its
 itself
 jamba
+job
 joined
 joined-clock-starts-at-first-served
 joined-refused-ready-since
@@ -2092,6 +2095,7 @@ llm_d_epp_scheduler_e2e_duration_seconds_count
 llm_d_epp_scheduler_e2e_duration_seconds_sum
 llm_d_epp_token_producer_render_duration_seconds_count
 llm_d_epp_token_producer_render_duration_seconds_sum
+llmsm_engine_config
 llmsm_unattributed_gpus
 llmsm_utilization_share_floor_excess_gpus
 lmcache
@@ -2811,6 +2815,7 @@ prometheusCACertPath
 prometheusInsecureSkipVerify
 prometheusServerName
 prometheusURL
+prometheus_replica
 promised
 promisedOnNodes
 promisedUnplaced
@@ -3201,6 +3206,8 @@ scheduler-queue-prefill-share-capped
 scheduler-queue-prefill-share-dropped
 scheduling
 scheduling-gated
+schema
+schemas
 scope
 scope/quotas/namespaceQuotas/exclude/kueue
 score

@@ -485,6 +485,8 @@ func (f *answerFlags) stateOf(ctx context.Context, name string, src *recordingSo
 		}
 		return nil, err
 	}
+	// The check decoded the start line: the replay reads it from there.
+	ro.Start = src.start
 	endReplay := whatifapi.StageOf(ctx, whatifapi.StageReplay)
 	st, err := f.readStates(ctx, src.open, q, ro)
 	endReplay()
