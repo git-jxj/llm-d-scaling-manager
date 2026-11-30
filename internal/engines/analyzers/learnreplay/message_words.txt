@@ -2619,6 +2619,7 @@ p2p
 p90
 p95
 p_d
+package
 packing
 page_size
 panic
@@ -3578,6 +3579,7 @@ swing
 swingReversals
 swingWindow
 switch
+switches
 system
 t
 t4
