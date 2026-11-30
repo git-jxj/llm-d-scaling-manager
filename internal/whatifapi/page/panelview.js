@@ -72,10 +72,13 @@ function pvBase(inputs, slo) {
 
 // pvDayRequest is the Live window's day plan: the base at five-minute
 // buckets, priced with the experimental models where the inputs were
-// resolved with one, as the planner's page asks it.
-function pvDayRequest(inputs, slo) {
+// resolved with one, as the planner's page asks it. ctlSet, where given,
+// asks for the controller replayed over the recording with that switch set
+// (panelWantsReplay says when).
+function pvDayRequest(inputs, slo, ctlSet) {
   const req = Object.assign(pvBase(inputs, slo), {step: PV_DAY_STEP});
   if ((inputs.ttftModel && inputs.ttftModel.model) || (inputs.tpotModel && inputs.tpotModel.model)) req.experimentalModels = true;
+  if (ctlSet) req.controllerReplay = ctlSet;
   return req;
 }
 
@@ -377,6 +380,13 @@ function pvRepChart(live, role, state, sourceKind) {
   }
   const ticks = pvTicks(live.t0, live.t1, 3);
   g += `<text class="ax" x="40" y="190">${esc(ticks[0])}</text><text class="ax" x="335" y="190" text-anchor="middle">${esc(ticks[1])}</text><text class="ax" x="630" y="190" text-anchor="end">${esc(ticks[2])}</text>`;
+  // The replayed controller's warm-up, shaded behind every line: its first
+  // cycles start with no learned state.
+  for (const w of panelWarmUps(live)) {
+    const x0 = X(w.t0), x1 = X(w.t1);
+    g += `<g class="warmup" data-warmup="${role}"><rect x="${x0.toFixed(1)}" y="20" width="${Math.max(1, x1 - x0).toFixed(1)}" height="150"/>` +
+      `<text x="${(x0 + 3).toFixed(1)}" y="30">warm-up</text><title>${esc(PANEL_WARMUP_NOTE)}</title></g>`;
+  }
   if (state.running !== "off" && state.planned !== "off") {
     for (const sh of panelRepShade(live, role)) {
       const x = X(sh.t), w = Math.max(1, X(sh.t + live.step) - x);
@@ -525,7 +535,8 @@ function pvWhy(live, inputs) {
   const rows = [];
   const roles = inputs.fleet.prefill ? ["prefill", "decode"] : ["decode"];
   for (const role of roles) rows.push({k: role[0].toUpperCase() + role.slice(1), v: pvRepNote(live, role)});
-  rows.push({k: "Mode", v: "the controller's: " + PANEL_NOT_ON_SOURCE, tone: "muted"});
+  rows.push(live.replayed ? {k: "Mode", v: "replayed offline over the recording, " + panelControllerSetLabel(live.replay)} :
+    {k: "Mode", v: "the controller's: " + PANEL_NOT_ON_SOURCE, tone: "muted"});
   rows.push({k: "Models", v: pvModels(inputs)});
   rows.push(live.controller ? {k: "Planner vs controller", v: pvPlannerVsController(live, roles)} :
     {k: "Planner vs controller", v: "the controller's replicas are " + PANEL_NOT_ON_SOURCE, tone: "muted"});
@@ -845,7 +856,15 @@ const el = id => document.getElementById(id);
 const pv = {sources: null, inputs: null, slo: null, sloSet: false, mode: "requests", tab: "live", seq: 0, liveSeq: 0,
   day: null, bt: null, grid: null, btErr: null, live: null, hover: null, running: false, drag: null,
   wi: null, plan: null, size: null, sizeNote: "", planMs: 0, planHeader: "", inFlight: false, dirty: false, timer: 0, sizeTimer: 0, sizeAbort: null,
-  choice: panelLoadChoice(pvStore), at: {}, atSeq: 0, atKey: ""};
+  choice: panelLoadChoice(pvStore), at: {}, atSeq: 0, atKey: "",
+  ctlSet: panelLoadControllerSet(pvStore), ctlOwn: {}};
+
+// pvCtlSet is the switch set the day plan asks the replayed controller for
+// on inputs: none where the source carries the controller's own figures.
+function pvCtlSet(inputs) {
+  const name = inputs && inputs.source ? inputs.source.name : "";
+  return panelWantsReplay(inputs, pv.ctlOwn[name]) ? pv.ctlSet : "";
+}
 
 // pvStore is the browser storage the choice of lines is remembered in: it
 // may be missing or throw (a private window), and the panel draws the same
@@ -1017,17 +1036,19 @@ async function pvReadLive(sloOnly) {
   const sloKey = pvSLOKey(pv.slo);
   pv.running = true;
   if (!keep) el("pvlive").classList.add("stale");
-  pvStatus(keep ? "Re-pricing the planner's figures, the latency at Planned and at Needed, and the candidate fleets at the new SLO..."
-    : "Reading the live window: the day plan, then the check of the planner, then the candidate fleets...");
+  pvStatus(sloOnly === "controller" ? "Reading the day plan with the " + panelControllerSetLabel({set: pv.ctlSet}) + "..." :
+    keep ? "Re-pricing the planner's figures, the latency at Planned and at Needed, and the candidate fleets at the new SLO..."
+      : "Reading the live window: the day plan, then the check of the planner, then the candidate fleets...");
   try {
     const read = await panelReadLive({
       keepBt: keep,
-      ask: api, dayReq: pvDayRequest(inputs, pv.slo), btReq: pvBacktestRequest(inputs.inputsId, replayed), planBase: pvBase(inputs, pv.slo),
+      ask: api, dayReq: pvDayRequest(inputs, pv.slo, pvCtlSet(inputs)), btReq: pvBacktestRequest(inputs.inputsId, replayed), planBase: pvBase(inputs, pv.slo),
       hasPrefill: !!inputs.fleet.prefill, win: panelWin(inputs), ctx: panelCtx(null, inputs),
       clip: replayed ? live => replayClip(live, replayWindow(replay.st)) : null,
       current: () => pv.inputs === inputs && seq === pv.liveSeq,
       day: d => {
         pv.day = d;
+        if (panelDayOwnController(d) && inputs.source) pv.ctlOwn[inputs.source.name] = true;
         for (const id of ["pvrep-prefill", "pvrep-decode"]) { const b = document.getElementById(id); if (b) b.classList.remove("repricing"); }
         pvRenderLive();
         pvReadAtCounts();
@@ -1110,7 +1131,8 @@ function pvRenderLive() {
   const state = panelLineState(pv.choice), srcKind = pvSourceKind();
   el("pvpresets").innerHTML = `<span class="muted tiny">Show</span>` + Object.entries(PANEL_PRESETS).map(([k, p]) =>
     `<button type="button" data-preset="${k}" aria-pressed="${pv.choice.preset === k && !Object.keys(pv.choice.set).length}">${esc(p.label)}</button>`).join("") +
-    (Object.keys(pv.choice.set).length ? `<span class="muted tiny">${esc(PANEL_PRESETS[pv.choice.preset].label)}, with your own toggles</span>` : "");
+    (Object.keys(pv.choice.set).length ? `<span class="muted tiny">${esc(PANEL_PRESETS[pv.choice.preset].label)}, with your own toggles</span>` : "") +
+    pvCtlChooser(live);
   for (const kind of ["ttft", "tpot"]) {
     const box = el("pvlat-" + kind);
     if (!pv.bt) {
@@ -1149,11 +1171,21 @@ function pvRenderLive() {
   el("pvwhy").innerHTML = pvWhy(live, inputs).map(r => `<div><span>${esc(r.k)}</span><span${r.tone ? ` class="${r.tone}"` : ""}>${esc(r.v)}</span></div>`).join("");
   el("pvfoot").textContent = "Traffic graphs: the planner's day plan of the source (POST /v1/dayplan), one bucket each " + PV_DAY_STEP + "; C and U are λ·I·h and λ·I·(1−h) of " +
     "each bucket's own λ, I and h. Measured against predicted at Running: the check of the planner (POST /v1/backtest). " +
-    (live.controller ? "Needed and Planned: the " + panelControllerSource(live, pvSourceKind()) + "'s (dayplan buckets[].controller); the planner's figure is the day plan's at the SLO. " :
+    (live.controller ? "Needed and Planned: the " + panelControllerSource(live, pvSourceKind()) + "'s (dayplan buckets[]." + (live.replayed ? "controllerReplayed" : "controller") + "); the planner's figure is the day plan's at the SLO. " :
       "Needed and Planned: the planner's, the day plan's at the SLO; the controller's are " + PANEL_NOT_ON_SOURCE + ". ") +
     "Predicted at Planned and at Needed, and the grid: POST /v1/plan at each fleet." +
     " The SLO bar, the charts' statistic buttons and their target sliders set one SLO, shared by both tabs.";
   pvShowCross(pv.hover);
+}
+
+// pvCtlChooser is the chooser of the replayed controller's switch set, on
+// a recording the server replays the controller over: the set the day plan
+// asked for pressed. Empty elsewhere.
+function pvCtlChooser(live) {
+  if (!panelReplayOffered(live)) return "";
+  const cur = (live.replay && live.replay.set) || pv.ctlSet;
+  return `<span class="vsep"></span><span class="muted tiny">Replay the</span><span role="group" aria-label="controller replayed" class="ctlsets">` +
+    PANEL_CONTROLLER_SETS.map(s => `<button type="button" data-ctlset="${s.key}" aria-pressed="${s.key === cur}">${esc(s.label)}</button>`).join("") + `</span>`;
 }
 
 // pvRenderGrid draws the candidate fleets.
@@ -1532,6 +1564,16 @@ function pvWire() {
   // remembered where the browser lets it be (panelSaveChoice), and the
   // panel draws the same where it does not.
   view.addEventListener("click", e => {
+    // The switch set the controller is replayed with: remembered where the
+    // browser lets it be, and the day plan asked again with it.
+    const cs = e.target.closest("button[data-ctlset]");
+    if (cs) {
+      if (cs.dataset.ctlset === pv.ctlSet && pv.live && pv.live.replay && pv.live.replay.set === pv.ctlSet) return;
+      pv.ctlSet = cs.dataset.ctlset;
+      panelSaveControllerSet(pvStore, pv.ctlSet);
+      if (pv.inputs) pvReadLive("controller");
+      return;
+    }
     const p = e.target.closest("button[data-preset]"), l = e.target.closest("button[data-line]");
     if (!p && !l) return;
     pv.choice = p ? panelChoosePreset(p.dataset.preset) : panelToggleLine(pv.choice, l.dataset.line);

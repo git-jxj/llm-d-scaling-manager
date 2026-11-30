@@ -8,7 +8,7 @@
 // everything taken from an answer is escaped. Called by
 // hack/check-planner-scenarios.sh.
 //
-// Usage: node hack/check-planner-panel.mjs [scenario.js dayplan.js panelcore.js day.json backtest.json]
+// Usage: node hack/check-planner-panel.mjs [scenario.js dayplan.js panelcore.js day.json backtest.json panelview.js]
 import fs from "node:fs";
 import vm from "node:vm";
 
@@ -19,13 +19,17 @@ const [scen, day, pan, dayGolden, btGolden] = [
   process.argv[5] || "cmd/capacity-planner/testdata/day-plan-ols-sweep-json.golden",
   process.argv[6] || "cmd/capacity-planner/testdata/backtest-q32-split-json.golden",
 ];
+const view = process.argv[7] || "internal/whatifapi/page/panelview.js";
 const ctx = vm.createContext({URLSearchParams});
-for (const f of [scen, day, pan]) vm.runInContext(fs.readFileSync(f, "utf8"), ctx, {filename: f});
+for (const f of [scen, day, pan, view]) vm.runInContext(fs.readFileSync(f, "utf8"), ctx, {filename: f});
 const {panelLive, panelTrafficCharts, panelLatencyChart, panelLatencyNow, panelProvenance, panelFigureText, panelFigureHTML, panelTieMove,
   panelTied, panelTieMix, panelGridFleets, panelGridRow, panelReplicaChart, panelWhy, panelTiming, panelCtx, panelFoot,
   panelSuggestedLabel, panelControllerReplicasNote, panelLineLabel, panelLinesOffered, panelLatLines, panelLineState, panelChoosePreset,
   panelToggleLine, panelRepLines, panelRepMarks, panelRepShade, panelShadeText, panelAtCountJobs, panelAtCountRead, panelTooltip, panelSaveChoice,
-  panelLoadChoice, panelSec} = ctx;
+  panelLoadChoice, panelSec, panelControllerSource, panelControllerSetLabel, panelLoadControllerSet, panelSaveControllerSet, panelWantsReplay,
+  panelDayOwnController, panelReplayOffered, panelWarmUps, pvDayRequest, pvCtlSet, pvCtlChooser, pvRepChart} = ctx;
+const [PANEL_REPLAYED, PANEL_WARMUP_NOTE, PANEL_CONTROLLER_SET_KEY] = ["PANEL_REPLAYED", "PANEL_WARMUP_NOTE", "PANEL_CONTROLLER_SET_KEY"].map(k => vm.runInContext(k, ctx));
+const pvState = vm.runInContext("pv", ctx);
 const PANEL_PRESETS = vm.runInContext("PANEL_PRESETS", ctx);
 const dayPlan = JSON.parse(fs.readFileSync(dayGolden, "utf8"));
 const bt = JSON.parse(fs.readFileSync(btGolden, "utf8"));
@@ -359,6 +363,117 @@ try {
   const hiddenPlanned = latTip2.items.find(i => i.key === "atPlanned");
   check("tooltip: at Planned listed while hidden, with its value", hiddenPlanned.hidden && hiddenPlanned.value === panelSec(0.02), JSON.stringify(hiddenPlanned));
   check("tooltip: both at Needed and at Planned named where they differ", latTip2.items.find(i => i.key === "atNeeded").value === panelSec(0.018));
+
+  // The controller replayed over a recording that carries none of its own
+  // figures (dayplan buckets[].controllerReplayed): Needed and Planned are
+  // its X and Y, labelled replayed with the switch set, its warm-up marked;
+  // the controller's own figures win where a bucket has both.
+  const repDay = JSON.parse(JSON.stringify(hit));
+  const repBuckets = repDay.buckets.filter(b => b.actual);
+  const reached = repBuckets.slice(0, repBuckets.length - 2);
+  reached.forEach((b, i) => {
+    const planned = {prefill: b.actual.prefill, decode: b.actual.decode + 1};
+    b.controllerReplayed = {planned, needed: {prefill: planned.prefill, decode: planned.decode + (i % 2)}};
+    if (i < 3) b.controllerReplayedWarmUp = true;
+  });
+  repDay.controllerReplay = {label: "controller (replayed, no quota/inventory)", set: "planner", setLabel: "controller with the planner's recipe",
+    status: "replaying", cycles: 40, through: reached[reached.length - 1].start, warmUpCycles: 3};
+  check("buckets for the replay to reach, and some it has not", reached.length > 4 && repBuckets.length - reached.length === 2, reached.length);
+  const rl = panelLive(repDay, bt, {});
+  check("replayed: the controller's figures are drawn, as replayed", rl.controller === true && rl.replayed === true && rl.replay.set === "planner");
+  check("replayed: Planned is the replayed Y", rl.traffic.filter(r => r.ctlFrom === "replayed").length === reached.length &&
+    rl.traffic.filter(r => r.ctlFrom === "replayed").every(r => r.planned === r.controller && r.planned.decode === r.provided.decode + 1));
+  check("replayed: the label names the replay and the set", panelControllerSource(rl, "recording") === PANEL_REPLAYED + " · controller with the planner's recipe",
+    panelControllerSource(rl, "recording"));
+  check("replayed: the chip names it", panelLineLabel("needed", rl, "recording") === "Needed · controller (replayed, no quota/inventory) · controller with the planner's recipe",
+    panelLineLabel("needed", rl, "recording"));
+  check("replayed: a state with no words takes the page's", panelControllerSetLabel({set: "shipped"}) === "controller as shipped" &&
+    panelControllerSetLabel(null) === "controller as shipped" && panelControllerSetLabel({set: "planner"}) === "controller with the planner's recipe");
+  const repNote = panelControllerReplicasNote(rl);
+  check("replayed: the note says what the replay lacks", /no quota, node inventory, scale targets or router source/.test(repNote) && /default variant cost/.test(repNote) &&
+    /Replaying: 40 cycles so far/.test(repNote), repNote);
+  check("replayed: no predicted latency of its own", !rl.controllerLatency && !panelLinesOffered(rl, "lat").some(l => l.key === "controllerLat"));
+  check("replayed: the planner's figure is offered beside it", panelLinesOffered(rl, "rep").some(l => l.key === "planner"));
+  const both = JSON.parse(JSON.stringify(repDay));
+  for (const b of both.buckets) if (b.controllerReplayed) b.controller = {planned: b.actual, needed: b.actual};
+  const bl = panelLive(both, bt, {});
+  check("own figures win over the replay, and say recorded", !bl.replayed && bl.traffic.every(r => r.ctlFrom !== "replayed") && !bl.traffic.some(r => r.warmUp) &&
+    panelControllerSource(bl, "recording") === "controller (recorded)", panelControllerSource(bl, "recording"));
+
+  // The existing rules hold on the replay: Needed only where it is above
+  // Planned on act, the prediction at Running on in every preset.
+  const above = rl.traffic.filter(r => r.needed && r.planned && r.needed.decode > r.planned.decode).length;
+  check("replayed: auto Needed only where it is above Planned", above > 0 && drawn(panelRepLines(rl, "decode", act), "needed") === above,
+    `${drawn(panelRepLines(rl, "decode", act), "needed")} vs ${above}`);
+
+  // The chooser: offered on a recording the server replays, and asked for
+  // in the day plan; remembered where the store works.
+  const recIn = {inputsId: "i1", source: {kind: "recording", name: "r.jsonl.gz"}, fleet: {decode: {}}};
+  const promIn = {inputsId: "i2", source: {kind: "prometheus", namespace: "ns"}, fleet: {decode: {}}};
+  check("chooser: a recording asks for the replay", panelWantsReplay(recIn, false) && !panelWantsReplay(promIn, false) && !panelWantsReplay(recIn, true));
+  check("chooser: the day plan carries the set", pvDayRequest(recIn, {ttftStat: "p90", ttftT: 1, tpotStat: "p90", tpotT: 0.05}, "planner").controllerReplay === "planner" &&
+    !("controllerReplay" in pvDayRequest(recIn, {ttftStat: "p90", ttftT: 1, tpotStat: "p90", tpotT: 0.05}, "")));
+  pvState.ctlSet = "planner";
+  const askedSet = pvCtlSet(recIn);
+  pvState.ctlOwn["r.jsonl.gz"] = panelDayOwnController(both);
+  check("chooser: the panel asks the set chosen, and stops where the recording has its own", askedSet === "planner" && pvCtlSet(recIn) === "" && pvCtlSet(promIn) === "",
+    `${askedSet} ${pvCtlSet(recIn)}`);
+  check("chooser: a day plan with none of the controller's own is told apart", !panelDayOwnController(repDay) && panelDayOwnController(both));
+  const chooser = pvCtlChooser(rl);
+  check("chooser: both sets offered, the one asked pressed", /data-ctlset="shipped" aria-pressed="false">controller as shipped</.test(chooser) &&
+    /data-ctlset="planner" aria-pressed="true">controller with the planner&#39;s recipe</.test(chooser), chooser);
+  check("chooser: offered while replaying", panelReplayOffered(rl));
+  const unavail = JSON.parse(JSON.stringify(hit));
+  unavail.controllerReplay = {label: "controller (replayed, no quota/inventory)", set: "shipped", status: "unavailable", detail: "the server replays the controller only in replay mode (--replay)", cycles: 0, warmUpCycles: 0};
+  const ul = panelLive(unavail, bt, {});
+  check("chooser: not offered where the server cannot replay, and the note says why", !panelReplayOffered(ul) && pvCtlChooser(ul) === "" &&
+    /only in replay mode/.test(panelControllerReplicasNote(ul)), panelControllerReplicasNote(ul));
+  check("chooser: not offered where the recording has its own", !panelReplayOffered(bl) && !panelReplayOffered(live));
+  const setMem = {data: {}, getItem(k) { return this.data[k] ?? null; }, setItem(k, v) { this.data[k] = String(v); }};
+  check("chooser: the set is saved and read back", panelSaveControllerSet(() => setMem, "planner") && panelLoadControllerSet(() => setMem) === "planner" &&
+    setMem.data[PANEL_CONTROLLER_SET_KEY] === "planner");
+  const setThrows = () => { throw new Error("SecurityError: storage disabled"); };
+  check("chooser: a store that throws reads as shipped, and saving says it could not", panelLoadControllerSet(setThrows) === "shipped" && panelSaveControllerSet(setThrows, "planner") === false);
+  check("chooser: no store, or a set no replay runs, reads as shipped", panelLoadControllerSet(() => null) === "shipped" &&
+    panelLoadControllerSet(() => ({getItem() { return "bogus"; }})) === "shipped");
+
+  // The warm-up: marked on the buckets whose cycles are, shaded and named.
+  check("warm-up: the first replayed buckets, and only those", rl.traffic.filter(r => r.warmUp).length === 3 && rl.traffic.filter(r => r.warmUp).every(r => r.ctlFrom === "replayed"),
+    rl.traffic.filter(r => r.warmUp).length);
+  const warm = panelWarmUps(rl);
+  const warmRows = rl.traffic.filter(r => r.warmUp);
+  check("warm-up: one stretch over them", warm.length === 1 && warm[0].t0 === warmRows[0].t && warm[0].t1 === warmRows[2].t + rl.step, JSON.stringify(warm));
+  const warmTip = panelTooltip(rl, warmRows[0].t, {chart: "rep", role: "decode", state: act, sourceKind: "recording"});
+  const coldRow = rl.traffic.filter(r => r.ctlFrom === "replayed" && !r.warmUp)[0];
+  const coldTip = panelTooltip(rl, coldRow.t, {chart: "rep", role: "decode", state: act, sourceKind: "recording"});
+  check("warm-up: the tooltip names it there, and not after", warmTip.notes.includes(PANEL_WARMUP_NOTE) && !coldTip.notes.includes(PANEL_WARMUP_NOTE), JSON.stringify(warmTip.notes));
+  check("warm-up: the latency tooltip names it too", panelTooltip(rl, warmRows[0].t, {chart: "lat", kind: "tpot", stat: "p90", state: act, at: {}, target: 0.03, sourceKind: "recording"}).notes.includes(PANEL_WARMUP_NOTE));
+  const repChart = pvRepChart(rl, "decode", act, "recording").markup;
+  check("warm-up: shaded on the replica chart", (repChart.match(/data-warmup="decode"/g) || []).length === 1 && /warm-up<\/text>/.test(repChart));
+  check("warm-up: none drawn without a replay", !/data-warmup/.test(pvRepChart(cl, "decode", act, "recording").markup) && panelWarmUps(cl).length === 0);
+  check("warm-up: the note says it", /warm-up are its cold start/.test(repNote), repNote);
+
+  // Absent fields read as absent, never 0: a bucket the replay has not
+  // reached has no Planned; a replay with no X has no Needed.
+  const unreached = rl.traffic.filter(r => r.provided && r.ctlFrom === "");
+  check("absent: buckets past the replay have no Planned or Needed, not the planner's or 0", unreached.length === 2 && unreached.every(r => r.planned === null && r.needed === null),
+    JSON.stringify(unreached.map(r => [r.planned, r.needed])));
+  const noX = JSON.parse(JSON.stringify(repDay));
+  for (const b of noX.buckets) if (b.controllerReplayed) delete b.controllerReplayed.needed;
+  const nx = panelLive(noX, bt, {});
+  check("absent: a replay with no X draws no Needed", nx.controller && nx.traffic.every(r => r.needed === null) &&
+    drawn(panelRepLines(nx, "decode", every), "needed") === 0 && panelRepMarks(nx, "decode").length === 0);
+  const notYet = JSON.parse(JSON.stringify(hit));
+  notYet.controllerReplay = {label: "controller (replayed, no quota/inventory)", set: "shipped", setLabel: "controller as shipped", status: "replaying", cycles: 0, warmUpCycles: 0};
+  const ny = panelLive(notYet, bt, {});
+  check("absent: a replay that has reached nothing keeps the planner's, and says so", !ny.controller && !ny.replayed && panelReplayOffered(ny) &&
+    panelControllerSource(ny, "recording") === "planner (controller not on this source)", panelControllerSource(ny, "recording"));
+  const noState = JSON.parse(JSON.stringify(repDay));
+  delete noState.controllerReplay;
+  for (const b of noState.buckets) delete b.controllerReplayedWarmUp;
+  const ns = panelLive(noState, bt, {});
+  check("absent: no replay state still labels the replay, as shipped, and marks no warm-up", ns.replayed && ns.replay === null &&
+    panelControllerSource(ns, "recording") === PANEL_REPLAYED + " · controller as shipped" && panelWarmUps(ns).length === 0, panelControllerSource(ns, "recording"));
 
   // The choice is remembered where the store works, and the panel draws
   // the default where it does not.

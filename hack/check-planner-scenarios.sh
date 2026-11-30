@@ -45,7 +45,7 @@ node hack/check-planner-learned.mjs internal/whatifapi/page/scenario.js internal
 node hack/check-planner-dayprogress.mjs internal/whatifapi/page/scenario.js internal/whatifapi/page/dayplan.js internal/whatifapi/page/backtest.js \
   internal/whatifapi/page/planner.js cmd/capacity-planner/testdata/day-plan-ols-sweep-json.golden
 node hack/check-planner-panel.mjs internal/whatifapi/page/scenario.js internal/whatifapi/page/dayplan.js internal/whatifapi/page/panelcore.js \
-  cmd/capacity-planner/testdata/day-plan-ols-sweep-json.golden cmd/capacity-planner/testdata/backtest-q32-split-json.golden
+  cmd/capacity-planner/testdata/day-plan-ols-sweep-json.golden cmd/capacity-planner/testdata/backtest-q32-split-json.golden internal/whatifapi/page/panelview.js
 node hack/check-planner-estimates.mjs internal/whatifapi/page/scenario.js internal/whatifapi/page/dayplan.js internal/whatifapi/page/backtest.js \
   internal/whatifapi/page/planner.js
 node hack/check-planner-replay.mjs internal/whatifapi/page/scenario.js internal/whatifapi/page/dayplan.js internal/whatifapi/page/panelcore.js \

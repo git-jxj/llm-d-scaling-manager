@@ -230,10 +230,15 @@ function panelLive(day, bt, win) {
     const I = sh.promptTokens != null ? sh.promptTokens : win.I != null ? win.I : null;
     const O = sh.outputTokens != null ? sh.outputTokens : win.O != null ? win.O : null;
     const h = sh.prefixHitRate != null ? sh.prefixHitRate : win.h != null ? win.h : null;
-    const c = b.controller || {};
+    // The controller's own figures where the bucket carries them, else
+    // what the controller replayed over the recording ordered there
+    // (controllerReplayed), which has no predicted latency of its own.
+    const own = b.controller || null, rep = own ? null : b.controllerReplayed || null;
+    const c = own || rep || {}, l = own || {};
     const row = {t: dayTime(b.start), lambda: lam, I, h, O, shape: sh.source || "", status: b.status || "",
       provided: b.actual || null, controller: c.planned || null, ctlNeeded: c.needed || null, short: c.short || null,
-      ctlLat: {ttft: c.ttft || null, tpot: c.tpot || null}, planner: b.needed || null, verdict: b.verdict || ""};
+      ctlFrom: own ? "own" : rep ? "replayed" : "", warmUp: !!(rep && b.controllerReplayedWarmUp),
+      ctlLat: {ttft: l.ttft || null, tpot: l.tpot || null}, planner: b.needed || null, verdict: b.verdict || ""};
     const ok = x => x != null && isFinite(x);
     row.lI = ok(lam) && ok(I) ? lam * I : null;
     row.C = ok(row.lI) && ok(h) ? row.lI * h : null;
@@ -260,9 +265,13 @@ function panelLive(day, bt, win) {
     r.suggested = r.planned;
   }
   const controllerLatency = traffic.some(r => r.ctlLat.ttft || r.ctlLat.tpot);
+  // replayed says the controller's figures drawn are the replayed
+  // controller's (no bucket carries its own); replay is the replay's state.
+  const replayed = controller && !traffic.some(r => r.ctlFrom === "own");
+  const replay = (day && day.controllerReplay) || null;
   const ts = traffic.map(r => r.t).concat(latency.map(r => r.t));
   const step = (day && day.step) || (bt && bt.step) || 300;
-  return {traffic, latency, controller, controllerLatency, t0: ts.length ? Math.min(...ts) : 0, t1: ts.length ? Math.max(...ts) + step : 1, step};
+  return {traffic, latency, controller, controllerLatency, replayed, replay, t0: ts.length ? Math.min(...ts) : 0, t1: ts.length ? Math.max(...ts) + step : 1, step};
 }
 
 // PANEL_SUGGESTED_CONTROLLER and PANEL_SUGGESTED_PLANNER name the suggested
@@ -374,7 +383,94 @@ function panelSaveChoice(store, choice) {
 // and says so.
 function panelControllerSource(live, sourceKind) {
   if (!live || !live.controller) return PANEL_SUGGESTED_PLANNER;
+  if (live.replayed) return PANEL_REPLAYED + " · " + panelControllerSetLabel(live.replay);
   return sourceKind === "prometheus" ? "controller" : "controller (recorded)";
+}
+
+// PANEL_REPLAYED labels the controller replayed over a recording that
+// carries none of its own figures (DayControllerReplay.label).
+const PANEL_REPLAYED = "controller (replayed, no quota/inventory)";
+
+// PANEL_CONTROLLER_SETS are the switch sets the replayed controller runs
+// with: its constructor defaults, or the planner's switches on it. The
+// chooser offers both; the day plan asks for one (controllerReplay).
+const PANEL_CONTROLLER_SETS = [
+  {key: "shipped", label: "controller as shipped"},
+  {key: "planner", label: "controller with the planner's recipe"},
+];
+
+// PANEL_CONTROLLER_SET_KEY is where the viewer's switch set is remembered.
+const PANEL_CONTROLLER_SET_KEY = "llmsm.panel.controllerSet";
+
+// panelControllerSetLabel is a replay's switch set in words: the server's
+// (setLabel), else the page's for its set.
+function panelControllerSetLabel(replay) {
+  if (replay && replay.setLabel) return replay.setLabel;
+  const s = PANEL_CONTROLLER_SETS.find(x => x.key === (replay && replay.set));
+  return s ? s.label : PANEL_CONTROLLER_SETS[0].label;
+}
+
+// panelLoadControllerSet is the switch set remembered in the store store()
+// returns, or the first where there is none, it is not a set, or reading
+// throws: the panel draws the same without it.
+function panelLoadControllerSet(store) {
+  try {
+    const s = store();
+    const v = s ? s.getItem(PANEL_CONTROLLER_SET_KEY) : null;
+    if (PANEL_CONTROLLER_SETS.some(x => x.key === v)) return v;
+  } catch (e) { /* no store: the first */ }
+  return PANEL_CONTROLLER_SETS[0].key;
+}
+
+// panelSaveControllerSet remembers set in the store, and says whether it
+// could.
+function panelSaveControllerSet(store, set) {
+  try {
+    const s = store();
+    if (!s) return false;
+    s.setItem(PANEL_CONTROLLER_SET_KEY, set);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// panelWantsReplay says whether a day plan of inputs asks for the
+// replayed controller: on a recording, unless a day plan of it already
+// carried the controller's own figures (own).
+function panelWantsReplay(inputs, own) {
+  return !!(inputs && inputs.source && inputs.source.kind === "recording") && !own;
+}
+
+// panelDayOwnController says a day plan carries the controller's own
+// figures on any bucket.
+function panelDayOwnController(day) {
+  return !!(day && (day.buckets || []).some(b => b.controller));
+}
+
+// panelReplayOffered says the chooser of switch sets shows: the day plan
+// asked for the replay and the server replays this source.
+function panelReplayOffered(live) {
+  return !!(live && live.replay && live.replay.status !== "unavailable" && !live.traffic.some(r => r.ctlFrom === "own"));
+}
+
+// PANEL_WARMUP_NOTE is what a warm-up bucket says: the replay started with
+// no learned state, so its first cycles are not what a warm controller
+// orders.
+const PANEL_WARMUP_NOTE = "controller warm-up: the replay started with no learned state";
+
+// panelWarmUps are the stretches where the replayed controller is warming
+// up: [{t0, t1}].
+function panelWarmUps(live) {
+  const out = [];
+  let cur = null;
+  for (const r of (live && live.traffic) || []) {
+    if (!r.warmUp) { if (cur) out.push(cur); cur = null; continue; }
+    if (cur) cur.t1 = r.t + live.step;
+    else cur = {t0: r.t, t1: r.t + live.step};
+  }
+  if (cur) out.push(cur);
+  return out;
 }
 
 // panelLineLabel is a chip's label: the controller's lines name their
@@ -556,11 +652,14 @@ function panelTooltip(live, t, o) {
       const p = line && bucket ? line.pts.find(q => q[0] === bucket.t) : null;
       items.push({key: l.key, label: panelLineLabel(l.key, live, o.sourceKind), value: v == null ? "-" : String(v), hidden: !(p && p[1] != null)});
     }
-    return {t: bucket ? bucket.t : t, items, notes: panelEqualNotes(bucket, o.role)};
+    const notes = panelEqualNotes(bucket, o.role);
+    if (bucket && bucket.warmUp) notes.push(PANEL_WARMUP_NOTE);
+    return {t: bucket ? bucket.t : t, items, notes};
   }
   const lines = panelLatLines(live, o.kind, o.stat, all, o.at);
   const shownLines = panelLatLines(live, o.kind, o.stat, o.state, o.at);
   const notes = panelEqualNotes(bucket, "fleet");
+  if (bucket && bucket.warmUp) notes.push(PANEL_WARMUP_NOTE);
   for (const l of panelLinesOffered(live, "lat")) {
     let value = "-";
     if (l.key === "target") value = o.target != null ? panelSec(o.target) : "-";
@@ -1072,9 +1171,26 @@ const PANEL_CONTROLLER_NOTE = panelControllerLatencyNote(null);
 // panelControllerReplicasNote is what the panel says of the controller's
 // replicas (llmsm_replicas_suggested and _provided) on live's source.
 function panelControllerReplicasNote(live) {
-  return live && live.controller ?
+  if (live && live.controller && live.replayed) {
+    return "Needed and Planned: the controller replayed over this recording, " + panelControllerSetLabel(live.replay) +
+      " (X before the share and limits, Y after); it has no quota, node inventory, scale targets or router source, and uses the default variant cost." +
+      (live.traffic.some(r => r.warmUp) ? " Grey-shaded buckets marked warm-up are its cold start, before it has learned anything." : "") + panelReplayProgress(live.replay) + " The faint line is the planner's at this SLO.";
+  }
+  const why = live && live.replay && (live.replay.status === "unavailable" || live.replay.status === "failed") && live.replay.detail ?
+    " The controller replay: " + live.replay.detail + "." : "";
+  return (live && live.controller ?
     "Needed and Planned: the controller's (llmsm_replicas_suggested, before the share and limits; llmsm_replicas_provided, after); the faint line is the planner's at this SLO, for comparison." :
-    "Needed and Planned: the controller's (llmsm_replicas_suggested, _provided) are " + PANEL_NOT_ON_SOURCE + ", so both are the planner's at this SLO.";
+    "Needed and Planned: the controller's (llmsm_replicas_suggested, _provided) are " + PANEL_NOT_ON_SOURCE + ", so both are the planner's at this SLO.") + why;
+}
+
+// panelReplayProgress says how far the replayed controller has got, where
+// it is still replaying or stopped: its figures end there.
+function panelReplayProgress(replay) {
+  if (!replay) return "";
+  const through = replay.through ? " through " + new Date(replay.through).toISOString().slice(11, 16) + " UTC" : "";
+  if (replay.status === "replaying") return " Replaying: " + (replay.cycles || 0) + " cycles so far" + through + ".";
+  if (replay.status === "failed") return " The replay stopped after " + (replay.cycles || 0) + " cycles" + through + ": " + (replay.detail || "unknown") + ".";
+  return "";
 }
 
 // panelGridRequest is the plan of one candidate fleet at a rate: base (a
