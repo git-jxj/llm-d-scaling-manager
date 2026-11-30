@@ -15,7 +15,9 @@
 #       namespace, write the settings. Passive: nothing is scaled until
 #       `set passive=false`. --no-keda, on a cluster without KEDA, skips
 #       KEDA's side: the controller observes the workloads labelled
-#       scaling-manager.llmd.ai/observe=true, every model passive.
+#       scaling-manager.llmd.ai/observe=true, every model passive. Once
+#       KEDA is installed the controller restarts itself on the KEDA path
+#       within a minute; run `upgrade` without --no-keda to apply KEDA's side.
 #   upgrade [--keda-namespace NS] [--no-keda]
 #       Apply the new release's files. The settings and ScaledObjects stay.
 #   move [--keda-namespace NS]

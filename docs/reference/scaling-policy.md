@@ -333,11 +333,15 @@ when their CRD is served) in the namespaces it manages, every 30 seconds:
 The mode is `hold`. A model the layers make active is refused: it stays
 passive, its `Passive mode entered` line says `"source": "noKEDA"`, an
 `Active refused` line follows once, and the controller status carries
-`kedaAbsent` ([operations](operations.md)). To scale it, install KEDA, give
-the workload a ScaledObject with the scaler's trigger, and restart the
-controller; with KEDA present the labels are not read. A discovery error
-(Forbidden, a timeout) is read as KEDA present, so it never turns a scaling
-controller passive. Design: [passive mode without
+`kedaAbsent` ([operations](operations.md)). To scale it, install KEDA and
+give the workload a ScaledObject with the scaler's trigger. The controller
+asks discovery again every minute and, once the CRD is served, restarts
+itself on the KEDA path; with KEDA present the labels are not read. A
+discovery error (Forbidden, a timeout) is read as KEDA present at start,
+so it never turns a scaling controller passive, and changes nothing while
+it runs. A list of the labelled workloads that fails keeps their entries
+for 30 minutes after their last successful list; after that they expire
+at the registry's 5-minute TTL. Design: [passive mode without
 KEDA](../proposals/passive-without-keda.md).
 
 **What KEDA is told.** It depends on the model's ScaledObject:

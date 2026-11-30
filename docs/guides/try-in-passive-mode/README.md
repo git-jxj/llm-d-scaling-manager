@@ -91,8 +91,17 @@ annotation names the model's tier, as a trigger's `scalingPolicy` does. The
 controller status says why: its `kedaAbsent` key is present. Without KEDA
 the steps under [Make one model active](#make-one-model-active) do not apply:
 a model set active is refused and stays passive, and the log says `Active
-refused`. To scale, install KEDA, give the model a ScaledObject as below,
-and restart the controller.
+refused`. To scale, install KEDA: the controller asks for it every minute
+and, once it is served, restarts itself on the KEDA path, so you restart
+nothing. Then run `scaling-manager-admin.sh upgrade` without `--no-keda`
+to apply KEDA's side, and give the model a ScaledObject as below. It is a
+restart rather than a switch in place because the scaler's TLS mode and
+KEDA's copy of its client certificate are chosen at start.
+
+With `--self-check-interval` set, as on the one-manifest install, the
+controller status's `preflight.keda.crd` reads `ok: absent: passive only`
+while every model is passive. It fails, and `ready` names it, while the
+configuration sets a model active, since nothing would scale that model.
 
 **Scaled by hand, or not at all.** Create its ScaledObject as in
 [Register the workloads](../install-in-namespace/#register-the-workloads). Set
