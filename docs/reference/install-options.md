@@ -1142,7 +1142,7 @@ cluster will hold once it is turned on.
 
 | | |
 | --- | --- |
-| ConfigMap | `scaling-manager-model-window-v1-0` to `-15` in the controller's namespace, one per model: 16 slots, as the analyzer keeps at most 16 windows |
+| ConfigMap | `scaling-manager-model-window-v1-0` to `-15` in the controller's namespace, one per model: 16 slots, as the analyzer keeps at most 16 windows. A 17th model gets no window (analyzer coverage `model-limit`), so nothing of it is stored |
 | labels | `app.kubernetes.io/component=model-window`, `app.kubernetes.io/part-of=scaling-manager` |
 | annotations | `llm-d.ai/model-namespace`, `llm-d.ai/model-id`: whose window it is |
 | size | up to about 330 KiB for a large P/D model's full window; a window over 900 KiB is not written, and stays in memory |
@@ -1158,7 +1158,10 @@ deleted, forgotten or evicted) is deleted at the next sweep, at most 15
 minutes later, or taken at once by a new model when every slot is held. The
 controller deletes only the slots it wrote: a slot that also holds another
 version's document loses only this version's, and one written in another
-namespace or not labelled as a slot is left as it is. `make undeploy-scaling-manager`
+namespace or not labelled as a slot is left as it is. A slot whose document
+does not read (edited by hand, or half written) is freed once it names no
+kept model, or after 15 minutes; never while it decodes as another kept
+model's window. `make undeploy-scaling-manager`
 deletes them all by label; so does
 `kubectl delete configmap -n <controller-namespace> -l app.kubernetes.io/component=model-window`.
 

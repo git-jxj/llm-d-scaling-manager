@@ -521,7 +521,9 @@ The engine holds the analyzer as `sloAnalyzer`, an interface
   `resourceNames` (`TestModelWindowStore_RoleNamesTheSlots` holds the Role to
   `modelWindowSlotNames`); create cannot be limited by name. What each slot
   holds is `modelWindowStoreState.slots`: a model key, `slotFree`,
-  `slotOrphan` or `slotForeign` (`modelWindowHolder`).
+  `slotOrphan`, `slotForeign` (not labelled, or written in another
+  namespace) or `slotCorrupt` (labelled, its `v1` document undecodable, of
+  another version, or naming no writer) (`modelWindowHolder`).
   - **Restore.** On the first cycle the store lists the slots by label, with
     their data: the only full list it makes. A list that fails is retried on
     a backoff (`modelWindowRetry`: 1, 2, 4, 8, then 15 minutes), and nothing
@@ -557,7 +559,18 @@ The engine holds the analyzer as `sloAnalyzer`, an interface
     labelled as a slot, its `v1` document written in this namespace. A slot
     holding another key too loses only `v1` (an update); one holding `v1`
     alone is deleted with its UID and resourceVersion as preconditions. The
-    models live in other namespaces, so an owner reference cannot do it.
+    models live in other namespaces, so an owner reference cannot do it. A
+    `slotCorrupt` slot is freed by the sweep, or taken by a write, when
+    `reclaimable` says so: its annotations name no kept model (or the model
+    written), or it has stayed unreadable for `learnedStateRefresh`
+    (`modelWindowUnread.since`, in memory, so a restart restarts the clock);
+    never while its document decodes as another kept model's.
+  - **A v2 format.** The version is in both the slot names and the data key.
+    A v2 store takes new names (`scaling-manager-model-window-v2-<i>`), so
+    the Role's `resourceNames` change with it; a v2 controller ignores the
+    `v1-*` slots (not its slots), and they are removed by label
+    (`make undeploy-scaling-manager`, or the `kubectl delete -l` in
+    install-options).
   - **Size.** A large P/D model's full window measured 326 KiB as a
     document (`TestModelWindowEvidence_FitsAsTheCyclesFit` logs the
     evidence size).

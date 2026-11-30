@@ -339,9 +339,10 @@ func stored(t *testing.T, c client.Client, slot int, doc modelWindowDoc, extra m
 // A stored window of another version, of another model than its slot's
 // annotations say, or written in another namespace is not restored: the
 // model starts with an empty window and the reason is logged. The sweep then
-// deletes only the one this controller wrote: the documents of another
-// version or namespace, and a ConfigMap labelled as a window but not a slot,
-// are left as they are.
+// deletes the one this controller wrote, and the slot whose v1 document is
+// of another version for a model no longer kept (it does not read); the
+// document of another namespace, and a ConfigMap labelled as a window but
+// not a slot, are left as they are.
 func TestModelWindowStore_RestoreRejectsAMismatch(t *testing.T) {
 	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
 	c := fake.NewClientBuilder().Build()
@@ -381,9 +382,9 @@ func TestModelWindowStore_RestoreRejectsAMismatch(t *testing.T) {
 	spy.out = map[string]slo.ModelWindowSnapshot{"ns|good": w}
 	e.writeModelWindows(ctx, t0)
 	cms := windowConfigMaps(t, c)
-	assert.ElementsMatch(t, []string{modelWindowSlotName(0), modelWindowSlotName(1), modelWindowSlotName(3),
+	assert.ElementsMatch(t, []string{modelWindowSlotName(0), modelWindowSlotName(3),
 		"scaling-manager-v2-window-0123456789abcdef0123"}, keysOf(cms),
-		"only this controller's orphan is deleted")
+		"only this controller's orphan and the unreadable slot are deleted")
 }
 
 func keysOf(cms map[string]corev1.ConfigMap) []string {
@@ -852,4 +853,214 @@ func TestModelWindowStore_AWindowThatDoesNotEncodeKeepsItsCopy(t *testing.T) {
 		}
 	}
 	assert.True(t, logged, "the failure is logged")
+}
+
+// storedRaw puts raw as the v1 document of slot, labelled as a slot and
+// annotated with the model key ann.
+func storedRaw(t *testing.T, c client.Client, slot int, ann, raw string) {
+	t.Helper()
+	ns, model, _ := strings.Cut(ann, "|")
+	require.NoError(t, c.Create(context.Background(), &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: modelWindowSlotName(slot), Namespace: config.SystemNamespace(), Labels: modelWindowLabels(),
+			Annotations: map[string]string{modelWindowNamespaceAnnotation: ns, modelWindowModelAnnotation: model}},
+		Data: map[string]string{modelWindowKey(): raw},
+	}))
+}
+
+// loggedReason is the reason of the first line logged with msg for
+// configMap, or "".
+func loggedReason(lines []map[string]any, msg, configMap string) string {
+	for _, l := range lines {
+		if l["msg"] == msg && l["configMap"] == configMap {
+			r, _ := l["reason"].(string)
+			return r
+		}
+	}
+	return ""
+}
+
+// A slot labelled as the store's whose document does not read is not held
+// for ever: the sweep frees it at once where its annotations name no kept
+// model, and once it has stayed unreadable for a refresh where they name
+// one. One whose document decodes as another kept model's is never freed.
+// Each one freed is logged with why.
+func TestModelWindowStore_AnUnreadableSlotIsReclaimed(t *testing.T) {
+	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	c := fake.NewClientBuilder().Build()
+	w := v2Windows(t0)["ns|a"]
+	writer := learnedStateWriter{Namespace: config.SystemNamespace(), Identity: "old"}
+	storedRaw(t, c, 0, "ns|gone", "{half a docu")
+	storedRaw(t, c, 1, "ns|b", "{half a docu")
+	stored(t, c, 2, modelWindowDoc{Version: modelWindowVersion + 1, Writer: writer, Model: "ns|b2", Window: w}, nil)
+	// ns|b and ns|b2 are kept but not written (they do not encode).
+	spy := &windowSpy{Analyzer: slo.New(nil, nil), keeps: true,
+		out:  map[string]slo.ModelWindowSnapshot{"ns|a": w, "ns|b": w, "ns|b2": w},
+		errs: map[string]error{"ns|b": errors.New("no"), "ns|b2": errors.New("no")}}
+	var lines []map[string]any
+	ctx := logLines(&lines)
+	e := windowEngine(t, c, spy)
+	e.restoreModelWindows(ctx, t0)
+	e.writeModelWindows(ctx, t0)
+	const freed = "Model windows: a slot whose document does not read was freed"
+	cms := windowConfigMaps(t, c)
+	assert.NotContains(t, cms, modelWindowSlotName(0), "its annotations name no kept model: freed at the first sweep")
+	assert.Contains(t, loggedReason(lines, freed, modelWindowSlotName(0)), "name no model whose window is kept")
+	require.Contains(t, cms, modelWindowSlotName(1), "it names a kept model: not before a refresh")
+	require.Contains(t, cms, modelWindowSlotName(2))
+	rv2 := cms[modelWindowSlotName(2)].ResourceVersion
+
+	e.writeModelWindows(ctx, t0.Add(learnedStateRefresh))
+	cms = windowConfigMaps(t, c)
+	assert.NotContains(t, cms, modelWindowSlotName(1), "unreadable for a refresh: freed")
+	assert.Contains(t, loggedReason(lines, freed, modelWindowSlotName(1)), "has not read for 15m0s")
+	e.writeModelWindows(ctx, t0.Add(2*learnedStateRefresh))
+	cms = windowConfigMaps(t, c)
+	require.Contains(t, cms, modelWindowSlotName(2), "it decodes as another kept model's document: never freed")
+	assert.Equal(t, rv2, cms[modelWindowSlotName(2)].ResourceVersion, "nor written")
+	assert.Empty(t, loggedReason(lines, freed, modelWindowSlotName(2)))
+}
+
+// With every slot held, a model whose own slot (by its annotations) holds a
+// document that does not read writes its window there, at once, and says
+// why.
+func TestModelWindowStore_AModelReclaimsItsUnreadableSlot(t *testing.T) {
+	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	c := fake.NewClientBuilder().Build()
+	w := v2Windows(t0)["ns|a"]
+	writer := learnedStateWriter{Namespace: config.SystemNamespace(), Identity: "old"}
+	out := map[string]slo.ModelWindowSnapshot{"ns|new": w}
+	errs := map[string]error{}
+	for i := range modelWindowSlots - 1 {
+		key := fmt.Sprintf("ns|m%02d", i)
+		stored(t, c, i, modelWindowDoc{Version: modelWindowVersion, Writer: writer, Model: key, Window: w}, nil)
+		out[key], errs[key] = w, errors.New("no")
+	}
+	last := modelWindowSlots - 1
+	storedRaw(t, c, last, "ns|new", "not json")
+	var lines []map[string]any
+	ctx := logLines(&lines)
+	e := windowEngine(t, c, &windowSpy{Analyzer: slo.New(nil, nil), keeps: true, out: out, errs: errs})
+	e.restoreModelWindows(ctx, t0)
+	e.writeModelWindows(ctx, t0)
+	got, doc := windowOf(t, windowConfigMaps(t, c), "ns|new")
+	assert.Equal(t, modelWindowSlotName(last), got, "the model took its own unreadable slot")
+	assert.Equal(t, w.Steps, doc.Window.Steps)
+	assert.Contains(t, loggedReason(lines, "Model windows: a slot whose document does not read is reclaimed", got),
+		"name the model written")
+}
+
+// A slot that, read to be written, holds another kept model's window is not
+// overwritten: the model takes another slot, or, with none left, its window
+// stays in memory and the reason is logged.
+func TestModelWindowStore_ASlotTakenByAnotherKeptModelIsNotOverwritten(t *testing.T) {
+	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	c := fake.NewClientBuilder().Build()
+	w := v2Windows(t0)["ns|a"]
+	writer := learnedStateWriter{Namespace: config.SystemNamespace(), Identity: "other"}
+	out := map[string]slo.ModelWindowSnapshot{"ns|a": w, "ns|b": w}
+	errs := map[string]error{"ns|b": errors.New("no")}
+	var lines []map[string]any
+	ctx := logLines(&lines)
+	e := windowEngine(t, c, &windowSpy{Analyzer: slo.New(nil, nil), keeps: true, out: out, errs: errs})
+	e.restoreModelWindows(ctx, t0)
+	// After the restore, so the store holds slot 0 as free.
+	stored(t, c, 0, modelWindowDoc{Version: modelWindowVersion, Writer: writer, Model: "ns|b", Window: w}, nil)
+	before := windowConfigMaps(t, c)[modelWindowSlotName(0)]
+	e.writeModelWindows(ctx, t0)
+	cms := windowConfigMaps(t, c)
+	assert.Equal(t, before.ResourceVersion, cms[modelWindowSlotName(0)].ResourceVersion, "ns|b's slot is not written")
+	_, doc := windowOf(t, cms, "ns|b")
+	assert.Equal(t, "ns|b", doc.Model)
+	got, _ := windowOf(t, cms, "ns|a")
+	assert.Equal(t, modelWindowSlotName(1), got, "ns|a took the next slot")
+
+	// Every other slot taken by a kept model since: ns|c has none.
+	for i := 2; i < modelWindowSlots; i++ {
+		key := fmt.Sprintf("ns|k%02d", i)
+		stored(t, c, i, modelWindowDoc{Version: modelWindowVersion, Writer: writer, Model: key, Window: w}, nil)
+		out[key], errs[key] = w, errors.New("no")
+	}
+	out["ns|c"] = w
+	before2 := windowConfigMaps(t, c)
+	e.writeModelWindows(ctx, t0.Add(time.Minute))
+	after := windowConfigMaps(t, c)
+	for name, cm := range before2 {
+		assert.Equal(t, cm.ResourceVersion, after[name].ResourceVersion, "%s is not overwritten", name)
+	}
+	got, _ = windowOf(t, after, "ns|c")
+	assert.Empty(t, got, "ns|c is held in memory")
+	logged := false
+	for _, l := range lines {
+		if s, _ := l["error"].(string); l["model"] == "ns|c" && strings.Contains(s, "no free slot") {
+			logged = true
+		}
+	}
+	assert.True(t, logged, "and the reason is logged")
+}
+
+// A Forbidden in the sweep, on its list or on a slot's read, is reported as
+// a Forbidden, is never read as the slot being gone, and deletes nothing.
+// Once the reads work, the slot is freed.
+func TestModelWindowStore_AForbiddenSweepFreesNothing(t *testing.T) {
+	t0 := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	forbidList, forbidGet := false, ""
+	deletes := 0
+	forbidden := apierrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, "", errors.New("no Role"))
+	c := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+			if _, ok := list.(*metav1.PartialObjectMetadataList); ok && forbidList {
+				return forbidden
+			}
+			return c.List(ctx, list, opts...)
+		},
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			if key.Name == forbidGet {
+				return forbidden
+			}
+			return c.Get(ctx, key, obj, opts...)
+		},
+		Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			deletes++
+			return c.Delete(ctx, obj, opts...)
+		},
+	}).Build()
+	spy := &windowSpy{Analyzer: slo.New(nil, nil), keeps: true, out: v2Windows(t0)}
+	var lines []map[string]any
+	ctx := logLines(&lines)
+	e := windowEngine(t, c, spy)
+	e.restoreModelWindows(ctx, t0)
+	e.writeModelWindows(ctx, t0)
+	const b = "ns|org/b-1"
+	slotB, _ := windowOf(t, windowConfigMaps(t, c), b)
+	require.NotEmpty(t, slotB)
+	i, _ := modelWindowSlotOf(slotB)
+	delete(spy.out, b)
+	forbiddenLogged := func(op, what string) bool {
+		for _, l := range lines {
+			s, _ := l["error"].(string)
+			if l["operation"] == op && (what == "" || l["model"] == what) && strings.Contains(s, "forbidden") {
+				return true
+			}
+		}
+		return false
+	}
+
+	forbidList = true
+	e.writeModelWindows(ctx, t0.Add(learnedStateRefresh))
+	assert.True(t, forbiddenLogged("list", ""), "the list's Forbidden is reported: %v", lines)
+	assert.Equal(t, 0, deletes)
+	assert.Contains(t, windowConfigMaps(t, c), slotB)
+	assert.Equal(t, b, e.modelWindowStore.slots[i], "the slot is not read as gone")
+
+	forbidList, forbidGet = false, slotB
+	e.writeModelWindows(ctx, t0.Add(2*learnedStateRefresh))
+	assert.True(t, forbiddenLogged("delete", slotB), "the read's Forbidden is reported: %v", lines)
+	assert.Equal(t, 0, deletes)
+	assert.Contains(t, windowConfigMaps(t, c), slotB)
+	assert.Equal(t, b, e.modelWindowStore.slots[i], "the slot is not read as gone")
+
+	forbidGet = ""
+	e.writeModelWindows(ctx, t0.Add(3*learnedStateRefresh))
+	assert.Equal(t, 1, deletes, "once the reads work, the slot is freed")
+	assert.NotContains(t, windowConfigMaps(t, c), slotB)
 }

@@ -696,6 +696,7 @@ analyzers
 and
 annotation
 annotation_
+annotations
 another
 answer
 answered
@@ -1032,6 +1033,7 @@ controllers
 cooldown
 cooldowns
 copy
+corrupt
 cost
 cost-aware
 costs
@@ -2902,6 +2904,7 @@ receiving
 recent
 recently
 reclaim
+reclaimed
 reclaims
 recommendation
 reconcile

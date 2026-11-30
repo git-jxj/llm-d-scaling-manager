@@ -65,7 +65,20 @@ import (
 // It deletes only its own: a slot labelled as one, whose document of this
 // version was written in this namespace, for a model no longer kept. A slot
 // that also holds another version's document loses only this version's; a
-// slot it cannot read as its own is left as it is. The windows' models live
+// slot it cannot read as its own is left as it is. A slot labelled as its
+// own whose document of this version does not read (it does not decode, is
+// of another version, or names no writer) is slotCorrupt: freed once its
+// annotations name no model the analyzer keeps, or once it has stayed
+// unreadable for learnedStateRefresh, and never while what it decodes as is
+// another kept model's document. Each one freed is logged with its reason.
+//
+// Whether a slot is an orphan is judged by the writer's own kept windows. Two
+// controllers acting at once across a leader handoff may judge each other's
+// windows orphans and take each other's slots: no write is lost to another
+// (each update carries the resourceVersion of its read), at most one model's
+// window replaces another's, and the next restore sorts the slots out.
+//
+// The windows' models live
 // in other namespaces than the controller's, and an owner reference cannot
 // cross a namespace, so this sweep is the cleanup path.
 const (
@@ -105,7 +118,20 @@ const (
 	// labelled as one of its own, or its document of this version not one
 	// this controller wrote.
 	slotForeign = "\x00foreign"
+	// slotCorrupt is a slot labelled as one of the store's whose document
+	// of this version does not read: it does not decode, is of another
+	// version, or names no writer. It is reclaimable (reclaimable).
+	slotCorrupt = "\x00corrupt"
 )
+
+// modelWindowUnread is what the store knows of a slotCorrupt slot: since
+// when it has been seen so, the model its annotations name, and the model
+// its document names where it decodes.
+type modelWindowUnread struct {
+	since     time.Time
+	annotated string
+	decoded   string
+}
 
 // errModelWindowSlotTaken says a slot turned out to hold another model's
 // window, or a document not this store's, when it was read to be written.
@@ -161,8 +187,9 @@ type modelWindowDoc struct {
 }
 
 // modelWindowHolder says what cm, a slot, holds (slotFree, slotOrphan,
-// slotForeign, or the key of the model whose window it holds), its document
-// where it holds this store's, and why it is not a model's window, or "".
+// slotForeign, slotCorrupt, or the key of the model whose window it holds),
+// its document where it holds this store's (for slotCorrupt, as much as
+// decoded), and why it is not a model's window, or "".
 func modelWindowHolder(cm *corev1.ConfigMap) (string, modelWindowDoc, string) {
 	for k, v := range modelWindowLabels() {
 		if cm.Labels[k] != v {
@@ -176,11 +203,11 @@ func modelWindowHolder(cm *corev1.ConfigMap) (string, modelWindowDoc, string) {
 	var doc modelWindowDoc
 	switch err := json.Unmarshal([]byte(raw), &doc); {
 	case err != nil:
-		return slotForeign, modelWindowDoc{}, "the document does not decode: " + err.Error()
+		return slotCorrupt, modelWindowDoc{}, "the document does not decode: " + err.Error()
 	case doc.Version != modelWindowVersion:
-		return slotForeign, modelWindowDoc{}, fmt.Sprintf("version %d, this controller reads %d", doc.Version, modelWindowVersion)
+		return slotCorrupt, modelWindowDoc{Model: doc.Model}, fmt.Sprintf("version %d, this controller reads %d", doc.Version, modelWindowVersion)
 	case doc.Writer.Identity == "" || doc.Writer.Namespace == "":
-		return slotForeign, modelWindowDoc{}, "the document names no writer"
+		return slotCorrupt, modelWindowDoc{Model: doc.Model}, "the document names no writer"
 	case doc.Writer.Namespace != config.SystemNamespace():
 		return slotForeign, modelWindowDoc{}, "written by a controller in another namespace"
 	case doc.Model == "" || strings.HasPrefix(doc.Model, "\x00") ||
@@ -211,6 +238,9 @@ type modelWindowStoreState struct {
 	lastSweep time.Time
 	// slots is what each slot holds, as last read or written.
 	slots [modelWindowSlots]string
+	// unread is, per slot holding slotCorrupt, what reclaimable judges it
+	// by.
+	unread [modelWindowSlots]modelWindowUnread
 	// written is, per model key, what was last written and when.
 	written map[string]modelWindowWritten
 	// retry paces, per model key, a write that failed.
@@ -272,20 +302,70 @@ func (st *modelWindowStoreState) slotNameOf(key string) string {
 	return ""
 }
 
-// freeSlot is a slot a new model's window may take: a free one first, then
-// one holding a window of this store's that the analyzer no longer keeps;
-// -1 when every slot holds a kept window or a document not this store's.
-func (st *modelWindowStoreState) freeSlot(kept map[string]slo.ModelWindowSnapshot) int {
+// freeSlot is a slot the window of the model key may take: a free one
+// first, then one holding a window of this store's that the analyzer no
+// longer keeps, then a slotCorrupt one it may reclaim at now; -1 when every
+// slot holds a kept window or a document not this store's.
+func (st *modelWindowStoreState) freeSlot(key string, kept map[string]slo.ModelWindowSnapshot, now time.Time) int {
 	if i := slices.Index(st.slots[:], slotFree); i >= 0 {
 		return i
 	}
-	return slices.IndexFunc(st.slots[:], func(h string) bool { return orphaned(h, kept) })
+	if i := slices.IndexFunc(st.slots[:], func(h string) bool { return orphaned(h, kept) }); i >= 0 {
+		return i
+	}
+	for i := range st.slots {
+		if _, ok := st.reclaimable(i, key, kept, now); ok {
+			return i
+		}
+	}
+	return -1
+}
+
+// hold records that slot i holds h as read from cm at now. A slot that
+// stays slotCorrupt keeps the time it was first seen so.
+func (st *modelWindowStoreState) hold(i int, h string, cm *corev1.ConfigMap, doc modelWindowDoc, now time.Time) {
+	if h != slotCorrupt {
+		st.slots[i], st.unread[i] = h, modelWindowUnread{}
+		return
+	}
+	since := now
+	if st.slots[i] == slotCorrupt && !st.unread[i].since.IsZero() {
+		since = st.unread[i].since
+	}
+	st.slots[i] = h
+	st.unread[i] = modelWindowUnread{since: since, decoded: doc.Model,
+		annotated: cm.Annotations[modelWindowNamespaceAnnotation] + "|" + cm.Annotations[modelWindowModelAnnotation]}
+}
+
+// reclaimable says whether slot i, where it holds slotCorrupt, may be taken
+// at now by the window of the model key ("" for the sweep), and why. Never
+// where its document decodes as another kept model's. Otherwise, where its
+// annotations name key or no kept model, or it has stayed unreadable for
+// learnedStateRefresh.
+func (st *modelWindowStoreState) reclaimable(i int, key string, kept map[string]slo.ModelWindowSnapshot, now time.Time) (string, bool) {
+	if st.slots[i] != slotCorrupt {
+		return "", false
+	}
+	u := st.unread[i]
+	if _, ok := kept[u.decoded]; ok && u.decoded != key {
+		return "", false
+	}
+	if _, ok := kept[u.annotated]; !ok {
+		return "its document does not read, and its annotations name no model whose window is kept", true
+	}
+	if u.annotated == key {
+		return "its document does not read, and its annotations name the model written", true
+	}
+	if now.Sub(u.since) >= learnedStateRefresh {
+		return fmt.Sprintf("its document has not read for %s", now.Sub(u.since)), true
+	}
+	return "", false
 }
 
 // orphaned says whether a slot holding h holds a window of this store's
 // that the analyzer no longer keeps.
 func orphaned(h string, kept map[string]slo.ModelWindowSnapshot) bool {
-	if h == slotFree || h == slotForeign {
+	if h == slotFree || h == slotForeign || h == slotCorrupt {
 		return false
 	}
 	_, ok := kept[h]
@@ -382,7 +462,7 @@ func (e *Engine) restoreModelWindows(ctx context.Context, now time.Time) {
 			continue
 		}
 		holder, doc, why := modelWindowHolder(cm)
-		st.slots[n] = holder
+		st.hold(n, holder, cm, doc, now)
 		if why != "" {
 			rejected++
 			logger.Info("Model windows: a stored window is not restored; its model starts with an empty window",
@@ -541,7 +621,7 @@ func (e *Engine) writeModelWindow(ctx context.Context, key string, w slo.ModelWi
 	slot := st.slotOf(key)
 	for range modelWindowSlots {
 		if slot < 0 {
-			if slot = st.freeSlot(kept); slot < 0 {
+			if slot = st.freeSlot(key, kept, now); slot < 0 {
 				break
 			}
 		}
@@ -551,7 +631,7 @@ func (e *Engine) writeModelWindow(ctx context.Context, key string, w slo.ModelWi
 			continue
 		}
 		if err == nil {
-			st.slots[slot] = key
+			st.slots[slot], st.unread[slot] = key, modelWindowUnread{}
 		}
 		return err
 	}
@@ -578,9 +658,15 @@ func (e *Engine) writeModelWindowSlot(ctx context.Context, slot int, key string,
 			return err
 		}
 		if found {
-			if h, _, _ := modelWindowHolder(&cm); h != slotFree && h != key && !orphaned(h, kept) {
-				st.slots[slot] = h
+			h, doc, _ := modelWindowHolder(&cm)
+			st.hold(slot, h, &cm, doc, now)
+			why, reclaim := st.reclaimable(slot, key, kept, now)
+			if h != slotFree && h != key && !orphaned(h, kept) && !reclaim {
 				return errModelWindowSlotTaken
+			}
+			if reclaim {
+				ctrl.LoggerFrom(ctx).WithName("model-windows").Info("Model windows: a slot whose document does not read is reclaimed",
+					"configMap", name, "model", key, "reason", why)
 			}
 		}
 		raw, err := encodeModelWindow(key, w, now, modelWindowBudget(cm.Data))
@@ -636,20 +722,21 @@ func (e *Engine) sweepModelWindows(ctx context.Context, logger logr.Logger, now 
 		case !listed[i]:
 			// Gone: a kept model's is written again in place.
 			if !keep {
-				st.slots[i] = slotFree
+				st.slots[i], st.unread[i] = slotFree, modelWindowUnread{}
 			}
 		case h == slotForeign || keep:
 		default:
-			e.sweepModelWindowSlot(ctx, logger, i, kept)
+			e.sweepModelWindowSlot(ctx, logger, now, i, kept)
 		}
 	}
 }
 
 // sweepModelWindowSlot reads slot i afresh and, where it holds this
-// version's document of this store's for a model no longer kept, deletes
-// it: the ConfigMap, with preconditions on its UID and resourceVersion, or,
-// where it also holds another key, this version's document alone.
-func (e *Engine) sweepModelWindowSlot(ctx context.Context, logger logr.Logger, i int, kept map[string]slo.ModelWindowSnapshot) {
+// version's document of this store's for a model no longer kept, or a
+// document that does not read and is reclaimable, deletes it: the
+// ConfigMap, with preconditions on its UID and resourceVersion, or, where it
+// also holds another key, this version's document alone.
+func (e *Engine) sweepModelWindowSlot(ctx context.Context, logger logr.Logger, now time.Time, i int, kept map[string]slo.ModelWindowSnapshot) {
 	st := &e.modelWindowStore
 	name := modelWindowSlotName(i)
 	var cm corev1.ConfigMap
@@ -661,10 +748,15 @@ func (e *Engine) sweepModelWindowSlot(ctx context.Context, logger logr.Logger, i
 		e.reportModelWindowErr(logger, "delete", name, err, "Model windows: could not read a slot to free it")
 		return
 	}
-	h, _, _ := modelWindowHolder(&cm)
-	st.slots[i] = h
-	if !orphaned(h, kept) {
+	h, doc, _ := modelWindowHolder(&cm)
+	st.hold(i, h, &cm, doc, now)
+	why, reclaim := st.reclaimable(i, "", kept, now)
+	if !orphaned(h, kept) && !reclaim {
 		return
+	}
+	msg := "Model windows: the stored window of a model whose window is no longer kept was deleted"
+	if reclaim {
+		msg = "Model windows: a slot whose document does not read was freed"
 	}
 	model := cm.Annotations[modelWindowNamespaceAnnotation] + "|" + cm.Annotations[modelWindowModelAnnotation]
 	var err error
@@ -678,9 +770,12 @@ func (e *Engine) sweepModelWindowSlot(ctx context.Context, logger logr.Logger, i
 	}
 	switch {
 	case err == nil:
-		st.slots[i] = slotFree
-		logger.Info("Model windows: the stored window of a model whose window is no longer kept was deleted",
-			"configMap", name, "model", model)
+		st.slots[i], st.unread[i] = slotFree, modelWindowUnread{}
+		kv := []any{"configMap", name, "model", model}
+		if reclaim {
+			kv = append(kv, "reason", why)
+		}
+		logger.Info(msg, kv...)
 		e.reportModelWindowErr(logger, "delete", name, nil, "")
 	case apierrors.IsNotFound(err), apierrors.IsConflict(err):
 		// Gone already, or written since it was read: the next sweep judges
