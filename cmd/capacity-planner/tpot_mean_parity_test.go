@@ -31,22 +31,23 @@ func tpotParityRecording(t *testing.T, path string) []byte {
 // readings below the band by the planner's admission (itl.BelowBandKeeper)
 // and reads the same floor below the band, the floor kept by sequence count
 // included, as the planner's replay states for its decode (whatif.BelowBand,
-// byte for byte); and the mean either side reads with it
-// (whatif.Decode.MeanTPOT) is the planner's own, at every fill, the one its
-// replicas-to-slo answer prices included. Everything of the decode but its
-// floor below the band is held equal, the planner's on both sides: the
-// line, the band, the capacity, the KV per request and the replica cap the
-// floor by count reads its count from, and the arrival burst SeenFill reads
-// (the controller's decodeOf sets none, so it reads the fill as it is).
-// Each side fits its own line (the slo tracker, saturation's under the
-// planner's refit) and reads its own capacity and shape, separate rows of
-// the parity audit, so the mean compared is the reader and the evidence
-// that hold it up, not the line.
+// byte for byte); and the reader the controller publishes its mean through
+// (whatif.Decode.MeanTPOT) is the one the planner's replicas-to-slo answer
+// prices its mean with. With the floor equal, the mean either side reads is
+// then equal wherever the rest of the decode is: the line, the band, the
+// capacity, the KV per request and the replica cap the floor by count reads
+// its count from, and the arrival burst SeenFill reads (the controller's
+// decodeOf sets none). Those stay each side's own, separate rows of the
+// parity audit: each fits its own line (the slo tracker, saturation's under
+// the planner's refit) and reads its own capacity and shape. What is
+// compared here is the evidence and the reader, not the line. The
+// controller's publishing path itself (tpotMeansLocked, modelPredictions)
+// is held by the slo package's unit test, not on these recordings.
 //
 // Negative controls: with the switch off, as the controller's constructor
-// has it, the analyzer keeps no reading and the mean it publishes is the
-// line at the fill (itl.Model.ITLAt), which on the B-on golden reads under
-// the planner's mean below the band; and with the decode rows' ITL raised
+// has it, the analyzer keeps no reading (and so publishes the line at the
+// fill, itl.Model.ITLAt, which on the B-on golden reads under the
+// planner's mean below the band); and with the decode rows' ITL raised
 // 10% on the controller side alone, the floor it reads differs from the
 // planner's, so the comparison reads the inputs and not only the code.
 func TestTPOTMeanParity_TheControllerReadsThePlannersMean(t *testing.T) {
@@ -77,14 +78,11 @@ func TestTPOTMeanParity_TheControllerReadsThePlannersMean(t *testing.T) {
 				assert.Equal(t, planner.BelowBand, got[v], "%s: the floor below the band, byte for byte", v)
 				t.Logf("%s: planner %+v, controller %+v", v, planner.BelowBand, got[v])
 
-				controller := planner
-				controller.BelowBand = got[v]
-				for i := 0; i <= 40; i++ {
-					k := float64(i) / 40 * planner.Band.Hi
-					assert.Equal(t, planner.MeanTPOT(k), controller.MeanTPOT(k), "%s: the mean at fill %g", v, k)
-				}
+				// The reader: the mean the planner's replicas-to-slo answer
+				// prices is MeanTPOT at the fill it answers, the reader the
+				// controller publishes through (tpotMeansLocked).
 				if a, ok := whatif.SLOAtReplicas(planner, whatif.ReplicasQuery{Headroom: 0.7}).MeanTPOT.(whatif.Answer); ok {
-					assert.Equal(t, a.Value, controller.MeanTPOT(a.Basis.Fill), "%s: the planner's answer's mean", v)
+					assert.Equal(t, a.Value, planner.MeanTPOT(a.Basis.Fill), "%s: the planner's answer's mean", v)
 					t.Logf("%s: replicas-to-slo mean %.9g s at fill %.6g", v, a.Value, a.Basis.Fill)
 				}
 			}

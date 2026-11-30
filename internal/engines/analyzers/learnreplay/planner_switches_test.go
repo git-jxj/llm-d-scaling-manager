@@ -111,8 +111,9 @@ func TestPlannerSwitches_TheLatencyEstimatesAreOn(t *testing.T) {
 }
 
 // The planner reads its TPOT mean through the floor below the band, so its
-// replay of the slo analyzer does too (slo.SwitchTPOTBelowBand), and the
-// controller's constructor does not.
+// replay of the slo analyzer does too (slo.SwitchTPOTBelowBand). That the
+// controller's constructor does not is held in the slo package
+// (TestTPOTBelowBand_TheMeanReadsTheFloorOnlyWithTheSwitch).
 func TestPlannerSwitches_TheTPOTMeanReadsTheFloor(t *testing.T) {
 	on, set := PlannerSwitches()[PackageSLO][slo.SwitchTPOTBelowBand]
 	assert.True(t, set, "PlannerSwitches names the shared TPOT mean")

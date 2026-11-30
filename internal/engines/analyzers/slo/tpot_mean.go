@@ -28,6 +28,18 @@ import (
 // replica count: the TTFT's decode step (ttftDecode) still leaves
 // whatif.Decode.BelowBand unset. Off from the constructor; the planner's
 // replay turns it on (learnreplay.PlannerSwitches).
+//
+// Two inputs of the admission stay each side's own. The fill: the
+// controller reads each row at domain.ReplicaMetrics.KvUsageForITL, the
+// planner at the busiest rank for a variant saturation reads there
+// (saturation.SwitchMoEBusiestRank), so on such a variant the two keep
+// different readings. The band's bottom: the controller reads the
+// policy's, the planner its line's, which the adaptive band floor
+// (saturation.SwitchITLAdaptiveBandFloor) may lower. On the parity test's
+// recordings no floor adapts and the two floors match byte for byte.
+//
+// A pod unread for itl.DefaultObservationMaxAge is forgotten
+// (noteBelowBandLocked), which assumes the steady gate's time is shorter.
 const SwitchTPOTBelowBand = "slo-tpot-below-band"
 
 // noteBelowBandLocked keeps the cycle's readings below the band in w
@@ -35,13 +47,14 @@ const SwitchTPOTBelowBand = "slo-tpot-below-band"
 // read at its fill as the ITL line reads it
 // (domain.ReplicaMetrics.KvUsageForITL), against the policy's band bottom
 // and steady gate, with its variant's k where SwitchSpecAcceptedAtMostK
-// reads one. Nothing with the switch off, or without a policy. Callers hold
-// a.mu.
+// reads one. Without a policy the defaults are read, as the planner's
+// replay reads them (config.ScalingPolicy's methods take a nil one).
+// Nothing with the switch off. Callers hold a.mu.
 func (a *Analyzer) noteBelowBandLocked(w *modelWindow, in domain.AnalyzerInput, now time.Time) {
-	cfg, _ := in.Config.(*config.ScalingPolicy)
-	if !a.tpotBelowBand || cfg == nil {
+	if !a.tpotBelowBand {
 		return
 	}
+	cfg, _ := in.Config.(*config.ScalingPolicy)
 	bottom, _ := cfg.ITLBand()
 	steady := cfg.ITLSteadiness()
 	roles := map[string]string{}
