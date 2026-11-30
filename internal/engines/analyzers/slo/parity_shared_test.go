@@ -20,8 +20,10 @@ import (
 // the constructor builds it: no rule is used here yet.
 
 // The floor below the band kept by sequence count (itl.BelowBandByCount,
-// #457/#495) builds from this package, and the analyzer's decode leaves
-// whatif.Decode.BelowBand unset, so no fill below the band is priced by it.
+// #457/#495) builds from this package, and the analyzer's TTFT decode
+// leaves whatif.Decode.BelowBand unset, so no fill below the band is priced
+// by it. Only the published TPOT mean reads the floor, under
+// SwitchTPOTBelowBand (TestTPOTBelowBand_TheMeanReadsTheFloorOnlyWithTheSwitch).
 func TestParity_TheFloorByCountIsSharedAndUnused(t *testing.T) {
 	obs := make([]itl.Observation, 0, 44)
 	seqs := make([]float64, 0, 44)

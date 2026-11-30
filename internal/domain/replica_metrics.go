@@ -823,11 +823,19 @@ func EngineReadingOf(rm ReplicaMetrics) EngineReading {
 
 // rowOf is e as a row of its group: the group's identity (namespace, model,
 // variant, readiness, warm-pool mark, revision, ready time) with the
-// engine's readings.
+// engine's readings. The request lengths are the group's too, its mean
+// prompt and output, E[O^2] and prefix-cache hit: one router spreads the
+// group's requests over its engines, so the group's mix stands for each
+// engine's, and the KV a request holds (itl.RowShape) reads as the group's
+// rather than as no request at all. The engine's own prefill readings, its
+// mean prompt among them, are not carried (EngineReadingOf keeps them for
+// the TTFT's readers).
 func (e EngineReading) rowOf(group ReplicaMetrics) ReplicaMetrics {
 	return ReplicaMetrics{PodName: e.PodName, VariantName: group.VariantName, Namespace: group.Namespace,
 		ModelID: group.ModelID, Ready: group.Ready, ReadySince: group.ReadySince, FromWarmPool: group.FromWarmPool,
 		Revision: group.Revision, EngineRanks: e.EngineRanks,
+		AvgInputTokens: group.AvgInputTokens, AvgOutputTokens: group.AvgOutputTokens, PrefixCacheHitRate: group.PrefixCacheHitRate,
+		AvgOutputTokensSquared: group.AvgOutputTokensSquared, AvgOutputTokensSquaredKnown: group.AvgOutputTokensSquaredKnown,
 		KvUsageMean: e.KvUsageMean, KvUsageMeanKnown: e.KvUsageMeanKnown,
 		KvUsageInstant: e.KvUsageInstant, KvUsageInstantKnown: e.KvUsageInstantKnown,
 		AvgITL: e.AvgITL, AvgITLKnown: e.AvgITLKnown, AvgITLEmpty: e.AvgITLEmpty,
