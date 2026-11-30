@@ -2375,8 +2375,7 @@ on a cluster that serves no KEDA, so they need a kind cluster of their own:
 an earlier run installed KEDA on fails the specs' first check.
 
 ```bash
-make create-kind-cluster    # a fresh cluster, without KEDA
-make test-e2e-no-keda-with-setup
+CREATE_CLUSTER=true make test-e2e-no-keda-with-setup    # a fresh cluster, without KEDA
 # or, on a cluster deployed with SCALER_BACKEND=none make deploy-e2e-infra:
 make test-e2e-no-keda
 ```
@@ -2392,7 +2391,8 @@ KEDA check is skipped for `SCALER_BACKEND=none`; the specs check the
 opposite themselves and fail, never skip, when `keda.sh/v1alpha1` is served.
 `-ginkgo.fail-on-empty` fails a filter that matches nothing. Lines starting
 `NO-KEDA-EVIDENCE` and `PASSIVE-` are the evidence. That KEDA installed
-changes nothing is what every other suite checks.
+changes nothing is what every other suite checks. CI runs them in the job
+`e2e-tests-no-keda`.
 
 ### Whole-node utilization-share specs (own cluster shape)
 
@@ -2893,6 +2893,7 @@ test, lint or e2e, so retarget it to `main` before review.
 | `ci-pr-checks.yaml` / `e2e-tests-smoke` | `make test-e2e-smoke-with-setup` on a fresh Kind cluster, then the release's blocking Trivy scan (fixable CRITICAL) of the image it built; skipped when a PR changes only docs or metadata | `CREATE_CLUSTER=true make test-e2e-smoke-with-setup` |
 | `ci-pr-checks.yaml` / `e2e-tests-full` | `make test-e2e-full-with-setup` with `SCALE_TO_ZERO_ENABLED=true`; returns early when no compiled file (Go, Makefile, `config/`, `test/`, workflows) changed | `CREATE_CLUSTER=true SCALE_TO_ZERO_ENABLED=true make test-e2e-full-with-setup` |
 | `ci-pr-checks.yaml` / `e2e-tests-passive` | `make test-e2e-passive-with-setup` with `SCALE_TO_ZERO_ENABLED=true`, in parallel with `e2e-tests-full`; same triggers, and returns early on the same rule | `CREATE_CLUSTER=true USE_SIMULATOR=true SCALE_TO_ZERO_ENABLED=true make test-e2e-passive-with-setup` |
+| `ci-pr-checks.yaml` / `e2e-tests-no-keda` | `make test-e2e-no-keda-with-setup` with `SCALER_BACKEND=none`, on a fresh cluster with no KEDA; same triggers as `e2e-tests-passive`, and returns early on the same rule | `CREATE_CLUSTER=true USE_SIMULATOR=true SCALER_BACKEND=none make test-e2e-no-keda-with-setup` |
 | `ci-signed-commits.yaml` / `signed-commits` | fails if any commit in the PR lacks a verified signature; in the merge queue a job of the same name reports, since the PR's commits were checked already | `git log --show-signature origin/main..HEAD` |
 
 On a push to `main`, only `lint-and-test`, `deploy-scripts-check`,
