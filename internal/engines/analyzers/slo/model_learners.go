@@ -455,8 +455,21 @@ func ownedRouter(r *domain.RouterLatency, processing bool) *domain.RouterLatency
 // the buckets in its place (whatif.MixtureCyclesIn), one cycle's map at a
 // time as it pools a step, so no refit holds the maps of the whole window.
 // The cycle priced this cycle keeps its map.
+//
+// Nor does the window keep an aggregated rank's decode side
+// (whatif.MixtureRank.Decode): only the aggregated model reads it, and that
+// model has no slo switch (it is off here, and carrying it to the
+// controller is tracked under #169). The cycle still says it is aggregated
+// (whatif.MixtureCycle.Aggregated), so v2 refuses the window as before.
 func windowCycle(c whatif.FitCycle) whatif.FitCycle {
 	c.Mixture.RouterProcessingHist = nil
+	if slices.ContainsFunc(c.Mixture.Ranks, func(r whatif.MixtureRankReading) bool { return r.Decode != nil }) {
+		ranks := slices.Clone(c.Mixture.Ranks)
+		for i := range ranks {
+			ranks[i].Decode = nil
+		}
+		c.Mixture.Ranks = ranks
+	}
 	return c
 }
 

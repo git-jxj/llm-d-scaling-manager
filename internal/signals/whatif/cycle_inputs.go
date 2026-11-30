@@ -151,25 +151,26 @@ func aggregatedOnly(roles map[string]string) bool {
 // runs its steps), the generation rate is split evenly. A figure not read
 // is 0, or -1 for the KV fill and the accepted drafts.
 func (r *MixtureRank) setDecodeSide(rm domain.ReplicaMetrics, n int) {
-	r.KVFill, r.SpecPerStep = -1, -1
+	d := &RankDecode{KVFill: -1, SpecPerStep: -1}
 	if rm.AvgITLKnown && Finite(rm.AvgITL) && rm.AvgITL > 0 {
-		r.ITL = rm.AvgITL
+		d.ITL = rm.AvgITL
 	}
 	switch {
 	case rm.KvUsageMeanKnown && Finite(rm.KvUsageMean) && rm.KvUsageMean >= 0:
-		r.KVFill = rm.KvUsageMean
+		d.KVFill = rm.KvUsageMean
 	case rm.KvCacheUsageKnown && Finite(rm.KvCacheUsage) && rm.KvCacheUsage >= 0:
-		r.KVFill = rm.KvCacheUsage
+		d.KVFill = rm.KvCacheUsage
 	}
 	if rm.SpecAcceptedPerStepKnown && Finite(rm.SpecAcceptedPerStep) && rm.SpecAcceptedPerStep >= 0 {
-		r.SpecPerStep = rm.SpecAcceptedPerStep
+		d.SpecPerStep = rm.SpecAcceptedPerStep
 	}
 	if rm.GenerationTokenRateKnown && Finite(rm.GenerationTokenRate) && rm.GenerationTokenRate > 0 {
-		r.GenRate = rm.GenerationTokenRate / float64(max(n, 1))
+		d.GenRate = rm.GenerationTokenRate / float64(max(n, 1))
 	}
 	if Finite(rm.AvgOutputTokens) && rm.AvgOutputTokens > 0 {
-		r.Output = rm.AvgOutputTokens
+		d.Output = rm.AvgOutputTokens
 	}
+	r.Decode = d
 }
 
 // RouterProcessingHist is the router's request-processing histogram in r,

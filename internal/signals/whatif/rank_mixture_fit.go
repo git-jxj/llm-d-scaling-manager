@@ -29,14 +29,29 @@ type MixtureRank struct {
 	// recorded (a measured frontend of exactly 0 reads as not recorded).
 	// Only RankMixtureOptions.RemainderServer reads them.
 	Frontend, Render, RenderRate float64
-	// ITL, KVFill, GenRate, SpecPerStep and Output are an aggregated rank's
-	// decode side (QueueRankMixtureAgg, rank_mixture_agg.go): its mean
-	// inter-token latency (the step time), seconds; its KV-cache fill, a
-	// share in [0, 1], -1 not read; its generation tokens a second; the
-	// draft tokens accepted per step, -1 not read (no speculative decoding
-	// recorded); and its mean output, tokens. Each 0 on a prefill rank, and
-	// only the aggregated model reads them.
+	// Decode is an aggregated rank's decode side (QueueRankMixtureAgg,
+	// rank_mixture_agg.go); nil on a prefill rank. Only the aggregated
+	// model reads it, and a pointer keeps it out of a window that does not
+	// fit that model: the slo analyzer's window drops it (windowCycle), so a
+	// rank there costs one word for it.
+	Decode *RankDecode
+}
+
+// RankDecode is an aggregated rank's decode side: ITL its mean inter-token
+// latency (the step time), seconds; KVFill its KV-cache fill, a share in
+// [0, 1], -1 not read; GenRate its generation tokens a second; SpecPerStep
+// the draft tokens accepted per step, -1 not read (no speculative decoding
+// recorded); and Output its mean output, tokens.
+type RankDecode struct {
 	ITL, KVFill, GenRate, SpecPerStep, Output float64
+}
+
+// decode is r's decode side: every figure 0 on a prefill rank.
+func (r MixtureRank) decode() RankDecode {
+	if r.Decode == nil {
+		return RankDecode{}
+	}
+	return *r.Decode
 }
 
 // MixtureStep is one step of a fleet, as the model fits and prices it.

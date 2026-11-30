@@ -60,7 +60,7 @@ func aggCycles(t *testing.T, n int, t0 time.Time, rateOf func(step int) (arrival
 		lm := 700 * (0.8 + 0.4*float64(k%5)/4)
 		if i%20 == 0 {
 			comp, prom = aggExp(xm, rate), aggExp(lm, rate)
-			st := whatif.MixtureStep{Ranks: []whatif.MixtureRank{{Rate: rate, Computed: xm, Prompt: lm, Output: 250, SpecPerStep: -1, ITL: 1}},
+			st := whatif.MixtureStep{Ranks: []whatif.MixtureRank{{Rate: rate, Computed: xm, Prompt: lm, Decode: &whatif.RankDecode{Output: 250, SpecPerStep: -1, ITL: 1}}},
 				PromptMean: lm}
 			mm := m.AtStep(st)
 			d, u := mm.Draws(rate, comp, prom, 4000)
@@ -79,7 +79,8 @@ func aggCycles(t *testing.T, n int, t0 time.Time, rateOf func(step int) (arrival
 			pre = 0
 			for j := range 4 {
 				r := whatif.MixtureRank{Rate: lam, PrefillTime: pf, QueueTime: math.Max(qp-pf, 0), TTFT: qp + 0.02 + 1e-6*lm, Computed: xm,
-					Prompt: lm, ITL: tStep * (1 + 0.01*math.Sin(float64(7*k+j))), KVFill: kv, GenRate: lam * 250, SpecPerStep: -1, Output: 250}
+					Prompt: lm, Decode: &whatif.RankDecode{ITL: tStep * (1 + 0.01*math.Sin(float64(7*k+j))), KVFill: kv, GenRate: lam * 250,
+						SpecPerStep: -1, Output: 250}}
 				ranks = append(ranks, whatif.MixtureRankReading{Key: "p" + strconv.Itoa(j), MixtureRank: r})
 				pre += r.TTFT / 4
 			}

@@ -224,15 +224,16 @@ func DetectAggClass(steps []MixtureStep, eng AggEngine) AggClass {
 	kv, rows := 0, 0
 	for _, st := range steps {
 		for _, r := range st.Ranks {
-			if !(r.ITL > 0) {
+			d := r.decode()
+			if !(d.ITL > 0) {
 				continue
 			}
 			rows++
-			if r.KVFill >= 0 {
+			if d.KVFill >= 0 {
 				kv++
 			}
-			if r.SpecPerStep >= 0 {
-				spec = append(spec, r.SpecPerStep)
+			if d.SpecPerStep >= 0 {
+				spec = append(spec, d.SpecPerStep)
 			}
 		}
 	}
@@ -355,12 +356,13 @@ func (m RankMixture) AtStep(st MixtureStep) RankMixture {
 	}
 	var ol, wol, sp, wsp float64
 	for _, r := range st.Ranks {
-		if r.Rate > 0 && r.Output > 0 {
-			ol += r.Rate * r.Output
+		d := r.decode()
+		if r.Rate > 0 && d.Output > 0 {
+			ol += r.Rate * d.Output
 			wol += r.Rate
 		}
-		if r.Rate > 0 && r.SpecPerStep >= 0 && r.ITL > 0 {
-			sp += r.Rate * r.SpecPerStep
+		if r.Rate > 0 && d.SpecPerStep >= 0 && d.ITL > 0 {
+			sp += r.Rate * d.SpecPerStep
 			wsp += r.Rate
 		}
 	}
@@ -394,15 +396,16 @@ func aggRows(steps []MixtureStep) []aggRow {
 	var out []aggRow
 	for _, st := range steps {
 		for _, r := range st.Ranks {
-			if !r.usable() || !(r.ITL > 0) || !(r.Output > 0) || !(r.Prompt > 0) {
+			d := r.decode()
+			if !r.usable() || !(d.ITL > 0) || !(d.Output > 0) || !(r.Prompt > 0) {
 				continue
 			}
-			w := r.GenRate
+			w := d.GenRate
 			if !(w > 0) {
-				w = r.Rate * r.Output
+				w = r.Rate * d.Output
 			}
-			out = append(out, aggRow{itl: r.ITL, k: r.KVFill, x: r.Rate * r.Computed * r.ITL, w: w, rate: r.Rate, xc: r.Computed,
-				l: r.Prompt, ol: r.Output, spec: r.SpecPerStep, s: r.PrefillTime / (1 + r.Rate*r.PrefillTime)})
+			out = append(out, aggRow{itl: d.ITL, k: d.KVFill, x: r.Rate * r.Computed * d.ITL, w: w, rate: r.Rate, xc: r.Computed,
+				l: r.Prompt, ol: d.Output, spec: d.SpecPerStep, s: r.PrefillTime / (1 + r.Rate*r.PrefillTime)})
 		}
 	}
 	return out

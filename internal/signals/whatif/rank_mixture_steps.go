@@ -131,24 +131,25 @@ func MixtureStepOf(cycles []MixtureCycle, at time.Time) MixtureStep {
 				a.l += w * r.Prompt
 				a.wl += w
 			}
-			if r.ITL > 0 && Finite(r.ITL) {
-				a.itl += w * r.ITL
+			d := r.decode()
+			if d.ITL > 0 && Finite(d.ITL) {
+				a.itl += w * d.ITL
 				a.witl += w
 			}
-			if r.KVFill >= 0 && Finite(r.KVFill) && r.ITL > 0 {
-				a.kv += w * r.KVFill
+			if d.KVFill >= 0 && Finite(d.KVFill) && d.ITL > 0 {
+				a.kv += w * d.KVFill
 				a.wkv += w
 			}
-			if r.SpecPerStep >= 0 && Finite(r.SpecPerStep) && r.ITL > 0 {
-				a.spec += w * r.SpecPerStep
+			if d.SpecPerStep >= 0 && Finite(d.SpecPerStep) && d.ITL > 0 {
+				a.spec += w * d.SpecPerStep
 				a.wspec += w
 			}
-			if r.Output > 0 && Finite(r.Output) {
-				a.ol += w * r.Output
+			if d.Output > 0 && Finite(d.Output) {
+				a.ol += w * d.Output
 				a.wol += w
 			}
-			if Finite(r.GenRate) {
-				a.gen += max(r.GenRate, 0)
+			if Finite(d.GenRate) {
+				a.gen += max(d.GenRate, 0)
 			}
 		}
 		for b, v := range c.Computed {
@@ -202,14 +203,14 @@ func MixtureStepOf(cycles []MixtureCycle, at time.Time) MixtureStep {
 			Computed: div(a.x, a.wx), Prompt: div(a.l, a.wl), Frontend: div(a.fe, a.wfe), Render: div(a.ren, a.rr),
 			RenderRate: a.rr / n}
 		if out.Aggregated {
-			r.ITL, r.GenRate, r.Output = div(a.itl, a.witl), a.gen/n, div(a.ol, a.wol)
-			r.KVFill, r.SpecPerStep = -1, -1
+			d := &RankDecode{ITL: div(a.itl, a.witl), GenRate: a.gen / n, Output: div(a.ol, a.wol), KVFill: -1, SpecPerStep: -1}
 			if a.wkv > 0 {
-				r.KVFill = a.kv / a.wkv
+				d.KVFill = a.kv / a.wkv
 			}
 			if a.wspec > 0 {
-				r.SpecPerStep = a.spec / a.wspec
+				d.SpecPerStep = a.spec / a.wspec
 			}
+			r.Decode = d
 		}
 		out.Ranks = append(out.Ranks, r)
 		out.Rate += r.Rate
