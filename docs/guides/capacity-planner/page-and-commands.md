@@ -533,6 +533,11 @@ In a cluster, add both to the StatefulSet's `args`
   from folds fitted the variant's way. It abstains more often than v2,
   wherever its fit window does not price its own mean and p90, and says
   why, as v2 does.
+- **The aggregated model.** `--experimental-ttft=v2agg` prices an
+  aggregated fleet (pods in the `both` role) the same way, as if every
+  request asked for `ttftModel` `rank-mixture-agg`
+  ([how it reads](accuracy.md#the-aggregated-model---experimental-ttftv2agg)).
+  It prices the tables only, and it has no score yet.
 - **The variant's modes.** `--rank-mixture-kv-hold` and
   `--rank-mixture-remainder-spread`, with `=v2nl-line`, turn the variant's
   two modes on for every check and source, as on `backtest`. Give them

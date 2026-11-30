@@ -92,3 +92,20 @@ func TestPlannerSwitches_TheStepOutputDispersionIsOn(t *testing.T) {
 	assert.True(t, on, "the planner prices each backtest step at its own output spread")
 	assert.True(t, withPlannerSwitches(nil)[PackageSaturation][saturation.SwitchBacktestStepOutputDispersion])
 }
+
+// The share split's claim for a growing queue is not the planner's: the
+// capacity planner runs no share split, so PlannerSwitches does not list it
+// and the planner's replay runs it off, as the controller's constructor does.
+func TestPlannerSwitches_TheShareSplitClaimIsLeftOut(t *testing.T) {
+	assert.NotContains(t, PlannerSwitches()[PackageSaturation], saturation.SwitchShareSplitCappedBacklog)
+	assert.False(t, withPlannerSwitches(nil)[PackageSaturation][saturation.SwitchShareSplitCappedBacklog])
+}
+
+// The latency estimates are on for the planner (slo.SwitchLatencyEstimates);
+// the controller's constructor keeps them off (slo's
+// TestLatencyEstimates_OffFromTheConstructor).
+func TestPlannerSwitches_TheLatencyEstimatesAreOn(t *testing.T) {
+	on, set := PlannerSwitches()[PackageSLO][slo.SwitchLatencyEstimates]
+	assert.True(t, set, "PlannerSwitches names the estimates")
+	assert.True(t, on, "every figure the planner is asked for carries an estimate")
+}

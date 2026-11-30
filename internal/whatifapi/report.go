@@ -64,6 +64,10 @@ type ReportRequest struct {
 	// Spare adds that many replicas of each role to a verdict's needed
 	// fleet (ReportNeeded.WithSpare); 0 to 64, absent for none.
 	Spare *int `json:"spare,omitempty"`
+	// Estimates puts an estimate beside every TTFT and TPOT figure of each
+	// shape's table (Figure.Estimate, slo.SwitchLatencyEstimates): absent,
+	// the server's default (Config.Estimates). No figure or verdict moves.
+	Estimates *bool `json:"estimates,omitempty"`
 }
 
 // ReportQuery is a ReportRequest checked and read into numbers: the question
@@ -224,6 +228,9 @@ type ReportResponse struct {
 	// is priced with, as fitted on the source; absent unless asked
 	// (InputsRequest.TPOTModel, at-replicas --experimental-tpot=v2).
 	TPOTModel *TPOTModelInfo `json:"tpotModel,omitempty"`
+	// Models is which TTFT and TPOT models the tables price with, and why
+	// (SelectModelsFor).
+	Models *ModelSelections `json:"models,omitempty"`
 }
 
 // ReportShape is the fleet's answer at one request shape.
@@ -718,11 +725,22 @@ func (s *Server) report(ctx context.Context, req ReportRequest) (*ReportResponse
 		info := e.tpotModel.info
 		out.TPOTModel = &info
 	}
+	if e.doc.Models != nil {
+		m := e.doc.Models.PricedBy(out.TTFTModel, out.TPOTModel)
+		out.Models = &m
+	}
 	// The source's self-check was read before this report stated anything.
 	out.SelfCheck = e.doc.SelfCheck.RanWithout(&Stated{Assume: q.Assume, ArrivalCV2: q.ArrivalCV2})
 	out.WithholdOverOnMeasured(e.series, e.latency)
 	out.AttachKVSpread(e.series)
 	out.JudgeTrust()
+	estimates := s.estimates
+	if req.Estimates != nil {
+		estimates = *req.Estimates
+	}
+	if estimates {
+		e.measuredTrends().attachReport(out)
+	}
 	return out, nil
 }
 

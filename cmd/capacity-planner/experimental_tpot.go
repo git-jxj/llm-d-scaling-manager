@@ -58,15 +58,15 @@ func (f *backtestFlags) tpotDistribution(req *whatifapi.BacktestRequest, testPat
 // serve's alike: the distribution it names, "" unset.
 func experimentalTPOTOf(s string) (string, error) {
 	switch s {
-	case "":
+	case "", whatif.ModelOff:
 		return "", nil
 	case experimentalTPOTV2:
 		return whatif.TPOTRenewalLognormal, nil
 	case experimentalTPOTV2Mix:
 		return whatif.TPOTPerLengthMixture, nil
 	}
-	return "", usagef("--%s=%q, want --%s=%s or --%s=%s", experimentalTPOTFlag, s, experimentalTPOTFlag, experimentalTPOTV2,
-		experimentalTPOTFlag, experimentalTPOTV2Mix)
+	return "", usagef("--%s=%q, want --%s=%s, --%s=%s or --%s=off", experimentalTPOTFlag, s, experimentalTPOTFlag, experimentalTPOTV2,
+		experimentalTPOTFlag, experimentalTPOTV2Mix, experimentalTPOTFlag)
 }
 
 // withDecodeSeries is res with the recording's cycles as the TPOT

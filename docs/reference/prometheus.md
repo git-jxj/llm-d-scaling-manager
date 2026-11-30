@@ -1560,6 +1560,7 @@ model reads all of them `0`, including the two marked "on every answer":
 | `PSByEngineConfig` | Capacity planner only, never on this metric, and only with the replay switch `slo-ttft-ps-by-engine` on (off by default): the prefill queue was priced as processor sharing because the prefill engine's flags say it shares its steps (chunked prefill with `--max-num-seqs` above 1). |
 | `PSSlotsExceeded` | Capacity planner only, with `PSByEngineConfig`: at the rate priced the busiest prefill Pod likely holds more prompts than `--max-num-seqs` times its data-parallel ranks, so the TTFT is the larger of processor sharing's and first come's. |
 | `RankMixtureTTFT` | Capacity planner only, `backtest --experimental-ttft=v2`: the TTFT was priced by the experimental rank-mixture model (processor sharing per prefill rank, a fitted KV-deferral wait, a cost per prompt token). Always outside the validated region. |
+| `AggregatedAtCompletions` | Capacity planner only, `backtest --experimental-ttft=v2agg`: the aggregated model priced the step at the pods' completions, because the step read no router arrival rate. A rate past the knee reads there as one at about the knee, and is not refused. |
 | `RankMixtureAbstained` | Capacity planner only, `backtest --experimental-ttft=v2`: the experimental model abstained, because an identifiability check failed. The prompt slope is not identified, the spread is not calibrated (fit window under 12 h) or not identified (it ends at its upper bound), `a0` is negative, the service line is not identified, or the ranks' own rates or `--max-num-seqs` are not read. The TTFT is the planner's own; the answer's `rankMixture.abstained` says why. |
 | `RankMixtureShortFitWindow` | Capacity planner only, with `RankMixtureTTFT`: the experimental model (v2 or v2nl-line) was fitted on a window shorter than 12 hours because `--rank-mixture-min-fit-window` (`rankMixtureMinFitWindow`) lowered the minimum, or because `backtest --rank-mixture-ident-spread` replaced it. The window's own checks read fewer hours and loads than the default asks. |
 | `RankMixtureSpreadUnidentified` | Capacity planner only, `backtest --rank-mixture-ident-spread` with `--experimental-ttft=v2`: the self-check folds did not solve for the spread, so the TTFT is priced at a spread of 1 instead of abstaining. |
@@ -1658,7 +1659,7 @@ serving pod of its role reports it, or the router does:
 | --- | --- | --- |
 | `ttft` | prefill pods | `prefill-pods`, `prefill-request-rate`, `prefill-ttft-mean`, `prefill-time-mean` (vLLM only), `queue-time-mean`, `computed-token-rate`, `computed-tokens-histogram` (vLLM only), `prompt-tokens-histogram` (SGLang: `--collect-tokens-histogram`), `queue-time-histogram` |
 | `ttft` | decode pods | `decode-ttft-mean` |
-| `ttft` | router | `router-ttft-histogram`, `router-ttft-mean` |
+| `ttft` | router | `router-ttft-histogram`, `router-ttft-mean`; `router-processing-histogram` only while the replay switch `slo-v2-remainder-spread` is on (off by default), and without changing the coverage reason |
 | `tpot` | decode pods (every serving pod on a fleet with no decode role) | `decode-pods`, `decode-request-rate`, `itl-mean`, `output-tokens-histogram`, `running-requests` |
 | `tpot` | router | `router-tpot-histogram`, `router-tpot-mean` |
 

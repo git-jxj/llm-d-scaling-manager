@@ -24,6 +24,7 @@ const FLAG_WORDS = {
   KVDeferralOutside: ["The ranks' utilization is outside the range the KV-deferral wait was fitted over.", "a fit window that covers this load"],
   RankMixtureSpreadUnidentified: ["The experimental TTFT model's self-check folds did not solve for its spread, so it was priced at a spread of 1 instead of abstaining (--rank-mixture-ident-spread).", "a fit window whose loads identify the spread"],
   RankMixtureLoadExtrapolated: ["The experimental TTFT model priced this step at a rate above the highest rate its fit window was fitted at: priced all the same, past the loads the fit saw.", "a fit window that reaches this load"],
+  AggregatedAtCompletions: ["The aggregated model priced this step at what the pods completed, because the step read no router arrival rate: a load past the knee reads there as one at about the knee, and is not refused.", "a recording with the router's arrival rate"],
   RemainderRestPastFit: ["Most of the router's remainder is a part no series measures, and this rate is past the fit window's top: that part is a line read over the fit window's loads only.", "a fit window that covers this load"],
   TPOTDistribution: ["Priced with the experimental per-request TPOT distribution (--experimental-tpot=v2): lognormal around the planner's mean TPOT, spread by the decode replicas' differences and by how few speculative steps a short request takes. Not validated, so every figure reads outside the validated region.", "a validated run of the model"],
   TPOTDistributionShortFit: ["The experimental TPOT distribution was fitted on fewer than 24 five-minute steps, because the minimum was lowered (--tpot-dist-min-fit-steps): its renewal coefficient and self-check folds read fewer steps than the default asks.", "a fit window of two hours or more"],
@@ -184,10 +185,53 @@ function fmtNum(v) {
   return String(Number(v.toPrecision(4)));
 }
 
-// figPlain is a figure as plain text: the number, or "refused (reason)".
+// figPlain is a figure as plain text: the number, or "refused (reason)". A
+// figure whose estimate is a bound (a TTFT near an uncertain knee) is the
+// bound, "≥ x", never its own value as a point.
 function figPlain(f, fmt) {
   const v = val(f);
-  return v != null ? fmt(v) : "not estimated" + (f && f.refused ? " (" + plainReasonWord(f.refused) + ")" : "");
+  if (v != null && f.estimate && f.estimate.bound && typeof f.estimate.value === "number") return estimatePlain(f.estimate, fmt);
+  if (v != null && f.estimate && f.estimate.source === "model-near-knee") return fmt(v) + ", near an uncertain knee: " + estimatePlain(f.estimate, fmt);
+  if (v != null) return fmt(v) + estimateBandPlain(f.estimate);
+  if (f && f.estimate && typeof f.estimate.value === "number") return estimatePlain(f.estimate, fmt);
+  return "not estimated" + (f && f.refused ? " (" + plainReasonWord(f.refused) + ")" : "");
+}
+
+// ESTIMATE_SOURCE is each estimate source in plain words (Figure.estimate).
+const ESTIMATE_SOURCE = {model: "model", trend: "trend fit of the measured steps",
+  bound: "past the load measured: the trend at its edge", "model-near-knee": "model near an uncertain knee"};
+
+// estimateBandPlain is an estimate's band as "±40 %" for a point, or the
+// side a bound's band reaches: "" with none. A "±" is printed only where
+// the band carries a spread, a point's: a bound's band is one-sided. A
+// band too wide to plan on (band.wide) is named so, as a range, and an
+// at-most bound with one is said not to be reliable.
+function estimateBandPlain(e) {
+  const b = e && e.band;
+  if (!b) return "";
+  const cov = Math.round(b.coverage * 100) + " %";
+  const times = "×" + fmtNum(b.factor);
+  if (e.bound === "atLeast") return " (" + cov + ": at least " + fmtSec(b.lo) + (b.wide ? "; band too wide to plan on" : "") + ")";
+  if (e.bound === "atMost") {
+    if (b.wide) return ", not reliable: held-out figures exceeded such a bound by up to " + times;
+    return " (" + cov + ": at most " + fmtSec(b.hi) + ")";
+  }
+  if (b.wide) return " (band too wide to plan on: between " + fmtSec(b.lo) + " and " + fmtSec(b.hi) + ")";
+  if (typeof b.spread !== "number") return "";
+  return " ±" + Math.round(b.spread * 100) + " %";
+}
+
+// estimatePlain is a refused figure's estimate in plain words: "≈ 2.1 s
+// ±40 % (trend fit of the measured steps; model refused: no prefill speed
+// learned)", "≥" or "≤" for a bound.
+function estimatePlain(e, fmt) {
+  const sign = e.bound === "atLeast" ? "≥ " : e.bound === "atMost" ? "≤ " : "≈ ";
+  const why = [ESTIMATE_SOURCE[e.source] || e.source];
+  if (e.modelRefused) why.push("model refused: " + plainReasonWord({reason: e.modelRefused}));
+  if (e.band && e.band.calibration === "own-fit") why.push("band from the recording's own steps only");
+  if (e.band && e.band.calibration === "untested") why.push("band not yet tested on held-out recordings");
+  if (!e.band) why.push("no calibrated band");
+  return sign + fmt(e.value) + estimateBandPlain(e) + " (" + why.join("; ") + ")";
 }
 
 // figText is figPlain escaped, for HTML.
@@ -1535,8 +1579,13 @@ function renderAtTarget() {
   const p = state.plan, rate = fmtRate(p.limits.chosen.rate);
   const at = (fig, target) => {
     const v = val(fig);
+    if (v == null && fig && fig.estimate && typeof fig.estimate.value === "number") {
+      return `<span class="miss" title="${esc(fig.estimate.reason || "")}">not priced at ${rate}; estimated ${esc(estimatePlain(fig.estimate, fmtSec))}</span>`;
+    }
     if (v == null) return `<span class="miss">not known at ${rate}: ${esc(fig && fig.refused ? plainReasonWord(fig.refused) : "not estimated")}</span>`;
-    return `<span class="${v <= target ? "ok" : "miss"}">${fmtSec(v)} at ${rate}, ${v <= target ? "meets it" : "misses"}.</span>`;
+    const near = fig.estimate && fig.estimate.source === "model-near-knee"
+      ? ` Near an uncertain knee: ${esc(estimatePlain(fig.estimate, fmtSec))}.` : "";
+    return `<span class="${v <= target ? "ok" : "miss"}">${fmtSec(v)} at ${rate}, ${v <= target ? "meets it" : "misses"}.${near}</span>`;
   };
   el("ttftat").innerHTML = at(p.ttft.line.atRate.figure, p.ttft.line.target) + targetNote("ttft", "TTFT", PAGE_TTFT, p.ttft.line.target);
   el("tpotat").innerHTML = p.tpot ? at(p.tpot.atRate.figure, p.tpot.target) + targetNote("tpot", "TPOT", PAGE_TPOT, p.tpot.target) : "";
@@ -1849,9 +1898,10 @@ function renderTTFT() {
   // The caption quotes the score at the chart's own statistic: the page's
   // check where it ran, else the held-out mean, saying where the rest is.
   const scored = state.bt ? btVerdictCard(state.bt, t.statistic, state.k.tpotStat)[0] : null;
-  el("ttftcap").textContent = buckets.length ? BUCKET_NOTE : !t.model ? "" :
+  el("ttftcap").textContent = buckets.length ? BUCKET_NOTE : !t.model ? modelsReason("ttft") :
     scored && scored.chip.startsWith(`TTFT ${t.statistic} `) ? `${t.model.label}: held-out ${scored.chip} (Check the planner).` :
     ttftModelNote(Object.assign({}, t.model, {rightEnd: "", measuredUpTo: null})) + (t.statistic !== "mean" ? " " + (state.bt ? `The check in Check the planner gave no TTFT ${t.statistic} score.` : fullCheckNotRun(t.statistic)) : "");
+  if (!buckets.length && t.model) el("ttftcap").textContent += provisionalNote("ttft");
   chart(el("ttftchart"), {W: 640, H: 340, xmax, ymax, series, target: t.line.target, belowFloor, floor: belowFloor ? floor : null,
     rate, dots, markers, knee, kneeLB: pkLB && knee === ps.value, onset, pinTarget, clip: "clip-ttft", ytitle: `TTFT ${t.statistic}`});
   el("ttftlegend").innerHTML = legend(series, onset != null);
@@ -1862,12 +1912,29 @@ function renderTTFT() {
     `<div>Floor: ${figText(t.line.floor, fmtSec)}</div>`;
 }
 
+// modelsReason is which model priced one latency ("ttft" or "tpot") and
+// why, as the inputs say it (inputs.models: asked, earned by the fleet's
+// class, or classic), "" where they do not.
+function modelsReason(key) {
+  const m = state.inputs && state.inputs.models && state.inputs.models[key];
+  return m && m.reason ? `Model: ${m.reason}.` : "";
+}
+
+// provisionalNote is the inputs' reason for one latency ("ttft" or "tpot")
+// where a provisional entry of the class table chose its model, " " before
+// it; "" otherwise. The caption that names the model then says what the
+// entry rests on.
+function provisionalNote(key) {
+  const m = state.inputs && state.inputs.models && state.inputs.models[key];
+  return m && m.provisional ? " " + modelsReason(key) : "";
+}
+
 // TPOT_CAP is the TPOT figure's caption, as the page is served.
 const TPOT_CAP = "Time per output token on the decode replicas, for the mix.";
 
 function renderTPOT() {
   const p = state.plan, t = p.tpot;
-  el("tpotcap").textContent = TPOT_CAP + (t && t.model ? " " + tpotModelNote(t.model) : "");
+  el("tpotcap").textContent = TPOT_CAP + (t && t.model ? " " + tpotModelNote(t.model) + provisionalNote("tpot") : modelsReason("tpot") ? " " + modelsReason("tpot") : "");
   if (!t) {
     el("tpottitle").textContent = "TPOT";
     el("tpotchart").innerHTML = "";
