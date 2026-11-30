@@ -689,13 +689,20 @@ async function panelReadLive(o) {
   if (!o.current()) return false;
   o.day(day);
   let bt = null, err = null;
-  try {
-    bt = await o.ask("POST", "v1/backtest", o.btReq);
-  } catch (e) {
-    err = e;
+  if (o.keepBt) {
+    // The check of the planner does not depend on the SLO: an SLO change
+    // keeps the one held and asks only what the SLO prices.
+    bt = o.keepBt.bt;
+    err = o.keepBt.err;
+  } else {
+    try {
+      bt = await o.ask("POST", "v1/backtest", o.btReq);
+    } catch (e) {
+      err = e;
+    }
+    if (!o.current()) return false;
+    o.bt(bt, err);
   }
-  if (!o.current()) return false;
-  o.bt(bt, err);
   let live = panelLive(day, bt, o.win);
   if (o.clip) live = o.clip(live);
   const last = [...live.traffic].reverse().find(r => r.lambda > 0 && r.provided);

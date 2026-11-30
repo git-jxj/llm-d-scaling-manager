@@ -889,21 +889,27 @@ function pvSetSLO(patch, settle) {
 let pvSLOTimer = 0;
 function pvSLOChanged() {
   clearTimeout(pvSLOTimer);
-  pvSLOTimer = setTimeout(() => { if (pv.inputs) pvReadLive(); }, 900);
+  pvSLOTimer = setTimeout(() => { if (pv.inputs) pvReadLive(true); }, 900);
   pvSchedule(0);
 }
 
 // pvReadLive reads the Live window (panelReadLive), drawing each answer as
 // it lands, then starts the What-if tab from its live point.
-async function pvReadLive() {
+async function pvReadLive(sloOnly) {
   if (!pv.inputs) return;
   const inputs = pv.inputs, seq = ++pv.liveSeq, t0 = performance.now();
   const replayed = typeof replayActive === "function" && replayActive();
+  // An SLO change re-prices only what the SLO prices (the suggested
+  // replicas and the candidate fleets) in place: the measured series and the
+  // check of the planner stay drawn and are not dimmed.
+  const keep = sloOnly && (pv.bt || pv.btErr) ? {bt: pv.bt, err: pv.btErr} : null;
   pv.running = true;
-  el("pvlive").classList.add("stale");
-  pvStatus("Reading the live window: the day plan, then the check of the planner, then the candidate fleets...");
+  if (!keep) el("pvlive").classList.add("stale");
+  pvStatus(keep ? "Re-pricing the suggested replicas and the candidate fleets at the new SLO..."
+    : "Reading the live window: the day plan, then the check of the planner, then the candidate fleets...");
   try {
     const read = await panelReadLive({
+      keepBt: keep,
       ask: api, dayReq: pvDayRequest(inputs, pv.slo), btReq: pvBacktestRequest(inputs.inputsId, replayed), planBase: pvBase(inputs, pv.slo),
       hasPrefill: !!inputs.fleet.prefill, win: panelWin(inputs), ctx: panelCtx(null, inputs),
       clip: replayed ? live => replayClip(live, replayWindow(replay.st)) : null,
