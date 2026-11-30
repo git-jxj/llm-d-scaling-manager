@@ -712,13 +712,15 @@ func PlannerSwitches() map[string]map[string]bool {
 		// planner's backtest --rank-mixture-measured-shape,
 		// --rank-mixture-fit-p90-closure, --rank-mixture-kv-wait-mean,
 		// --rank-mixture-per-request-slope, --rank-mixture-slowest-pod and
-		// --rank-mixture-structural take their defaults from here.
+		// --rank-mixture-structural and --rank-mixture-structural-level take
+		// their defaults from here.
 		slo.SwitchV2MeasuredShape:   false,
 		slo.SwitchV2FitP90Closure:   false,
 		slo.SwitchV2KVWaitMean:      false,
 		slo.SwitchV2PerRequestSlope: false,
 		slo.SwitchV2SlowestPod:      false,
 		slo.SwitchV2Structural:      false,
+		slo.SwitchV2StructuralLevel: false,
 		slo.SwitchLatencyEstimates:  true,
 		slo.SwitchV2NLLine:          true,
 		slo.SwitchV2KVHold:          true,

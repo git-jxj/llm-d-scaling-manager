@@ -452,6 +452,7 @@ RankMixtureShortFitWindow
 RankMixtureSlowestPod
 RankMixtureStructural
 RankMixtureStructuralHeld
+RankMixtureStructuralLevel
 RankMixtureTTFT
 Read
 Ready
@@ -2025,6 +2026,7 @@ lengths
 lent
 less
 let
+level
 levels
 lfm2
 liftReason
@@ -3434,6 +3436,7 @@ slo-v2-per-request-slope
 slo-v2-remainder-spread
 slo-v2-slowest-pod
 slo-v2-structural
+slo-v2-structural-level
 slo-variant
 slo.Analyze
 slo.BeginCycle

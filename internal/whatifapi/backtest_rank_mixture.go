@@ -240,6 +240,10 @@ type rankMixtureSwitches struct {
 	// structural is v2's structural TTFT switch (whatif.RankMixtureSwitches
 	// Structural): BacktestRequest.RankMixtureStructural.
 	structural bool
+	// structuralLevel is v2's switch for the structural TTFT's level with
+	// v2's shape (whatif.RankMixtureSwitches StructuralLevel):
+	// BacktestRequest.RankMixtureStructuralLevel.
+	structuralLevel bool
 	// agg fits the aggregated model whatif.QueueRankMixtureAgg
 	// (BacktestRequest.TTFTModel) on the aggregated pods' engine flags
 	// aggEngine (BacktestRequest.AggregatedEngine).
@@ -264,6 +268,7 @@ func rankMixtureSwitchesOf(req BacktestRequest) rankMixtureSwitches {
 		perRequestSlope: req.RankMixturePerRequestSlope,
 		slowestPod:      req.RankMixtureSlowestPod,
 		structural:      req.RankMixtureStructural,
+		structuralLevel: req.RankMixtureStructuralLevel,
 		agg:             req.TTFTModel == string(whatif.QueueRankMixtureAgg),
 		aggEngine:       aggEngineOf(req.AggregatedEngine)}
 }
@@ -303,7 +308,8 @@ func (sw rankMixtureSwitches) shared() whatif.RankMixtureSwitches {
 		KVHold: sw.kvHold, RemainderSpread: sw.remainderSpread, RemainderServer: sw.remainderServer, MinFitWindow: sw.minFitWindow,
 		Agg: sw.agg, Engine: sw.aggEngine, HeldOutFoldSpread: whatif.DefaultRankMixtureHeldOutFoldSpread,
 		MeasuredShape: sw.measuredShape, FitP90Closure: sw.fitP90Closure,
-		KVWaitMean: sw.kvWaitMean, PerRequestSlope: sw.perRequestSlope, SlowestPod: sw.slowestPod, Structural: sw.structural}
+		KVWaitMean: sw.kvWaitMean, PerRequestSlope: sw.perRequestSlope, SlowestPod: sw.slowestPod, Structural: sw.structural,
+		StructuralLevel: sw.structuralLevel}
 }
 
 // stratifiedOf is a request's rankMixtureStratified: the value where it
@@ -425,7 +431,7 @@ func (rq *rankMixtureQ) priceStep(st whatif.MixtureStep, stepSeconds float64, te
 		}
 	}
 	scale := rq.rateScale(testPrefill)
-	if m.Structural != nil {
+	if m.Structural != nil || m.StructuralLevel != nil {
 		m, scale = m.AtStep(st), 1
 	}
 	d, u := m.Draws(rate*scale, rq.computedAt(st, testPrefill), st.Prompt, whatif.DefaultMixtureDraws)
@@ -578,16 +584,37 @@ func tailLines(r whatif.RankMixtureReport) []string {
 	if s := r.Structural; s != nil {
 		out = append(out, structuralLine(*s))
 	}
+	if s := r.StructuralLevel; s != nil {
+		out = append(out, structuralLevelLine(*s))
+	}
 	return out
 }
 
 // structuralLine is the structural TTFT's assumed line: what it prices, and
 // each cost's n_eff, fitted, held or not known.
 func structuralLine(s whatif.RankMixtureStructuralReport) string {
-	parts := []string{fmt.Sprintf("v2's a0, prompt slope, KV-deferral wait and prefill queue are replaced by the structural TTFT "+
-		"(--rank-mixture-structural): %.3g s fixed, the router's hop (%.3g s where the step records none), the step's measured "+
+	return costsLine(s, fmt.Sprintf("v2's a0, prompt slope, KV-deferral wait and prefill queue are replaced by the structural "+
+		"TTFT (--rank-mixture-structural): %.3g s fixed, the router's hop (%.3g s where the step records none), the step's measured "+
 		"engine queue and each token tier's cost, fitted across the prefill pods within each step (%d pod readings on %d steps)",
-		s.Fixed, s.Hop, s.Rows, s.Steps)}
+		s.Fixed, s.Hop, s.Rows, s.Steps), whatif.RankMixtureStructural)
+}
+
+// structuralLevelLine is the assumed line of the structural TTFT's level
+// with v2's shape (--rank-mixture-structural-level): the level, each cost
+// as structuralLine gives it, and the fit window's mean at that level.
+func structuralLevelLine(s whatif.RankMixtureStructuralReport) string {
+	return costsLine(s, fmt.Sprintf("each step's mean is moved onto the structural TTFT's level, and each quantile by the same "+
+		"ratio, so every quantile over the mean is v2's (--rank-mixture-structural-level): %.3g s fixed, the router's hop (%.3g s "+
+		"where the step records none), the step's measured engine queue and each token tier's cost, fitted across the prefill pods "+
+		"within each step (%d pod readings on %d steps; the fit window prices its own mean at %.3g of measured)", s.Fixed, s.Hop,
+		s.Rows, s.Steps, s.FitMean), whatif.RankMixtureStructuralLevel)
+}
+
+// costsLine is head, then each of s's costs with its n_eff, fitted, held or
+// not known, then the flags every TTFT carries: flag, and
+// RankMixtureStructuralHeld where a cost was held.
+func costsLine(s whatif.RankMixtureStructuralReport, head string, flag whatif.Flag) string {
+	parts := []string{head}
 	held := false
 	for _, c := range []struct {
 		name string
@@ -604,7 +631,7 @@ func structuralLine(s whatif.RankMixtureStructuralReport) string {
 			parts = append(parts, fmt.Sprintf("%s not known (%s): a step with such tokens is refused", c.name, c.t.Off))
 		}
 	}
-	line := strings.Join(parts, "; ") + ": every TTFT is also flagged " + string(whatif.RankMixtureStructural)
+	line := strings.Join(parts, "; ") + ": every TTFT is also flagged " + string(flag)
 	if held {
 		line += " and " + string(whatif.RankMixtureStructuralHeld)
 	}

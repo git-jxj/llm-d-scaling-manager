@@ -372,7 +372,7 @@ The model prices only what its inputs identify. It abstains on the whole backtes
 Every TTFT is then the planner's own, flagged `RankMixtureAbstained`, and `rankMixture.abstained` says why. On
 the public staircases (about an hour each, at one prompt length) it abstains.
 
-Six switches change v2's tail. All are off by default, `backtest` only, and
+Seven switches change v2's tail. All are off by default, `backtest` only, and
 not validated: leave them off until a scored check passes.
 
 - `--rank-mixture-measured-shape` (`rankMixtureMeasuredShape`). v2's
@@ -431,6 +431,16 @@ not validated: leave them off until a scored check passes.
   given with the measured shape, the KV-wait mean or the per-request slope,
   which change parts it replaces. `rankMixture.structural` reports each
   cost and its n_eff, and every TTFT is flagged `RankMixtureStructural`.
+- `--rank-mixture-structural-level` (`rankMixtureStructuralLevel`). The
+  structural TTFT's mean with v2's shape. v2 is fitted as with the switch
+  off, and the structural TTFT beside it on the same window. At each step,
+  the mean is moved onto the structural TTFT's level, and each quantile by
+  the same ratio, so each quantile over the mean is v2's. A step is priced
+  only where both models price it. It is given alone or with the slowest
+  pod, whose quantiles it then moves; not with the other tail switches,
+  which change or replace the shape it reads. `rankMixture.structuralLevel`
+  reports the costs, as `rankMixture.structural` does, and every TTFT is
+  flagged `RankMixtureStructuralLevel`.
 
 The answer's `rankMixture` block names every fitted figure, and each step's
 `rankMixture` block its checks. The model needs a recording made by this version

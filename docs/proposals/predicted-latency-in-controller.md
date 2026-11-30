@@ -312,7 +312,7 @@ shadow model's v2 sizing is would-be only.
 
 ## v2's tail switches
 
-v2's six tail switches are in the shared fit and reach the controller's TTFT
+v2's seven tail switches are in the shared fit and reach the controller's TTFT
 learner, off: `slo-v2-measured-shape` (`whatif.RankMixtureSwitches.MeasuredShape`,
 `backtest --rank-mixture-measured-shape`), `slo-v2-fit-p90-closure`
 (`whatif.RankMixtureSwitches.FitP90Closure`, `backtest --rank-mixture-fit-p90-closure`)
@@ -320,13 +320,17 @@ learner, off: `slo-v2-measured-shape` (`whatif.RankMixtureSwitches.MeasuredShape
 `backtest --rank-mixture-kv-wait-mean`), `slo-v2-per-request-slope`
 (`whatif.RankMixtureSwitches.PerRequestSlope`, `backtest --rank-mixture-per-request-slope`),
 `slo-v2-slowest-pod` (`whatif.RankMixtureSwitches.SlowestPod`,
-`backtest --rank-mixture-slowest-pod`) and `slo-v2-structural`
-(`whatif.RankMixtureSwitches.Structural`, `backtest --rank-mixture-structural`).
+`backtest --rank-mixture-slowest-pod`), `slo-v2-structural`
+(`whatif.RankMixtureSwitches.Structural`, `backtest --rank-mixture-structural`)
+and `slo-v2-structural-level` (`whatif.RankMixtureSwitches.StructuralLevel`,
+`backtest --rank-mixture-structural-level`).
 All are off from the analyzer's constructor and in the planner's switches.
-With `slo-v2-structural` off, the learner's window keeps no prefill pod
-token rows; on, a refit holds a cost its window does not identify at the
-fit in use's (`whatif.RankMixtureSwitches.StructuralHeld`).
-`TestModelLearners_TheTailSwitchesReachTheFit` holds them off. Turning any
+With `slo-v2-structural` and `slo-v2-structural-level` off, the learner's
+window keeps no prefill pod token rows; with either on, a refit holds a cost
+its window does not identify at the fit in use's
+(`whatif.RankMixtureSwitches.StructuralHeld`).
+`TestModelLearners_TheTailSwitchesReachTheFit` and
+`TestModelLearners_TheStructuralLevelSwitchReachesTheFit` hold them off. Turning any
 on in the controller waits for a scored check on held-out production days,
 and is tracked under #169.
 

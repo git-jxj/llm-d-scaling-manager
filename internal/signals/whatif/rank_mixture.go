@@ -246,6 +246,14 @@ type RankMixture struct {
 	// Spread, the service line and the KV-deferral wait are not read; nil is
 	// v2's. Only v2 sets it.
 	Structural *StructuralTTFT
+	// StructuralLevel is the structural TTFT read for the mean alone
+	// (RankMixtureOptions.StructuralLevel, rank_mixture_structural.go): set,
+	// v2 draws as without it, and each figure is v2's at a step with its
+	// mean moved onto the structural TTFT's level there and each quantile
+	// by the same ratio, so that every quantile over the mean stays v2's
+	// (DrawStats). It is priced at a step's own inputs (AtStep). nil is
+	// v2's mean. Only v2 sets it, and not with Structural.
+	StructuralLevel *StructuralTTFT
 	// Step is an aggregated pod's step cost (QueueRankMixtureAgg,
 	// rank_mixture_agg.go): set, each rank's prompt is served inside the
 	// decode steps it shares, and a rate whose step-time equation has no
@@ -438,6 +446,10 @@ type RankMixtureDraws struct {
 	// mean is Level; a0, sb and QP are not read.
 	Structural bool
 	Level      float64
+	// LevelOn says the draws are v2's with the structural TTFT's level
+	// (RankMixture.StructuralLevel): DrawStats then moves the mean onto
+	// Level and each quantile by the same ratio.
+	LevelOn bool
 	// Per is the draws per rank, rank by rank in the order of the shares
 	// (RankMixtureDraws.slowest reads one rank's).
 	Per int
@@ -459,6 +471,9 @@ const mixtureSeed = 0x5eed
 func (m RankMixture) Draws(rate float64, computed, prompt map[float64]float64, n int) (RankMixtureDraws, *Unanswerable) {
 	if m.Structural != nil {
 		return m.structuralDraws(rate, computed, n)
+	}
+	if m.StructuralLevel != nil {
+		return m.structuralLevelDraws(rate, computed, prompt, n)
 	}
 	if !(m.V > 0) || len(m.Shares) == 0 || !(rate > 0) || !Finite(rate) {
 		u := refuse(NoPrefillCapacity, "the rank mixture needs a service line, the ranks' shares and a rate")
@@ -773,18 +788,24 @@ func (m RankMixture) Price(rate float64, computed, prompt map[float64]float64, q
 
 // DrawStats is m's TTFT on its draws d: the mean, and each quantile of qs,
 // at m's A0 and Spread Beta (Stats), the quantiles at the slowest pod
-// where m reads them there (SlowestPodOn).
+// where m reads them there (SlowestPodOn), and all of them moved onto the
+// structural TTFT's level where d carries it (LevelOn, leveled).
 func (m RankMixture) DrawStats(d RankMixtureDraws, qs ...float64) (mean float64, quantiles []float64) {
 	if m.SlowestPodOn && len(qs) > 0 {
-		return d.slowest(m.A0, m.Spread*m.Beta, m.SlowestPodExcess, qs...)
+		mean, quantiles = d.slowest(m.A0, m.Spread*m.Beta, m.SlowestPodExcess, qs...)
+	} else {
+		mean, quantiles = d.Stats(m.A0, m.Spread*m.Beta, qs...)
 	}
-	return d.Stats(m.A0, m.Spread*m.Beta, qs...)
+	return d.leveled(mean, quantiles)
 }
 
 // Assumed is the model's parameters in words, for an answer's assumed line.
 func (m RankMixture) Assumed() string {
 	if m.Structural != nil {
 		return m.assumedStructural()
+	}
+	if m.StructuralLevel != nil {
+		return m.assumedStructuralLevel()
 	}
 	if m.Step != nil {
 		return m.assumedAgg()

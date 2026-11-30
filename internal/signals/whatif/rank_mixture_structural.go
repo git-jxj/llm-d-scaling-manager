@@ -65,6 +65,17 @@ import (
 //
 // F prices a step's measured queue, which a rate other than the step's own
 // does not have: it refuses any other rate.
+//
+// F's level with v2's shape (RankMixtureOptions.StructuralLevel, switch G),
+// off by default and v2's only: v2 is fitted as with it off, and F is
+// fitted on the same window beside it. At a step, v2's draws give its mean
+// and its quantiles; the mean is moved onto F's level there, and each
+// quantile by the same ratio (RankMixtureDraws.leveled), so every quantile
+// over the mean is v2's and the mean is F's. A step is priced only where
+// both price it. With the slowest pod (SlowestPod) the quantiles moved are
+// the slowest pod's. It does not read the measured shape, the p90 closure,
+// the KV-wait mean or the per-request slope, which change the shape whose
+// ratios it reads, nor F itself, whose shape it replaces.
 
 // The structural TTFT's flags.
 const (
@@ -75,6 +86,10 @@ const (
 	// with a per-token cost held at its previous value, the fit window's
 	// n_eff for it under MinStructuralNEff.
 	RankMixtureStructuralHeld Flag = "RankMixtureStructuralHeld"
+	// RankMixtureStructuralLevel is on every TTFT v2 priced at the
+	// structural TTFT's level, its quantiles over the mean v2's
+	// (RankMixtureSwitches.StructuralLevel).
+	RankMixtureStructuralLevel Flag = "RankMixtureStructuralLevel"
 )
 
 // MinStructuralNEff is the least n_eff over the fit window at which a
@@ -426,19 +441,9 @@ func weightedLeastSquares(rows []demeanedRow, fitted []int, known StructuralCost
 // ranks' shares. It refuses a step whose inputs are not read, and a rate
 // other than the step's own.
 func (m RankMixture) structuralDraws(rate float64, computed map[float64]float64, n int) (RankMixtureDraws, *Unanswerable) {
-	s := m.Structural
-	p := s.at
-	switch {
-	case p == nil:
-		u := refuse(NoPrefillCapacity, "the structural TTFT prices a step at its own measured inputs only")
-		return RankMixtureDraws{}, &u
-	case p.why != "":
-		u := refuse(NoPrefillCapacity, "the structural TTFT: "+p.why)
-		return RankMixtureDraws{}, &u
-	case !(math.Abs(rate-p.rate) <= 1e-9*p.rate):
-		u := refuse(NoPrefillCapacity, fmt.Sprintf("the structural TTFT prices the step's measured queue at the step's own rate "+
-			"(%.4g r/s), not at %.4g r/s", p.rate, rate))
-		return RankMixtureDraws{}, &u
+	p, u := m.Structural.pricedAt(rate)
+	if u != nil {
+		return RankMixtureDraws{}, u
 	}
 	hx, ok := newCumHist(computed)
 	if !ok {
@@ -479,6 +484,116 @@ func (m RankMixture) structuralDraws(rate float64, computed map[float64]float64,
 		out.Slope = p.uCost / out.LMean
 	}
 	return out, nil
+}
+
+// pricedAt is s's step (AtStep) priced at rate, refused where s is not at a
+// step, where the step's inputs are not read, and at a rate other than the
+// step's own.
+func (s *StructuralTTFT) pricedAt(rate float64) (*structuralStep, *Unanswerable) {
+	p := s.at
+	switch {
+	case p == nil:
+		u := refuse(NoPrefillCapacity, "the structural TTFT prices a step at its own measured inputs only")
+		return nil, &u
+	case p.why != "":
+		u := refuse(NoPrefillCapacity, "the structural TTFT: "+p.why)
+		return nil, &u
+	case !(math.Abs(rate-p.rate) <= 1e-9*p.rate):
+		u := refuse(NoPrefillCapacity, fmt.Sprintf("the structural TTFT prices the step's measured queue at the step's own rate "+
+			"(%.4g r/s), not at %.4g r/s", p.rate, rate))
+		return nil, &u
+	}
+	return p, nil
+}
+
+// structuralLevelDraws is Draws with the structural TTFT's level
+// (RankMixture.StructuralLevel): v2's draws at rate, carrying the
+// structural TTFT's level at m's step (LevelOn). It refuses what either
+// refuses.
+func (m RankMixture) structuralLevelDraws(rate float64, computed, prompt map[float64]float64, n int) (RankMixtureDraws,
+	*Unanswerable) {
+	p, u := m.StructuralLevel.pricedAt(rate)
+	if u != nil {
+		return RankMixtureDraws{}, u
+	}
+	v2 := m
+	v2.StructuralLevel = nil
+	d, u := v2.Draws(rate, computed, prompt, n)
+	if u != nil {
+		return RankMixtureDraws{}, u
+	}
+	d.LevelOn, d.Level = true, p.level
+	return d, nil
+}
+
+// leveled is v2's mean and quantiles on d moved onto the structural TTFT's
+// level (LevelOn): the mean is Level and each quantile is Level times its
+// ratio to v2's mean. Without the level, or with no finite v2 mean above 0
+// to take the ratio to, they are returned as given; with that mean NaN, as
+// Stats gives on draws with no weight.
+func (d RankMixtureDraws) leveled(mean float64, quantiles []float64) (float64, []float64) {
+	if !d.LevelOn || !(mean > 0) || !Finite(mean) {
+		return mean, quantiles
+	}
+	k := d.Level / mean
+	for i := range quantiles {
+		quantiles[i] *= k
+	}
+	return d.Level, quantiles
+}
+
+// fitStructuralLevel sets m's level to the structural TTFT's, fitted on
+// steps as RankMixtureOptions.Structural fits it (FitStructural, with o's
+// held costs), m having been fitted as v2 (RankMixtureOptions
+// StructuralLevel). diag gets the structural fit and the window's median
+// ratio of the priced mean, now the level, to the router's (LevelFitMean).
+func (m *RankMixture) fitStructuralLevel(steps []MixtureStep, o RankMixtureOptions, diag *RankMixtureFit) error {
+	s, sf, err := FitStructural(steps, o.StructuralHeld)
+	if err != nil {
+		return err
+	}
+	m.StructuralLevel = &s
+	diag.Structural = &sf
+	var r []float64
+	for _, p := range drawSteps(*m, steps) {
+		if p.priceError || !(p.mean > 0) {
+			continue
+		}
+		if mean, _ := m.DrawStats(p.d); Finite(mean) {
+			r = append(r, mean/p.mean)
+		}
+	}
+	if len(r) > 0 {
+		diag.LevelFitMean = medianOf(r)
+	}
+	return nil
+}
+
+// assumedStructuralLevel is Assumed for v2 with the structural TTFT's level
+// (RankMixture.StructuralLevel): v2's line, and the level's.
+func (m RankMixture) assumedStructuralLevel() string {
+	v2 := m
+	v2.StructuralLevel = nil
+	s := m.StructuralLevel
+	return v2.Assumed() + fmt.Sprintf("; each step's mean moved onto the structural TTFT's level (%.3g s fixed + the router's hop "+
+		"+ the step's measured engine queue + each tier's cost a token times the step's measured tokens a request: %s), each "+
+		"quantile by the same ratio, so every quantile over the mean is v2's", s.Fixed, s.costWords())
+}
+
+// costWords is s's costs in words, tier by tier: fitted, held or not known.
+func (s StructuralTTFT) costWords() string {
+	costs := make([]string, 0, len(tierNames))
+	for j := range tierNames {
+		switch {
+		case !s.Costs.Known[j]:
+			costs = append(costs, tierNames[j]+" not known ("+s.Off[j]+")")
+		case s.Held[j]:
+			costs = append(costs, fmt.Sprintf("%s %.3g us (held)", tierNames[j], 1e6*s.Costs.Cost[j]))
+		default:
+			costs = append(costs, fmt.Sprintf("%s %.3g us", tierNames[j], 1e6*s.Costs.Cost[j]))
+		}
+	}
+	return strings.Join(costs, ", ")
 }
 
 // structuralTTFT is draw i's TTFT on the structural TTFT's draws: the step's
@@ -547,33 +662,24 @@ func medianMeanRatio(ps []pricedStep) float64 {
 }
 
 // RankMixtureStructuralHeldOut is RankMixtureHeldOut for the structural
-// TTFT: on the same folds, each fold's model is fitted with FitRankMixture
-// on the steps before its cut alone and priced at each step after it, its
-// mean against the router's measured mean.
+// TTFT, and for v2 at its level (RankMixtureOptions.StructuralLevel): on
+// the same folds, each fold's model is fitted with FitRankMixture on the
+// steps before its cut alone and priced at each step after it, at its own
+// A0 (which the structural TTFT does not read), its mean against the
+// router's measured mean.
 func RankMixtureStructuralHeldOut(steps []MixtureStep, o RankMixtureOptions, tolerance float64) HeldOutScore {
 	return heldOutFolds(steps, tolerance, func(train []MixtureStep) (RankMixture, float64, bool) {
 		fm, _, err := FitRankMixture(train, o)
-		return fm, 0, err == nil
+		return fm, fm.A0, err == nil
 	})
 }
 
 // assumedStructural is Assumed for the structural TTFT.
 func (m RankMixture) assumedStructural() string {
 	s := m.Structural
-	costs := make([]string, 0, len(tierNames))
-	for j := range tierNames {
-		switch {
-		case !s.Costs.Known[j]:
-			costs = append(costs, tierNames[j]+" not known ("+s.Off[j]+")")
-		case s.Held[j]:
-			costs = append(costs, fmt.Sprintf("%s %.3g us (held)", tierNames[j], 1e6*s.Costs.Cost[j]))
-		default:
-			costs = append(costs, fmt.Sprintf("%s %.3g us", tierNames[j], 1e6*s.Costs.Cost[j]))
-		}
-	}
 	return fmt.Sprintf("experimental TTFT model %s with the structural TTFT (OUTSIDE VALIDATED REGION): TTFT = %.3g s fixed + the "+
 		"router's hop (the step's, else %.3g s) + the step's measured engine queue + each tier's cost a token times the step's "+
 		"measured tokens a request, the costs fitted across the prefill pods within each step (%s), each request's uncached tokens "+
-		"drawn from the step's histogram on %d ranks%s", QueueRankMixture, s.Fixed, s.Hop, strings.Join(costs, ", "), len(m.Shares),
+		"drawn from the step's histogram on %d ranks%s", QueueRankMixture, s.Fixed, s.Hop, s.costWords(), len(m.Shares),
 		m.fitStepsAssumed())
 }

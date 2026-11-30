@@ -101,7 +101,7 @@ type MixtureStep struct {
 	ArrivalKnown bool
 	// TokenRows is each prefill pod's reading at each cycle of the step
 	// (MixtureCycle.TokenRows): only the structural TTFT reads them
-	// (RankMixtureOptions.Structural).
+	// (RankMixtureOptions.Structural, StructuralLevel).
 	TokenRows []TokenRow
 }
 
@@ -439,6 +439,14 @@ type RankMixtureOptions struct {
 	// FitRankMixtureNL does not read them.
 	Structural     bool
 	StructuralHeld *StructuralCosts
+	// StructuralLevel fits v2 as with it off, and the structural TTFT beside
+	// it for the level alone (RankMixture.StructuralLevel): each figure's
+	// mean is the structural TTFT's, each quantile over the mean v2's. The
+	// costs are held as with Structural (StructuralHeld). SlowestPod reads
+	// as v2's; MeasuredShape, FitP90Closure, KVWaitMean, PerRequestSlope and
+	// Structural are not given with it (their callers refuse them). v2's,
+	// off by default; FitRankMixtureNL does not read it.
+	StructuralLevel bool
 	// Agg is the aggregated pods' engine flags as read, where the fit is
 	// QueueRankMixtureAgg's (FitRankMixtureAgg); nil otherwise.
 	Agg *AggEngine
@@ -636,8 +644,13 @@ type RankMixtureFit struct {
 	// SlowestPod); nil where it did not run.
 	SlowestPod *SlowestPodFit
 	// Structural is the structural TTFT's diagnostics (RankMixtureOptions
-	// Structural); nil where it did not run.
+	// Structural, or StructuralLevel for its level alone); nil where it did
+	// not run.
 	Structural *StructuralFit
+	// LevelFitMean is, with StructuralLevel, the fit window's median ratio
+	// of the priced mean, the structural TTFT's level, to the router's; 0
+	// otherwise. FitMean and FitP90 stay v2's own.
+	LevelFitMean float64
 }
 
 // fold is one self-check fold: its parameters fitted on what came before
@@ -708,7 +721,8 @@ func stepsBetween(steps []MixtureStep, from, to time.Time) []MixtureStep {
 // parameters fitted on the steps before its cut and priced on the steps up
 // to the next (half to three quarters, three quarters to the end); and A0
 // in-sample on the whole window at that spread. With o.Structural it fits
-// the structural TTFT in place of all of it (fitStructuralMixture).
+// the structural TTFT in place of all of it (fitStructuralMixture); with
+// o.StructuralLevel it fits it beside v2 for the level (fitStructuralLevel).
 func FitRankMixture(steps []MixtureStep, o RankMixtureOptions) (RankMixture, RankMixtureFit, error) {
 	if len(steps) < 8 {
 		return RankMixture{}, RankMixtureFit{}, fmt.Errorf("the rank mixture needs at least 8 steps to fit, got %d", len(steps))
@@ -790,6 +804,12 @@ func FitRankMixture(steps []MixtureStep, o RankMixtureOptions) (RankMixture, Ran
 		f := fitSlowestPod(steps)
 		m.SlowestPodOn, m.SlowestPodExcess = f.Off == "", f.Excess
 		diag.SlowestPod = &f
+	}
+	if o.StructuralLevel {
+		// Read after v2's whole fit: the level moves no part of it.
+		if err := m.fitStructuralLevel(steps, o, &diag); err != nil {
+			return RankMixture{}, RankMixtureFit{}, fmt.Errorf("the structural TTFT's level: %w", err)
+		}
 	}
 	return m, diag, nil
 }

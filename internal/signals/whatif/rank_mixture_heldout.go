@@ -88,8 +88,9 @@ func RankMixtureNLHeldOut(steps []MixtureStep, o RankMixtureOptions, tolerance f
 
 // heldOutFolds scores, on each self-check fold, the model fit returns from
 // the fold's steps before its cut, priced at its A0 and at Spread times
-// its Beta, on the fold's steps after the cut. A fold fit refuses (ok
-// false) scores nothing.
+// its Beta (its mean moved onto the structural TTFT's level where it
+// carries one, RankMixtureDraws.leveled), on the fold's steps after the
+// cut. A fold fit refuses (ok false) scores nothing.
 func heldOutFolds(steps []MixtureStep, tolerance float64, fit func(train []MixtureStep) (m RankMixture, a0 float64, ok bool)) HeldOutScore {
 	var out HeldOutScore
 	if len(steps) < 8 {
@@ -111,7 +112,7 @@ func heldOutFolds(steps []MixtureStep, tolerance float64, fit func(train []Mixtu
 			if p.priceError || !(p.mean > 0) {
 				continue
 			}
-			m, _ := p.d.Stats(a0, spread*p.beta)
+			m, _ := p.d.leveled(p.d.Stats(a0, spread*p.beta))
 			if !Finite(m) {
 				continue
 			}

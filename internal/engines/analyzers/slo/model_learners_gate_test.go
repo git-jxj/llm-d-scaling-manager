@@ -169,6 +169,40 @@ func TestModelLearners_TheTailSwitchesReachTheFit(t *testing.T) {
 	}
 }
 
+// SwitchV2StructuralLevel is off from the constructor and reaches the fit
+// only where it is set; with it on, a refit holds the costs of the fit in
+// use's level, as the structural TTFT's switch holds its own.
+func TestModelLearners_TheStructuralLevelSwitchReachesTheFit(t *testing.T) {
+	assert.False(t, New(nil, nil).v2StructuralLevel, "off from the constructor")
+	assert.False(t, modelMixtureSwitches.StructuralLevel)
+	assert.Contains(t, ReplaySwitchNames(), SwitchV2StructuralLevel)
+	t0 := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
+	for _, on := range []bool{false, true} {
+		clk := clocktesting.NewFakePassiveClock(t0)
+		a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
+		asked := emptyGateFits(a)
+		require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchV2StructuralLevel: on}))
+		refitWithAFitInUse(t, a, clk, t0)
+		require.NotEmpty(t, *asked)
+		want := modelMixtureSwitches
+		want.StructuralLevel = on
+		for _, sw := range *asked {
+			assert.Equal(t, want, sw, "on %v", on)
+			assert.Equal(t, on, sw.Options(4).StructuralLevel, "on %v", on)
+		}
+
+		costs := whatif.StructuralCosts{Cost: [3]float64{1e-4, 2e-6, 3e-6}, Known: [3]bool{true, true, true}}
+		fit := whatif.MixtureWindowFit{Fitted: &whatif.RankMixtureFitted{M: whatif.RankMixture{
+			StructuralLevel: &whatif.StructuralTTFT{Costs: costs}}}}
+		if on {
+			require.NotNil(t, a.structuralHeld(fit))
+			assert.Equal(t, costs, *a.structuralHeld(fit), "on, the level's costs are held")
+		} else {
+			assert.Nil(t, a.structuralHeld(fit), "off, nothing is held")
+		}
+	}
+}
+
 // With no fit in use, a refit whose held-out folds scored no step: off, as
 // before, it passes and is installed, and the model prices; with
 // SwitchV2EmptyGateAbstains it does not pass, nothing is installed (no fit

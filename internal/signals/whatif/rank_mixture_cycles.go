@@ -155,6 +155,11 @@ type RankMixtureReport struct {
 	// Structural), absent where it is off; the shape's scale is ShapeScale
 	// and Queue is "measured".
 	Structural *RankMixtureStructuralReport `json:"structural,omitempty"`
+	// StructuralLevel is the structural TTFT's fit where it sets the level
+	// alone (RankMixtureSwitches.StructuralLevel), absent where that is off;
+	// its FitMean is the fit window's at that level. The rest of the report
+	// is v2's own.
+	StructuralLevel *RankMixtureStructuralReport `json:"structuralLevel,omitempty"`
 	// FellFrom is the model the class table chose, which abstained on the
 	// fit for FellWhy, before this one was fitted in its place without the
 	// variant's modes (the table's chain); both absent otherwise.
@@ -176,8 +181,9 @@ func (r RankMixtureReport) Window() time.Duration {
 // RankMixtureShortFitWindow where the window was under the default,
 // RankMixtureMeasuredShape, RankMixtureFitP90Closed, RankMixtureKVWaitMean,
 // RankMixturePerRequestSlope, RankMixtureSlowestPod and
-// RankMixtureStructural (with RankMixtureStructuralHeld where a cost was
-// held) where those switches set the fit, none otherwise.
+// RankMixtureStructural or RankMixtureStructuralLevel (with
+// RankMixtureStructuralHeld where a cost was held) where those switches set
+// the fit, none otherwise.
 func (r RankMixtureReport) ShortFlags() []Flag {
 	var out []Flag
 	if r.ShortFitWindow {
@@ -201,6 +207,12 @@ func (r RankMixtureReport) ShortFlags() []Flag {
 	if r.Structural != nil {
 		out = append(out, RankMixtureStructural)
 		if r.Structural.held() {
+			out = append(out, RankMixtureStructuralHeld)
+		}
+	}
+	if r.StructuralLevel != nil {
+		out = append(out, RankMixtureStructuralLevel)
+		if r.StructuralLevel.held() {
 			out = append(out, RankMixtureStructuralHeld)
 		}
 	}
@@ -368,6 +380,12 @@ type RankMixtureSwitches struct {
 	// use; nil holds none. The variant does not read them.
 	Structural     bool
 	StructuralHeld *StructuralCosts
+	// StructuralLevel is v2's switch for the structural TTFT's level with
+	// v2's shape (RankMixtureOptions.StructuralLevel): the planner's
+	// backtest --rank-mixture-structural-level, the learner's
+	// slo.SwitchV2StructuralLevel, off from the constructor. It holds costs
+	// by StructuralHeld as Structural does. The variant does not read it.
+	StructuralLevel bool
 }
 
 // DefaultRankMixtureHeldOutFoldSpread is the planner's
@@ -393,7 +411,7 @@ func (sw RankMixtureSwitches) Options(slots int) RankMixtureOptions {
 		StratifiedMoments: sw.Stratified, KVHold: sw.KVHold, RemainderSpread: sw.RemainderSpread,
 		RemainderServer: sw.RemainderServer, MeasuredShape: sw.MeasuredShape, FitP90Closure: sw.FitP90Closure,
 		KVWaitMean: sw.KVWaitMean, PerRequestSlope: sw.PerRequestSlope, SlowestPod: sw.SlowestPod,
-		Structural: sw.Structural, StructuralHeld: sw.StructuralHeld}
+		Structural: sw.Structural, StructuralHeld: sw.StructuralHeld, StructuralLevel: sw.StructuralLevel}
 	if sw.Agg {
 		e := sw.Engine
 		o.Agg = &e
@@ -696,7 +714,7 @@ func mixtureHeldOut(steps []MixtureStep, rq *RankMixtureFitted, sw RankMixtureSw
 		return RankMixtureAggHeldOut(steps, o, tolerance)
 	case sw.NLLine:
 		return RankMixtureNLHeldOut(steps, o, tolerance)
-	case sw.Structural:
+	case sw.Structural || sw.StructuralLevel:
 		return RankMixtureStructuralHeldOut(steps, o, tolerance)
 	case sw.HeldOutFoldSpread:
 		calibrated := !o.NoSpread && rq.M.Beta > 0 && !rq.Report.SpreadDefaulted
@@ -754,6 +772,9 @@ func (r *RankMixtureReport) tail(m RankMixture, diag RankMixtureFit) {
 		r.Structural = structuralReportOf(*s, *f, diag.FitMean)
 		r.ShapeScale = m.ShapeScale
 		r.Queue = structuralQueue
+	}
+	if s, f := m.StructuralLevel, diag.Structural; s != nil && f != nil {
+		r.StructuralLevel = structuralReportOf(*s, *f, diag.LevelFitMean)
 	}
 }
 

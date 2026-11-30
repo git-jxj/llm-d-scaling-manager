@@ -33,6 +33,7 @@ const (
 	rankMixturePerRequestSlopeFlag = "rank-mixture-per-request-slope"
 	rankMixtureSlowestPodFlag      = "rank-mixture-slowest-pod"
 	rankMixtureStructuralFlag      = "rank-mixture-structural"
+	rankMixtureStructuralLevelFlag = "rank-mixture-structural-level"
 )
 
 // rankMixtureMeasuredShapeUsage and rankMixtureFitP90ClosureUsage are
@@ -58,12 +59,17 @@ const (
 		"prefill pods within each step and each fitted only where its n_eff over the fit window is 500 or more, in place of v2's " +
 		"a0, prompt slope and KV-deferral wait; not with --rank-mixture-measured-shape, --rank-mixture-kv-wait-mean or " +
 		"--rank-mixture-per-request-slope; every TTFT is flagged RankMixtureStructural; off by default"
+	rankMixtureStructuralLevelUsage = "with --experimental-ttft=v2, move each step's mean onto the structural TTFT's level (as " +
+		"--rank-mixture-structural fits it, on the same window) and each quantile by the same ratio, so every quantile over the " +
+		"mean is v2's; only alone or with --rank-mixture-slowest-pod; every TTFT is flagged RankMixtureStructuralLevel; off by " +
+		"default"
 )
 
 // rankMixtureTail is v2's tail switches as one command was given them.
 type rankMixtureTail struct {
 	measuredShape, fitP90Closure, kvWaitMean bool
 	perRequestSlope, slowestPod, structural  bool
+	structuralLevel                          bool
 }
 
 // register registers both, each at its default in the planner's switches.
@@ -75,18 +81,25 @@ func (r *rankMixtureTail) register(fs *flag.FlagSet) {
 	fs.BoolVar(&r.perRequestSlope, rankMixturePerRequestSlopeFlag, on[slo.SwitchV2PerRequestSlope], rankMixturePerRequestSlopeUsage)
 	fs.BoolVar(&r.slowestPod, rankMixtureSlowestPodFlag, on[slo.SwitchV2SlowestPod], rankMixtureSlowestPodUsage)
 	fs.BoolVar(&r.structural, rankMixtureStructuralFlag, on[slo.SwitchV2Structural], rankMixtureStructuralUsage)
+	fs.BoolVar(&r.structuralLevel, rankMixtureStructuralLevelFlag, on[slo.SwitchV2StructuralLevel], rankMixtureStructuralLevelUsage)
 }
 
 // check refuses any, as a usage error, without the model whose tail it
 // changes (v2, not its variant), and the structural TTFT with a switch that
 // changes a part it replaces (the measured shape, the KV-wait mean, the
-// per-request slope).
+// per-request slope), and the structural TTFT's level with any but the
+// slowest pod (each other changes or replaces the v2 shape it reads).
 func (r rankMixtureTail) check(rankMixture, nlLine bool) error {
-	if (r.measuredShape || r.fitP90Closure || r.kvWaitMean || r.perRequestSlope || r.slowestPod || r.structural) &&
-		(!rankMixture || nlLine) {
-		return usagef("--%s, --%s, --%s, --%s, --%s and --%s change v2's tail: give them with --experimental-ttft=v2",
+	if (r.measuredShape || r.fitP90Closure || r.kvWaitMean || r.perRequestSlope || r.slowestPod || r.structural ||
+		r.structuralLevel) && (!rankMixture || nlLine) {
+		return usagef("--%s, --%s, --%s, --%s, --%s, --%s and --%s change v2's tail: give them with --experimental-ttft=v2",
 			rankMixtureMeasuredShapeFlag, rankMixtureFitP90ClosureFlag, rankMixtureKVWaitMeanFlag, rankMixturePerRequestSlopeFlag,
-			rankMixtureSlowestPodFlag, rankMixtureStructuralFlag)
+			rankMixtureSlowestPodFlag, rankMixtureStructuralFlag, rankMixtureStructuralLevelFlag)
+	}
+	if r.structuralLevel && (r.measuredShape || r.fitP90Closure || r.kvWaitMean || r.perRequestSlope || r.structural) {
+		return usagef("--%s reads v2's own shape, which --%s, --%s, --%s and --%s change and --%s replaces: give it alone, "+
+			"or with --%s", rankMixtureStructuralLevelFlag, rankMixtureMeasuredShapeFlag, rankMixtureFitP90ClosureFlag,
+			rankMixtureKVWaitMeanFlag, rankMixturePerRequestSlopeFlag, rankMixtureStructuralFlag, rankMixtureSlowestPodFlag)
 	}
 	if r.structural && (r.measuredShape || r.kvWaitMean || r.perRequestSlope) {
 		return usagef("--%s replaces v2's a0, prompt slope and KV-deferral wait, which --%s, --%s and --%s change: give it "+
