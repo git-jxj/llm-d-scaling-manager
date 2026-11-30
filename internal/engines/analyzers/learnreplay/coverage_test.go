@@ -359,18 +359,19 @@ func TestSwitchHooks_NoProductionPathCallsThem(t *testing.T) {
 			}
 		}
 		seam := func(name string) bool { return name == "SetSwitchesForReplay" || name == "ReplaySwitchNames" }
+		// A reference, not only a call: a method value (h := a.SetSwitchesForReplay)
+		// reaches the hook as surely. A definition's own name is no reference.
+		defs := map[*ast.Ident]bool{}
+		for _, decl := range f.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok {
+				defs[fn.Name] = true
+			}
+		}
+		// Every identifier counts: a selector's Sel (a.SetSwitchesForReplay)
+		// is one, as is a bare name in the defining package.
 		ast.Inspect(f, func(n ast.Node) bool {
-			if call, ok := n.(*ast.CallExpr); ok {
-				switch fn := call.Fun.(type) {
-				case *ast.SelectorExpr:
-					if seam(fn.Sel.Name) {
-						callers = append(callers, rel)
-					}
-				case *ast.Ident:
-					if seam(fn.Name) {
-						callers = append(callers, rel)
-					}
-				}
+			if id, ok := n.(*ast.Ident); ok && seam(id.Name) && !defs[id] {
+				callers = append(callers, filepath.ToSlash(rel))
 			}
 			return true
 		})
@@ -383,8 +384,26 @@ func TestSwitchHooks_NoProductionPathCallsThem(t *testing.T) {
 	require.Equal(t, 6, defined, "the walk found %d SetSwitchesForReplay definitions in %d files", defined, files)
 	// ReplaySwitchNames: saturation's, slo's, throughput's and settle's.
 	require.Equal(t, 4, namesDefined, "the walk found %d ReplaySwitchNames definitions", namesDefined)
-	assert.Empty(t, callers, "a production path calls a replay switch hook")
+	// One production path may: the controller's LLMSM_ANALYZER_SWITCHES,
+	// applied once when the engine builds its analyzers. The walk must find
+	// it there, or the exception is held open for code that is gone.
+	var others []string
+	allowed := 0
+	for _, c := range callers {
+		if c == controllerSwitchesFile {
+			allowed++
+			continue
+		}
+		others = append(others, c)
+	}
+	require.Positive(t, allowed, "%s no longer reaches the switch hooks: drop its exception", controllerSwitchesFile)
+	assert.Empty(t, others, "a production path calls a replay switch hook")
 }
+
+// controllerSwitchesFile is the one production file that may reach the replay
+// switch hooks: it turns on the switches LLMSM_ANALYZER_SWITCHES lists, once,
+// when the engine builds its analyzers.
+const controllerSwitchesFile = "internal/engines/steadystate/analyzer_switches.go"
 
 func moduleRoot(t *testing.T) string {
 	t.Helper()

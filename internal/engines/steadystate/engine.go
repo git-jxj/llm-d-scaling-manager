@@ -370,6 +370,13 @@ type Engine struct {
 	// decided, and each labelled one's last disagreement, while
 	// rolesFromSignals is on (role_signals.go). Built on first use.
 	roles *roleMemory
+	// analyzerSwitchesOn are the analyzer switches LLMSM_ANALYZER_SWITCHES
+	// turned on at construction, sorted, and analyzerSwitchesRejected how
+	// many names it refused (analyzer_switches.go). Published on every
+	// cycle: llmsm_config_info's analyzer_switches label, and
+	// llmsm_config_rejected_entries under the settings ConfigMap's name.
+	analyzerSwitchesOn       []string
+	analyzerSwitchesRejected int
 }
 
 // NewEngine creates a new instance of the saturation engine.
@@ -483,6 +490,11 @@ func newEngine(client client.Client, apiReader client.Reader, scheme *runtime.Sc
 		// P1's prefill estimates, from the observer saturation runs first
 		// each cycle, on the same cycle clock.
 		WithPrefillEstimates(satV2)
+	// LLMSM_ANALYZER_SWITCHES: the analyzer switches turned on once, here,
+	// before either analyzer sees a cycle (analyzer_switches.go). Unset, no
+	// hook is called.
+	switchesOn, switchesRejected := applyAnalyzerSwitches(cfg.AnalyzerSwitches(), analyzerSwitchHooks(satV2, sloAnalyzer))
+	logAnalyzerSwitches(switchesOn, switchesRejected)
 
 	engine = Engine{
 		client:                  client,
@@ -518,6 +530,8 @@ func newEngine(client client.Client, apiReader client.Reader, scheme *runtime.Sc
 			// phase 0).
 			analyzerEntry{name: domain.SLOAnalyzerName, analyzer: sloAnalyzer},
 		),
+		analyzerSwitchesOn:       switchesOn,
+		analyzerSwitchesRejected: len(switchesRejected),
 	}
 
 	engine.executor = executor.NewPollingExecutor(executor.PollingConfig{
@@ -827,7 +841,12 @@ func (e *Engine) recordDefaultConfigMetrics() {
 	// reference it.
 	if cfg, ok := globalSatCfgMap["default"]; ok {
 		limiterEnabled := e.Config.EffectiveLimiterTypes().Declared()
-		metrics.SetConfigInfo(cfg.GetAnalyzerName(), limiterEnabled, e.Config.ScaleToZeroEnabled())
+		metrics.SetConfigInfo(cfg.GetAnalyzerName(), limiterEnabled, e.Config.ScaleToZeroEnabled(), e.analyzerSwitchesOn)
+	}
+	// Refused LLMSM_ANALYZER_SWITCHES names. Only when there are some, so a
+	// controller without the key publishes no new series.
+	if e.analyzerSwitchesRejected > 0 {
+		metrics.SetConfigRejectedEntries(config.SystemNamespace(), config.SettingsConfigMapName(), e.analyzerSwitchesRejected)
 	}
 }
 

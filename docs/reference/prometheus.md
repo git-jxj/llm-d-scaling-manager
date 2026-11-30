@@ -429,6 +429,7 @@ test install whose controller ran in `scaling-manager-system`:
   - `analyzer_name`: Name of the saturation analyzer in use
   - `limiter_enabled`: Whether the limiter is enabled (`true`, `false`)
   - `scale_to_zero_enabled`: Whether scale-to-zero is enabled (`true`, `false`)
+  - `analyzer_switches`: the analyzer switches `LLMSM_ANALYZER_SWITCHES` turned on at start, sorted and comma-separated; empty when none ([analyzer switches](configuration-advanced.md#analyzer-switches))
 - **Use Case**: Info-style metric to expose the scaling manager configuration via labels for monitoring and debugging
 - **Example**:
   ```json
@@ -1164,6 +1165,7 @@ The `ResourceConstrained` Event carries the same two numbers, for example
 - **Description**: entries of a scaling-policy ConfigMap rejected at its last load (an invalid value or wrong type). A rejected entry keeps the previous entry under its key, if there was one. The series is removed when the ConfigMap is deleted.
 - **Labels**: `namespace`, `configmap`, optional `controller_instance`
 - **Use Case**: any value above 0 means the ConfigMap does not say what is running. The `ConfigEntryRejected` event on the ConfigMap names the entry.
+- **Settings ConfigMap**: under the settings ConfigMap's name, the series counts the `LLMSM_ANALYZER_SWITCHES` names the controller refused at start; the controller log names them. It is absent when none was refused ([analyzer switches](configuration-advanced.md#analyzer-switches)).
 
 ### `llmsm_config_unknown_keys`
 - **Type**: Gauge
