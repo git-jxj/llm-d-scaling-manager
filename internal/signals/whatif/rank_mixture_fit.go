@@ -405,6 +405,10 @@ type RankMixtureOptions struct {
 	// Agg is the aggregated pods' engine flags as read, where the fit is
 	// QueueRankMixtureAgg's (FitRankMixtureAgg); nil otherwise.
 	Agg *AggEngine
+	// AggStructural is the aggregated model's structural level
+	// (rank_mixture_agg_structural.go); off by default, and nothing
+	// without Agg.
+	AggStructural AggStructuralMode
 	// IdentSpread is the identifiability rule for v2's spread in place of
 	// a minimum fit window (RankMixtureSwitches.IdentSpread): where the
 	// folds do not solve for the spread (SpreadAtBound, or a fold at

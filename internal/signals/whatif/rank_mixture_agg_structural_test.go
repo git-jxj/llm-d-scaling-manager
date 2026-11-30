@@ -1,0 +1,140 @@
+package whatif
+
+import (
+	"math"
+	"math/rand/v2"
+	"strings"
+	"testing"
+	"time"
+)
+
+// structuralSteps is n synthetic aggregated steps of pods each. Every pod
+// spends shift(step) + cu u + cc c (+ cl lambda L L) outside its queue, and
+// the router's mean is f0 + f1 lambda_pod + hop + queue + the pods' token
+// term. shift moves with the step's mean prompt and load, as an hour does:
+// only the within-step spread identifies the costs.
+func structuralSteps(n, pods int, cu, cc, cl, f0, f1 float64, spread bool) []MixtureStep {
+	rng := rand.New(rand.NewPCG(7, 11))
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	var steps []MixtureStep
+	for s := range n {
+		level := 40e3 + 30e3*float64(s%7)/6
+		lamPod := 0.6 + 0.6*float64(s%5)/4
+		hop := 0.1 + 2e-6*level
+		q := 0.004 * float64(s%3)
+		shift := 0.05 + 1.5e-6*level + 0.08*lamPod
+		st := MixtureStep{At: t0.Add(time.Duration(s) * 5 * time.Minute), Aggregated: true, RouterProcessingMean: hop}
+		var tok, w float64
+		for range pods {
+			prompt, comp, lam := level, 2000.0, lamPod
+			if spread {
+				prompt = level * (0.3 + 1.4*rng.Float64())
+				comp = 500 + 3000*rng.Float64()
+				lam = lamPod * (0.7 + 0.6*rng.Float64())
+			}
+			y := cu*comp + cc*(prompt-comp) + cl*aggLoadScale*lam*prompt*prompt
+			st.Ranks = append(st.Ranks, MixtureRank{Rate: lam, QueueTime: q, TTFT: q + shift + y, Computed: comp, Prompt: prompt})
+			st.Rate += lam
+			tok += lam * y
+			w += lam
+		}
+		st.RouterMean = f0 + f1*st.Rate/float64(pods) + hop + q + tok/w
+		steps = append(steps, st)
+	}
+	return steps
+}
+
+func structNear(t *testing.T, name string, got, want, rel float64) {
+	t.Helper()
+	if math.Abs(got-want) > rel*math.Abs(want) {
+		t.Errorf("%s = %.6g, want %.6g within %g", name, got, want, rel)
+	}
+}
+
+func TestFitAggStructural_CostsFromWithinStepSpreadOnly(t *testing.T) {
+	steps := structuralSteps(200, 30, 2.5e-5, 3e-6, 0, 0.03, 0, true)
+	a, err := FitAggStructural(steps, AggStructuralOn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Unidentified != "" {
+		t.Fatalf("unidentified: %s", a.Unidentified)
+	}
+	structNear(t, "cu", a.CU, 2.5e-5, 0.01)
+	structNear(t, "cc", a.CC, 3e-6, 0.01)
+	structNear(t, "F0", a.F0, 0.03, 0.01)
+	if a.Steps != 200 || a.Rows != 6000 {
+		t.Errorf("steps %d rows %d, want 200 and 6000", a.Steps, a.Rows)
+	}
+	// The level at a step is F + hop + queue + the token term: the router's
+	// own mean on these steps.
+	for _, st := range steps[:5] {
+		lv, ok := a.Level(st)
+		if !ok {
+			t.Fatal("no level")
+		}
+		structNear(t, "level", lv, st.RouterMean, 1e-6)
+	}
+}
+
+func TestFitAggStructural_LoadModeRecoversTheLoadTerms(t *testing.T) {
+	steps := structuralSteps(200, 30, 2.5e-5, 2e-6, 8e-6, 0.03, 0.05, true)
+	a, err := FitAggStructural(steps, AggStructuralLoad)
+	if err != nil || a.Unidentified != "" {
+		t.Fatalf("err %v unidentified %q", err, a.Unidentified)
+	}
+	structNear(t, "cu", a.CU, 2.5e-5, 0.02)
+	structNear(t, "cc", a.CC, 2e-6, 0.02)
+	structNear(t, "cl", a.CL, 8e-6, 0.02)
+	structNear(t, "F1", a.F1, 0.05, 0.02)
+	structNear(t, "F0", a.F0, 0.03, 0.02)
+	// "on" reads the same steps without the load terms: F1 stays 0.
+	on, _ := FitAggStructural(steps, AggStructuralOn)
+	if on.F1 != 0 || on.CL != 0 {
+		t.Errorf("on fitted F1 %g CL %g, want 0", on.F1, on.CL)
+	}
+}
+
+func TestFitAggStructural_AbstainsWithoutWithinStepSpread(t *testing.T) {
+	steps := structuralSteps(60, 10, 2.5e-5, 3e-6, 0, 0.03, 0, false)
+	a, err := FitAggStructural(steps, AggStructuralOn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(a.Unidentified, "n_eff") {
+		t.Errorf("identical pods: unidentified %q, want an n_eff reason", a.Unidentified)
+	}
+	few := structuralSteps(60, minAggStructuralPods-1, 2.5e-5, 3e-6, 0, 0.03, 0, true)
+	if a, _ := FitAggStructural(few, AggStructuralOn); !strings.Contains(a.Unidentified, "serving pods") {
+		t.Errorf("too few pods: unidentified %q", a.Unidentified)
+	}
+	if _, err := FitAggStructural(steps, AggStructuralOff); err == nil {
+		t.Error("off fitted")
+	}
+}
+
+func TestParseAggStructuralMode(t *testing.T) {
+	for in, want := range map[string]AggStructuralMode{"": AggStructuralOff, "off": AggStructuralOff, "on": AggStructuralOn,
+		"load": AggStructuralLoad} {
+		if got, err := ParseAggStructuralMode(in); err != nil || got != want {
+			t.Errorf("%q: %q %v", in, got, err)
+		}
+	}
+	if _, err := ParseAggStructuralMode("yes"); err == nil {
+		t.Error("yes parsed")
+	}
+}
+
+func TestRankMixtureSwitches_AggStructuralOnlyWithAgg(t *testing.T) {
+	sw := RankMixtureSwitches{AggStructural: AggStructuralOn}
+	if o := sw.Options(0); o.AggStructural != AggStructuralOff {
+		t.Errorf("v2 options carry the structural level %q", o.AggStructural)
+	}
+	sw.Agg = true
+	if o := sw.Options(0); o.AggStructural != AggStructuralOn {
+		t.Errorf("v2agg options lost the structural level: %q", o.AggStructural)
+	}
+	if o := (RankMixtureSwitches{Agg: true}).Options(0); o.AggStructural != AggStructuralOff {
+		t.Errorf("default is %q, want off", o.AggStructural)
+	}
+}
