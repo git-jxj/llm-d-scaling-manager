@@ -391,6 +391,10 @@ type BacktestRequest struct {
 	// (whatif.ClassModels.TTFTFallback), set by the table, never by a
 	// request.
 	TTFTFallback string `json:"-"`
+	// Estimates puts an estimate beside every TTFT and TPOT figure
+	// (Figure.Estimate, slo.SwitchLatencyEstimates): absent, the server's
+	// default (Config.Estimates). No figure or score moves.
+	Estimates *bool `json:"estimates,omitempty"`
 }
 
 // BacktestResponse is POST /v1/backtest's answer, and capacity-planner
@@ -779,6 +783,10 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 	askedTTFT, askedTPOT := req.TTFTModel, req.TPOTModel
 	req.TTFTModel, req.TPOTModel = pricedModel(req.TTFTModel), pricedModel(req.TPOTModel)
 	s.rankMixtureDefaults(&req)
+	if req.Estimates == nil {
+		on := s.estimates
+		req.Estimates = &on
+	}
 	test, ok := s.inputs.get(req.InputsID)
 	if !ok {
 		return nil, errUnknownInputs
@@ -903,7 +911,7 @@ func (s *Server) refit(ctx context.Context, in InputsRequest) (*inputsEntry, err
 	}
 	fit := &inputsEntry{id: doc.InputsID, doc: doc, pricer: res.Pricer, series: res.Series, latency: res.Latency,
 		config: res.Config, bytes: res.Bytes, mixture: res.Mixture, decode: res.Decode, engine: res.Engine}
-	return s.inputs.add(doc.InputsID, fit), nil
+	return s.inputs.add(doc.InputsID, withTrendsCache(fit)), nil
 }
 
 // loadFit is the fit of a split by load: e's recording read again from its
@@ -1081,6 +1089,11 @@ type backtestQuestion struct {
 	tpotDist *tpotDistQ
 	// load is the split by load, nil unless the request asked one.
 	load *loadSplit
+	// fitIndices is the fit's cycles the backtest fitted on, and estimates
+	// says each figure carries an estimate (BacktestRequest.Estimates),
+	// read off the fit's own steps (trendsOf).
+	fitIndices []int
+	estimates  bool
 }
 
 // backtestQuestionOf checks req against fit and test, and refuses a test
@@ -1153,6 +1166,7 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 			testIdx = append(testIdx, i)
 		}
 	}
+	q.fitIndices, q.estimates = fitIdx, req.Estimates != nil && *req.Estimates
 	if err := checkLoadSplit(req); err != nil {
 		return nil, err
 	}
@@ -1439,16 +1453,21 @@ func measureWindowOf(l LatencySample, source string) float64 {
 // q.measureWindow seconds when set (a prediction made with no latency to
 // read it from), else the one the anchor's latency was read over.
 func (q *backtestQuestion) layout() ([]stepOf, []time.Time, time.Time) {
-	test := q.test
-	first := test.series[q.testIndices[0]].At
-	last := test.series[q.testIndices[len(q.testIndices)-1]].At
-	start := first.UTC().Truncate(q.step)
-	steps := make([]stepOf, int(last.UTC().Truncate(q.step).Sub(start)/q.step)+1)
+	return layoutOf(q.test, q.testIndices, q.step, q.measureWindow, q.source)
+}
+
+// layoutOf is layout of the cycles idx of test (in time order), at step,
+// for any source: a backtest's test, or a fit's own steps (trendsOf).
+func layoutOf(test *inputsEntry, idx []int, step time.Duration, measureWindow float64, source string) ([]stepOf, []time.Time, time.Time) {
+	first := test.series[idx[0]].At
+	last := test.series[idx[len(idx)-1]].At
+	start := first.UTC().Truncate(step)
+	steps := make([]stepOf, int(last.UTC().Truncate(step).Sub(start)/step)+1)
 	for i := range steps {
-		steps[i].start, steps[i].anchor = start.Add(time.Duration(i)*q.step), -1
+		steps[i].start, steps[i].anchor = start.Add(time.Duration(i)*step), -1
 	}
-	for _, i := range q.testIndices {
-		k := int(test.series[i].At.UTC().Truncate(q.step).Sub(start) / q.step)
+	for _, i := range idx {
+		k := int(test.series[i].At.UTC().Truncate(step).Sub(start) / step)
 		steps[k].idx = append(steps[k].idx, i)
 		steps[k].anchor = i
 	}
@@ -1475,9 +1494,9 @@ func (q *backtestQuestion) layout() ([]stepOf, []time.Time, time.Time) {
 			continue
 		}
 		at := test.series[st.anchor].At
-		st.windowSeconds = q.measureWindow
+		st.windowSeconds = measureWindow
 		if !(st.windowSeconds > 0) {
-			st.windowSeconds = measureWindowOf(test.latency[st.anchor], q.source)
+			st.windowSeconds = measureWindowOf(test.latency[st.anchor], source)
 		}
 		st.windowStart = at.Add(-time.Duration(st.windowSeconds * float64(time.Second)))
 		for _, i := range all {
@@ -1536,9 +1555,16 @@ func (q *backtestQuestion) run(ctx context.Context) (*BacktestResponse, error) {
 		out.CachedTokenCost = &cc
 		out.Assumed = append(out.Assumed, "the fit's "+c.Words())
 	}
+	var trends *trendSet
+	if q.estimates {
+		trends = trendsOf(q.fit, q.fitIndices, q.step, q.settle, source, q.pd())
+	}
 	for k, s := range predicted {
 		if st := steps[k]; st.anchor >= 0 {
 			scoreStep(&s, measuredOf(test.latency[st.anchor], source, st.windowSeconds, q.pd()), q.target)
+		}
+		if trends != nil {
+			trends.attach(&s)
 		}
 		out.Steps = append(out.Steps, s)
 	}
@@ -1722,9 +1748,7 @@ func (q *backtestQuestion) stepOf(p *predictor, st stepOf, changes []time.Time, 
 	if in.promptCV != nil {
 		out.PromptCV = ptr(*in.promptCV)
 	}
-	end := q.test.series[st.anchor].At
-	switch {
-	case !(in.rate > 0):
+	if !(in.rate > 0) {
 		if math.IsNaN(in.rate) {
 			fl.reset() // a rate that is no number says nothing of what drained
 		} else {
@@ -1732,18 +1756,8 @@ func (q *backtestQuestion) stepOf(p *predictor, st stepOf, changes []time.Time, 
 		}
 		out.Excluded, out.Detail = ExcludedNoTraffic, "no requests arrived"
 		return out
-	case st.windowStart.Before(first.Add(q.settle)) || (q.settle == 0 && st.windowStart.Before(first)):
-		out.Excluded, out.Detail = ExcludedWarmUp, fmt.Sprintf("its measurement window (%s) starts within %s of the test's first cycle",
-			time.Duration(st.windowSeconds*float64(time.Second)), q.settle)
-	case slices.ContainsFunc(changes, func(c time.Time) bool { return !c.After(end) && c.After(st.windowStart.Add(-q.settle)) }):
-		out.Excluded, out.Detail = ExcludedScaling, fmt.Sprintf("the replicas changed in its measurement window or within %s before it", q.settle)
-	case in.otherPods:
-		out.Excluded, out.Detail = ExcludedOtherVariants, "variants other than the priced ones also served: the rate and the latency are the whole model's"
-	case q.pd() && (in.prefill == 0 || in.decode == 0):
-		out.Excluded, out.Detail = ExcludedNotPriced, fmt.Sprintf("%d prefill and %d decode pods served: a P/D fleet is priced with both", in.prefill, in.decode)
-	case !q.pd() && in.decode == 0:
-		out.Excluded, out.Detail = ExcludedNotPriced, "no aggregated pod served"
 	}
+	out.Excluded, out.Detail = excludedOf(q.test, in, st, changes, first, q.settle, q.pd())
 	pred, err := p.predict(in)
 	if err != nil {
 		fl.reset()
@@ -1813,6 +1827,28 @@ func (q *backtestQuestion) stepOf(p *predictor, st stepOf, changes []time.Time, 
 	}
 	out.BatchBeyondFit = pred.beyondFit
 	return out
+}
+
+// excludedOf is why a step with traffic, of test's cycles, is not judged,
+// and its detail, from its inputs and its window alone: "" where it is
+// judged. settle is the backtest's settle; pd says the fleet is P/D. A
+// backtest's step and a fit's own (trendsOf) are excluded alike.
+func excludedOf(test *inputsEntry, in stepInputs, st stepOf, changes []time.Time, first time.Time, settle time.Duration, pd bool) (string, string) {
+	end := test.series[st.anchor].At
+	switch {
+	case st.windowStart.Before(first.Add(settle)) || (settle == 0 && st.windowStart.Before(first)):
+		return ExcludedWarmUp, fmt.Sprintf("its measurement window (%s) starts within %s of the test's first cycle",
+			time.Duration(st.windowSeconds*float64(time.Second)), settle)
+	case slices.ContainsFunc(changes, func(c time.Time) bool { return !c.After(end) && c.After(st.windowStart.Add(-settle)) }):
+		return ExcludedScaling, fmt.Sprintf("the replicas changed in its measurement window or within %s before it", settle)
+	case in.otherPods:
+		return ExcludedOtherVariants, "variants other than the priced ones also served: the rate and the latency are the whole model's"
+	case pd && (in.prefill == 0 || in.decode == 0):
+		return ExcludedNotPriced, fmt.Sprintf("%d prefill and %d decode pods served: a P/D fleet is priced with both", in.prefill, in.decode)
+	case !pd && in.decode == 0:
+		return ExcludedNotPriced, "no aggregated pod served"
+	}
+	return "", ""
 }
 
 // fluid is the backlog a fluid queue carries from step to step: what runs

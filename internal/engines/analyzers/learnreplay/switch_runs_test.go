@@ -207,6 +207,18 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	// moves; their unit tests hold them (heldBy).
 	slo.SwitchV2EmptyGateAbstains: nil,
 	slo.SwitchV2HeldOutFoldSpread: nil,
+	// The capacity planner's latency estimates beside its figures. Analyze
+	// never reads it: only the planner's answers carry an estimate, and no
+	// golden replay prices one. No golden moves; its unit tests hold it
+	// (heldBy).
+	slo.SwitchLatencyEstimates: nil,
+	// The planner's default TTFT recipe in the v2 TTFT learner: v2nl-line,
+	// the KV-deferral hold and the remainder spread. Only a refit of the v2
+	// learners reads them, and no golden replay refits one. No golden
+	// moves; their unit tests and the parity test hold them (heldBy).
+	slo.SwitchV2NLLine:          nil,
+	slo.SwitchV2KVHold:          nil,
+	slo.SwitchV2RemainderSpread: nil,
 	// ev-shindin/llm-scaling-manager#495's one slow pod (mu_slow_pod.go), four switches, measured each
 	// alone against all off:
 	//
@@ -1420,6 +1432,17 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// golden replay runs it off, and off alone from all on moves nothing.
 	// Its unit tests hold it (heldBy).
 	saturation.SwitchDecodeOwesRouterBacklog: nil,
+	// The floor's trust in full on a role whose backlog is shrinking (run
+	// 10's load step down): off from the constructor, so every golden replay
+	// runs it off, and off alone from all on moves nothing. Its unit tests
+	// hold it (heldBy).
+	saturation.SwitchFloorTrustOnShrinkingQueue: nil,
+	// The claim a share split reads for a growing queue, the engine queues
+	// capped (run 10's pinned queue under scarcity): off from the constructor
+	// and in the planner, so every golden replay runs it off, and off alone
+	// from all on moves nothing the goldens read: it adds RoleSplitDemand,
+	// which only the share planner reads. Its unit tests hold it (heldBy).
+	saturation.SwitchShareSplitCappedBacklog: nil,
 	// llm-d-incubation/llm-d-scaling-manager#302 holds the derived mu, and
 	// the planner's batch cap, to the batch the step budget runs: both off
 	// from the constructor, so every golden replay runs them off, and off
@@ -1761,6 +1784,31 @@ var heldBy = map[string][]heldTest{
 		{"../saturation", "TestDecodeRouterBacklog_DecodeBoundPDIsChargedTheQueue"},
 		{"../saturation", "TestDecodeRouterBacklog_PrefillBoundIsUnchanged"},
 		{"../saturation", "TestDecodeRouterBacklog_OffFromTheConstructor"},
+	},
+	// The step down runs the switch on and off and asserts both; the step up
+	// holds that it does not swap; the first holds it off from the
+	// constructor.
+	saturation.SwitchFloorTrustOnShrinkingQueue: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../saturation", "TestFloorTrustOnShrinkingQueue_AStepDownPricesTheDrain"},
+		{"../saturation", "TestFloorTrustOnShrinkingQueue_AStepUpStillDoesNotSwap"},
+		{"../saturation", "TestFloorTrustOnShrinkingQueue_AStepUpWithALandedScaleOutHoldsTheArrivals"},
+		{"../saturation", "TestBacklogShrank"},
+	},
+	// The growing pinned queue runs the switch on and off and asserts both,
+	// and that the demand does not move; the first holds it off from the
+	// constructor; the share split reads it only over budget.
+	saturation.SwitchShareSplitCappedBacklog: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../saturation", "TestShareSplitCappedBacklog_AGrowingPinnedQueueIsCapped"},
+		{"../saturation", "TestShareSplitCappedBacklog_AStandingQueueHasNoClaim"},
+		{"../saturation", "TestShareSplitCappedBacklog_ThroughAnalyze"},
+		{"../../allocation", "TestShareSplit_UnderScarcityFollowsTheArrivalsNotTheQueue"},
+		{"../../allocation", "TestShareSplit_InsideTheBudgetTheFullNeedStands"},
+		{"../../allocation", "TestShareSplit_ABudgetStepMovesTheSplitByAtMostOneReplica"},
+		{"../../allocation", "TestShareSplit_WholeNodeUnderScarcityFollowsTheArrivals"},
+		{"../../allocation", "TestShareSplit_PDOnlyDecodeCarriesAClaim"},
+		{"../../steadystate", "TestBuildCompositeDropsTheSplitClaimInAnotherFrame"},
 	},
 	// llm-d-incubation/llm-d-scaling-manager#302: the first holds both off
 	// from the constructor; the others run the switch on and off.
@@ -2316,10 +2364,35 @@ var heldBy = map[string][]heldTest{
 		{"../slo", "TestModelLearners_AnEmptyGateAbstainsWithTheSwitch"},
 		{"../slo", "TestModelLearners_AnEmptyGateWithNoFitInUse"},
 	},
+	// The first holds it off from the constructor and on for the planner;
+	// the others run a backtest and a plan with it off and on, and assert
+	// both.
+	slo.SwitchLatencyEstimates: {
+		{"../slo", "TestLatencyEstimates_OffFromTheConstructor"},
+		{"../../../whatifapi", "TestBacktestEstimates_OnlyWithTheSwitch"},
+		{"../../../whatifapi", "TestPlanEstimates_OnlyWithTheSwitch"},
+	},
 	slo.SwitchV2HeldOutFoldSpread: {
 		{"../slo", "TestModelLearners_TheFoldSpreadSwitchReachesTheFit"},
 		{"../../../signals/whatif", "TestRankMixtureHeldOutFoldSpread_NoScoredP90SetsTheSpread"},
 		{"../../../signals/whatif", "TestRankMixtureHeldOutFoldSpread_TheWindowFitDispatches"},
+	},
+	// The first runs each switch off from the constructor and on and
+	// asserts the fit is asked for its field alone; the second fits the
+	// three on against the planner's main view on a recording.
+	slo.SwitchV2NLLine: {
+		{"../slo", "TestModelLearners_ThePlannerRecipeReachesTheFit"},
+		{"../../../../cmd/capacity-planner", "TestV2Parity_TheNLLineRecipeAgreesOnTheRecording"},
+	},
+	slo.SwitchV2KVHold: {
+		{"../slo", "TestModelLearners_ThePlannerRecipeReachesTheFit"},
+		{"../../../../cmd/capacity-planner", "TestV2Parity_TheNLLineRecipeAgreesOnTheRecording"},
+	},
+	slo.SwitchV2RemainderSpread: {
+		{"../slo", "TestModelLearners_ThePlannerRecipeReachesTheFit"},
+		{"../slo", "TestModelLearners_TheProcessingHistogramIsKeptOnlyForTheSpread"},
+		{"../../../../cmd/capacity-planner", "TestV2Parity_TheNLLineRecipeAgreesOnTheRecording"},
+		{"../../../../cmd/capacity-planner", "TestV2Parity_TheRemainderSpreadReadsTheHistogram"},
 	},
 	// It runs the switch on and off through Analyze and asserts both.
 	saturation.SwitchITLClearsOnNewRevision: {

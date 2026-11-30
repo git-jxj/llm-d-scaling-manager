@@ -64,6 +64,10 @@ type ReportRequest struct {
 	// Spare adds that many replicas of each role to a verdict's needed
 	// fleet (ReportNeeded.WithSpare); 0 to 64, absent for none.
 	Spare *int `json:"spare,omitempty"`
+	// Estimates puts an estimate beside every TTFT and TPOT figure of each
+	// shape's table (Figure.Estimate, slo.SwitchLatencyEstimates): absent,
+	// the server's default (Config.Estimates). No figure or verdict moves.
+	Estimates *bool `json:"estimates,omitempty"`
 }
 
 // ReportQuery is a ReportRequest checked and read into numbers: the question
@@ -730,6 +734,13 @@ func (s *Server) report(ctx context.Context, req ReportRequest) (*ReportResponse
 	out.WithholdOverOnMeasured(e.series, e.latency)
 	out.AttachKVSpread(e.series)
 	out.JudgeTrust()
+	estimates := s.estimates
+	if req.Estimates != nil {
+		estimates = *req.Estimates
+	}
+	if estimates {
+		e.measuredTrends().attachReport(out)
+	}
 	return out, nil
 }
 

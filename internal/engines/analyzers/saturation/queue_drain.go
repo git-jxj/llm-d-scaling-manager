@@ -495,6 +495,11 @@ type drainPriced struct {
 	// start plus the horizon (SwitchQueueDrainFluidAfterStart); 0 with the
 	// switch off or no price taken.
 	deadline float64
+	// capped is the region's price without the floor's tokens: max(resident,
+	// N x P), the engine queues in N capped at what each replica drains. Zero
+	// where no region priced the role. A share split over a short budget
+	// reads it for a growing queue (splitCut).
+	capped float64
 }
 
 // priceDrain is a role's demand under SwitchQueuePricedAsDrain, and what it
@@ -625,6 +630,7 @@ func (a *SaturationAnalyzer) priceDrain(namespace, modelID, role string, d drain
 		out.region = region
 		out.backlog, out.replicas, out.landing, out.deadline = size(out.mu)
 		price := max(t.resident, out.replicas*p)
+		out.capped = price
 		if t.inFloor {
 			price = max(price, t.tokens)
 		}

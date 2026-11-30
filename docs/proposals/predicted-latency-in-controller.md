@@ -133,7 +133,10 @@ failure counting (`query_type="slo_model_inputs"`, which
 `LLMSMMetricsCollectionFailing` leaves out). Each is an existing record-only
 or TTFT-target query; the v2 models add a third condition under which it is
 issued. The router's TTFT mean and TPOT histogram come from the same router
-queries through `CollectPredictionLatency`.
+queries through `CollectPredictionLatency`. While `slo-v2-remainder-spread`
+runs, it also asks the router's request-processing histogram with its _sum
+and _count (three more queries per namespace); a router that exports none
+is reported as the missing input `router-processing-histogram`.
 
 The values these queries fill are read today by other analyzers when present
 (`AvgQueueTime` and `AvgPrefillTime` by the saturation analyzer's busy-share
@@ -234,7 +237,13 @@ figures, does not run, so a window would cost a slot for nothing.
    fold, spread included, as the learner would fit its steps alone (off,
    the folds are scored at the window's spread, which was calibrated on the
    steps they score). A fold under 12 h takes the default spread, so on the
-   learner's 13 h window both folds do.
+   learner's 13 h window both folds do. Three more switches, also off from
+   the constructor and on in the planner's replay, fit the planner's default
+   TTFT: `slo-v2-nl-line` fits the variant v2nl-line in place of v2, and
+   `slo-v2-kv-hold` and `slo-v2-remainder-spread` turn on its KV-deferral
+   hold and its remainder spread (inert without `slo-v2-nl-line`). Only
+   with `slo-v2-remainder-spread` on is the router's processing histogram
+   asked for and kept in the window, once per cycle.
 6. At most once a minute (`ModelPriceEvery`) the fit in use prices the
    current rate at the serving prefill pods (mean, p90, p95, the objective's
    percentile) and the prefill ask: the least pods, up to four times those

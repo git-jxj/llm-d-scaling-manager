@@ -446,6 +446,73 @@ type Figure struct {
 	// steeper moves it 1.25x or more, or saturates, is flagged
 	// DecodeLoopGain. Absent otherwise.
 	LoopGain *LoopGain `json:"loopGain,omitempty"`
+	// Estimate is a latency figure's estimate, on a TTFT or a TPOT a plan
+	// prices at its rate or a backtest prices at a step, where estimates
+	// are on (Config.Estimates, slo.SwitchLatencyEstimates): the figure's
+	// own value with a calibrated band, or, where the model refused, a
+	// value from another source and why each one above refused. It moves
+	// nothing: a refused figure stays refused, with no value of its own.
+	Estimate *Estimate `json:"estimate,omitempty"`
+}
+
+// Estimate is a latency figure's estimate: Value, in Unit, read from
+// Source, Bound the side of a bound where it is one, Reason (why each
+// source above Source refused, and what the value rests on), the model's
+// refusal reason where it refused (ModelRefused), and Band, the value's
+// band, where one is known.
+//
+// Source is one of five, strongest first: "model" (whatif.EstimateModel,
+// the figure's own value), "model-near-knee" (whatif.EstimateNearKnee, a
+// TTFT the planner's own model priced at whatif.NearKneeShare of its knee
+// or more), "trend" (whatif.EstimateTrend, the source's measured trend
+// inside the load it measured), "bound" (whatif.EstimateBound, that trend
+// at the edge of its range, past it) and "none" (EstimateNone, nothing
+// could read one: no Value).
+//
+// An estimate is a bound exactly when Bound is set, whatever its Source:
+// Value is then the bound, "atLeast" from below and "atMost" from above,
+// not a point. A "model-near-knee" estimate with no band of its own is a
+// bound from below whose Value is the figure's no-queue floor
+// (Figure.Floor), not Figure.Value. Test Bound, never Source == "bound",
+// to tell a bound from a point.
+type Estimate struct {
+	Value        *float64      `json:"value,omitempty"`
+	Unit         string        `json:"unit,omitempty"`
+	Source       string        `json:"source"`
+	Bound        string        `json:"bound,omitempty"`
+	Reason       string        `json:"reason,omitempty"`
+	ModelRefused string        `json:"modelRefused,omitempty"`
+	Band         *EstimateBand `json:"band,omitempty"`
+}
+
+// EstimateBand is an estimate's band, at a log quantile q of held-out
+// errors: Lo to Hi, Factor e^q, Spread, Wide, Coverage the share of
+// held-out measured figures it is calibrated to hold, and Calibration what
+// it was calibrated on (EstimateCalibratedClass, EstimateCalibratedPooled,
+// EstimateCalibratedUntested, or EstimateCalibratedOwnFit, the source's own
+// trend steps left out one at a time), over Clusters recording clusters
+// where calibrated.
+//
+// The band's sides follow the estimate's Bound:
+//   - a point (no Bound): [Value/Factor, Value*Factor], both sides, and
+//     Spread = Factor - 1, the share printed as "±";
+//   - "atLeast": [Value/Factor, open), Hi absent: it reaches below only;
+//   - "atMost": (0, Value*Factor], Lo 0: it reaches above only.
+//
+// Spread is set for a point only. A bound's band is one-sided, so a "±"
+// misstates it: a consumer prints "±Spread" only where Spread is present,
+// and for a bound prints the side it reaches (Lo for "atLeast", Hi for
+// "atMost"). Wide says Factor exceeds whatif.EstimateWideFactor: the band
+// is too wide to plan on, and a consumer says so in place of the number.
+type EstimateBand struct {
+	Lo          float64  `json:"lo"`
+	Hi          *float64 `json:"hi,omitempty"`
+	Factor      float64  `json:"factor"`
+	Spread      *float64 `json:"spread,omitempty"`
+	Wide        bool     `json:"wide,omitempty"`
+	Coverage    float64  `json:"coverage"`
+	Calibration string   `json:"calibration"`
+	Clusters    int      `json:"clusters,omitempty"`
 }
 
 // LoopGain is whatif.LoopGain on the wire: the loop gain at the figure's

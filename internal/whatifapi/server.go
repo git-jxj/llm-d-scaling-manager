@@ -123,6 +123,11 @@ type Config struct {
 	// MinTPOTDistFitSteps. The CLI's serve sets it with
 	// --tpot-dist-min-fit-steps.
 	TPOTDistMinFitSteps int
+	// Estimates puts an estimate beside every TTFT and TPOT figure a plan
+	// or a backtest that does not say asks for (Figure.Estimate): the CLI's
+	// serve sets it from slo.SwitchLatencyEstimates in
+	// learnreplay.PlannerSwitches. No figure moves.
+	Estimates bool
 }
 
 // DefaultPlanBudget is the plan budget a server has when its Config names
@@ -227,6 +232,8 @@ type Server struct {
 	minFitWindow            time.Duration
 	// remainderServer is Config.RankMixtureRemainderServer.
 	remainderServer bool
+	// estimates is Config.Estimates.
+	estimates bool
 	// tpotMinFitSteps is Config.TPOTDistMinFitSteps.
 	tpotMinFitSteps int
 }
@@ -260,6 +267,10 @@ type inputsEntry struct {
 	tpotModel *mainTPOT
 	// bytes is the entry's weight in the inputs cache (Resolved.Bytes).
 	bytes int
+	// trends keeps the source's measured trends the plans' latency
+	// estimates read (measuredTrends), once per kept entry; nil for an
+	// entry made for one answer.
+	trends *trendsCache
 }
 
 // openEntry is an inputs request answered: the body, and the inputs id the
@@ -304,7 +315,7 @@ func New(c Config) *Server {
 		longDeadline: LongRequestDeadline, ttftModel: c.TTFTModel, tpotModel: c.TPOTModel, noStratified: c.NoRankMixtureStratified,
 		kvHold: c.RankMixtureKVHold, remainderSpread: c.RankMixtureRemainderSpread, minFitWindow: c.RankMixtureMinFitWindow,
 		remainderServer: c.RankMixtureRemainderServer,
-		tpotMinFitSteps: c.TPOTDistMinFitSteps}
+		tpotMinFitSteps: c.TPOTDistMinFitSteps, estimates: c.Estimates}
 }
 
 // stratified is whether the rank mixture is priced with stratified service
@@ -625,8 +636,8 @@ func (s *Server) resolveInputs(ctx context.Context, req InputsRequest) ([]byte, 
 	// The entry kept is the first caller's, but each caller is answered with
 	// its own source: two recordings of the same bytes share an id, not a
 	// name.
-	s.inputs.add(doc.InputsID, &inputsEntry{id: doc.InputsID, doc: doc, pricer: res.Pricer, series: res.Series, latency: res.Latency,
-		config: res.Config, bytes: res.Bytes, mixture: res.Mixture, decode: res.Decode, engine: res.Engine, ttftModel: mm, tpotModel: mt})
+	s.inputs.add(doc.InputsID, withTrendsCache(&inputsEntry{id: doc.InputsID, doc: doc, pricer: res.Pricer, series: res.Series, latency: res.Latency,
+		config: res.Config, bytes: res.Bytes, mixture: res.Mixture, decode: res.Decode, engine: res.Engine, ttftModel: mm, tpotModel: mt}))
 	body, err := marshal(doc)
 	if err != nil {
 		return nil, "", false, err
