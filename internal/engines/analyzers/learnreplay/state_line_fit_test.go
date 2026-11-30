@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/itl"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
@@ -24,15 +25,15 @@ func fitRowInput(k, seqs float64) domain.AnalyzerInput {
 // none.
 func TestRowSequences(t *testing.T) {
 	rm := fitRowInput(0.5, 210).ReplicaMetrics[0]
-	assert.InDelta(t, 210, rowSequences(rm, 0), 1e-9, "Little: 100 tokens/s x 2.1 s")
+	assert.InDelta(t, 210, itl.RowSequences(rm, 0), 1e-9, "Little: 100 tokens/s x 2.1 s")
 	spec := rm
 	spec.SpecAcceptedPerStep, spec.SpecAcceptedPerStepKnown = 1, true
-	assert.InDelta(t, 105, rowSequences(spec, 0), 1e-9, "a step of 2 tokens: 2.1 s is the step's time")
+	assert.InDelta(t, 105, itl.RowSequences(spec, 0), 1e-9, "a step of 2 tokens: 2.1 s is the step's time")
 	rm.AvgITL, rm.AvgITLKnown = 0, false
 	rm.RunningRequests, rm.RunningRequestsKnown = 180, true
-	assert.InDelta(t, 180, rowSequences(rm, 0), 1e-9, "no ITL: the gauge")
+	assert.InDelta(t, 180, itl.RowSequences(rm, 0), 1e-9, "no ITL: the gauge")
 	rm.RunningRequestsKnown = false
-	assert.Zero(t, rowSequences(rm, 0), "neither")
+	assert.Zero(t, itl.RowSequences(rm, 0), "neither")
 }
 
 // cyclesOf is the cycles of rows, in order.

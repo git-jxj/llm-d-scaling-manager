@@ -50,7 +50,7 @@ func TestLineSamples_TheFloorBelowTheBandReadsOnlyDecodeOffARamp(t *testing.T) {
 	l := noteCycles(lineT0, repeated(30, belowInput(0.011, 0.012))...)
 	// Cycles 9 to 30 are off a ramp: 22 cycles of two pods.
 	assert.Len(t, decodeBelow(l), 44)
-	assert.Nil(t, l.below["pf"])
+	assert.Nil(t, l.below.Evidence("pf"))
 	assert.InDelta(t, 0.011, floorOf(l), 1e-15)
 }
 
@@ -142,7 +142,7 @@ func floorOf(l *lineSamples) float64 {
 
 // decodeBelow is the readings the decode variant kept below the band.
 func decodeBelow(l *lineSamples) []itl.Observation {
-	readings, _ := l.below["dec"].BelowBand()
+	readings, _ := l.below.Evidence("dec").BelowBand()
 	return readings
 }
 

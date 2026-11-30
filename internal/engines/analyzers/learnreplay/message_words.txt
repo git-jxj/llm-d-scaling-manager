@@ -109,6 +109,7 @@ AUncertain
 AboveDecodeOnset
 AboveFlowControlOnset
 AcceleratorNotResolved
+Active
 AggregatedAtCompletions
 AggregatedServiceTimeIncludesDecode
 An
@@ -136,6 +137,7 @@ C1-single
 C4-no-signal
 CA
 CONFIG_MAP_NAME
+CRD
 Ca
 Cannot
 Check
@@ -255,6 +257,7 @@ Inf
 InferencePool
 InferencePools
 Inferencepool
+Install
 Intel
 Invalid
 InvalidImageName
@@ -446,7 +449,9 @@ REST_CLIENT_TIMEOUT
 ROLE
 R_q
 RankMixtureAbstained
+RankMixtureLoadExtrapolated
 RankMixtureShortFitWindow
+RankMixtureSpreadUnidentified
 RankMixtureTTFT
 Read
 Ready
@@ -1709,6 +1714,7 @@ inputTokensWas
 inputs
 inside
 install-quota
+installed
 instance
 instant
 instead
@@ -2456,6 +2462,7 @@ no-waiting
 noDemandFor
 noITL
 noK
+noKEDA
 noScaleDown
 noScaleUp
 no_enable_chunked_prefill
@@ -3066,6 +3073,7 @@ rest-client-timeout
 restart
 restarted
 restarting
+restarts
 restore
 restored
 restoredKeys
@@ -3377,6 +3385,7 @@ slo-kv-per-request-output-dispersion
 slo-latency-estimates
 slo-model
 slo-tpot
+slo-tpot-below-band
 slo-transient
 slo-ttft
 slo-ttft-cached-token-cost

@@ -12,7 +12,7 @@ import (
 // (saturation.SwitchITLSequenceAxis; itl.SequenceLine, whatif.SequenceAxis).
 //
 // Each steady reading of a variant that is not prefill, at any fill, is kept
-// by the running sequences n it read (rowSequences), with its fill and its
+// by the running sequences n it read (itl.RowSequences), with its fill and its
 // ITL per accepted token (the step's ITL over the tokens it emits, as the
 // analyzer's line is, saturation.SwitchITLPerToken). An aggregated reading
 // also keeps the prompt tokens its pod computed a second and the engine's
@@ -24,13 +24,13 @@ import (
 
 // noteSequences keeps one steady reading of rm, read at, at fill k, of a
 // variant of role, on the sequence axis; drafts is the variant's k, as
-// rowSequences reads it (0: none known).
+// itl.RowSequences reads it (0: none known).
 //
-// The drafts a step accepts are read as rowSequences reads them
+// The drafts a step accepts are read as itl.RowSequences reads them
 // (domain.ReplicaMetrics.AcceptedPerStep at 0): a count over drafts by more
 // than a rounding error (domain.AcceptedOverMax) is no count a step
 // produced, and the reading is dropped, as the ITL line withholds its ITL;
-// rowSequences would read the gauge's sequences for it, beside an ITL a
+// itl.RowSequences would read the gauge's sequences for it, beside an ITL a
 // step, and the two would not match.
 func (l *lineSamples) noteSequences(rm domain.ReplicaMetrics, role string, k float64, drafts int, at time.Time) {
 	if rm.ITLState() != domain.ITLFinite || !(rm.AvgITL > 0) || math.IsInf(rm.AvgITL, 0) {
@@ -40,7 +40,7 @@ func (l *lineSamples) noteSequences(rm domain.ReplicaMetrics, role string, k flo
 	if spec && domain.AcceptedOverMax(accepted, drafts) {
 		return
 	}
-	n := rowSequences(rm, drafts)
+	n := itl.RowSequences(rm, drafts)
 	if !(n > 0) || math.IsInf(n, 0) {
 		return
 	}

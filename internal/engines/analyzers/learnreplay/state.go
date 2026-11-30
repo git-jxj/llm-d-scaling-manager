@@ -412,7 +412,7 @@ type shapeSample struct {
 //   - slo.SwitchSpecAcceptedAtMostK: a decode row's accepted drafts per
 //     step read against k, the draft tokens a step proposes at most, where
 //     the planner reads them: the TPOT model's token time and accepted
-//     drafts (DecodeSeriesFrom) and a line row's sequences (rowSequences).
+//     drafts (DecodeSeriesFrom) and a line row's sequences (itl.RowSequences).
 //     Over k by more than the rounding allowance (domain.AcceptedOverMax),
 //     the row gives no token time and its sequences are the running gauge,
 //     as the ITL line withholds the row; within it, as read. Only a row that
@@ -477,6 +477,11 @@ type shapeSample struct {
 //     off and its goldens observe none), so none of the five v2 switches
 //     above moves a golden; they are listed so that one list says what is on for the
 //     planner.
+//   - slo.SwitchTPOTBelowBand: the TPOT mean the slo analyzer publishes is
+//     read as the planner reads its own (whatif.Decode.MeanTPOT), through
+//     the floor below the band its observed cycles keep by the planner's
+//     admission (itl.BelowBandKeeper). Only an observed model keeps or
+//     publishes it, and no golden replay observes one, so no golden moves.
 //
 // slo.SwitchTTFTHopWindowMeans, planner-only, reads the router hop on its
 // windows' means: the median of at least prefill.MinHopMeanWindows windows,
@@ -712,6 +717,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		slo.SwitchV2NLLine:                  true,
 		slo.SwitchV2KVHold:                  true,
 		slo.SwitchV2RemainderSpread:         true,
+		slo.SwitchTPOTBelowBand:             true,
 	}}
 }
 

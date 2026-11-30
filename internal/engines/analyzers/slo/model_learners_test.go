@@ -205,7 +205,7 @@ func TestModelPredictions_SideBySide(t *testing.T) {
 	in, router := modelInputsCycle()
 	in.ArrivalRate = 2
 	in.ReplicaMetrics[1].KvUsageInstant, in.ReplicaMetrics[1].KvUsageInstantKnown = 0.5, true
-	lines := map[string]itl.Model{"d1": {A: 0.02, B: 0.01}}
+	lines := map[string]whatif.Decode{"d1": {Line: itl.Model{A: 0.02, B: 0.01}}}
 	assert.Nil(t, a.modelPredictions(in, lines), "never observed")
 
 	a.beginCycle()

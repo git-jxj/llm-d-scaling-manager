@@ -198,8 +198,10 @@ backtest.rankMixture.fitMean number
 backtest.rankMixture.fitP90 number
 backtest.rankMixture.fitSteps number
 backtest.rankMixture.fitStepsBacklogged number
+backtest.rankMixture.fitTopRate number
 backtest.rankMixture.foldSpread array
 backtest.rankMixture.foldSpread[] number
+backtest.rankMixture.identSpread boolean
 backtest.rankMixture.kv object
 backtest.rankMixture.kv.m0 number
 backtest.rankMixture.kv.m1 number
@@ -222,6 +224,7 @@ backtest.rankMixture.spread number
 backtest.rankMixture.spreadAtBound boolean
 backtest.rankMixture.spreadDefaulted boolean
 backtest.rankMixture.spreadFloored boolean
+backtest.rankMixture.spreadUnidentified boolean
 backtest.rankMixture.stratified boolean
 backtest.rankMixture.v number
 backtest.rankMixture.zParts object
@@ -620,6 +623,7 @@ backtestRequest.inputsId string
 backtestRequest.measured string
 backtestRequest.prefillSlots number
 backtestRequest.rankMixtureFitSteps boolean
+backtestRequest.rankMixtureIdentSpread boolean
 backtestRequest.rankMixtureKVHold boolean
 backtestRequest.rankMixtureMinFitWindow string
 backtestRequest.rankMixtureRemainderServer boolean
@@ -1065,8 +1069,10 @@ inputs.ttftModel.fit.fitMean number
 inputs.ttftModel.fit.fitP90 number
 inputs.ttftModel.fit.fitSteps number
 inputs.ttftModel.fit.fitStepsBacklogged number
+inputs.ttftModel.fit.fitTopRate number
 inputs.ttftModel.fit.foldSpread array
 inputs.ttftModel.fit.foldSpread[] number
+inputs.ttftModel.fit.identSpread boolean
 inputs.ttftModel.fit.kv object
 inputs.ttftModel.fit.kv.m0 number
 inputs.ttftModel.fit.kv.m1 number
@@ -1089,6 +1095,7 @@ inputs.ttftModel.fit.spread number
 inputs.ttftModel.fit.spreadAtBound boolean
 inputs.ttftModel.fit.spreadDefaulted boolean
 inputs.ttftModel.fit.spreadFloored boolean
+inputs.ttftModel.fit.spreadUnidentified boolean
 inputs.ttftModel.fit.stratified boolean
 inputs.ttftModel.fit.v number
 inputs.ttftModel.fit.zParts object
@@ -2075,8 +2082,10 @@ report.ttftModel.fit.fitMean number
 report.ttftModel.fit.fitP90 number
 report.ttftModel.fit.fitSteps number
 report.ttftModel.fit.fitStepsBacklogged number
+report.ttftModel.fit.fitTopRate number
 report.ttftModel.fit.foldSpread array
 report.ttftModel.fit.foldSpread[] number
+report.ttftModel.fit.identSpread boolean
 report.ttftModel.fit.kv object
 report.ttftModel.fit.kv.m0 number
 report.ttftModel.fit.kv.m1 number
@@ -2099,6 +2108,7 @@ report.ttftModel.fit.spread number
 report.ttftModel.fit.spreadAtBound boolean
 report.ttftModel.fit.spreadDefaulted boolean
 report.ttftModel.fit.spreadFloored boolean
+report.ttftModel.fit.spreadUnidentified boolean
 report.ttftModel.fit.stratified boolean
 report.ttftModel.fit.v number
 report.ttftModel.fit.zParts object
