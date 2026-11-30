@@ -142,13 +142,13 @@ func TestApplyAnalyzerSwitches_AnEntryCanSetASwitchOff(t *testing.T) {
 	assert.Equal(t, map[string]map[string]bool{"saturation": {"a": false}, "slo": {"b": true}}, got)
 }
 
-// A value that is not true or false, an empty name, and a name listed both
+// A value other than true or false (1 included), and a name listed both
 // on and off are refused, and reach no hook; the other entries apply.
 func TestApplyAnalyzerSwitches_ABadEntryIsRefused(t *testing.T) {
 	got := map[string]map[string]bool{}
-	set, rejected := applyAnalyzerSwitches([]string{"a=maybe", "=true", "b", "b=false", "c"},
+	set, rejected := applyAnalyzerSwitches([]string{"a=maybe", "a=1", "b", "b=false", "c"},
 		fakeSwitchHooks(t, []string{"a"}, []string{"b", "c"}, got, ""))
-	assert.Equal(t, []string{"=true", "a=maybe", "b (listed both on and off)"}, rejected)
+	assert.Equal(t, []string{"a=1", "a=maybe", "b (listed both on and off)"}, rejected)
 	assert.Equal(t, []string{"c"}, set)
 	assert.Equal(t, map[string]map[string]bool{"slo": {"c": true}}, got)
 }
@@ -177,4 +177,34 @@ func TestNewEngine_ASwitchOfAnotherAnalyzerIsRefused(t *testing.T) {
 	e := switchesEngine(t, []string{other})
 	assert.Equal(t, 1, e.analyzerSwitchesRejected)
 	assert.Empty(t, e.analyzerSwitchesSet)
+}
+
+// A name and its value split by a space (a = false, a =false, a= false)
+// would read the name alone as on, the opposite of what was written: the
+// whole list is refused and no hook is called.
+func TestApplyAnalyzerSwitches_ASplitValueRefusesTheList(t *testing.T) {
+	for _, entries := range [][]string{
+		config.ParseAnalyzerSwitches("a = false,b"),
+		config.ParseAnalyzerSwitches("a =false b"),
+		config.ParseAnalyzerSwitches("a= false, b"),
+	} {
+		got := map[string]map[string]bool{}
+		set, rejected := applyAnalyzerSwitches(entries, fakeSwitchHooks(t, []string{"a"}, []string{"b"}, got, ""))
+		assert.Empty(t, set, "%v", entries)
+		assert.Len(t, rejected, len(entries), "%v", entries)
+		assert.Empty(t, got, "%v: a hook was called", entries)
+	}
+}
+
+// Every accepted name can also be listed off at once through the real hooks.
+func TestNewEngine_EveryAcceptedSwitchCanBeListedOff(t *testing.T) {
+	var entries, want []string
+	for _, name := range AnalyzerSwitchNames() {
+		entries = append(entries, name+"=false")
+		want = append(want, name+"=false")
+	}
+	slices.Sort(want)
+	e := switchesEngine(t, entries)
+	assert.Zero(t, e.analyzerSwitchesRejected)
+	assert.Equal(t, want, e.analyzerSwitchesSet)
 }

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -34,7 +33,8 @@ func AnalyzerSwitchNames() []string {
 // ("saturation", "slo"): each switch and the value it is set to. An entry is
 // a name, which sets the switch on, or name=true or name=false. It also
 // returns the entries refused, sorted: a name neither analyzer knows, a value
-// that is not true or false, or a name listed with both values.
+// that is not true or false, or a name listed with both values; every entry
+// when one starts or ends with = (a name and its value split by a space).
 func AnalyzerSwitchSets(entries []string) (sets map[string]map[string]bool, rejected []string) {
 	known := map[string]func(string) bool{
 		"saturation": containsFunc(saturation.ReplaySwitchNames()),
@@ -45,6 +45,16 @@ func AnalyzerSwitchSets(entries []string) (sets map[string]map[string]bool, reje
 
 // switchSets is AnalyzerSwitchSets against the names each package knows.
 func switchSets(entries []string, known map[string]func(string) bool) (map[string]map[string]bool, []string) {
+	// An entry that starts or ends with = is a name and its value split
+	// apart by a space (name = false): the name alone would read as on, the
+	// opposite of what was written. Nothing in such a list applies.
+	for _, entry := range entries {
+		if strings.HasPrefix(entry, "=") || strings.HasSuffix(entry, "=") {
+			rejected := slices.Clone(entries)
+			slices.Sort(rejected)
+			return map[string]map[string]bool{}, slices.Compact(rejected)
+		}
+	}
 	sets := map[string]map[string]bool{}
 	var rejected []string
 	values := map[string]bool{}
@@ -96,11 +106,13 @@ func parseSwitchEntry(entry string) (name string, value, ok bool) {
 	if !hasValue {
 		return name, true, true
 	}
-	b, err := strconv.ParseBool(v)
-	if err != nil {
-		return "", false, false
+	switch v {
+	case "true":
+		return name, true, true
+	case "false":
+		return name, false, true
 	}
-	return name, b, true
+	return "", false, false
 }
 
 // switchHook is one analyzer's replay switch hook and the names it accepts.

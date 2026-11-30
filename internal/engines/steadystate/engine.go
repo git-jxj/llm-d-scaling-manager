@@ -372,8 +372,8 @@ type Engine struct {
 	roles *roleMemory
 	// analyzerSwitchesSet are the analyzer switches LLMSM_ANALYZER_SWITCHES
 	// set at construction, sorted, as name or name=false, and
-	// analyzerSwitchesRejected how
-	// many entries it refused (analyzer_switches.go). Published on every
+	// analyzerSwitchesRejected how many entries it refused
+	// (analyzer_switches.go). Published on every
 	// cycle: llmsm_config_info's analyzer_switches label, and
 	// llmsm_config_rejected_entries under the settings ConfigMap's name.
 	analyzerSwitchesSet      []string

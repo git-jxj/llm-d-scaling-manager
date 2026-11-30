@@ -53,14 +53,16 @@ be compared with the planner's.
 
 - **Value**: entries separated by commas or spaces. An entry is a switch name,
   which turns it on, or `name=true` or `name=false`, with no spaces around
-  `=`. For example `slo-v2-nl-line,slo-v2-kv-hold,saturation-itl-baseline-from-floor=false`.
+  `=`: a space there refuses the whole list. For example
+  `slo-v2-nl-line,slo-v2-kv-hold,saturation-itl-baseline-from-floor=false`.
   A switch no entry names keeps its default. Empty (the default) changes
   nothing.
 - **Names**: any switch of the saturation or slo analyzer. The planner's set
   is `learnreplay.PlannerSwitches` in
   `internal/engines/analyzers/learnreplay/state.go`. The controller logs the
   switches it set at start, and lists every accepted name when it refuses one.
-- **Refused entries**: an unknown name, a value other than `true` or `false`,
+- **Refused entries**: an unknown name, a value other than `true` or `false`
+  (lowercase),
   or a name listed both on and off. The controller logs each one as an error
   at start and counts them on `llmsm_config_rejected_entries`, under the
   settings ConfigMap's name (`scaling-manager-settings` unless
