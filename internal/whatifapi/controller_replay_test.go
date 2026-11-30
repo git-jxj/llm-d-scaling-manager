@@ -246,3 +246,19 @@ func TestControllerOf_AnEmptyReadingIsNone(t *testing.T) {
 	assert.Equal(t, 3, got.Needed.Decode)
 	assert.Nil(t, got.Planned)
 }
+
+// A seek fits the cursor's snapshot before the replayed controller steps
+// toward the cursor: the page's figures wait on that fit, and the
+// controller's replay of a production day to the cursor takes minutes.
+func TestControllerReplay_WaitsForTheCursorsSnapshot(t *testing.T) {
+	s, f := newWarmedPlayback(t, 5761, 6, 6*time.Hour)
+	r := &fakeReplayer{n: 5761, warm: 3, opens: map[string]int{}, stepped: map[string]int{}}
+	s.playback.replayer = r
+	require.NoError(t, s.playback.move(PlaybackRequest{SeekCycle: 4400}))
+	require.True(t, s.playback.work(context.Background()))
+	assert.Equal(t, []int{3844}, f.fitted, "the cursor's snapshot first")
+	assert.Empty(t, r.stepped, "no controller cycle before it")
+	require.True(t, s.playback.work(context.Background()))
+	assert.Equal(t, []int{3844}, f.fitted, "then the controller, before the other snapshots")
+	assert.NotEmpty(t, r.stepped)
+}

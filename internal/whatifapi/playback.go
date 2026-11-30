@@ -454,11 +454,19 @@ func (p *playback) cursorSnapshot() int {
 // fitOrder, else a resolve again of the cursor's snapshot where the cache
 // dropped it. The two take turns: a replay far behind the cursor (at the
 // start, after a seek, at a high speed) would otherwise hold every fit,
-// and the cursor's figures, until it caught up. It reports whether it did
-// any.
+// and the cursor's figures, until it caught up. Before either, the
+// cursor's own snapshot where it waits for its fit: the page's figures wait
+// on it. It reports whether it did any.
 func (p *playback) work(ctx context.Context) bool {
+	if c, fit, ok := p.cursorFit(); ok {
+		p.fit(ctx, c, fit)
+		return true
+	}
+	// The controller's turn first: the cursor's snapshot, the one the page
+	// waits on, has just been fitted, or needs none.
+	ctlTurn := !p.fitTurn
 	p.fitTurn = !p.fitTurn
-	if !p.fitTurn && p.stepController(ctx) {
+	if ctlTurn && p.stepController(ctx) {
 		return true
 	}
 	if c, fit, ok := p.nextFit(); ok {
@@ -469,7 +477,25 @@ func (p *playback) work(ctx context.Context) bool {
 		p.resolve(ctx, c)
 		return true
 	}
-	return p.fitTurn && p.stepController(ctx)
+	return !ctlTurn && p.stepController(ctx)
+}
+
+// cursorFit is the cursor's snapshot and its fit, where it still waits for
+// one; false where it does not.
+func (p *playback) cursorFit() (int, snapshotFit, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.status != PlaybackReady {
+		return 0, nil, false
+	}
+	c := p.cursorSnapshot()
+	fit, ok := p.fits[c]
+	if !ok {
+		return 0, nil, false
+	}
+	delete(p.fits, c)
+	p.resolving = c
+	return c, fit, true
 }
 
 // nextFit is the next snapshot to fit, in fitOrder from the cursor's, and
