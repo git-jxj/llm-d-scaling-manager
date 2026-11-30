@@ -758,6 +758,24 @@ func NewTestConfig() *Config {
 	return cfg
 }
 
+// NewReplayConfig is the Config a controller replayed over a recording runs
+// with (steadystate.NewControllerReplay): NewTestConfig's defaults at the
+// recorded optimization interval. The learned-state snapshot is off: a
+// replay persists nothing.
+func NewReplayConfig(interval time.Duration) *Config {
+	cfg := NewTestConfig()
+	cfg.infrastructure.optimizationInterval = interval
+	return cfg
+}
+
+// SetStickyScaleDownForTest sets the LLMSM_STICKY_SCALE_DOWN controller flag
+// on a test Config. Not for production use.
+func SetStickyScaleDownForTest(c *Config, on bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.features.stickyScaleDownEnabled = on
+}
+
 // setPrometheusBaseURLForTesting sets the Prometheus base URL for testing purposes only.
 // This is internal and can only be used by tests in the config package.
 //

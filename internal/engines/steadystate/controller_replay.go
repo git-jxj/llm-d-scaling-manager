@@ -1,0 +1,285 @@
+package steadystate
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/go-logr/logr"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	clocktesting "k8s.io/utils/clock/testing"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/collector/source"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/config"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/allocation"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/saturation"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/slo"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/scalingpolicy"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/utils"
+)
+
+// The controller replay drives the controller's decision chain over a
+// recorded model, one cycle at a time, the way the closed-loop harness
+// drives it over a plant: the cycle's recorded analyzer input ->
+// collectV2ModelRequest (settle, the analyzers with their learned state, the
+// capacity build, the composite) -> the cost-aware optimizer -> the sticky
+// scale-down hold. It is an observer: what it orders moves nothing, so the
+// fleet each cycle reads is the recorded one, which the recorded controller
+// ordered.
+//
+// It runs with no limiter, no quota and no node inventory, so no utilization
+// share and no GPU or quota shortfall: X is what the analyzers ask for under
+// no ceiling, Y the target after the maxReplicas ceiling and the hold. Its
+// k8s client is a fake one holding nothing, so nothing is persisted and no
+// scale target is read: the capacity store learns from the rows alone.
+
+// Controller replay switch packages: the keys of ControllerReplayOptions.Switches,
+// the same names learnreplay's replay switches are keyed by.
+const (
+	ReplayPackageSaturation  = "saturation"
+	ReplayPackageSLO         = "slo"
+	ReplayPackageCapacity    = "capacity"
+	ReplayPackageSettle      = "settle"
+	ReplayPackageSteadystate = "steadystate"
+)
+
+// ControllerReplayOptions configure a controller replay.
+type ControllerReplayOptions struct {
+	// Switches is, per package (ReplayPackage*), the replay switches to set.
+	// Nil leaves every switch at its constructor default: the controller as
+	// shipped.
+	Switches map[string]map[string]bool
+	// Interval is the controller's optimization interval, which sets the
+	// sticky hold's age and the borrow clock's gap; 0 is the default 15s.
+	Interval time.Duration
+	// Start is the replay's clock before its first cycle.
+	Start time.Time
+}
+
+// ControllerReplayRole is one role's figures for a replayed cycle.
+type ControllerReplayRole struct {
+	// Suggested is X, Provided Y, summed over the role's variants.
+	Suggested, Provided int
+	// Short is the part of X minus Y each reason accounts for
+	// (constants.ReplicasShortReason*), summed over the variants; nil
+	// where none was held below X.
+	Short map[string]int
+}
+
+// ControllerReplayCycle is what the replayed controller ordered at one
+// cycle, by role (domain.RolePrefill, domain.RoleDecode; a variant of role
+// both counts as decode).
+type ControllerReplayCycle struct {
+	At    time.Time
+	Roles map[string]ControllerReplayRole
+	// Variants is each variant's X and Y, keyed by variant name.
+	Variants map[string]ControllerReplayRole
+	// Decided says the optimizer decided the model; false where the
+	// analyzers built no request (no rows, or a model they skipped), and
+	// Roles is then empty.
+	Decided bool
+	// WarmUp says the replay started with no learned state and the
+	// saturation analyzer has not yet priced every variant of the model
+	// from a key it learned: the cycle's figures are a cold start's.
+	WarmUp bool
+}
+
+// ControllerReplay is one replayed controller for one model.
+type ControllerReplay struct {
+	e         *Engine
+	base      *clocktesting.FakePassiveClock
+	sat       *saturation.SaturationAnalyzer
+	optimizer allocation.ScalingOptimizer
+	// published is each variant's last target (namespace/variant), and
+	// when it was ordered, for the sticky hold.
+	published map[string]replayPublished
+	cycles    int
+	seeded    bool
+	// warm says the warm-up is over; it does not return.
+	warm bool
+}
+
+type replayPublished struct {
+	n  int
+	at time.Time
+}
+
+// NewControllerReplay builds a controller with its constructor defaults and
+// then opts' switches. A switch or package it does not know is an error.
+func NewControllerReplay(opts ControllerReplayOptions) (*ControllerReplay, error) {
+	interval := opts.Interval
+	if interval <= 0 {
+		interval = 15 * time.Second
+	}
+	cfg := config.NewReplayConfig(interval)
+	registry := source.NewSourceRegistry()
+	if err := registry.Register("prometheus", emptySource{}); err != nil {
+		return nil, err
+	}
+	k8s := fake.NewClientBuilder().WithScheme(clientgoscheme.Scheme).Build()
+	base := clocktesting.NewFakePassiveClock(opts.Start)
+	e := newEngine(k8s, k8s, clientgoscheme.Scheme, nil, registry, cfg, allocation.NewNoOpLimiter("replay"), base)
+	sat, ok := e.analyzers.saturationCaps().analyzer.(*saturation.SaturationAnalyzer)
+	if !ok {
+		return nil, fmt.Errorf("the engine's saturation analyzer is a %T", e.analyzers.saturationCaps().analyzer)
+	}
+	r := &ControllerReplay{e: e, base: base, sat: sat, optimizer: allocation.NewCostAwareOptimizer(),
+		published: map[string]replayPublished{}}
+	if err := r.setSwitches(opts.Switches); err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
+// setSwitches sets each package's switches.
+func (r *ControllerReplay) setSwitches(sw map[string]map[string]bool) error {
+	for _, pkg := range slices.Sorted(maps.Keys(sw)) {
+		set := sw[pkg]
+		var err error
+		switch pkg {
+		case ReplayPackageSaturation:
+			err = r.sat.SetSwitchesForReplay(set)
+		case ReplayPackageSLO:
+			a := r.sloAnalyzer()
+			if a == nil {
+				return errors.New("controller replay: the engine has no slo analyzer to set switches on")
+			}
+			err = a.SetSwitchesForReplay(set)
+		case ReplayPackageCapacity:
+			err = r.e.capacityStore.SetSwitchesForReplay(set)
+		case ReplayPackageSettle:
+			err = r.e.settle.SetSwitchesForReplay(set)
+		case ReplayPackageSteadystate:
+			err = r.e.SetSwitchesForReplay(set)
+		default:
+			return fmt.Errorf("controller replay: no package %q has replay switches", pkg)
+		}
+		if err != nil {
+			return fmt.Errorf("controller replay: %w", err)
+		}
+	}
+	return nil
+}
+
+// sloAnalyzer is the engine's built-in slo analyzer.
+func (r *ControllerReplay) sloAnalyzer() *slo.Analyzer {
+	for _, en := range r.e.analyzers.builtins() {
+		if a, ok := en.analyzer.(*slo.Analyzer); ok {
+			return a
+		}
+	}
+	return nil
+}
+
+// Restore restores learned state into the saturation analyzer, as the
+// controller restores its snapshot. Restored before the first cycle, it is
+// the replay's seed, and no cycle is a warm-up.
+func (r *ControllerReplay) Restore(s saturation.LearnedState) {
+	r.sat.RestoreLearnedState(s)
+	if r.cycles == 0 {
+		r.seeded = true
+	}
+}
+
+// Step replays one cycle at its recorded time at: in is the saturation
+// analyzer's recorded input for the cycle (domain.AnalyzerInput, its Config
+// the cycle's *config.ScalingPolicy).
+func (r *ControllerReplay) Step(ctx context.Context, at time.Time, in domain.AnalyzerInput) (ControllerReplayCycle, error) {
+	policy, ok := in.Config.(*config.ScalingPolicy)
+	if !ok || policy == nil {
+		return ControllerReplayCycle{}, fmt.Errorf("controller replay: the cycle at %s carries no scaling policy", at.Format(time.RFC3339))
+	}
+	ctx = ctrl.LoggerInto(ctx, logr.Discard())
+	r.base.SetTime(at)
+	r.cycles++
+	e := r.e
+	e.Config.UpdateScalingPolicyConfigForNamespace(in.Namespace, map[string]config.ScalingPolicy{config.GlobalDefaultsKey: *policy})
+	release := e.clock.Pin()
+	defer release()
+	req, err := e.collectV2ModelRequest(ctx, in.ModelID, in.Namespace, in.ReplicaMetrics, *policy,
+		in.VariantStates, in.VariantMetadata, nil, nil, in.SchedulerQueue, in.ArrivalRate)
+	if err != nil {
+		return ControllerReplayCycle{}, fmt.Errorf("controller replay: %w", err)
+	}
+	out := ControllerReplayCycle{At: at, Roles: map[string]ControllerReplayRole{}, Variants: map[string]ControllerReplayRole{}}
+	if req != nil {
+		reqs := []allocation.ModelScalingRequest{*req}
+		decisions := r.optimizer.Optimize(ctx, reqs, nil)
+		plan := planReplicaGaps(ctx, reqs, decisions, nil, nil)
+		for _, d := range decisions {
+			k := utils.GetNamespacedKey(d.Namespace, d.VariantName)
+			if last, have := r.published[k]; have && e.Config.StickyScaleDownEnabled() {
+				d, _ = scalingpolicy.HoldPublishedScaleDown(d, last.n, last.at, have, e.stickyAge(), at)
+			}
+			r.published[k] = replayPublished{n: d.TargetReplicas, at: at}
+			g := plan.gap(&d, d.TargetReplicas)
+			v := ControllerReplayRole{Suggested: g.Suggested, Provided: g.Provided}
+			for _, s := range g.Short {
+				if v.Short == nil {
+					v.Short = map[string]int{}
+				}
+				v.Short[s.Reason] += s.Replicas
+			}
+			out.Variants[d.VariantName] = v
+			role := domain.RoleDecode
+			if normalizeRole(d.Role) == domain.RolePrefill {
+				role = domain.RolePrefill
+			}
+			out.Roles[role] = addRole(out.Roles[role], v)
+			out.Decided = true
+		}
+	}
+	out.WarmUp = r.warmUp(in.Namespace, in.ModelID)
+	return out, nil
+}
+
+// addRole is a with b's figures added.
+func addRole(a, b ControllerReplayRole) ControllerReplayRole {
+	a.Suggested += b.Suggested
+	a.Provided += b.Provided
+	for k, n := range b.Short {
+		if a.Short == nil {
+			a.Short = map[string]int{}
+		}
+		a.Short[k] += n
+	}
+	return a
+}
+
+// warmUp says the cycle just replayed is a cold start's: no seed, and some
+// variant of the model the saturation analyzer reported on was priced by no
+// key it learned. Once every one is, the warm-up is over for good.
+func (r *ControllerReplay) warmUp(namespace, modelID string) bool {
+	if r.seeded || r.warm {
+		return false
+	}
+	reports := r.sat.LearnerReports()[namespace+"|"+modelID]
+	if len(reports) == 0 {
+		return true
+	}
+	for _, rep := range reports {
+		if rep.PricingKey == "" {
+			return true
+		}
+	}
+	r.warm = true
+	return false
+}
+
+// emptySource is the replay's metrics source: it holds nothing, so every
+// query the engine makes outside the recorded input reads as absent.
+type emptySource struct{}
+
+func (emptySource) QueryList() *source.QueryList { return source.NewQueryList() }
+
+func (emptySource) Refresh(context.Context, source.RefreshSpec) (map[string]*source.MetricResult, error) {
+	return map[string]*source.MetricResult{}, nil
+}
+
+func (emptySource) Get(string, map[string]string) *source.CachedValue { return nil }
