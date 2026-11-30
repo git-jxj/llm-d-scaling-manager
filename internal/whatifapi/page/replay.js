@@ -98,11 +98,16 @@ function replaySnapshots(st) {
 }
 
 // replayWindow is the Live view's window [t0, t1), seconds since the
-// epoch, ending at the cursor; null out of replay mode.
+// epoch, ending at the cursor; null out of replay mode. It starts no
+// earlier than the recording's first cycle (firstAt), so a recording
+// shorter than the window fills the charts' width.
 function replayWindow(st) {
   if (!st || st.status !== "ready" || !st.at) return null;
   const t1 = Date.parse(st.at) / 1000;
-  return {t0: t1 - (st.windowSeconds || 6 * 3600), t1};
+  const first = st.firstAt ? Date.parse(st.firstAt) / 1000 : NaN;
+  let t0 = t1 - (st.windowSeconds || 6 * 3600);
+  if (isFinite(first) && first > t0 && first < t1) t0 = first;
+  return {t0, t1};
 }
 
 // replayClip is live cut to the window ending at the cursor: the rows past

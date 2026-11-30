@@ -87,6 +87,18 @@ try {
   const t = ts[Math.floor(ts.length / 2)] + 1;
   const win = replayWindow({status: "ready", at: iso(t), windowSeconds: 1800});
   check("the window is the 30 min ending at the cursor", win.t1 === t && win.t0 === t - 1800, JSON.stringify(win));
+  // A recording shorter than the window: 1 h recorded, a 6 h window. The
+  // window starts at the recording's first cycle, so the charts fill their
+  // width; the cursor still ends it.
+  const t1h = Date.parse("2026-11-18T12:00:00Z") / 1000;
+  const short = replayWindow({status: "ready", at: iso(t1h + 3600), firstAt: iso(t1h), windowSeconds: 6 * 3600});
+  check("a 1 h recording in a 6 h window spans the recording", short.t0 === t1h && short.t1 === t1h + 3600, JSON.stringify(short));
+  const midway = replayWindow({status: "ready", at: iso(t1h + 1200), firstAt: iso(t1h), windowSeconds: 6 * 3600});
+  check("midway, the window is the recording so far", midway.t0 === t1h && midway.t1 === t1h + 1200, JSON.stringify(midway));
+  const long = replayWindow({status: "ready", at: iso(t1h + 8 * 3600), firstAt: iso(t1h), windowSeconds: 6 * 3600});
+  check("a recording longer than the window keeps the window", long.t0 === t1h + 2 * 3600 && long.t1 === t1h + 8 * 3600, JSON.stringify(long));
+  const zero = replayWindow({status: "ready", at: iso(t1h + 3600), firstAt: "0001-01-01T00:00:00Z", windowSeconds: 6 * 3600});
+  check("with no first cycle known, the window is the window", zero.t0 === t1h + 3600 - 6 * 3600, JSON.stringify(zero));
   const cut = replayClip(live, win);
   check("the chart's span is the window", cut.t0 === win.t0 && cut.t1 === win.t1);
   check("no traffic row past the cursor", cut.traffic.every(r => r.t < t), cut.traffic.map(r => r.t).join(","));
