@@ -647,6 +647,12 @@ type shapeSample struct {
 //     A1), and pooled over every job the fill line's TTFT and TPOT tails
 //     (p90, p95) read worse beyond the noise floor.
 //
+// saturation.SwitchShareSplitCappedBacklog is not listed: it publishes the
+// claim the utilization-share split reads for a growing engine queue
+// (AnalyzerResult.RoleSplitDemand), and the capacity planner runs no share
+// split, so on it would change nothing the planner computes. It stays off
+// here as in the controller's constructor.
+//
 // Two controller switches, on from their constructor, are turned off here:
 //
 //   - saturation.SwitchITLBaselineFromFloor: a decode line with no full fit

@@ -709,6 +709,10 @@ type SaturationAnalyzer struct {
 	// (throughput_floor.go): off from the constructor, on in the planner
 	// (learnreplay.PlannerSwitches).
 	floorTrustOnShrinking bool
+	// shareSplitCappedBacklog is SwitchShareSplitCappedBacklog
+	// (throughput_floor.go): off from the constructor, and off in the
+	// planner, which runs no share split.
+	shareSplitCappedBacklog bool
 	// drainHaircut is FirstReadHaircut; a test sets another to measure what
 	// the haircut buys.
 	drainHaircut float64
