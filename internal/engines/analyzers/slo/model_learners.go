@@ -554,10 +554,12 @@ const (
 // modelMixtureSwitches is the TTFT learner's fit switches with every slo
 // switch off: v2 with the stratified service moments, as the capacity
 // planner fits v2. The learner's switches (mixtureSwitches) set the rest;
-// a shorter fit window has no slo switch. The aggregated model (Agg) is
-// planner-only and off here: v2 refuses a window of aggregated pods
-// (TestModelLearners_TheAggregatedModelIsOff), and carrying the model to
-// the controller is tracked under #169.
+// a shorter fit window has no slo switch. The aggregated model (Agg) and
+// v2's identifiability rule for the spread (IdentSpread) are planner-only
+// and off here: v2 refuses a window of aggregated pods
+// (TestModelLearners_TheAggregatedModelIsOff), the rule is never set
+// (TestModelLearners_TheIdentSpreadRuleIsOff), and carrying either to the
+// controller is tracked under #169.
 var modelMixtureSwitches = whatif.RankMixtureSwitches{Stratified: whatif.DefaultRankMixtureStratified}
 
 // mixtureSwitches is the TTFT learner's fit switches: modelMixtureSwitches

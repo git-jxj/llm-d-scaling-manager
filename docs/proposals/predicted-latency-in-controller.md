@@ -331,6 +331,11 @@ it is tracked under #169:
   model with no prefill role, in the controller too; v2 refuses such a
   window, and `TestModelLearners_TheAggregatedModelIsOff` holds the
   learner to that.
+- v2's identifiability rule for the spread
+  (`whatif.RankMixtureSwitches.IdentSpread`,
+  `backtest --rank-mixture-ident-spread`). It failed the A4 check on lab P/D
+  recordings, so it is not carried until it passes.
+  `TestModelLearners_TheIdentSpreadRuleIsOff` holds it off in the learner.
 
 ## What waits for the Dec 6 freeze
 
