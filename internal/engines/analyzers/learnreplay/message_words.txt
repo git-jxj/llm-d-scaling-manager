@@ -2880,6 +2880,7 @@ reads
 ready
 readyReplicas
 reason
+reasons
 rebalance
 rebalancing
 rebuild
@@ -3058,6 +3059,7 @@ round
 routed
 routedVariants
 router
+router-processing-histogram
 router-tpot-histogram
 router-tpot-mean
 router-ttft-histogram
@@ -3253,6 +3255,8 @@ shapeTermC
 shapeTermIdentified
 share
 share-claimed
+share-split-capped-backlog
+shareSplitDemand
 shared
 shares
 sharing
@@ -3346,8 +3350,11 @@ slo-v2-empty-gate-abstains
 slo-v2-fit-p90-closure
 slo-v2-held-out-fold-spread
 slo-v2-inputs
+slo-v2-kv-hold
 slo-v2-kv-wait-mean
 slo-v2-measured-shape
+slo-v2-nl-line
+slo-v2-remainder-spread
 slo-variant
 slo.Analyze
 slo.BeginCycle

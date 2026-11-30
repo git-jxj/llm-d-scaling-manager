@@ -468,10 +468,15 @@ type shapeSample struct {
 //     trend against load per pod, else that trend as a bound past the load
 //     measured. No figure moves. Off from the controller's constructor:
 //     the controller still refuses and holds.
+//   - slo.SwitchV2NLLine, slo.SwitchV2KVHold and slo.SwitchV2RemainderSpread:
+//     the v2 TTFT learner fits the planner's default TTFT, v2nl-line with
+//     the KV-deferral hold and the remainder spread
+//     (--experimental-ttft=v2nl-line --rank-mixture-kv-hold
+//     --rank-mixture-remainder-spread).
 //     Today the planner's replay runs no v2 learner (slo.SwitchV2Inputs is
-//     off and its goldens observe none), so neither moves a golden; they are
-//     listed so that one
-//     list says what is on for the planner.
+//     off and its goldens observe none), so none of the five v2 switches
+//     above moves a golden; they are listed so that one list says what is on for the
+//     planner.
 //
 // slo.SwitchTTFTHopWindowMeans, planner-only, reads the router hop on its
 // windows' means: the median of at least prefill.MinHopMeanWindows windows,
@@ -642,6 +647,12 @@ type shapeSample struct {
 //     A1), and pooled over every job the fill line's TTFT and TPOT tails
 //     (p90, p95) read worse beyond the noise floor.
 //
+// saturation.SwitchShareSplitCappedBacklog is not listed: it publishes the
+// claim the utilization-share split reads for a growing engine queue
+// (AnalyzerResult.RoleSplitDemand), and the capacity planner runs no share
+// split, so on it would change nothing the planner computes. It stays off
+// here as in the controller's constructor.
+//
 // Two controller switches, on from their constructor, are turned off here:
 //
 //   - saturation.SwitchITLBaselineFromFloor: a decode line with no full fit
@@ -701,10 +712,13 @@ func PlannerSwitches() map[string]map[string]bool {
 		// planner's backtest --rank-mixture-measured-shape,
 		// --rank-mixture-fit-p90-closure and --rank-mixture-kv-wait-mean take
 		// their defaults from here.
-		slo.SwitchV2MeasuredShape:  false,
-		slo.SwitchV2FitP90Closure:  false,
-		slo.SwitchV2KVWaitMean:     false,
-		slo.SwitchLatencyEstimates: true,
+		slo.SwitchV2MeasuredShape:   false,
+		slo.SwitchV2FitP90Closure:   false,
+		slo.SwitchV2KVWaitMean:      false,
+		slo.SwitchLatencyEstimates:  true,
+		slo.SwitchV2NLLine:          true,
+		slo.SwitchV2KVHold:          true,
+		slo.SwitchV2RemainderSpread: true,
 	}}
 }
 

@@ -1659,7 +1659,7 @@ serving pod of its role reports it, or the router does:
 | --- | --- | --- |
 | `ttft` | prefill pods | `prefill-pods`, `prefill-request-rate`, `prefill-ttft-mean`, `prefill-time-mean` (vLLM only), `queue-time-mean`, `computed-token-rate`, `computed-tokens-histogram` (vLLM only), `prompt-tokens-histogram` (SGLang: `--collect-tokens-histogram`), `queue-time-histogram` |
 | `ttft` | decode pods | `decode-ttft-mean` |
-| `ttft` | router | `router-ttft-histogram`, `router-ttft-mean` |
+| `ttft` | router | `router-ttft-histogram`, `router-ttft-mean`; `router-processing-histogram` only while the replay switch `slo-v2-remainder-spread` is on (off by default), and without changing the coverage reason |
 | `tpot` | decode pods (every serving pod on a fleet with no decode role) | `decode-pods`, `decode-request-rate`, `itl-mean`, `output-tokens-histogram`, `running-requests` |
 | `tpot` | router | `router-tpot-histogram`, `router-tpot-mean` |
 

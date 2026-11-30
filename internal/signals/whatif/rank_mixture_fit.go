@@ -431,11 +431,32 @@ type pricedStep struct {
 // drawSteps draws every step at m (A0 and Spread are applied later).
 func drawSteps(m RankMixture, steps []MixtureStep) []pricedStep {
 	out := make([]pricedStep, 0, len(steps))
+	var w []float64
 	for _, st := range steps {
 		d, u := m.Draws(st.Rate, st.Computed, st.Prompt, DefaultMixtureDraws)
+		// A step's weights are its ranks' shares over the draws per rank:
+		// where they are the last step's, the steps share them, read only.
+		if sameBits(d.W, w) {
+			d.W = w
+		} else if d.W != nil {
+			w = d.W
+		}
 		out = append(out, pricedStep{d: d, mean: st.RouterMean, p90: st.RouterP90, beta: m.Beta, priceError: u != nil})
 	}
 	return out
+}
+
+// sameBits says a and b hold the same bits, element by element.
+func sameBits(a, b []float64) bool {
+	if len(a) != len(b) || len(a) == 0 {
+		return false
+	}
+	for i := range a {
+		if math.Float64bits(a[i]) != math.Float64bits(b[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // a0Of is the location: the median over the steps of the measured mean less

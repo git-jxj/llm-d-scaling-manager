@@ -265,6 +265,13 @@ type Analyzer struct {
 	// off from the constructor; the planner's replay turns it on
 	// (learnreplay.PlannerSwitches). Analyze does not read it.
 	latencyEstimates bool
+	// v2NLLine, v2KVHold and v2RemainderSpread are SwitchV2NLLine,
+	// SwitchV2KVHold and SwitchV2RemainderSpread (model_learners.go): the
+	// planner's default TTFT recipe, all three off from the constructor; the
+	// planner's replay turns them on (learnreplay.PlannerSwitches).
+	v2NLLine          bool
+	v2KVHold          bool
+	v2RemainderSpread bool
 	// kvOutputDispersion is SwitchKVPerRequestOutputDispersion (issue ev-shindin/llm-scaling-manager#276,
 	// output_dispersion.go): on from the constructor; a replay turns it off
 	// (SetSwitchesForReplay).

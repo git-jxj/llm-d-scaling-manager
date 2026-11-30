@@ -18,14 +18,18 @@ import (
 // analyzed, and the router's reading it carried. At that cycle the analyzer
 // refits its v2 learners, and ModelV2At returns what they fitted: what the
 // controller's v2 learners fit on the same cycles, for the parity test
-// against the capacity planner's experimental models. edit, when set, changes
+// against the capacity planner's experimental models. switches are the slo
+// analyzer's replay switches the learners run with (SetSwitchesForReplay;
+// nil runs them as the controller's constructor does), so that a parity
+// test fits the planner's recipe on both sides. edit, when set, changes
 // each input before the analyzer observes it (a negative control).
 //
 // The analyzer is a fresh one reading the replay's capacity store, so it
 // sees the engine flags the recording filed (the prefill and decode slots),
 // and it refits only at the cycle asked, in the foreground: a refit every
 // half hour of the recording would cost the fits the answer never reads.
-func ModelV2At(ctx context.Context, src Source, q StateQuery, edit func(*domain.AnalyzerInput)) (slo.ModelFit, error) {
+func ModelV2At(ctx context.Context, src Source, q StateQuery, switches map[string]bool,
+	edit func(*domain.AnalyzerInput)) (slo.ModelFit, error) {
 	if q.Cycle < 0 {
 		return slo.ModelFit{}, queryErrorf("cycle %d, want 1 or more, or 0 for the last", q.Cycle)
 	}
@@ -63,6 +67,10 @@ func ModelV2At(ctx context.Context, src Source, q StateQuery, edit func(*domain.
 		if a == nil {
 			// Past any recording: the one refit is RefitModel's.
 			a = slo.New(nil, r.store).WithClock(r.clock).WithModelRefits(365*24*time.Hour, false)
+			if err := a.SetSwitchesForReplay(switches); err != nil {
+				inputErr = err
+				return true
+			}
 		}
 		if edit != nil {
 			edit(&in)

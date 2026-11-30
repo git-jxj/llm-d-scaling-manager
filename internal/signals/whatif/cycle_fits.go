@@ -119,12 +119,18 @@ func RouterTTFTOf(r *domain.RouterLatency) (mean, p90 float64, ok bool) {
 }
 
 // MixtureCyclesIn is the mixture cycle of each of cycles whose time is in
-// (from, to], in cycles' order.
+// (from, to], in cycles' order. A mixture cycle with no request-processing
+// map reads its router's buckets (MixtureCycle.RouterProcessingBuckets),
+// which a router kept without the histogram leaves nil.
 func MixtureCyclesIn(cycles []FitCycle, from, to time.Time) []MixtureCycle {
 	var out []MixtureCycle
 	for i := range cycles {
 		if at := cycles[i].At; at.After(from) && !at.After(to) {
-			out = append(out, cycles[i].Mixture)
+			m := cycles[i].Mixture
+			if m.RouterProcessingHist == nil && cycles[i].Router != nil {
+				m.RouterProcessingBuckets = cycles[i].Router.ProcessingBuckets
+			}
+			out = append(out, m)
 		}
 	}
 	return out
