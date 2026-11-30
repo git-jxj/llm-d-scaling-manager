@@ -1,6 +1,7 @@
 package saturation
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -64,6 +65,36 @@ func TestStartKeepsAdmitted_OffKeepsNothing(t *testing.T) {
 	}
 	if _, ok := a.StartQuantileSecondsByRole(leadInput(), StartLeadQuantile); ok {
 		t.Fatal("off from the constructor, the read says on")
+	}
+}
+
+// The controller runs the analyzer with the switch off. Off or on, the same
+// starts, a confirmed change of the world among them, leave the same
+// learned state and the same estimate: the kept starts reach nothing the
+// controller sizes on or persists. Off, nothing is kept.
+func TestStartKeepsAdmitted_TheControllerStateIsUnmoved(t *testing.T) {
+	run := func(keep bool) *SaturationAnalyzer {
+		a := confirmAnalyzer(t, true)
+		if err := a.SetSwitchesForReplay(map[string]bool{SwitchStartKeepsAdmittedStarts: keep}); err != nil {
+			t.Fatal(err)
+		}
+		confirmCycle(a, logr.Discard(), confirmReplica("d1", 72), confirmReplica("d2", 74))
+		confirmCycle(a, logr.Discard(), confirmReplica("s1", 500), confirmReplica("s2", 520), confirmReplica("s3", 540))
+		confirmCycle(a, logr.Discard(), confirmReplica("s4", 510))
+		return a
+	}
+	off, on := run(false), run(true)
+	if len(on.startAdmitted[confirmKey]) == 0 {
+		t.Fatal("premise: on, no start was kept")
+	}
+	if len(off.startAdmitted) != 0 {
+		t.Fatalf("off, kept %v", off.startAdmitted)
+	}
+	if !reflect.DeepEqual(off.ExportLearnedState(), on.ExportLearnedState()) {
+		t.Fatalf("the learned state moved with the switch:\noff %+v\non  %+v", off.ExportLearnedState(), on.ExportLearnedState())
+	}
+	if off.startSeconds[confirmKey] != on.startSeconds[confirmKey] {
+		t.Fatalf("the estimate moved with the switch: off %v, on %v", off.startSeconds[confirmKey], on.startSeconds[confirmKey])
 	}
 }
 
