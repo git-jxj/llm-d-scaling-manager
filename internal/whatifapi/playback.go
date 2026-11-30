@@ -299,6 +299,11 @@ type playback struct {
 	snapshots func(ctx context.Context, p *playback) (snapshotPass, error)
 	held      func(id string) bool
 	seriesOf  func(id string) []SeriesSample
+	// replayer replays the controller over the recording (nil: the
+	// resolver cannot), and ctl is each switch set's replay
+	// (controller_replay.go).
+	replayer ControllerReplayer
+	ctl      map[string]*controllerReplay
 
 	mu     sync.Mutex
 	status string
@@ -355,6 +360,7 @@ func (p *playback) request(cycle int) InputsRequest {
 // the cursor's first, and resolves again any the cursor reaches that the
 // cache dropped, until ctx ends.
 func (p *playback) run(ctx context.Context) {
+	defer p.closeController()
 	if !p.warm(ctx) {
 		return
 	}
@@ -438,6 +444,11 @@ func (p *playback) cursorSnapshot() int {
 // snapshot in fitOrder, else resolves again the cursor's snapshot where the
 // cache dropped it. It reports whether it did any.
 func (p *playback) work(ctx context.Context) bool {
+	// The replayed controller first, a chunk at a time: it is cheap per
+	// cycle, and the panel draws it up to the cursor.
+	if p.stepController(ctx) {
+		return true
+	}
 	if c, fit, ok := p.nextFit(); ok {
 		p.fit(ctx, c, fit)
 		return true
@@ -715,7 +726,8 @@ func (s *Server) newPlayback(cfg *PlaybackConfig) *playback {
 				return e.series
 			}
 			return nil
-		}}
+		}, ctl: map[string]*controllerReplay{}}
+	p.replayer, _ = s.resolver.(ControllerReplayer)
 	s.inputs.grow(defaultInputs + p.count() + 1)
 	s.opens.grow(defaultOpens + p.count() + 1)
 	return p

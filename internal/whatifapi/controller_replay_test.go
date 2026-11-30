@@ -1,0 +1,158 @@
+package whatifapi
+
+import (
+	"context"
+	"encoding/json"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// fakeReplayer replays n cycles of playTimes: cycle i orders X = i (shipped)
+// or 2i (the planner's recipe) decode replicas, Y one fewer, the first warm
+// cycles a warm-up. It counts each set's opens and the cycles stepped.
+type fakeReplayer struct {
+	mu      sync.Mutex
+	n, warm int
+	opens   map[string]int
+	stepped map[string]int
+}
+
+func (f *fakeReplayer) ReplayController(_ context.Context, _ InputsRequest, set string) (ControllerStepper, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.opens[set]++
+	return &fakeStepper{f: f, set: set, times: playTimes(f.n)}, nil
+}
+
+type fakeStepper struct {
+	f     *fakeReplayer
+	set   string
+	times []time.Time
+	i     int
+}
+
+func (s *fakeStepper) Next(context.Context) (ReplayedCycle, bool, error) {
+	if s.i >= len(s.times) {
+		return ReplayedCycle{}, false, nil
+	}
+	s.i++
+	s.f.mu.Lock()
+	s.f.stepped[s.set]++
+	s.f.mu.Unlock()
+	x := s.i
+	if s.set == ControllerPlannerRecipe {
+		x = 2 * s.i
+	}
+	return ReplayedCycle{Cycle: s.i, At: s.times[s.i-1], WarmUp: s.i <= s.f.warm,
+		Controller: SeriesController{DecodeSuggested: x, DecodeProvided: x - 1, SuggestedRead: true, ProvidedRead: true}}, true, nil
+}
+
+func (s *fakeStepper) Close() error { return nil }
+
+// newReplayedPlayback is a warmed fake playback of n cycles whose cursor
+// sits at cycle at (paused), with a fake controller replayer.
+func newReplayedPlayback(t *testing.T, n int, at int) (*Server, *fakeReplayer) {
+	t.Helper()
+	s, _ := newWarmedPlayback(t, n, 4, time.Duration(at-1)*15*time.Second)
+	r := &fakeReplayer{n: n, warm: 3, opens: map[string]int{}, stepped: map[string]int{}}
+	s.playback.replayer = r
+	return s, r
+}
+
+// The replay follows the cursor, one switch set after the other, and keeps
+// each set's cycles apart: a seek back reads what it kept, a seek forward
+// steps on from where it stopped, and neither opens the recording again.
+func TestControllerReplay_FollowsTheCursorPerSwitchSet(t *testing.T) {
+	s, r := newReplayedPlayback(t, 400, 101)
+	p := s.playback
+	for p.work(context.Background()) {
+	}
+	sh, _ := p.controllerCycles(&inputsEntry{doc: InputsResponse{Source: SourceInfo{Kind: SourceRecording, Name: "day.jsonl.gz"}}}, ControllerAsShipped)
+	pl, st := p.controllerCycles(&inputsEntry{doc: InputsResponse{Source: SourceInfo{Kind: SourceRecording, Name: "day.jsonl.gz"}}}, ControllerPlannerRecipe)
+	require.Len(t, sh, 101, "replayed to the cursor, no further")
+	require.Len(t, pl, 101)
+	assert.Equal(t, 101, sh[100].Controller.DecodeSuggested)
+	assert.Equal(t, 202, pl[100].Controller.DecodeSuggested, "each switch set keeps its own cycles")
+	assert.Equal(t, ControllerReplaying, st.Status)
+	assert.Equal(t, 3, st.WarmUpCycles)
+
+	require.NoError(t, p.move(PlaybackRequest{SeekCycle: 1}))
+	for p.work(context.Background()) {
+	}
+	require.NoError(t, p.move(PlaybackRequest{SeekCycle: 400}))
+	for p.work(context.Background()) {
+	}
+	sh, st = p.controllerCycles(&inputsEntry{doc: InputsResponse{Source: SourceInfo{Kind: SourceRecording, Name: "day.jsonl.gz"}}}, ControllerAsShipped)
+	assert.Len(t, sh, 400)
+	assert.Equal(t, ControllerDone, st.Status, "past the last cycle the replay is done")
+	assert.Equal(t, map[string]int{ControllerAsShipped: 1, ControllerPlannerRecipe: 1}, r.opens, "one open per switch set")
+	assert.Equal(t, map[string]int{ControllerAsShipped: 400, ControllerPlannerRecipe: 400}, r.stepped, "no cycle stepped twice")
+}
+
+// A day plan asked for a switch set carries the replayed controller on the
+// buckets it reached, medians as the recorded controller's, and its state;
+// one of another source says it is unavailable, and one asked for none is
+// unchanged.
+func TestControllerReplay_OnTheDayPlanBuckets(t *testing.T) {
+	s, _ := newReplayedPlayback(t, 400, 40)
+	for s.playback.work(context.Background()) {
+	}
+	step := 5 * time.Minute
+	plan := DayPlanResponse{Step: step.Seconds(), Buckets: []DayBucket{{Start: playT0}, {Start: playT0.Add(step)}, {Start: playT0.Add(2 * step)}}}
+	body, err := marshal(plan)
+	require.NoError(t, err)
+	e := &inputsEntry{doc: InputsResponse{Source: SourceInfo{Kind: SourceRecording, Name: "day.jsonl.gz"}}}
+
+	same, err := s.withReplayedController(body, e, "")
+	require.NoError(t, err)
+	assert.Equal(t, string(body), string(same), "a plan asked for no switch set is unchanged")
+
+	got := patchedPlan(t, s, body, e, ControllerPlannerRecipe)
+	require.NotNil(t, got.ControllerReplay)
+	assert.Equal(t, LabelControllerReplayed, got.ControllerReplay.Label)
+	assert.Equal(t, "controller with the planner's recipe", got.ControllerReplay.SetLabel)
+	assert.Equal(t, 40, got.ControllerReplay.Cycles)
+	b0, b1, b2 := got.Buckets[0], got.Buckets[1], got.Buckets[2]
+	require.NotNil(t, b0.ControllerReplayed)
+	// Bucket 0 is cycles 1..20, bucket 1 cycles 21..40, X = 2i.
+	assert.Equal(t, medianInt(evens(1, 20)), b0.ControllerReplayed.Needed.Decode)
+	assert.True(t, b0.ControllerReplayedWarmUp, "bucket 0 holds the warm-up cycles")
+	require.NotNil(t, b1.ControllerReplayed)
+	assert.Equal(t, medianInt(evens(21, 40)), b1.ControllerReplayed.Needed.Decode)
+	assert.Equal(t, medianInt(evens(21, 40))-1, b1.ControllerReplayed.Planned.Decode)
+	assert.False(t, b1.ControllerReplayedWarmUp)
+	assert.Nil(t, b2.ControllerReplayed, "bucket 2 is past the cycles the replay reached")
+	shipped := patchedPlan(t, s, body, e, ControllerAsShipped)
+	assert.NotEqual(t, shipped.Buckets[1].ControllerReplayed.Needed.Decode, b1.ControllerReplayed.Needed.Decode,
+		"the switch set asked is the one drawn")
+
+	other := patchedPlan(t, s, body, &inputsEntry{doc: InputsResponse{Source: SourceInfo{Kind: SourceRecording, Name: "other.jsonl.gz"}}}, ControllerAsShipped)
+	assert.Equal(t, ControllerUnavailable, other.ControllerReplay.Status)
+	assert.Nil(t, other.Buckets[0].ControllerReplayed)
+
+	assert.Error(t, checkControllerSet("nosuch"))
+	assert.NoError(t, checkControllerSet(ControllerAsShipped))
+}
+
+// patchedPlan is body with set's replayed controller, decoded.
+func patchedPlan(t *testing.T, s *Server, body []byte, e *inputsEntry, set string) DayPlanResponse {
+	t.Helper()
+	b, err := s.withReplayedController(body, e, set)
+	require.NoError(t, err)
+	var out DayPlanResponse
+	require.NoError(t, json.Unmarshal(b, &out))
+	return out
+}
+
+// evens is 2i for i from lo to hi.
+func evens(lo, hi int) []int {
+	var out []int
+	for i := lo; i <= hi; i++ {
+		out = append(out, 2*i)
+	}
+	return out
+}
