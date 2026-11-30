@@ -566,7 +566,8 @@ func gammaDraw(rng *rand.Rand, shape, scale float64) float64 {
 // A quantile is the first draw, in TTFT order, at which the running sum of
 // the weights reaches q times their total. It is found by selection
 // (weightedQuantile), not by sorting the draws, wherever that is provably
-// the draw the sort reads; elsewhere the draws are sorted (sortedQuantiles).
+// the draw the sort reads (for weights in the normal range); elsewhere the
+// draws are sorted (sortedQuantiles).
 // Both give the same bits.
 func (d RankMixtureDraws) Stats(a0, sb float64, qs ...float64) (mean float64, quantiles []float64) {
 	var buf *[]drawPoint
