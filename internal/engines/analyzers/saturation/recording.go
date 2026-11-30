@@ -138,15 +138,19 @@ func (a *SaturationAnalyzer) WithRecorder(rec *learnrec.Recorder) *SaturationAna
 // SwitchPrefillALowLoadByRate, SwitchPrefillAMedianOverhead,
 // SwitchITLAdaptiveBandFloor,
 // SwitchITLHoldSteadySlope, SwitchITLLineAtFloor, SwitchITLBandIntercept, SwitchMoEBusiestRank,
+// SwitchITLLineRowWeighted,
 // SwitchITLBatchTerm, SwitchTPOTRatioCensored,
 // SwitchDecodeResidencePull, SwitchDecodeBurstFill,
-// SwitchBacktestStepOutputDispersion, SwitchK2DecodeBudgetAtComputedPrompt, SwitchDecodeLandedNeedsABound,
+// SwitchBacktestStepOutputDispersion, SwitchITLSequenceAxis, SwitchITLAggregatedPrefillShare,
+// SwitchK2DecodeBudgetAtComputedPrompt, SwitchDecodeLandedNeedsABound,
 // SwitchK2BatchAtITLTarget,
 // SwitchITLBaselineFromFloor, SwitchITLFloorBaselineHeld,
 // SwitchITLOneSidedAtCap,
 // SwitchPrefillBoundHeldConfidence, SwitchThroughputFloorRaisesVariants,
 // SwitchQueuePricedAsDrain, SwitchQueueDrainFluidAfterStart,
 // SwitchFloorTrustReadsCompletions, SwitchPrefillKeepsRouterPrompts, SwitchPrefillBusyShareBound,
+// SwitchFloorTrustOnShrinkingQueue,
+// SwitchShareSplitCappedBacklog,
 // SwitchLowerBoundCapsRouterShare, SwitchDecodeOwesRouterBacklog,
 // SwitchMuAtStepBudget, SwitchPlannerCapAtStepBudget,
 // SwitchStepBudgetPromptReading and SwitchStartKeepsAdmittedStarts; a name
@@ -335,6 +339,9 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// held, not refitted on every reading (itl.Admission.HoldsSteadySlope).
 		// Off from the constructor.
 		SwitchITLHoldSteadySlope: &a.itlHoldSteadySlope,
+		// The planner's ITL line weighted by what each point is a mean over
+		// (itl_line_row_weighted.go). Off from the constructor.
+		SwitchITLLineRowWeighted: &a.itlLineRowWeighted,
 		// Issue llm-d-incubation/llm-d-scaling-manager#312: a data-parallel
 		// MoE engine's line read at its busiest rank (moe_busiest_rank.go).
 		// Off from the constructor.
@@ -367,6 +374,11 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// (backtest_step_dispersion.go). Off from the constructor; the
 		// analyzer does not read it.
 		SwitchBacktestStepOutputDispersion: &a.backtestStepOutputDispersion,
+		// The planner's sequence axis and the prefill share of an
+		// aggregated variant priced on it (itl_sequence_axis.go). Off from
+		// the constructor; the analyzer does not read them.
+		SwitchITLSequenceAxis:           &a.itlSequenceAxis,
+		SwitchITLAggregatedPrefillShare: &a.itlAggregatedPrefillShare,
 		// Issue llm-d-incubation/llm-d-scaling-manager#201: a decode's
 		// derived k2 charges its budget the prompt it computes
 		// (decode_budget.go), and a landed request is a decode's backlog
@@ -410,6 +422,13 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// the arrival rate against what the role completes, not against its
 		// resident KV over mu (throughput_floor.go).
 		SwitchFloorTrustReadsCompletions: &a.floorTrustCompleted,
+		// The floor's trust in full on a role whose backlog is shrinking
+		// (throughput_floor.go). Off from the constructor, on in the planner.
+		SwitchFloorTrustOnShrinkingQueue: &a.floorTrustOnShrinking,
+		// A growing engine queue capped at what its replica drains in the
+		// claim a share split reads (RoleSplitDemand, throughput_floor.go).
+		// Off from the constructor and in the planner.
+		SwitchShareSplitCappedBacklog: &a.shareSplitCappedBacklog,
 		// llm-d-incubation/llm-d-scaling-manager#51: prefill with no mu keeps
 		// the router queue's prompts as demand (throughput_floor.go).
 		SwitchPrefillKeepsRouterPrompts: &a.prefillKeepsPrompts,

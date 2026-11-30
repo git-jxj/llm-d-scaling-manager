@@ -195,6 +195,9 @@ var valueRules = map[string]rule{
 	// A router prefix producer's plugin_name: a name the router's
 	// configuration gives it.
 	"PrefixProducers.Plugin": rename("name"),
+	// The same producer's name on its predicted-cached-tokens histogram
+	// (domain.RouterPrefixBuckets).
+	"PrefixPredictedBuckets.Plugin": rename("name"),
 
 	"Image":    rename("image"),
 	"Revision": rename("revision"), "ModelRevision": rename("revision"),
@@ -297,7 +300,7 @@ var keyRules = map[string]rule{
 
 	"HeldRoleDemand": {class: classVocab}, "HotRankDemand": {class: classVocab},
 	"RoleDemand": {class: classVocab}, "RoleStartSeconds": {class: classVocab},
-	"RoleStartSeeded":     {class: classVocab},
+	"RoleStartSeeded": {class: classVocab}, "RoleSplitDemand": {class: classVocab},
 	"AnalyzerDefinitions": {class: classVocab}, "Engines": {class: classVocab},
 	"Parameters": {class: classVocab},
 	// The joint TTFT model's inputs, keyed by input (J1).

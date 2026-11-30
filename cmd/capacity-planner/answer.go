@@ -50,6 +50,11 @@ var (
 	// slo.SwitchTTFTImbalanceAcrossCounts in PlannerSwitches
 	// (whatif.DefaultPlannerImbalanceAcrossCounts).
 	plannerImbalanceAcrossCounts = learnreplay.PlannerSwitches()[learnreplay.PackageSLO][slo.SwitchTTFTImbalanceAcrossCounts]
+	// plannerLatencyEstimates puts an estimate beside every TTFT and TPOT
+	// figure serve's plans and every backtest price
+	// (whatifapi.Config.Estimates, BacktestRequest.Estimates):
+	// slo.SwitchLatencyEstimates in PlannerSwitches.
+	plannerLatencyEstimates = learnreplay.PlannerSwitches()[learnreplay.PackageSLO][slo.SwitchLatencyEstimates]
 )
 
 // answerFlags are the flags both questions take: where to read the fleet,
@@ -190,6 +195,12 @@ type answerFlags struct {
 	// (whatif.QueueRankMixtureNLLine) in place of v2, rankMixtureTTFT set
 	// too.
 	rankMixtureTTFT, rankMixtureNLLine bool
+	// rankMixtureAgg is its =v2agg: the aggregated model
+	// (whatif.QueueRankMixtureAgg), rankMixtureTTFT set too.
+	rankMixtureAgg bool
+	// ttftFallback is the TTFT model fitted where the one the class table
+	// chose abstains (whatif.ClassModels.TTFTFallback), "" none.
+	ttftFallback string
 	// rankMixtureStratified is --rank-mixture-stratified, read with
 	// rankMixtureTTFT (whatifapi.ApplyTTFTModel): nil is the default
 	// (whatif.DefaultRankMixtureStratified).
@@ -273,7 +284,7 @@ func (f *answerFlags) register(fs *flag.FlagSet) {
 	fs.BoolVar(&f.vpServiceLine, vpServiceLineFlag, false, vpServiceLineUsage)
 	fs.BoolVar(&f.fLoadCurve, fLoadCurveFlag, false, fLoadCurveUsage)
 	fs.BoolVar(&f.decodeLoopGain, decodeLoopGainFlag, false, decodeLoopGainUsage)
-	fs.Var(experimentalTTFTValue{switches: &f.experimentalTTFT, v2: &f.rankMixtureTTFT, nlLine: &f.rankMixtureNLLine}, experimentalTTFTFlag,
+	fs.Var(experimentalTTFTValue{switches: &f.experimentalTTFT, v2: &f.rankMixtureTTFT, nlLine: &f.rankMixtureNLLine, agg: &f.rankMixtureAgg}, experimentalTTFTFlag,
 		experimentalTTFTUsage+". On at-replicas, =v2 instead prices the tables' TTFT with the experimental rank-mixture model, fitted on "+
 			"the --recording, and "+experimentalTTFTNLLineUsage)
 	fs.Var(optionalBool{&f.rankMixtureStratified, whatif.DefaultRankMixtureStratified}, rankMixtureStratifiedFlag, rankMixtureStratifiedUsage)
@@ -467,7 +478,9 @@ func (f *answerFlags) stateOf(ctx context.Context, name string, src *recordingSo
 		ro = learnreplay.ReadOptions{Models: learnreplay.NewModelCounter(q), Series: f.readSeries}
 		src.observe = ro.Models.Observe
 	}
+	endCheck := whatifapi.StageOf(ctx, whatifapi.StageCheck)
 	err := src.check(name, f.recording)
+	endCheck()
 	src.observe = nil
 	if err != nil {
 		if cerr := src.unchanged(); cerr != nil {
@@ -475,7 +488,11 @@ func (f *answerFlags) stateOf(ctx context.Context, name string, src *recordingSo
 		}
 		return nil, err
 	}
+	// The check decoded the start line: the replay reads it from there.
+	ro.Start = src.start
+	endReplay := whatifapi.StageOf(ctx, whatifapi.StageReplay)
 	st, err := f.readStates(ctx, src.open, q, ro)
+	endReplay()
 	if cerr := src.unchanged(); cerr != nil {
 		return nil, cerr
 	}
@@ -838,6 +855,9 @@ func (f *answerFlags) decodeVariants(st *learnreplay.State) ([]pricedVariant, er
 			// its wait probability is not raised with the fill.
 			pv.decode.ArrivalCV2 = f.arrivalCV2
 			pv.flags = append(pv.flags, assumedArrivalCV2)
+		}
+		if pv.applySequenceAxis(st) {
+			vs = pv.state
 		}
 		if t := batchTerm(vs, pv.itlB.Applied); !t.IsZero() {
 			pv.decode.Batch = t

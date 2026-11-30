@@ -558,6 +558,9 @@ type SaturationAnalyzer struct {
 	// itlHoldSteadySlope SwitchITLHoldSteadySlope: off from the
 	// constructor, planner-only (learnreplay.PlannerSwitches).
 	prefillFBusyMinutes, itlHoldSteadySlope bool
+	// itlLineRowWeighted is SwitchITLLineRowWeighted: off from the
+	// constructor, planner-only (learnreplay.PlannerSwitches).
+	itlLineRowWeighted bool
 	// prefillFPooledMinutes is SwitchPrefillFPooledMinutes: off from the
 	// constructor, planner-only (learnreplay.PlannerSwitches).
 	prefillFPooledMinutes bool
@@ -594,6 +597,11 @@ type SaturationAnalyzer struct {
 	// (learnreplay.PlannerSwitches), and never read here (the planner's
 	// backtest prices each step's output spread).
 	backtestStepOutputDispersion bool
+	// itlSequenceAxis is SwitchITLSequenceAxis, and itlAggregatedPrefillShare
+	// SwitchITLAggregatedPrefillShare: off from the constructor, listed off
+	// in the planner (learnreplay.PlannerSwitches), and never read here (the planner
+	// fits and prices the line by sequences, itl_sequence_axis.go).
+	itlSequenceAxis, itlAggregatedPrefillShare bool
 	// prefillVPFloorServed is SwitchPrefillVPFloorServed: off from the
 	// constructor, planner-only (learnreplay.PlannerSwitches).
 	prefillVPFloorServed bool
@@ -703,6 +711,14 @@ type SaturationAnalyzer struct {
 	// (llm-d-incubation/llm-d-scaling-manager#54, throughput_floor.go): on
 	// from the constructor; a replay turns it off (SetSwitchesForReplay).
 	floorTrustCompleted bool
+	// floorTrustOnShrinking is SwitchFloorTrustOnShrinkingQueue
+	// (throughput_floor.go): off from the constructor, on in the planner
+	// (learnreplay.PlannerSwitches).
+	floorTrustOnShrinking bool
+	// shareSplitCappedBacklog is SwitchShareSplitCappedBacklog
+	// (throughput_floor.go): off from the constructor, and off in the
+	// planner, which runs no share split.
+	shareSplitCappedBacklog bool
 	// drainHaircut is FirstReadHaircut; a test sets another to measure what
 	// the haircut buys.
 	drainHaircut float64

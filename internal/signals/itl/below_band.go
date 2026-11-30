@@ -4,7 +4,6 @@ import (
 	"maps"
 	"math"
 	"slices"
-	"time"
 )
 
 // The floor below the band: a low quantile of the mean ITLs a variant's
@@ -20,7 +19,7 @@ const (
 	// BelowBandWindow is how many of a variant's latest readings below the
 	// band its floor is read from: an hour of one replica at the 15 s cycle.
 	// The capacity planner's replay bounds them by this count alone; the
-	// tracker ages them out at DefaultObservationMaxAge too (pruneBelowBand),
+	// tracker ages them out at DefaultObservationMaxAge too (Evidence.PruneBelowBand),
 	// and drops them with the key's window on a rollout or a shape move.
 	BelowBandWindow = 240
 	// BelowBandMinReadings is the fewest readings a floor is read from;
@@ -81,27 +80,9 @@ func belowBandPoint(readings []Observation, lo float64) (Observation, bool) {
 	return s[i], true
 }
 
-// pruneBelowBand is xs without the readings older than
-// DefaultObservationMaxAge at now. That is the main window's horizon, the
-// readings the pinned fit takes: the floor and the fit's mean set one line,
-// so both are read over the same stretch. The hour BelowBandWindow holds at
-// one replica would let a floor outlive every reading it is paired with.
-func pruneBelowBand(xs []Observation, now time.Time) []Observation {
-	return slices.DeleteFunc(xs, func(o Observation) bool { return now.Sub(o.Timestamp) > DefaultObservationMaxAge })
-}
-
 // floorMinGap is how far above the floor's fill the pinned fit's mean fill
 // must sit, as a multiple of it (floorIntercept).
 const floorMinGap = 2.0
-
-// keepBelowBand is xs with x appended, holding the latest BelowBandWindow.
-func keepBelowBand(xs []Observation, x Observation) []Observation {
-	xs = append(xs, x)
-	if len(xs) > BelowBandWindow {
-		xs = xs[len(xs)-BelowBandWindow:]
-	}
-	return xs
-}
 
 // BelowBandPoint is the floor of readings, as BelowBandFloor reads it from
 // their ITLs, with the fill it was read at; ok is false with fewer than
@@ -126,9 +107,10 @@ func BelowBandPoint(readings []Observation) (Observation, bool) {
 // every count. byCount is the zero Model with fewer than two groups holding
 // a floor, or where the fit fails.
 //
-// The capacity planner's replay builds the floor by count with it
-// (learnreplay); no analyzer calls it yet, so the controller's decode
-// leaves whatif.Decode.BelowBand unset.
+// The capacity planner's replay and the slo analyzer's TPOT mean (under
+// slo.SwitchTPOTBelowBand) build the floor by count with it, each through
+// the Evidence a BelowBandKeeper keeps; the controller's TTFT decode leaves
+// whatif.Decode.BelowBand unset.
 func BelowBandByCount(readings []Observation, sequences []float64) (least float64, byCount Model) {
 	if _, ok := BelowBandPoint(readings); !ok || len(sequences) != len(readings) {
 		return 0, Model{}

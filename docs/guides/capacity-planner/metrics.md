@@ -94,6 +94,9 @@ it.
 | `vllm:nixl_xfer_time_seconds_sum` | histogram sum | | KV transfer time between prefill and decode | optional |
 | `vllm:nixl_xfer_time_seconds_count` | histogram count | | KV transfer time | optional |
 | `vllm:nixl_bytes_transferred_sum` | histogram sum | | bytes NIXL moved: with the transfer time above, a peer hit's load time per token; recorded | optional |
+| `vllm:request_prefill_time_seconds_bucket` | histogram buckets | `le` | prefill time distribution, queue wait excluded; recorded with `--record-engine-detail` only | optional |
+| `vllm:request_decode_time_seconds_bucket` | histogram buckets | `le` | decode time distribution, first token to last; recorded with `--record-engine-detail` only | optional |
+| `vllm:nixl_xfer_time_seconds_bucket` | histogram buckets | `le` | KV transfer time distribution, one observation per NIXL transfer; recorded with `--record-engine-detail` only | optional |
 | `vllm:kv_offload_load_bytes_total` | counter | | bytes an offload tier loaded into the GPU; recorded (vLLM 0.24 and later, with an `OffloadingConnector`) | optional |
 | `vllm:kv_offload_load_time_total` | counter | | seconds those loads took: a host, disk or peer hit's load time per token; recorded | optional |
 | `vllm:kv_offload_tiering_read_bytes_total` | counter | | bytes a tiering offload read from a peer or disk tier into its CPU tier; recorded (vLLM 0.28 and later) | optional |
@@ -193,6 +196,10 @@ flow control and the router's own latency go unread.
 | `llm_d_epp_per_endpoint_queue_size` | gauge | `model_server_endpoint` (no model labels) | recorded: each Pod's queue as the router read it | optional |
 | `llm_d_epp_inflight_requests` | gauge | `endpoint_name`, `producer_name` (no model labels) | recorded: the requests the router holds in flight per Pod | optional |
 | `llm_d_epp_inflight_tokens` | gauge | `endpoint_name`, `producer_name` (no model labels) | recorded: their uncached prompt tokens | optional |
+| `llm_d_epp_request_input_tokens_bucket` | histogram buckets | `le` | prompt length per request, as the router saw it; recorded with `--record-router-detail` only | optional |
+| `llm_d_epp_request_cached_tokens_bucket` | histogram buckets | `le` | cached prompt tokens per request, as the model server reported them; recorded with `--record-router-detail` only | optional |
+| `llm_d_epp_request_output_tokens_bucket` | histogram buckets | `le` | output length per request; recorded with `--record-router-detail` only | optional |
+| `llm_d_epp_prefix_predicted_cached_tokens_bucket` | histogram buckets | `le`, `plugin_name`, `endpoint_role` (no model labels) | predicted cached tokens per request, per prefix producer; recorded with `--record-router-detail` only | optional |
 
 The request-processing and render series carry no model. A recording or a
 capture gives them to a model only where the router's TTFT names that model
@@ -224,6 +231,14 @@ than v0.9.0, which exports only `inference_extension_scheduler_attempts_total`
 (with `pod_name`) and `inference_pool_per_pod_queue_size`, records no
 per-Pod view, and the recording holds none. The planner reads none of
 these yet.
+
+A capture with `--record-router-detail` also keeps the router's per-request
+token histograms at every step: the prompt, the cached prompt and the output
+of each model's requests, and each prefix producer's predicted cached tokens,
+read from the router Pods that serve the model as above. They cost four more
+range queries, all in `--namespace`. The cached-token histogram is filled
+only when the model server reports cached tokens in its response's `usage`.
+The planner reads none of them yet.
 
 ## kube-state-metrics
 
@@ -476,9 +491,9 @@ Pod in `exported_namespace` and `exported_pod`. The capture selects them by
 set to select by `exported_pod` instead. That holds when Prometheus does not
 honor the exporter's labels (`honorLabels: false`, the default of the
 exporter's and the GPU Operator's ServiceMonitor). With `honorLabels: true`
-the GPU's Pod namespace stays in `namespace`: the capture then reads the
-DCGM series as absent, and the manual export needs
-`DCGM_SELECTOR="namespace='<NAMESPACE>'"`.
+the GPU's Pod namespace stays in `namespace` and there is no
+`exported_namespace`: the capture selects such a series by `namespace`, and
+the manual export needs `DCGM_SELECTOR="namespace='<NAMESPACE>'"`.
 
 Every DCGM series needs the exporter's Kubernetes Pod mapping, which puts
 the Pod's labels on it. The exporter renamed its fields in 4.9.0, with
@@ -534,14 +549,46 @@ the counter files the exporter ships: add them to a custom one.
 | `kube_pod_container_status_restarts_total` | kube-state-metrics; `container` | on by default | diagnostic | restarts in the window unseen |
 | `kube_pod_container_status_last_terminated_reason` | kube-state-metrics; `reason` | on by default | diagnostic | out-of-memory kills unseen |
 
+## Engine configuration
+
+A capture with `--record-engine-detail` also records each variant's engine
+configuration, once per change, from two series. Neither is required. Save
+both if you export a window by hand:
+
+- `llmsm_engine_config`: published by the scaling manager's controller,
+  one series per variant. Its labels are the flags it parsed off the
+  Deployment or LeaderWorkerSet: step budget
+  (`effective_max_batched_tokens`), batch cap (`max_num_seqs`), parallel
+  sizes (`tensor_parallel_size`, `pipeline_parallel_size`,
+  `data_parallel_size`), expert parallelism (`expert_parallel`), KV dtype
+  (`kv_cache_dtype`), KV connector (`kv_connector`), accelerator
+  (`accelerator`) and GPUs per replica (`gpus`). Present only where a
+  controller ran.
+- `vllm:cache_config_info`: published by every vLLM Pod. Its labels are the
+  engine's own cache configuration: block size, KV dtype, GPU blocks,
+  prefix caching.
+
+A short gap in either series, up to five minutes, does not start a new entry.
+A changed setting does.
+
+The planner still prices each variant from `--engine-args`. When
+`llmsm_engine_config` states a different step budget, batch cap, parallel
+size, expert parallelism, KV dtype or KV connector, the capture says so in
+its caveats, naming the variant and the settings.
+
+Chunked prefill is in neither series. The planner assumes it is on for every
+vLLM V1 engine, because V1 always chunks prefill: the scaling manager reads a
+V1 engine as chunked whatever `--enable-chunked-prefill` says. The P/D role
+is in neither either. It comes from the role map.
+
 ## Counts
 
 | Source | Series | required | TPOT | TTFT | optional |
 | --- | --- | --- | --- | --- | --- |
-| vLLM | 46 | 1 | 8 | 4 | 33 |
+| vLLM | 52 | 1 | 8 | 4 | 39 |
 | SGLang | 23 | 1 | 8 | 0 | 14 |
-| Router (EPP) | 22 | 0 | 1 | 2 | 19 |
+| Router (EPP) | 34 | 0 | 1 | 2 | 31 |
 | kube-state-metrics | 15 | 0 | 0 | 0 | 15 |
-| All | 106 | 2 | 17 | 6 | 81 |
+| All | 124 | 2 | 17 | 6 | 99 |
 
 A capture reads one engine's series, vLLM's or SGLang's, never both.

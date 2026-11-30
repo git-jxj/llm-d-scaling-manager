@@ -136,7 +136,7 @@ func (a *SaturationAnalyzer) analyze(ctx context.Context, input domain.AnalyzerI
 	c.settleShape(caps)
 
 	d := c.priceDemand(caps)
-	total, held, hotRank := c.applyFloorAndHolds(caps, d)
+	total, held, hotRank, split := c.applyFloorAndHolds(caps, d)
 
 	roleOf := make(map[string]string, len(c.rolesByVariant))
 	for variant, role := range c.rolesByVariant {
@@ -154,6 +154,7 @@ func (a *SaturationAnalyzer) analyze(ctx context.Context, input domain.AnalyzerI
 		RoleDemand:        d.roleDemand,
 		HeldRoleDemand:    held,
 		HotRankDemand:     hotRank,
+		RoleSplitDemand:   split,
 		RoleStartSeconds:  roleStart,
 		RoleStartSeeded:   roleSeeded,
 		// The raw rows, deferred requests included: a queue read too deep
@@ -586,7 +587,8 @@ func (c *cycle) fitLines() {
 			CapMaxPreemptionRate: c.cfg.ITLCapPreemptionRate(), Steady: c.tune.steadiness(),
 			SlopeHoldFor: c.a.Horizons().BucketRetention, Args: windowArgs(params),
 			TierHysteresis: c.a.tierHysteresisOn(), BaselineFromFloor: c.a.baselineFromFloorOn(),
-			HoldsFloorBaseline: c.a.floorBaselineHeldOn(), HoldsSteadySlope: c.a.itlHoldSteadySlope}
+			HoldsFloorBaseline: c.a.floorBaselineHeldOn(), HoldsSteadySlope: c.a.itlHoldSteadySlope,
+			RowWeighted: c.a.itlLineRowWeighted}
 		// When each replica's settle began: the engine's settle tracker
 		// (itl_settle.go).
 		c.a.itlSettleAdmission(&adm, c.input.Namespace, c.input.ModelID)
@@ -1162,9 +1164,12 @@ func (c *cycle) priceDemand(caps []capacity.ReplicaCapacity) demandParts {
 // what the holds refuse to release. Every step here only ever increases
 // it; nothing below lowers a demand the stages above computed. It returns the
 // total, each held role's demand from before its first hold
-// (AnalyzerResult.HeldRoleDemand), and what the hot-rank hold added per role
-// (AnalyzerResult.HotRankDemand).
-func (c *cycle) applyFloorAndHolds(caps []capacity.ReplicaCapacity, d demandParts) (float64, map[string]float64, map[string]float64) {
+// (AnalyzerResult.HeldRoleDemand), what the hot-rank hold added per role
+// (AnalyzerResult.HotRankDemand), and the claim a share split reads for a
+// role whose growing queue the floor charged in full
+// (AnalyzerResult.RoleSplitDemand; nil with SwitchShareSplitCappedBacklog
+// off).
+func (c *cycle) applyFloorAndHolds(caps []capacity.ReplicaCapacity, d demandParts) (float64, map[string]float64, map[string]float64, map[string]float64) {
 	total := d.total
 	var held map[string]float64
 	hold := func(role string, before float64) {
@@ -1210,7 +1215,7 @@ func (c *cycle) applyFloorAndHolds(caps []capacity.ReplicaCapacity, d demandPart
 	if c.input.SchedulerQueue != nil {
 		eppQueued = float64(c.input.SchedulerQueue.QueueSize)
 	}
-	total = c.a.applyThroughputFloor(c.input, c.cfg, caps, d.variants,
+	total, cut := c.a.applyThroughputFloorSplit(c.input, c.cfg, caps, d.variants,
 		total, d.roleDemand, d.queueByRole, eppQueued, c.shapeChanged, c.logger)
 
 	// While decode is saturated, prefill's DEMAND is not a reading of prefill
@@ -1307,5 +1312,7 @@ func (c *cycle) applyFloorAndHolds(caps []capacity.ReplicaCapacity, d demandPart
 		}
 	}
 
-	return total, held, hotRank
+	// Last, so the cut comes off every raise above it: a hot rank's keep
+	// stays in the claim, and a held role is left out (roleSplitDemand).
+	return total, held, hotRank, roleSplitDemand(cut, held, d.roleDemand, total)
 }

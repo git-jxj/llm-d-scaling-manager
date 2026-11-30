@@ -2,7 +2,6 @@ package whatif
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 )
@@ -88,6 +87,9 @@ type RankMixtureReport struct {
 	// router (identifiedNL).
 	ZParts  *RankMixtureZParts `json:"zParts,omitempty"`
 	FitMean float64            `json:"fitMean,omitempty"`
+	// Aggregated is the aggregated model's step cost and the model classes
+	// it detected (QueueRankMixtureAgg only).
+	Aggregated *RankMixtureAgg `json:"aggregated,omitempty"`
 	// Stratified says each rank's mean service and cs^2 were read from the
 	// computed-token histogram itself, not from the rank's own draws
 	// (RankMixtureSwitches.Stratified; the planner's
@@ -101,8 +103,30 @@ type RankMixtureReport struct {
 	// the same: every figure it prices is flagged RankMixtureShortFitWindow.
 	MinFitWindow   string `json:"minFitWindow,omitempty"`
 	ShortFitWindow bool   `json:"shortFitWindow,omitempty"`
+	// IdentSpread says the spread was fitted under the identifiability
+	// rule (RankMixtureSwitches.IdentSpread): on any window, floored at 1,
+	// and 1 where the folds did not solve for it (SpreadUnidentified).
+	// FitTopRate is then the highest step rate the fit window fitted,
+	// requests a second over the fit's prefill pods
+	// (RankMixtureLoadExtrapolated).
+	IdentSpread        bool    `json:"identSpread,omitempty"`
+	SpreadUnidentified bool    `json:"spreadUnidentified,omitempty"`
+	FitTopRate         float64 `json:"fitTopRate,omitempty"`
+	// FellFrom is the model the class table chose, which abstained on the
+	// fit for FellWhy, before this one was fitted in its place without the
+	// variant's modes (the table's chain); both absent otherwise.
+	FellFrom string `json:"fellFrom,omitempty"`
+	FellWhy  string `json:"fellWhy,omitempty"`
 	// fitWindow is MinFitWindow as a duration, 0 the default.
 	fitWindow time.Duration
+	// span is the fit window's length, set under IdentSpread.
+	span time.Duration
+}
+
+// Span is the fit window's length where the fit was made under the
+// identifiability rule (IdentSpread), 0 otherwise.
+func (r RankMixtureReport) Span() time.Duration {
+	return r.span
 }
 
 // Window is the shortest fit window the model was allowed to price from.
@@ -113,14 +137,20 @@ func (r RankMixtureReport) Window() time.Duration {
 	return MinSpreadFitWindow
 }
 
-// ShortFlags is the flags every figure the model prices carries for its fit
-// window: RankMixtureShortFitWindow where the window was under the default,
-// none otherwise.
+// ShortFlags is the flags every figure the model prices carries for what
+// its fit window did not identify, not only for the window's length:
+// RankMixtureShortFitWindow where the window was under the default, and
+// RankMixtureSpreadUnidentified where the identifiability rule priced the
+// spread at 1. None otherwise.
 func (r RankMixtureReport) ShortFlags() []Flag {
+	var out []Flag
 	if r.ShortFitWindow {
-		return []Flag{RankMixtureShortFitWindow}
+		out = append(out, RankMixtureShortFitWindow)
 	}
-	return nil
+	if r.SpreadUnidentified {
+		out = append(out, RankMixtureSpreadUnidentified)
+	}
+	return out
 }
 
 // RankMixtureZParts is Z measured part by part, seconds and seconds a
@@ -238,6 +268,20 @@ type RankMixtureSwitches struct {
 	// MinSpreadFitWindow, the default. A model priced from a window under
 	// the default is flagged RankMixtureShortFitWindow.
 	MinFitWindow time.Duration
+	// IdentSpread replaces v2's minimum fit window by an identifiability
+	// rule (RankMixtureOptions.IdentSpread): the spread is fitted on any
+	// window and floored at 1; where the folds do not solve for it, it is
+	// 1, flagged RankMixtureSpreadUnidentified, and v2 does not abstain for
+	// it. A window under MinSpreadFitWindow is flagged
+	// RankMixtureShortFitWindow. Off by default; the variant and the
+	// aggregated model (Agg) do not read it. The planner's
+	// BacktestRequest.RankMixtureIdentSpread.
+	IdentSpread bool
+	// Agg fits the aggregated model QueueRankMixtureAgg
+	// (FitRankMixtureAgg) in place of v2, on the aggregated pods' engine
+	// flags Engine as read.
+	Agg    bool
+	Engine AggEngine
 	// HeldOutFoldSpread scores v2's held-out folds each at a spread
 	// calibrated on the fold's own training steps
 	// (RankMixtureHeldOutFoldSpread), not at the window's, which was
@@ -266,14 +310,25 @@ func (sw RankMixtureSwitches) FitWindow() time.Duration {
 // max-num-seqs: the backtest's fit, the main view's and the slo analyzer's
 // read the same.
 func (sw RankMixtureSwitches) Options(slots int) RankMixtureOptions {
-	return RankMixtureOptions{Slots: slots, MinSpreadSpan: sw.FitWindow(),
+	o := RankMixtureOptions{Slots: slots, MinSpreadSpan: sw.FitWindow(),
 		SpreadFloor: MinSpread, CleanFitSteps: sw.FitSteps, SharesAtLoad: sw.FitSteps,
 		StratifiedMoments: sw.Stratified, KVHold: sw.KVHold, RemainderSpread: sw.RemainderSpread,
 		RemainderServer: sw.RemainderServer}
+	if sw.IdentSpread && !sw.NLLine && !sw.Agg {
+		o.MinSpreadSpan, o.IdentSpread = 0, true
+	}
+	if sw.Agg {
+		e := sw.Engine
+		o.Agg = &e
+	}
+	return o
 }
 
 // Model is the model sw fits.
 func (sw RankMixtureSwitches) Model() QueueModel {
+	if sw.Agg {
+		return QueueRankMixtureAgg
+	}
 	if sw.NLLine {
 		return QueueRankMixtureNLLine
 	}
@@ -297,7 +352,7 @@ func FitRankMixtureCycles(cycles []FitCycle, step time.Duration, slots int, sw R
 	cycles = sortedByTime(cycles)
 	order, anchors := stepAnchors(cycles, step)
 	var steps []MixtureStep
-	even, noRouter, noRanks, backlog := 0, 0, 0, 0
+	even, noRouter, noRanks, backlog, mismatch := 0, 0, 0, 0, 0
 	for _, k := range order {
 		a := anchors[k]
 		if !cycles[a].Latency {
@@ -314,6 +369,7 @@ func FitRankMixtureCycles(cycles []FitCycle, step time.Duration, slots int, sw R
 			continue
 		}
 		st := MixtureStepOf(window, at)
+		st.Arrival, st.ArrivalKnown = ArrivalIn(cycles, from, at)
 		mean, p90, ok := RouterTTFTOf(cycles[a].Router)
 		switch {
 		case !ok:
@@ -322,10 +378,21 @@ func FitRankMixtureCycles(cycles []FitCycle, step time.Duration, slots int, sw R
 		case !(st.Rate > 0):
 			noRanks++
 			continue
+		case st.Aggregated != sw.Agg:
+			mismatch++
+			continue
 		}
 		st.RouterMean, st.RouterP90 = mean, p90
 		steps = append(steps, st)
 		even = max(even, window[len(window)-1].EvenWithinRows)
+	}
+	if len(steps) == 0 && mismatch > 0 {
+		if sw.Agg {
+			return nil, nil, fmt.Errorf("the experimental TTFT model %s prices an aggregated fleet: the fit window's %d steps are "+
+				"a prefill pool's", sw.Model(), mismatch)
+		}
+		return nil, nil, fmt.Errorf("the experimental TTFT model %s prices a prefill pool: the fit window's %d steps are an "+
+			"aggregated fleet's (ttftModel %s prices it)", sw.Model(), mismatch, QueueRankMixtureAgg)
 	}
 	if len(steps) == 0 {
 		return nil, nil, fmt.Errorf("the experimental TTFT model %s fits against the router's measured TTFT mean and p90 and the prefill "+
@@ -333,7 +400,10 @@ func FitRankMixtureCycles(cycles []FitCycle, step time.Duration, slots int, sw R
 			"and %d were not stationary", sw.Model(), len(order), noRouter, noRanks, backlog)
 	}
 	fitter := FitRankMixture
-	if sw.NLLine {
+	switch {
+	case sw.Agg:
+		fitter = FitRankMixtureAgg
+	case sw.NLLine:
 		fitter = FitRankMixtureNL
 	}
 	m, diag, err := fitter(steps, sw.Options(slots))
@@ -345,10 +415,22 @@ func FitRankMixtureCycles(cycles []FitCycle, step time.Duration, slots int, sw R
 		Beta: m.Beta, BetaOverhead: m.BetaOverhead, BetaDecode: m.BetaDecode, BetaRemainder: m.BetaRemainder,
 		BetaUnidentified: m.BetaUnidentified, Spread: m.Spread, FoldSpread: diag.FoldSpread, SpreadAtBound: diag.SpreadAtBound,
 		SpreadDefaulted: diag.SpreadDefaulted, SpreadFloored: diag.SpreadFloored, FitP90: diag.FitP90, FitSteps: diag.Steps,
-		Slots: slots, FitStepsBacklogged: backlog, Queue: string(QueueLimitedProcessorSharing), Stratified: sw.Stratified}
+		Slots: slots, FitStepsBacklogged: backlog, Queue: string(QueueLimitedProcessorSharing), Stratified: sw.Stratified,
+		Aggregated: m.aggReport()}
+	if sw.Agg {
+		// K is the flags' where read, else selected on the fit window.
+		r.Slots, slots = m.Slots, m.Slots
+	}
 	if sw.MinFitWindow > 0 {
 		r.fitWindow, r.MinFitWindow = sw.MinFitWindow, sw.MinFitWindow.String()
 		r.ShortFitWindow = !diag.SpreadDefaulted && diag.Span < MinSpreadFitWindow
+	}
+	if sw.IdentSpread && !sw.NLLine {
+		r.IdentSpread, r.SpreadUnidentified, r.span = true, diag.SpreadUnidentified, diag.Span
+		r.ShortFitWindow = diag.Span < MinSpreadFitWindow
+		for _, st := range steps {
+			r.FitTopRate = max(r.FitTopRate, st.Rate)
+		}
 	}
 	if slots <= 0 {
 		r.Queue = string(QueueProcessorSharing)
@@ -382,13 +464,18 @@ func AbstainedRankMixture(why string) *RankMixtureFitted {
 // Two of the checks are on the calibration itself. The spread solves an
 // equation, the folds' median p90 ratio equal to 1, by bisection over
 // [0, MaxSpread]; a spread, pooled or one fold's, that ends at the upper
-// bound has not solved it, and is the bound, not an estimate. A0 is refitted
+// bound has not solved it, and is the bound, not an estimate; it abstains,
+// but under the identifiability rule (IdentSpread) the spread is then priced
+// at 1 and flagged (SpreadUnidentified), and it does not. A0 is refitted
 // at each spread to hold the mean, so a spread that grows moves A0 down by as
 // much as it moves the mean of Z up. A0 is Z at a prompt of no tokens, a
 // time: a negative A0 is that counterweight, not a location.
 func (rq *RankMixtureFitted) Identified() *RankMixtureFitted {
-	if rq.Report.Model == string(QueueRankMixtureNLLine) {
+	switch rq.Report.Model {
+	case string(QueueRankMixtureNLLine):
 		return rq.identifiedNL()
+	case string(QueueRankMixtureAgg):
+		return rq.identifiedAgg()
 	}
 	r := rq.Report
 	var why []string
@@ -398,7 +485,7 @@ func (rq *RankMixtureFitted) Identified() *RankMixtureFitted {
 	if r.SpreadDefaulted {
 		why = append(why, fmt.Sprintf("spread not calibrated (fit window under %s)", r.Window()))
 	}
-	if r.Spread >= MaxSpread || slices.ContainsFunc(r.FoldSpread, func(s float64) bool { return s >= MaxSpread }) {
+	if !r.SpreadUnidentified && spreadUnsolved(r.Spread, false, r.FoldSpread) {
 		why = append(why, fmt.Sprintf("spread not identified (a self-check fold's p90 ratio does not reach 1 at any spread up to %g)",
 			MaxSpread))
 	}
@@ -519,6 +606,8 @@ func FitMixtureWindow(cycles []FitCycle, step time.Duration, slots int, toleranc
 func mixtureHeldOut(steps []MixtureStep, rq *RankMixtureFitted, sw RankMixtureSwitches, tolerance float64) HeldOutScore {
 	o := sw.Options(rq.M.Slots)
 	switch {
+	case sw.Agg:
+		return RankMixtureAggHeldOut(steps, o, tolerance)
 	case sw.NLLine:
 		return RankMixtureNLHeldOut(steps, o, tolerance)
 	case sw.HeldOutFoldSpread:
@@ -538,7 +627,7 @@ func (w MixtureWindowFit) Price(rate, scale float64, qs ...float64) (mean float6
 	if w.Abstained() != "" {
 		return 0, nil, false
 	}
-	m := w.Fitted.M
+	m := w.Fitted.M.atStep(w.Pooled)
 	d, u := m.Draws(rate*scale, w.Pooled.Computed, w.Pooled.Prompt, DefaultMixtureDraws)
 	if u != nil {
 		return 0, nil, false

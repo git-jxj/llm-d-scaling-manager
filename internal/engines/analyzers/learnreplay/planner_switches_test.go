@@ -13,12 +13,15 @@ import (
 )
 
 // The planner's switches are on in StateAt's replay unless the caller sets
-// one, but for the floor's B and the held floor B, which are off, and every
-// one is a switch its package accepts.
+// one, but for the floor's B and the held floor B, and the sequence axis's
+// three (listed off: the study held them), which are off, and every one is a
+// switch its package accepts.
 func TestPlannerSwitches_StateAtTurnsThemOn(t *testing.T) {
 	got := withPlannerSwitches(nil)
 	require.Equal(t, PlannerSwitches(), got)
-	off := map[string]bool{saturation.SwitchITLBaselineFromFloor: true, saturation.SwitchITLFloorBaselineHeld: true}
+	off := map[string]bool{saturation.SwitchITLBaselineFromFloor: true, saturation.SwitchITLFloorBaselineHeld: true,
+		saturation.SwitchITLSequenceAxis: true, saturation.SwitchITLLineRowWeighted: true,
+		saturation.SwitchITLAggregatedPrefillShare: true}
 	for name, on := range got[PackageSaturation] {
 		assert.Equal(t, !off[name], on, name)
 	}
@@ -88,4 +91,31 @@ func TestPlannerSwitches_TheStepOutputDispersionIsOn(t *testing.T) {
 	assert.True(t, set, "PlannerSwitches names the step spread")
 	assert.True(t, on, "the planner prices each backtest step at its own output spread")
 	assert.True(t, withPlannerSwitches(nil)[PackageSaturation][saturation.SwitchBacktestStepOutputDispersion])
+}
+
+// The share split's claim for a growing queue is not the planner's: the
+// capacity planner runs no share split, so PlannerSwitches does not list it
+// and the planner's replay runs it off, as the controller's constructor does.
+func TestPlannerSwitches_TheShareSplitClaimIsLeftOut(t *testing.T) {
+	assert.NotContains(t, PlannerSwitches()[PackageSaturation], saturation.SwitchShareSplitCappedBacklog)
+	assert.False(t, withPlannerSwitches(nil)[PackageSaturation][saturation.SwitchShareSplitCappedBacklog])
+}
+
+// The latency estimates are on for the planner (slo.SwitchLatencyEstimates);
+// the controller's constructor keeps them off (slo's
+// TestLatencyEstimates_OffFromTheConstructor).
+func TestPlannerSwitches_TheLatencyEstimatesAreOn(t *testing.T) {
+	on, set := PlannerSwitches()[PackageSLO][slo.SwitchLatencyEstimates]
+	assert.True(t, set, "PlannerSwitches names the estimates")
+	assert.True(t, on, "every figure the planner is asked for carries an estimate")
+}
+
+// The planner reads its TPOT mean through the floor below the band, so its
+// replay of the slo analyzer does too (slo.SwitchTPOTBelowBand). That the
+// controller's constructor does not is held in the slo package
+// (TestTPOTBelowBand_TheMeanReadsTheFloorOnlyWithTheSwitch).
+func TestPlannerSwitches_TheTPOTMeanReadsTheFloor(t *testing.T) {
+	on, set := PlannerSwitches()[PackageSLO][slo.SwitchTPOTBelowBand]
+	assert.True(t, set, "PlannerSwitches names the shared TPOT mean")
+	assert.True(t, on, "the planner's mean reads the floor below the band")
 }

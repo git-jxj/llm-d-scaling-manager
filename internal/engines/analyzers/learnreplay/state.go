@@ -101,6 +101,14 @@ type State struct {
 	// its KV per request at that spread, not the fit's
 	// (saturation.SwitchBacktestStepOutputDispersion).
 	StepOutputDispersion bool
+	// SequenceAxis says a decode variant whose fill cannot carry its line
+	// is priced from its line by running sequences where that is the axis
+	// (VariantState.SequenceLine, whatif.ChooseSequenceAxis,
+	// saturation.SwitchITLSequenceAxis), and AggregatedPrefillShare that an
+	// aggregated variant so priced reads its line with the prefill share
+	// taken out and stretched at the rate priced
+	// (saturation.SwitchITLAggregatedPrefillShare, whatif.PrefillShare).
+	SequenceAxis, AggregatedPrefillShare bool
 	// Prefill is each prefill variant at the cycle, by name, as a TTFT
 	// question reads it (state_ttft.go).
 	Prefill []PrefillState
@@ -322,6 +330,10 @@ type VariantState struct {
 	// with none: under the line's least fill (itl.DefaultMinObservableK), no
 	// line by fill is fitted (issue llm-d-incubation/llm-d-scaling-manager#512).
 	MaxFill float64
+	// SequenceLine is the variant's line by its running sequences
+	// (state_sequence_line.go), read with saturation.SwitchITLSequenceAxis
+	// on; the zero value otherwise, and for a prefill variant.
+	SequenceLine itl.SequenceLine
 }
 
 // MeasuredShape is the shape a variant served over the cycles it had
@@ -421,7 +433,7 @@ type shapeSample struct {
 //   - slo.SwitchSpecAcceptedAtMostK: a decode row's accepted drafts per
 //     step read against k, the draft tokens a step proposes at most, where
 //     the planner reads them: the TPOT model's token time and accepted
-//     drafts (DecodeSeriesFrom) and a line row's sequences (rowSequences).
+//     drafts (DecodeSeriesFrom) and a line row's sequences (itl.RowSequences).
 //     Over k by more than the rounding allowance (domain.AcceptedOverMax),
 //     the row gives no token time and its sequences are the running gauge,
 //     as the ITL line withholds the row; within it, as read. Only a row that
@@ -447,6 +459,13 @@ type shapeSample struct {
 //     Off, a queue is priced to clear within max(60 s, start) of now, which
 //     leaves capacity ordered now no time to work once the start is 60 s or
 //     more. Off from the controller's constructor.
+//   - saturation.SwitchFloorTrustOnShrinkingQueue: the throughput floor
+//     trusts lambda in full on a role whose backlog is shrinking, so a load
+//     step down with a queue still draining prices the queue as drain, not
+//     as resident KV (throughput_floor.go). It moves the floor's demand,
+//     which the planner's state does not read; it is on here so the
+//     planner's replay runs the model the controller is to run once the
+//     switch is validated live.
 //   - saturation.SwitchStartKeepsAdmittedStarts: every admitted start kept,
 //     so the day plan's learned lead is the controller's interval, plus the
 //     p90 of the role's starts (never under the start it sizes on), plus
@@ -469,10 +488,26 @@ type shapeSample struct {
 //   - slo.SwitchV2HeldOutFoldSpread: each v2 TTFT fold fitted, spread
 //     included, as the learner would fit its steps alone, as the planner's
 //     own main view scores them (whatif.DefaultRankMixtureHeldOutFoldSpread).
+//   - slo.SwitchLatencyEstimates: every TTFT and TPOT figure the planner is
+//     asked for carries an estimate beside it, with a source, a reason and
+//     a calibrated band: the model's figure, else the source's measured
+//     trend against load per pod, else that trend as a bound past the load
+//     measured. No figure moves. Off from the controller's constructor:
+//     the controller still refuses and holds.
+//   - slo.SwitchV2NLLine, slo.SwitchV2KVHold and slo.SwitchV2RemainderSpread:
+//     the v2 TTFT learner fits the planner's default TTFT, v2nl-line with
+//     the KV-deferral hold and the remainder spread
+//     (--experimental-ttft=v2nl-line --rank-mixture-kv-hold
+//     --rank-mixture-remainder-spread).
 //     Today the planner's replay runs no v2 learner (slo.SwitchV2Inputs is
-//     off and its goldens observe none), so neither moves a golden; they are
-//     listed so that one
-//     list says what is on for the planner.
+//     off and its goldens observe none), so none of the five v2 switches
+//     above moves a golden; they are listed so that one list says what is on for the
+//     planner.
+//   - slo.SwitchTPOTBelowBand: the TPOT mean the slo analyzer publishes is
+//     read as the planner reads its own (whatif.Decode.MeanTPOT), through
+//     the floor below the band its observed cycles keep by the planner's
+//     admission (itl.BelowBandKeeper). Only an observed model keeps or
+//     publishes it, and no golden replay observes one, so no golden moves.
 //
 // slo.SwitchTTFTHopWindowMeans, planner-only, reads the router hop on its
 // windows' means: the median of at least prefill.MinHopMeanWindows windows,
@@ -623,6 +658,32 @@ type shapeSample struct {
 // 120 per rank, 0.034 ms per sequence) to read it, so a recording of one
 // shape cannot. A replay turns it on by name.
 //
+// Three planner-only switches are listed off, so that one list names them
+// (issue llm-d-incubation/llm-d-scaling-manager#561):
+//
+//   - saturation.SwitchITLSequenceAxis: a decode line by the running
+//     sequences where the fill cannot carry it (the batch cap binds before
+//     the KV). On the 2026-11-28 DEV score the aggregated MoE day it was
+//     built for moved but missed its pre-registered bar, and six Qwen3-32B
+//     knee jobs changed their at-replicas self-check, so it is held off.
+//   - saturation.SwitchITLAggregatedPrefillShare: the prefill share of an
+//     aggregated step priced on that line. It acts only through the
+//     sequence axis, so it does nothing while the axis is off.
+//   - saturation.SwitchITLLineRowWeighted: the full ITL line weighted, each
+//     reading by its replica's generation token rate over its window, where
+//     every reading carries one (itl.Admission.RowWeighted). The pinned
+//     fit is not changed. The line by sequences weights each group's mean
+//     by its readings (itl.SequenceReadings.Fit). On the same score
+//     no class passed (every lab and client cell is anecdotal under rule
+//     A1), and pooled over every job the fill line's TTFT and TPOT tails
+//     (p90, p95) read worse beyond the noise floor.
+//
+// saturation.SwitchShareSplitCappedBacklog is not listed: it publishes the
+// claim the utilization-share split reads for a growing engine queue
+// (AnalyzerResult.RoleSplitDemand), and the capacity planner runs no share
+// split, so on it would change nothing the planner computes. It stays off
+// here as in the controller's constructor.
+//
 // Two controller switches, on from their constructor, are turned off here:
 //
 //   - saturation.SwitchITLBaselineFromFloor: a decode line with no full fit
@@ -664,6 +725,10 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchBacktestStepOutputDispersion: true,
 		saturation.SwitchQueueDrainFluidAfterStart:    true,
 		saturation.SwitchITLBandIntercept:             true,
+		saturation.SwitchITLSequenceAxis:              false,
+		saturation.SwitchITLAggregatedPrefillShare:    false,
+		saturation.SwitchITLLineRowWeighted:           false,
+		saturation.SwitchFloorTrustOnShrinkingQueue:   true,
 		saturation.SwitchStartKeepsAdmittedStarts:     true,
 		saturation.SwitchITLBaselineFromFloor:         false,
 		saturation.SwitchITLFloorBaselineHeld:         false,
@@ -675,6 +740,11 @@ func PlannerSwitches() map[string]map[string]bool {
 		slo.SwitchTTFTImbalanceAcrossCounts: whatif.DefaultPlannerImbalanceAcrossCounts,
 		slo.SwitchV2EmptyGateAbstains:       true,
 		slo.SwitchV2HeldOutFoldSpread:       whatif.DefaultRankMixtureHeldOutFoldSpread,
+		slo.SwitchLatencyEstimates:          true,
+		slo.SwitchV2NLLine:                  true,
+		slo.SwitchV2KVHold:                  true,
+		slo.SwitchV2RemainderSpread:         true,
+		slo.SwitchTPOTBelowBand:             true,
 	}}
 }
 
@@ -738,6 +808,11 @@ type ReadOptions struct {
 	// Series, when set, has the replay collect, in its own pass, every
 	// series a plan of the model may read (SeriesSet).
 	Series *SeriesWant
+	// Start is the recording's start line as a pass the caller made over
+	// the same recording decoded it, nil to decode it in the replay: the
+	// replay reads it in place of the line's data, so the line is decoded
+	// once.
+	Start *learnrec.Start
 }
 
 // StatesRead is StatesFrom, with the model counted where ro.Models counted
@@ -789,10 +864,12 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 		below                    map[string]belowBand
 		ratios                   map[string]float64
 		maxFill                  map[string]float64
+		sequences                map[string]itl.SequenceLine
 	}
 	snaps := map[int]*snap{}
 	opts.Mode = Normal
 	opts.Switches = withPlannerSwitches(opts.Switches)
+	opts.start = ro.Start
 	opts.discardRecording = true
 	opts.sloOptional = true
 	var (
@@ -826,6 +903,10 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	acceptedAtMostK := opts.Switches[PackageSLO][slo.SwitchSpecAcceptedAtMostK]
 	stepSpread := opts.Switches[PackageSaturation][saturation.SwitchBacktestStepOutputDispersion]
 	stepBudgetPrompts := opts.Switches[PackageSaturation][saturation.SwitchStepBudgetPromptReading]
+	seqAxis := opts.Switches[PackageSaturation][saturation.SwitchITLSequenceAxis]
+	lines.seqAxis = seqAxis
+	rowWeighted := opts.Switches[PackageSaturation][saturation.SwitchITLLineRowWeighted]
+	prefillShare := seqAxis && opts.Switches[PackageSaturation][saturation.SwitchITLAggregatedPrefillShare]
 	ttft.prefixAttention = opts.Switches[PackageSLO][slo.SwitchTTFTPrefixAttention]
 	ttft.computedHit = opts.Switches[PackageSLO][slo.SwitchTTFTComputedHit]
 	ttft.tierLoad = opts.Switches[PackageSLO][slo.SwitchTTFTTierLoad]
@@ -946,7 +1027,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 			}
 			sn := &snap{st: s, windows: len(windows), engine: len(engine), arrived: len(arrivals),
 				rows: map[string][]whatif.LineRow{}, fit: map[string][]whatif.LineRow{}, below: map[string]belowBand{}, ratios: map[string]float64{},
-				maxFill: map[string]float64{}}
+				maxFill: map[string]float64{}, sequences: map[string]itl.SequenceLine{}}
 			for _, v := range s.Variants {
 				sn.rows[v.Variant] = slices.Clone(lines.rows(v.Variant))
 				v.ReadingsFrom, v.ReadingsTo = cyclesSpanned(v.LineReadings, cycleAt)
@@ -956,6 +1037,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 				sn.below[v.Variant] = belowBand{itlSec: itlSec, fill: fill, least: least, byCount: byCount}
 				sn.ratios[v.Variant] = lines.busiestRatio(v.Variant)
 				sn.maxFill[v.Variant] = lines.maxFill[v.Variant]
+				sn.sequences[v.Variant] = lines.sequenceLineOf(v.Variant, seqAxis, rowWeighted)
 			}
 			snaps[n] = sn
 		}
@@ -975,6 +1057,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	st.ArrivalRates, st.ServingReplicas = arrivals, servingUpTo(serving, len(arrivals))
 	st.CycleTimes, st.TPOTRatioCensored, st.DecodeResidencePull, st.DecodeBurstFill = times, censored, residence, burst
 	st.StepOutputDispersion = stepSpread
+	st.SequenceAxis, st.AggregatedPrefillShare = seqAxis, prefillShare
 	for i := range st.Variants {
 		st.Variants[i].ReadingsFrom, st.Variants[i].ReadingsTo = cyclesSpanned(st.Variants[i].LineReadings, cycleAt)
 		st.Variants[i].LineRows = lines.rows(st.Variants[i].Variant)
@@ -983,6 +1066,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 		st.Variants[i].BelowBandLeastSequences, st.Variants[i].BelowBandByCount = lines.belowBandLeastSequences(st.Variants[i].Variant)
 		st.Variants[i].BusiestRankRatio = lines.busiestRatio(st.Variants[i].Variant)
 		st.Variants[i].MaxFill = lines.maxFill[st.Variants[i].Variant]
+		st.Variants[i].SequenceLine = lines.sequenceLineOf(st.Variants[i].Variant, seqAxis, rowWeighted)
 		st.Variants[i].liftToFloor(lineAtFloor && st.disaggregated())
 		st.Variants[i].BandIntercept = bandIntercept
 	}
@@ -998,6 +1082,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 		s.ServingReplicas = servingUpTo(serving, sn.arrived)
 		s.TPOTRatioCensored, s.DecodeResidencePull, s.DecodeBurstFill = censored, residence, burst
 		s.StepOutputDispersion = stepSpread
+		s.SequenceAxis, s.AggregatedPrefillShare = seqAxis, prefillShare
 		s.CycleTimes = slices.Clone(times[:sn.arrived])
 		for i := range s.Variants {
 			s.Variants[i].ReadingsFrom, s.Variants[i].ReadingsTo = cyclesSpanned(s.Variants[i].LineReadings, cycleAt)
@@ -1008,6 +1093,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 			s.Variants[i].BelowBandLeastSequences, s.Variants[i].BelowBandByCount = b.least, b.byCount
 			s.Variants[i].BusiestRankRatio = sn.ratios[s.Variants[i].Variant]
 			s.Variants[i].MaxFill = sn.maxFill[s.Variants[i].Variant]
+			s.Variants[i].SequenceLine = sn.sequences[s.Variants[i].Variant]
 			s.Variants[i].liftToFloor(lineAtFloor && s.disaggregated())
 			s.Variants[i].BandIntercept = bandIntercept
 		}

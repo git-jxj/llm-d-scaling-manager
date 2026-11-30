@@ -110,7 +110,9 @@ func (a *Analyzer) SlopeHoldFor() time.Duration { return a.slopeHoldFor }
 // SwitchTTFTDecodeSpeculatingHeld, SwitchTTFTJointInputs,
 // SwitchTTFTPromptSupport, SwitchSpecAcceptedAtMostK,
 // SwitchKVPerRequestOutputDispersion, SwitchV2Inputs,
-// SwitchV2EmptyGateAbstains and SwitchV2HeldOutFoldSpread; a name it
+// SwitchV2EmptyGateAbstains, SwitchV2HeldOutFoldSpread, SwitchLatencyEstimates,
+// SwitchV2NLLine, SwitchV2KVHold, SwitchV2RemainderSpread and
+// SwitchTPOTBelowBand; a name it
 // does not know is an error, and sets nothing. Never called on a production
 // path; a test holds that.
 func (a *Analyzer) SetSwitchesForReplay(switches map[string]bool) error {
@@ -250,6 +252,19 @@ func (a *Analyzer) switchFields() map[string]*bool {
 		// (model_learners.go). Off from the constructor.
 		SwitchV2EmptyGateAbstains: &a.v2EmptyGateAbstains,
 		SwitchV2HeldOutFoldSpread: &a.v2HeldOutFoldSpread,
+		// The capacity planner's latency estimates beside a refused figure
+		// (latency_estimates.go). Off from the constructor.
+		SwitchLatencyEstimates: &a.latencyEstimates,
+		// The planner's default TTFT recipe in the v2 TTFT learner: the
+		// variant v2nl-line and its two modes (model_learners.go). Off from
+		// the constructor.
+		SwitchV2NLLine:          &a.v2NLLine,
+		SwitchV2KVHold:          &a.v2KVHold,
+		SwitchV2RemainderSpread: &a.v2RemainderSpread,
+		// The TPOT mean read as the capacity planner reads it, through the
+		// floor below the band (tpot_mean.go, #169 item 3). Off from the
+		// constructor.
+		SwitchTPOTBelowBand: &a.tpotBelowBand,
 
 		// Issue ev-shindin/llm-scaling-manager#276: the spread of output lengths in the KV per request
 		// (output_dispersion.go).

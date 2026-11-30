@@ -676,6 +676,30 @@ type ReplicaMetrics struct {
 	// pod having a kind only when every rank had it. Nil when none. Read by
 	// the capacity planner alone (slo.SwitchTTFTTierLoad).
 	KVTransferRates []KVTransferRate `learnrec:"omitzero"`
+
+	// --- Recorded for the TTFT model's parts, behind an option ---
+	//
+	// The per-request timing histograms a TTFT built from its parts reads as
+	// laws rather than means: seconds, as per-second rates over [1m] at or
+	// under each bound, each bound's rate summed over the pod's ranks, the
+	// pod having one only when every rank had it. Collected only while a
+	// learner recording is on AND its timing option is (learnrec.Options
+	// Timings, the capture's RecordTimings), so a recording made without the
+	// option is written byte for byte as before; read by nothing in the
+	// controller. vLLM only: SGLang publishes no per-stage figure. Nil when
+	// absent.
+	//
+	// PrefillTimeBuckets is vllm:request_prefill_time_seconds_bucket, the
+	// law of AvgPrefillTime: the prefill sojourn, queue wait excluded.
+	PrefillTimeBuckets []LatencyBucket `learnrec:"omitzero"`
+	// DecodeTimeBuckets is vllm:request_decode_time_seconds_bucket: the time
+	// from a request's first token to its last.
+	DecodeTimeBuckets []LatencyBucket `learnrec:"omitzero"`
+	// KVTransferTimeBuckets is vllm:nixl_xfer_time_seconds_bucket, the law
+	// of AvgKVTransferTime: one observation per NIXL transfer handle, not
+	// per request (a request may post several). Exported only by a pod
+	// running the NIXL connector.
+	KVTransferTimeBuckets []LatencyBucket `learnrec:"omitzero"`
 }
 
 // The kinds of KVTransferRate.
@@ -799,11 +823,19 @@ func EngineReadingOf(rm ReplicaMetrics) EngineReading {
 
 // rowOf is e as a row of its group: the group's identity (namespace, model,
 // variant, readiness, warm-pool mark, revision, ready time) with the
-// engine's readings.
+// engine's readings. The request lengths are the group's too, its mean
+// prompt and output, E[O^2] and prefix-cache hit: one router spreads the
+// group's requests over its engines, so the group's mix stands for each
+// engine's, and the KV a request holds (itl.RowShape) reads as the group's
+// rather than as no request at all. The engine's own prefill readings, its
+// mean prompt among them, are not carried (EngineReadingOf keeps them for
+// the TTFT's readers).
 func (e EngineReading) rowOf(group ReplicaMetrics) ReplicaMetrics {
 	return ReplicaMetrics{PodName: e.PodName, VariantName: group.VariantName, Namespace: group.Namespace,
 		ModelID: group.ModelID, Ready: group.Ready, ReadySince: group.ReadySince, FromWarmPool: group.FromWarmPool,
 		Revision: group.Revision, EngineRanks: e.EngineRanks,
+		AvgInputTokens: group.AvgInputTokens, AvgOutputTokens: group.AvgOutputTokens, PrefixCacheHitRate: group.PrefixCacheHitRate,
+		AvgOutputTokensSquared: group.AvgOutputTokensSquared, AvgOutputTokensSquaredKnown: group.AvgOutputTokensSquaredKnown,
 		KvUsageMean: e.KvUsageMean, KvUsageMeanKnown: e.KvUsageMeanKnown,
 		KvUsageInstant: e.KvUsageInstant, KvUsageInstantKnown: e.KvUsageInstantKnown,
 		AvgITL: e.AvgITL, AvgITLKnown: e.AvgITLKnown, AvgITLEmpty: e.AvgITLEmpty,

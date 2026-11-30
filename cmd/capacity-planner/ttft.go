@@ -13,6 +13,7 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/learnreplay"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/prefill"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/whatifapi"
 )
 
 // The TTFT half of both questions (docs/proposals/slo-capacity-planner.md,
@@ -416,6 +417,9 @@ type pricedFleet struct {
 	stated    []string
 	prefillTP int
 	in        wireTTFT
+	// timing is the request the corners are charged to
+	// (whatifapi.StageCorners), nil outside one.
+	timing *whatifapi.Timing
 }
 
 // label names a fleet's rows, when more than one decode variant is priced.
@@ -1670,6 +1674,7 @@ func (pf *pricedFleet) corners(price func(whatif.TTFTFleet) whatif.Result) []wha
 	if pf.refused != nil {
 		return nil
 	}
+	defer pf.timing.Stage(whatifapi.StageCorners)()
 	fleets := whatif.SensitivityFleets(pf.atServedWork(pf.fleet))
 	out := make([]whatif.Result, len(fleets))
 	for i, fl := range fleets {

@@ -1558,6 +1558,20 @@
       "fold": []
     }
   },
+  "models": {
+    "ttft": {
+      "model": "",
+      "class": "R=pd M=unknown A=unknown B=unknown P=none F=none T=none N=multi X=unknown L=short",
+      "asked": true,
+      "reason": "classic: v2 asked, but abstained (the experimental TTFT model rank-mixture fits against the router's measured TTFT mean and p90 and the prefill ranks' own rates on stationary steps: of the fit window's 16 steps, 16 read no router TTFT, 0 no prefill rank's rate and 0 were not stationary)"
+    },
+    "tpot": {
+      "model": "",
+      "class": "R=pd M=unknown A=unknown B=unknown P=none F=none T=none N=multi X=unknown L=short",
+      "asked": true,
+      "reason": "classic: TPOT v2 asked, but abstained (16 fit steps read the router's TPOT histogram and the decode pods' output lengths, under 24)"
+    }
+  },
   "notes": [
     "Steady state: each bucket is sized as if its rate held. A replica must be Ready when its bucket starts, so it starts one lead time before (prefill 216 s: 15 s to detect, 141 s to start (the p90 of the starts learned), 60 s before its readings count, decode 186 s: 15 s to detect, 110 s to start (the p90 of the starts learned), 60 s before its readings count): held is each role's most need over the bucket and every bucket that starts within its lead after it ends, and the held replica-hours count each scale-up's replicas from one lead before their bucket. The verdicts judge the need, not the held fleet.",
     "Each bucket is sized for the p95 less counting noise (the p95 less a steady one-minute rate's Poisson spread, var - share x mean/60, the share of it readings closer than a minute hold) of its cycles' rates. A p95 needs 20 cycles in the bucket; with fewer the bucket is sized for its mean, which is less conservative (FewCyclesForP95).",

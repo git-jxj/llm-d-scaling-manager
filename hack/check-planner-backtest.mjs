@@ -194,7 +194,13 @@ try {
   // The experimental models: each says it is experimental, an abstention
   // says why, and the TPOT distribution says whether its p90 and p95 land
   // in the measured bucket. Without them nothing says v2.
-  check("a backtest without the models says nothing of them", !btSummaryText(answer).some(l => /v2/.test(l)) && !/v2/.test(head));
+  // The golden's class takes a model from the class table, so the models
+  // are taken off it first.
+  const plain = copy(answer);
+  delete plain.rankMixture;
+  delete plain.tpotDistribution;
+  delete plain.models;
+  check("a backtest without the models says nothing of them", !btSummaryText(plain).some(l => /v2/.test(l)) && !/v2/.test(btStepTable(plain)));
   const v2 = copy(answer);
   v2.rankMixture = {model: "rank-mixture", experimental: true, abstained: "the spread is not calibrated <b>", assumed: ""};
   v2.tpotDistribution = {model: "renewal-lognormal", experimental: true, assumed: "C 0.4 fitted on 30 steps.",

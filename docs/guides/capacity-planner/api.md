@@ -172,14 +172,14 @@ Any other path is a 404.
 | `--inputs-cache-size SIZE` | The most memory the loaded sources kept may take in all, such as `256Mi` (the default). Each source's memory is an estimate, not a measure. At most 16 are kept. The least used is dropped first; the newest is always kept. |
 | `--allow-upload` | Lets people upload a recording from the page, or with `POST /v1/recordings`. Off by default. See [Upload a recording](#upload-a-recording). |
 | `--upload-max-size SIZE` | With `--allow-upload`, the largest upload, such as `256Mi` (the default). |
-| `--experimental-ttft[=v2\|=v2nl-line]` | Alone, every source is read as if the request asked for `experimentalTTFT`. `=v2` instead prices every backtest that names no `ttftModel` with `rank-mixture`, and every source is loaded as if it asked for `ttftModel` `rank-mixture` (the main view's TTFT). `=v2nl-line` does the same with `rank-mixture-nl-line`. Experimental, not validated. See [Serve with the experimental v2 models](page-and-commands.md#serve-with-the-experimental-v2-models). |
+| `--experimental-ttft[=v2\|=v2nl-line\|=v2agg]` | Alone, every source is read as if the request asked for `experimentalTTFT`. `=v2` instead prices every backtest that names no `ttftModel` with `rank-mixture`, and every source is loaded as if it asked for `ttftModel` `rank-mixture` (the main view's TTFT). `=v2nl-line` does the same with `rank-mixture-nl-line`, and `=v2agg` with `rank-mixture-agg`, the aggregated fleet's model ([how it reads](accuracy.md#the-aggregated-model---experimental-ttftv2agg)). Experimental, not validated. See [Serve with the experimental v2 models](page-and-commands.md#serve-with-the-experimental-v2-models). Not given, each source takes the TTFT model its class earns ([which model prices](accuracy.md#which-model-prices-by-the-fleets-class)); `=off` serves the classic model over that table. |
 | `--rank-mixture-stratified=false` | With `--experimental-ttft=v2`, or a request naming `ttftModel` `rank-mixture`: price the model from each prefill rank's own random draws, the older way, where the request does not send `rankMixtureStratified`. On by default ([accuracy](accuracy.md)). |
 | `--prefill-vp-plateau`, `--prefill-hit-at-count` | The planner's opt-in switches, by the names the other commands give them: every source is read as if its request asked for `prefillVPPlateau` or `prefillHitAtCount`. The inputs echo the switch and their `inputsId` names it, and every figure it moves carries its own flag and reads outside the validated region. A request may turn a switch on, never off. Off by default. |
 | `--rank-mixture-kv-hold`, `--rank-mixture-remainder-spread` | With `--experimental-ttft=v2nl-line` only (a usage error without it): the variant's two modes, on for every backtest and source priced with the variant whose request does not set `rankMixtureKVHold` or `rankMixtureRemainderSpread`. Give them together ([accuracy](accuracy.md)). Each changes the `inputsId`. |
 | `--rank-mixture-remainder-server` | With `--experimental-ttft=v2nl-line` and `--rank-mixture-remainder-spread` only (a usage error without them): the variant's remainder server, on for every backtest and source priced with the variant whose request sends `rankMixtureRemainderSpread` (or takes it from the server) and does not set `rankMixtureRemainderServer` ([accuracy](accuracy.md)). Changes the `inputsId`. |
-| `--rank-mixture-min-fit-window D` | With `--experimental-ttft=v2` or `=v2nl-line`: the shortest fit window the model prices from, where a request names none (`rankMixtureMinFitWindow`). Default `12h`, under which the model abstains. Lower it (`2h`) to fit the model on a lab recording; every TTFT it prices from a window under 12 h is flagged `RankMixtureShortFitWindow`. Changes the `inputsId`. |
-| `--tpot-dist-min-fit-steps N` | With `--experimental-tpot=v2`: the fewest five-minute fit steps the TPOT distribution fits on, where a request names none (`tpotDistMinFitSteps`). Default 24 (two hours), at least 4. Lower it (8) to fit the distribution on a lab recording; every percentile it prices from fewer than 24 steps is flagged `TPOTDistributionShortFit`. Changes the `inputsId`. |
-| `--experimental-tpot=v2` | Every backtest that names no `tpotModel` is priced with `renewal-lognormal`, and every source is loaded as if it asked for `tpotModel` `renewal-lognormal` (the main view's TPOT p90 and p95). `=v2-mix` does the same with `renewal-lognormal-per-length`, the per-length mixture. Experimental, not validated. See [The v2 TPOT curve](page-and-commands.md#the-v2-tpot-curve). |
+| `--rank-mixture-min-fit-window D` | The shortest fit window the rank mixture (v2 or v2nl-line) prices from, wherever it prices: asked by `--experimental-ttft`, by a request, or chosen by the class table; needs no model flag. A request that names one overrides it (`rankMixtureMinFitWindow`). Default `12h`, under which the model abstains. Lower it (`2h`) to fit the model on a lab recording; every TTFT it prices from a window under 12 h is flagged `RankMixtureShortFitWindow`. Changes the `inputsId`. |
+| `--tpot-dist-min-fit-steps N` | The fewest five-minute fit steps the TPOT distribution fits on, wherever it prices: asked by `--experimental-tpot`, by a request, or chosen by the class table; needs no model flag. A request that names one overrides it (`tpotDistMinFitSteps`). Default 24 (two hours), at least 4. Lower it (8) to fit the distribution on a lab recording; every percentile it prices from fewer than 24 steps is flagged `TPOTDistributionShortFit`. Changes the `inputsId`. |
+| `--experimental-tpot=v2` | Every backtest that names no `tpotModel` is priced with `renewal-lognormal`, and every source is loaded as if it asked for `tpotModel` `renewal-lognormal` (the main view's TPOT p90 and p95). `=v2-mix` does the same with `renewal-lognormal-per-length`, the per-length mixture. Experimental, not validated. See [The v2 TPOT curve](page-and-commands.md#the-v2-tpot-curve). Not given, each source takes the TPOT model its class earns; `=off` serves the classic percentiles over that table. |
 
 No request can name a host or a file path: the Prometheus URL is a flag, and a
 recording is a file name inside `--recordings`, or the name the server gave an
@@ -277,6 +277,7 @@ way.
 | `measured` | Where the source has router histograms: its busiest UTC hour (`from`, `to`, its mean `rate` and its `requests`) and the TTFT and TPOT the router measured over it, `ttft` and `tpot` at the `statistic` `mean`, `p90` and `p95`. Each gives its `value` in seconds, or the `bucket` (`lo`, `hi`) that holds it where the bucket is too wide to place it, or `why` it is not given (above the top bucket, too few requests, not measured). It prices nothing: the answer panel shows it as what users saw. Absent with no histograms or under 10 cycles in the hour. |
 | `ttftModel` | With the request's `ttftModel` `rank-mixture` or `rank-mixture-nl-line` (or `serve --experimental-ttft=v2` or `=v2nl-line`): the experimental TTFT model fitted on the source, as a backtest fits it, which the plan, the size and the report then price TTFT with. `model` names which one, and `label` says so too (`Experimental TTFT model` for v2, `Experimental TTFT model v2nl-line` for the variant). The inputs request also takes `rankMixtureKVHold`, `rankMixtureRemainderSpread`, `rankMixtureRemainderServer` and `rankMixtureMinFitWindow`, as [the backtest](#the-backtest) does, each the server's default where absent; each changes the `inputsId`, and the fit reports `shortFitWindow` where the window was under 12 h. It also carries `abstained` (why it prices nothing; the planner's TTFT then stands), `heldOut` (on the source's held-out self-check folds, at the `statistic` `mean`: `within` 20% and read `low` of `steps`, the `medianRatio`, the rates `rateFrom` to `rateTo` and the recorded `prefill` and `decode` fleet), `evidence` (that in words), `measuredUpTo` (the highest step rate served, r/s) and `fit`. The inputs request's `ttftModel` names the model; it changes the `inputsId`. Its `rankMixtureStratified` false prices the model from each rank's own draws, as in [the backtest](#the-backtest), and changes the `inputsId` too. The plan's `ttft.model` says whether it priced that fleet (`priced`, else `notPriced`), and each figure past `measuredUpTo` carries `extrapolated` true. The report carries the same `ttftModel`. |
 | `tpotModel` | With the request's `tpotModel` `renewal-lognormal` (or `serve --experimental-tpot=v2`): the experimental TPOT distribution fitted on the source, which the plan, the size and the report then price TPOT p90 and p95 with, around the planner's own mean. `label`, `abstained` (why it prices nothing; the planner's percentile then stands), `heldOut` (on the source's self-check folds, at the measured mean: of `steps`, `p90Inside` and `p95Inside` put the predicted percentile in the measured one's joint bracket ([how it reads](accuracy.md#where-a-measured-tpot-p90-or-p95-lies-the-joint-bracket)); the recorded `decode` count), `evidence` (that in words), `measuredUpTo` (the highest step rate served, r/s), `p90Ratio` and `p95Ratio` (the percentile over the mean at every rate) and `fit` (as a backtest's `tpotDistribution`). The inputs request's `tpotModel` names the model; it changes the `inputsId`, and the source's `selfCheck` prices its TPOT p90 with it (the percentile it scores). The plan's `tpot.model` says whether it priced that fleet (`priced`, else `notPriced`: a statistic other than p90 or p95, a stated output length or `assume.tpotRatio`), `tpot.ratio` names the `source` "experimental TPOT model", and each TPOT figure past `measuredUpTo`, per decode replica, carries `extrapolated` true, a size's steps among them. The report carries the same `tpotModel`. |
+| `models` | Which TTFT model and TPOT percentile model the main view prices with, and why, each as `{model, class, asked, provisional, noModes, fallback, reason}`: a model the request (or the server's flag) asked for (`asked`), else the one the fleet's `class` earns in the planner's class table, else the classic one (`model` empty). The table holds two provisional entries, each with `provisional` true and a `reason` that says what it rests on: a P/D fleet fitted on 12 h or more takes `rank-mixture` (v2 as shipped, `fallback` `rank-mixture-nl-line`) and `renewal-lognormal`; a P/D fleet on a shorter window takes `rank-mixture-nl-line` without its modes (`noModes` true) and the classic TPOT model. Where v2 abstains on the fit, v2nl-line without its modes is fitted in its place: `model` names it and `reason` reads "v2nl-line without modes, after v2 abstained (why); ...", and the fitted model's `fellFrom` and `fellWhy` say the same; where it abstains too, `reason` reads "classic: v2 abstained (why); v2nl-line without modes abstained (why)" and the classic figure and its band price; an answer where neither latency chose a model (every other class, or both `off`) carries no `models` block, byte for byte the answer before the table; where one latency chose a model, the other reads "classic: no TTFT model validated for this class" or "classic: no TPOT model validated for this class" ([which model prices](accuracy.md#which-model-prices-by-the-fleets-class)). A model the class earns is fitted as if asked, the TTFT variant with both its modes unless `noModes`. A request's `ttftModel` or `tpotModel` `off` asks for the classic model over the table. Where the model chosen abstains, `model` is empty and `reason` says "classic: ... abstained (why)": the classic model priced. The report, the backtest and the day plan carry the same `models`, each as it priced: a day plan that does not ask for `experimentalModels` names the classic models. |
 | `cachedTokenCost` | With the replay switch `slo-ttft-cached-token-cost` on (off by default): `phi`, what a cached prompt token costs a request over a computed one, fitted on the source's own steps; `fitted`, the `steps` it was fitted on, the `cachedShare` (the share of the whole prompt the engines did not compute), phi on the `firstHalf` and the `secondHalf` of the steps, and `why` where it was not fitted (phi is then 0 and nothing moves). Absent with the switch off. |
 
 **The context window**, `maxModelLen`, is the smallest `--max-model-len`
@@ -357,6 +358,55 @@ and `holdout`, false for an in-sample row. Curve points carry none.
 The full key list is pinned in
 [`internal/whatifapi/testdata/schema-v1.txt`](../../../internal/whatifapi/testdata/schema-v1.txt).
 
+### Latency estimates
+
+The TTFT and TPOT at a plan's rate, every TTFT and TPOT of a backtest step,
+and every TTFT and TPOT of a report's tables (each row's and its `cell`'s)
+carry an `estimate`. It says what the latency is likely to be even where the
+model refused the figure. The figure itself does not change: a refused figure
+stays refused, and nothing the planner sizes, scores or judges reads the
+estimate. The server's `serve` turns estimates on; a backtest or a report
+request can turn them off with `"estimates": false`.
+
+A TTFT at 0.85 or more of the fleet knee (a plan's rate, a backtest step's
+`kneeShare`, a report row's `shareOfKnee`) is `model-near-knee`. No shipped band is
+calibrated for it, so it is a bound from below: `bound` is `atLeast`, `value`
+is the figure's no-queue floor, there is no `band`, and `reason` starts "near
+an uncertain knee". Show it as "≥ value", never as a point or with a "±".
+
+| Key | What it is |
+| --- | --- |
+| `value`, `unit` | The estimate, in seconds. Absent for `none`. For a bound it is the bound, not a point. |
+| `source` | Where the value came from, strongest first: `model` (the figure's own value), `model-near-knee` (a TTFT the planner's own model priced at 0.85 or more of its knee, where its queue term is not reliable), `trend` (a line of the source's own measured latency against load per pod, read inside the load it measured), `bound` (that line at the edge of the measured load, past it), `none` (nothing could read one). |
+| `bound` | Set only for a bound: `atLeast` (from below: the load is above any measured, or the figure is near the knee) or `atMost` (from above: the load is below any measured). Test `bound`, not `source`, to tell a bound from a point: a `model-near-knee` estimate with no band of its own is a bound from below whose `value` is the figure's no-queue floor (`floor`), not its `value`. |
+| `reason` | Why each stronger source refused, what the value rests on, and what its band does not rest on. |
+| `modelRefused` | The model's refusal reason, where it refused. |
+| `band` | Where one is known: see below. |
+
+The band is calibrated to hold `coverage` (0.80) of held-out measured
+figures. It is a factor `factor` around the value:
+
+- A point (no `bound`): from `lo` = value / factor to `hi` = value × factor.
+  `spread` is factor - 1, the share printed as "±".
+- `atLeast`: from `lo` up, with no `hi`. It reaches below the bound only.
+- `atMost`: from 0 (`lo`) up to `hi`. It reaches above the bound only.
+
+`spread` is present for a point only: a bound's band is one-sided, so a "±"
+would misstate it. `wide` is true when `factor` is over 3. Such a band is too
+wide to plan on, and the page says so instead of printing the number.
+
+`calibration` says what the band was calibrated on:
+
+| Value | Meaning |
+| --- | --- |
+| `class` | Held-out figures of the figure's own statistic and class (P/D or aggregated, how V_P was learned, one or more prefill pods). |
+| `pooled` | A wider pool: the figure's class had fewer than 5 recording clusters. Every shipped band was calibrated on P/D recordings only, so an aggregated figure's band is a P/D pool, and its `reason` says so. |
+| `untested` | A cell of exactly 5 recording clusters: it meets the rule, but no held-out test ever scored it. Today: every TTFT `model` band, and the `atMost` bands of TPOT and of the TTFT p90 and p95. |
+| `own-fit` | The trend's own steps, each left out in turn: no calibration covers it, and it may hold less than it says. |
+
+`clusters` is the number of recording clusters the band was calibrated on.
+Coverage 0.80 means about 1 in 5 measured figures falls outside the band.
+
 ## The size
 
 `POST /v1/size` takes the plan's keys except `fleet`, `views` and
@@ -434,6 +484,7 @@ Every field but `inputsId` has a default.
 | `tpotStatistic` | `p90` | The TPOT percentile printed beside the mean; `mean` for the mean alone. |
 | `assume` | none | As for a plan: `vp`, `a`, `promptCV`, `routerHop`, `tpotRatio`, `itlB`, `itlBFromFloor`, `flowControl`, `routerWait`, `loadAwareRouter`. |
 | `spare` | `0` | Replicas of each role added to a verdict's `needed` fleet, 0 to 64 (the CLI's `--spare`): `needed.withSpare`. |
+| `estimates` | the server's (on with `serve`) | Puts an `estimate` beside every TTFT and TPOT figure of each shape's `table`, its `cell`'s included ([latency estimates](#latency-estimates)). `false` leaves them out. No figure or verdict moves either way. |
 
 The answer:
 
@@ -518,6 +569,7 @@ bucket when the stated length lies outside what the buckets observed.
 | `summary` | `peakNeeded` (a fleet that holds every sized bucket, as an hour's `needed`; `peakNotConfirmed` as `notConfirmed`), `busiestNeeded` and `minNeeded` (the needs of the busiest and the quietest sized buckets), `sizedOnGpus` (the GPUs per replica the search weighed each role by, present only where they differ between the roles), replica-hours and GPU-hours needed and had over the sized buckets (absent when none was sized; prefill's hours and the GPU-hours also when any sized bucket did not price prefill, `counts.prefillNotPriced`), `hadReplicaHoursAll` and `hadGpuHoursAll` over every bucket with data, `underHours`, `overHours` (whole fleets judged over), `decodeOverHours` (hours over with decode judged alone: no fleet's waste), `refusedHours`, and the counts, including how many buckets were sized for each statistic, and how many the self-check does not trust (`untrusted`: the CLI's `day-plan` then exits 4) or does not cover (`notCovered`); these two are absent at 0, and absent too when no self-check ran. |
 | `searched` | How many fleets the plan priced. |
 | `ttftModel`, `tpotModel` | With `experimentalModels`, each model as the inputs fitted it (as in `POST /v1/inputs`), `abstained` saying why one priced nothing; a note counts the buckets each priced. Absent otherwise. |
+| `models` | Which TTFT and TPOT models priced the plan, and why: the inputs' `models`. |
 | `refused[]` | Every term the source cannot price at any rate, and the busiest bucket refused beside a gap (term `window`), with `role`, `term` (`ttft`, `tpot`, `decodeKnee`, `fleet`, or `window` for the busiest bucket refused `WindowGapAtPeak`), `reason`, `detail`, `hint` (what to do), `effect` (what the plan did instead) and `buckets`. Empty when every term priced. |
 | `lead`, `buckets[].held`, `hours[].held`, `summary.heldReplicaHours`, `summary.heldGpuHours` | With a scale-up lead for either role: `lead.prefill` and `lead.decode` (`seconds`, `source`: `request`, `learned`, `seeded` or `none`, and for a lead from the source's start, `terms`: `detectionSeconds`, `startSeconds` with `startStatistic` `p90` or `estimate`, and `warmUpSeconds`); a bucket's `held`, each role's most need over the bucket and every bucket that starts within the role's lead after it ends (a bucket not sized can hold the replicas of one after it); an hour's, each role's most held over its buckets; and the held replica-hours and GPU-hours, each scale-up's replicas counted from one lead before their bucket. All absent with no lead, but `lead` is present when one is asked, even at 0. |
 | `notes` | What it does not price: the steady state each bucket is sized at, the scale-up lead it holds ahead, and the prefix hit rate. A note names the source's gaps when its cycles do not cover its span. |
@@ -561,6 +613,7 @@ is in [Check the planner](check.md).
 | `tpotModel` | the server's | `renewal-lognormal` prices the TPOT percentiles with the experimental per-request TPOT distribution, and `renewal-lognormal-per-length` with it as a mixture over the output lengths; the mean stays the planner's. Empty is the planner's own, unless the server runs with `--experimental-tpot=v2`. Any other value is a 400. The server reads the decode series it needs only with that flag; without it the model abstains. |
 | `decodeSlots`, `specTokens` | the fit's | The decode engine's `--max-num-seqs` and `num_speculative_tokens`, read by both TPOT models. Without them, the server takes them from the fit's recorded engine flags. |
 | `tpotDistMinFitSteps` | the server's (24) | With a `tpotModel`: the fewest five-minute fit steps the distribution fits on, at least 4; under it the distribution abstains. One fitted on fewer than 24 reports `tpotDistribution.shortFit` and `minFitSteps`, and flags every percentile it prices `TPOTDistributionShortFit`. Under 4, or without a `tpotModel`: a 400. The inputs request takes it too, for the main view. |
+| `estimates` | the server's (on with `serve`) | Puts an `estimate` beside every TTFT and TPOT figure of each step ([latency estimates](#latency-estimates)). `false` leaves them out. No figure or score moves either way. |
 
 | Key | What it is |
 | --- | --- |
@@ -683,6 +736,32 @@ stops at its next figure and is a 503, with no `Retry-After`:
   server from starting.
 
 A cold plan of the worked recording takes under 20 s.
+
+## Where a request's time went
+
+Every response from the API's routes, errors and the page included, has a
+`Server-Timing` header. A request refused by authentication or by the loopback
+check has none. Your browser's developer tools show it under each request's
+timing:
+
+```text
+Server-Timing: curves;dur=812.400;desc="n=1", limits;dur=95.100;desc="n=1", plan;dur=40.300;desc="n=1", other;dur=0.600, total;dur=948.400
+```
+
+- Each entry is one stage's own time in milliseconds, and `n=` is how often it
+  ran. A stage inside another is not counted twice, so the entries add up to
+  `total`.
+- `total` is the request's time in the server, up to the response's header.
+  `other` is the part of it that no stage named.
+- A cached answer names no pricing stage. `wait` means the request waited on
+  another request doing the same work (an open, a plan, a size, a curve set or
+  a limit entry) and was answered its result.
+- The header holds only fixed stage names and numbers: no source, recording,
+  namespace or model name.
+- It costs about a microsecond a request.
+
+The stages, and what each covers, are listed in the
+[developer guide](../../developer-guide/capacity-planner-serve.md#where-a-requests-time-goes-server-timing).
 
 ## In a container
 
