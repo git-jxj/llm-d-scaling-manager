@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "whatifSchema": "schema-v3",
-  "dayPlanId": "sha256:17d9f4968fb6b53609b69f6409c9a910aecc2d2aeaf6b8ad95fe25c0c030ffd0",
+  "dayPlanId": "sha256:ea885e945eecfbed553df2bb510754a3a1a4b5a9f9ba92a8426b854222932b48",
   "inputsId": "sha256:615136db4ad0cc3f5fb97b94410f23727f1cb1cfe4d968f3564d287ee654b87b",
   "banner": "TTFT model UNVALIDATED. Not a bound, and which way it errs depends on the prompt spread. At the assumed cv 2 (flags AssumedPromptSpread, SpreadBeyondProcessorSharing) it reads high: over the router at 13 of 14 points, worst 3.15x at p90 and 4.13x at p95. At the spread actually sent it reads low: under at 9 of 14, worst 33% under.",
   "from": "2026-11-01T21:50:00Z",
@@ -12,12 +12,24 @@
   "minRequests": 30,
   "lead": {
     "prefill": {
-      "seconds": 67.33333333333333,
-      "source": "learned"
+      "seconds": 142.33333333333331,
+      "source": "learned",
+      "terms": {
+        "detectionSeconds": 15,
+        "startSeconds": 67.33333333333333,
+        "startStatistic": "estimate",
+        "warmUpSeconds": 60
+      }
     },
     "decode": {
-      "seconds": 67.66666666666667,
-      "source": "learned"
+      "seconds": 142.66666666666669,
+      "source": "learned",
+      "terms": {
+        "detectionSeconds": 15,
+        "startSeconds": 67.66666666666667,
+        "startStatistic": "estimate",
+        "warmUpSeconds": 60
+      }
     }
   },
   "ttft": {
@@ -1126,7 +1138,7 @@
       "decode": 1.0833333333333333
     },
     "heldReplicaHours": {
-      "decode": 1.7982407407407404
+      "decode": 1.944074074074074
     },
     "gpusPerReplica": {
       "prefill": 1,
@@ -1177,7 +1189,7 @@
     }
   },
   "notes": [
-    "Steady state: each bucket is sized as if its rate held. A replica must be Ready when its bucket starts, so it starts one lead time before (prefill 67 s learned, decode 68 s learned): held is each role's most need over the bucket and every bucket that starts within its lead after it ends, and the held replica-hours count each scale-up's replicas from one lead before their bucket. The verdicts judge the need, not the held fleet.",
+    "Steady state: each bucket is sized as if its rate held. A replica must be Ready when its bucket starts, so it starts one lead time before (prefill 142 s: 15 s to detect, 67 s to start (learned), 60 s before its readings count, decode 143 s: 15 s to detect, 68 s to start (learned), 60 s before its readings count): held is each role's most need over the bucket and every bucket that starts within its lead after it ends, and the held replica-hours count each scale-up's replicas from one lead before their bucket. The verdicts judge the need, not the held fleet.",
     "Each bucket is sized for the p95 less counting noise (the p95 less a steady one-minute rate's Poisson spread, var - share x mean/60, the share of it readings closer than a minute hold) of its cycles' rates. A p95 needs 20 cycles in the bucket; with fewer the bucket is sized for its mean, which is less conservative (FewCyclesForP95).",
     "Needed is the fewest replicas whose fleet limit, at the SLO and headroom 0.85, reaches the rate: the fewest in all, ties to fewer decode (POST /v1/size's search, whatifapi.SmallestFleet). Another mix may serve the rate too. The fleet the bucket had is judged as one fleet at the same rate: under when its limit falls short, over when one replica fewer of either role would still serve it.",
     "An hour's need, and the peak, is a fleet that holds every sized bucket in it, priced again at each bucket's rate and shape: the cheapest of the buckets' own fleets that holds them all, in the order a bucket's need is chosen, else each role's most over them. It is not searched for the cheapest: a smaller mix may hold them too. The busiest bucket's own fleet is given beside it (busiest); it need not hold a bucket of a lower rate but longer requests.",
