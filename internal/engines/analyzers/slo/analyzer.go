@@ -264,6 +264,13 @@ type Analyzer struct {
 	v2NLLine          bool
 	v2KVHold          bool
 	v2RemainderSpread bool
+	// classTable is SwitchClassTable (model_class_table.go): the v2
+	// learners choose their models by the planner's class table. Off from
+	// the constructor; the planner's replay turns it on
+	// (learnreplay.PlannerSwitches). classModels is the table they choose
+	// by, nil for whatif.ModelByClass: a test's seam.
+	classTable  bool
+	classModels []whatif.ClassModels
 	// kvOutputDispersion is SwitchKVPerRequestOutputDispersion (issue ev-shindin/llm-scaling-manager#276,
 	// output_dispersion.go): on from the constructor; a replay turns it off
 	// (SetSwitchesForReplay).

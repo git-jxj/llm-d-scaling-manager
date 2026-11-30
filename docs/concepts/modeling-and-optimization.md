@@ -208,6 +208,13 @@ figure outside the validated region. Removing the name fallback is issue #541.
 | Host-bound decode step | the line's fixed cost `B` and the lowest step time measured, both under 5 ms | the planner refuses a TPOT percentile read off coarse router buckets |
 | Role (prefill or decode) | the engine's own signals | behind a controller switch, off by default: labels decide |
 
+The planner also picks its TTFT and TPOT models by class (prefill/decode or
+not, and how long a window they fit on). The controller's shadow v2 models can
+pick the same models by the same table, with the replay switch
+`slo-class-table` (off by default), so the two converge on the same model and
+figure for the same fleet; see
+[SLO analyzer v2 latency models](../reference/prometheus.md#slo-analyzer-v2-latency-models).
+
 An unknown class is named "unknown" and prices as before. To give the planner
 the model's config, see `--model-config` in
 [recording for the capacity planner](../guides/record-for-capacity-planner/).

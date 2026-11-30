@@ -86,12 +86,19 @@ func (c modelChoice) selectModels(class whatif.ModelClass) whatifapi.ModelSelect
 //   - T: the prefill side's tier load, priced where tierLoad prices it;
 //   - L: the window replayed, the cycles the models fit on.
 func classSignalsOf(st *learnreplay.State, decodeVariant string, ps *learnreplay.PrefillState) whatif.ClassSignals {
-	s := whatif.ClassSignals{PrefillRole: ps != nil, PrefillPods: -1, DecodePods: whatif.MedianPods(st.ServingReplicas[decodeVariant]),
-		RouterPolicy: st.RouterPolicy.Policy, From: st.FirstAt, To: st.At}
+	s := whatif.ClassSignals{RouterPolicy: st.RouterPolicy.Policy}
 	dv := variantState(st, decodeVariant)
+	decodeRole, prefillVariant := "", ""
+	if dv != nil {
+		decodeRole = dv.Role
+	}
+	if ps != nil {
+		prefillVariant = ps.Variant
+	}
+	// R, N and L, as the controller's slo analyzer reads them.
+	s.ReadRoles(ps != nil, decodeRole, st.ServingReplicas[prefillVariant], st.ServingReplicas[decodeVariant], st.FirstAt, st.At)
 	engine := dv
 	if ps != nil {
-		s.PrefillPods = whatif.MedianPods(st.ServingReplicas[ps.Variant])
 		if pv := variantState(st, ps.Variant); pv != nil {
 			engine = pv
 		}
@@ -110,7 +117,7 @@ func classSignalsOf(st *learnreplay.State, decodeVariant string, ps *learnreplay
 		}
 	}
 	if dv != nil {
-		s.DecodeRole, s.LineTier, s.LineB = dv.Role, dv.Tier, dv.Line.B
+		s.LineTier, s.LineB = dv.Tier, dv.Line.B
 		if !dv.Line.IsZero() && whatif.OnDefaultB(dv.Tier, dv.Line) && dv.Tier == whatif.TierPinnedB && dv.Refitted && len(dv.LineReadings) > 0 {
 			s.FloorSeconds = dv.BelowBandITL
 		}

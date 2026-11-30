@@ -109,3 +109,12 @@ func TestPlannerSwitches_TheLatencyEstimatesAreOn(t *testing.T) {
 	assert.True(t, set, "PlannerSwitches names the estimates")
 	assert.True(t, on, "every figure the planner is asked for carries an estimate")
 }
+
+// The class table is on for the planner (slo.SwitchClassTable): its replay
+// picks the models the class earns, as its answers do; the controller's
+// constructor keeps it off (slo's TestClassTable_OffFromTheConstructor).
+func TestPlannerSwitches_TheClassTableIsOn(t *testing.T) {
+	on, set := PlannerSwitches()[PackageSLO][slo.SwitchClassTable]
+	assert.True(t, set, "PlannerSwitches names the class table")
+	assert.True(t, on, "the planner picks its models by class")
+}

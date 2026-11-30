@@ -712,6 +712,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		slo.SwitchV2NLLine:                  true,
 		slo.SwitchV2KVHold:                  true,
 		slo.SwitchV2RemainderSpread:         true,
+		slo.SwitchClassTable:                true,
 	}}
 }
 
