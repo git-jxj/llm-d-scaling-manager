@@ -105,6 +105,9 @@ func (a *Analyzer) modelPredictions(input domain.AnalyzerInput, lines map[string
 	defaultRatio := w.tpot.defaultRatio
 	means := a.tpotMeansLocked(w, input.ReplicaMetrics, lines)
 	banded, prefillPods := a.latencyEstimates, w.lastPrefillPods
+	// The TTFT cell was calibrated on the planner's default TTFT,
+	// v2nl-line: a v2 TTFT fitted without that recipe carries no band.
+	ttftBanded := banded && a.v2NLLine
 	a.mu.Unlock()
 	pd := hasPrefillRole(input.VariantStates)
 
@@ -114,7 +117,7 @@ func (a *Analyzer) modelPredictions(input domain.AnalyzerInput, lines map[string
 	for _, s := range slices.Sorted(maps.Keys(ttft)) {
 		if v := ttft[s]; whatif.Finite(v) {
 			out = append(out, metrics.SLOPrediction{Objective: constants.SLOObjectiveTTFT, Variant: prefillVariant, Statistic: s,
-				Learner: learn.TTFTMixture, Seconds: v, Band: predictionBand(banded, whatif.EstimateTTFT, s, v, pd, prefillPods)})
+				Learner: learn.TTFTMixture, Seconds: v, Band: predictionBand(ttftBanded, whatif.EstimateTTFT, s, v, pd, prefillPods)})
 		}
 	}
 	for _, vs := range input.VariantStates {
@@ -167,7 +170,8 @@ func hasPrefillRole(states []domain.VariantReplicaState) bool {
 // source whatif.EstimateModel) for its class (whatif.EstimateClass: P/D or
 // aggregated, V_P learned for a TTFT, and the serving prefill pods). Nil
 // with the switch off, or where no cell is calibrated for it. The v2 TTFT
-// is the rank mixture's, the planner's default TTFT, which it never reads
+// is the rank mixture's, banded only when fitted with the planner's
+// default recipe (SwitchV2NLLine, v2nl-line), which the planner never reads
 // as near its knee, so no near-knee band applies; the mixture prices no
 // V_P, so none rests on a lower bound of it. statistic is the published
 // one (constants.SLOPredictedStatistics, as whatif.StatisticName names

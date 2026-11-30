@@ -25,6 +25,9 @@ import (
 func TestLatencyEstimates_TheV2FiguresCarryThePlannersBand(t *testing.T) {
 	a := New(nil, nil)
 	t.Cleanup(func() { waitNoRefit(t, a) })
+	// The v2 TTFT fitted as the planner's default, v2nl-line, before the
+	// window opens.
+	require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchV2NLLine: true}))
 	in, router := modelInputsCycle()
 	in.ArrivalRate = 2
 	in.ReplicaMetrics[1].KvUsageInstant, in.ReplicaMetrics[1].KvUsageInstantKnown = 0.5, true
@@ -44,8 +47,18 @@ func TestLatencyEstimates_TheV2FiguresCarryThePlannersBand(t *testing.T) {
 		assert.Nil(t, p.Band, "off from the constructor: %s %s %s", p.Objective, p.Statistic, p.Learner)
 	}
 
-	require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchLatencyEstimates: true}))
+	require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchLatencyEstimates: true, SwitchV2NLLine: true}))
 	on := a.modelPredictions(in, lines)
+	a.mu.Lock()
+	a.v2NLLine = false
+	a.mu.Unlock()
+	for _, p := range a.modelPredictions(in, lines) {
+		if p.Objective == constants.SLOObjectiveTTFT {
+			assert.Nil(t, p.Band, "a v2 TTFT not fitted as v2nl-line is not the figure the band rests on")
+		} else if p.Learner == learn.SLO {
+			assert.NotNil(t, p.Band, "the TPOT is banded whatever the TTFT recipe")
+		}
+	}
 	require.Len(t, on, len(off))
 	// The P/D cell of each family and statistic (envelope.json): a TTFT's
 	// of five clusters, untested; a TPOT mean's of seven at its statistic,
@@ -67,11 +80,11 @@ func TestLatencyEstimates_TheV2FiguresCarryThePlannersBand(t *testing.T) {
 			assert.Nil(t, p.Band, "the v2 distribution's %s is not the planner's TPOT: no band", p.Statistic)
 			continue
 		}
-		w, ok := want[p.Objective+"/"+p.Statistic]
+		cell, ok := want[p.Objective+"/"+p.Statistic]
 		require.True(t, ok, p.Objective+"/"+p.Statistic)
 		require.NotNil(t, p.Band, "%s %s %s", p.Objective, p.Statistic, p.Learner)
-		assert.Equal(t, metrics.SLOPredictionBand{Lower: p.Seconds * math.Exp(-w.q), Upper: p.Seconds * math.Exp(w.q),
-			Calibration: w.calibration}, *p.Band, "%s %s %s", p.Objective, p.Statistic, p.Learner)
+		assert.Equal(t, metrics.SLOPredictionBand{Lower: p.Seconds * math.Exp(-cell.q), Upper: p.Seconds * math.Exp(cell.q),
+			Calibration: cell.calibration}, *p.Band, "%s %s %s", p.Objective, p.Statistic, p.Learner)
 	}
 }
 
@@ -84,6 +97,9 @@ func TestPredictionBand_ReadsTheClassAndAbstainsWithNoCell(t *testing.T) {
 	require.NotNil(t, agg)
 	assert.InDelta(t, 0.02*math.Exp(-0.4783), agg.Lower, 1e-12)
 	assert.Equal(t, whatif.EstimateCalibratedPooled, agg.Calibration, "no aggregated cell: the pool")
+	p99 := predictionBand(true, whatif.EstimateTTFT, "p99", 1, true, 1)
+	require.NotNil(t, p99, "the objective's own percentile reads the pooled cell")
+	assert.InDelta(t, math.Exp(-0.3953), p99.Lower, 1e-12)
 	assert.Nil(t, predictionBand(true, "itl", constants.SLOStatisticMean, 0.02, true, 2), "no cell for the family")
 }
 
