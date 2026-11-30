@@ -190,8 +190,8 @@ The collector asks them only in a recording cycle on which
 (`routerDetailQueries` in `internal/collector/router_latency.go`). A
 controller asks them with `--learner-recording-router-detail`
 (`LEARNER_RECORDING_ROUTER_DETAIL=true`). The start line then names
-`Schema: 3` (`learnrec.SchemaRouterDetail`), with or without the engine
-detail. Every reader of this build reads schemas 1 to 3; an older one
+`Schema: 3` (`learnrec.SchemaRouterDetail`), with or without the
+timings. Every reader of this build reads schemas 1 to 3; an older one
 refuses schema 3 by name. Nothing reads the histograms yet.
 
 The other router series the TTFT model may want are recorded already,

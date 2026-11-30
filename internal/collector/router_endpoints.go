@@ -160,8 +160,10 @@ func endpointGauge(result *source.MetricResult, serving map[string]bool, label s
 // routerPrefixBuckets is the prefix producers' predicted-cached-tokens
 // histogram of the router Pods that serve modelID (routerServingPods), per
 // producer (plugin_name, endpoint_role), summed over those router Pods
-// (each counts its own requests), sorted. Nil with the placement or the
-// histogram query failed, absent (not asked), or no serving router Pod.
+// (each counts its own requests), sorted. Nil when the placement or the
+// histogram query failed or was not asked, or no router Pod serves the
+// model. A router Pod that serves several models is left out, as in
+// routerPrefixProducers.
 func routerPrefixBuckets(results map[string]*source.MetricResult, modelID string) []domain.RouterPrefixBuckets {
 	placements, hist := results[registration.QuerySLORouterEndpointPlacements], results[registration.QuerySLORouterPrefixPredictedBuckets]
 	if placements == nil || placements.HasError() || hist == nil || hist.HasError() {

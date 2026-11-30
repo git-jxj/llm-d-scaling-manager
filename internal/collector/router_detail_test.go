@@ -3,6 +3,7 @@ package collector
 import (
 	"context"
 	"errors"
+	"maps"
 	"math"
 	"testing"
 
@@ -163,6 +164,22 @@ func TestCollectRouterLatency_RouterDetail(t *testing.T) {
 	require.NotNil(t, got)
 	assert.False(t, got.Judgeable())
 	assert.NotNil(t, got.InputTokenBuckets)
+
+	// A refused query (403 Forbidden) and an absent series are no
+	// histogram either, never an empty or zero one; and the prefix
+	// histogram is nil when its placement query failed, though its own
+	// query answered.
+	refused := maps.Clone(results)
+	refused[registration.QuerySLORouterCachedTokenBuckets] = &source.MetricResult{
+		Error: errors.New("bad_response: 403 Forbidden")}
+	refused[registration.QuerySLORouterInputTokenBuckets] = &source.MetricResult{}
+	refused[registration.QuerySLORouterEndpointPlacements] = &source.MetricResult{
+		Error: errors.New("bad_response: 403 Forbidden")}
+	got = collectDetail(t, refused)
+	require.NotNil(t, got)
+	assert.Nil(t, got.CachedTokenBuckets, "a Forbidden query is no histogram")
+	assert.Nil(t, got.InputTokenBuckets, "an absent series is no histogram")
+	assert.Nil(t, got.PrefixPredictedBuckets, "no placements, no join")
 
 	// The control: with no such results the reading is nil, as before.
 	assert.Nil(t, collectDetail(t, map[string]*source.MetricResult{}))
