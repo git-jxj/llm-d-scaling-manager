@@ -8,14 +8,14 @@
 // DOM part take answers and return values or markup, so
 // hack/check-planner-panelview.mjs runs them under node.
 //
-// The controller's suggested replicas are its published
-// llmsm_desired_replicas, as the source recorded them (dayplan
-// buckets[].controller): where the source carries them they are the
-// suggested line, the planner's a faint comparison line; where it does not,
-// the line is the planner's and says so. Its other figures (its predicted
-// latency, its mode) are read by no endpoint of the planner: where the mock
-// shows them, the panel says so (PANEL_NOT_ON_SOURCE) and shows the
-// planner's alone. Nothing is drawn that the API did not answer.
+// Needed and Planned are the controller's X and Y (llmsm_replicas_suggested
+// before the share and limits, llmsm_replicas_provided after), as the
+// source carries them (dayplan buckets[].controller), labelled "controller"
+// live and "controller (recorded)" from a recording; where the source has
+// none, both are the planner's and say so. The latency at Planned and at
+// Needed is the planner priced at those counts (POST /v1/plan), and the
+// controller's own prediction (llmsm_slo_predicted_*) is drawn where the
+// source carries it. Nothing is drawn that the API did not answer.
 
 // PV_DAY_STEP is the Live window's step: the backtest's, five minutes.
 const PV_DAY_STEP = "5m";
@@ -249,26 +249,73 @@ function pvOverloaded(live, kind) {
 // PV_LAT is the Live latency chart's frame: the viewBox and the plot.
 const PV_LAT = {vb: "-68 0 708 220", vbX: -68, vbW: 708, vbH: 220, x0: 40, x1: 630, py0: 20, py1: 170, track: -38};
 
-// pvLatChart is one Live latency chart at the SLO's statistic: measured
-// (solid) against the planner's prediction (dashed) over the backtest's
-// steps, the target as a line with its slider, and the steps the planner
-// calls overloaded marked along the top. The y scale holds the target
-// (1.25x it) unless a drag froze it (yFrozen). It returns the markup and
-// what the chart says now: the verdict, the latest measured and predicted.
-function pvLatChart(live, kind, slo, ctx, yFrozen) {
+// pvStepPath is a path through a line's points held over each bucket,
+// [t, t + step): a count holds for its bucket, and a bucket alone still
+// draws. It breaks where a point is null.
+function pvStepPath(pts, X, Y, step) {
+  let d = "", open = false;
+  for (const [t, v] of pts) {
+    if (v == null || !isFinite(v)) { open = false; continue; }
+    const y = Y(v).toFixed(1);
+    d += (open ? "L" : "M") + X(t).toFixed(1) + "," + y + "L" + X(t + step).toFixed(1) + "," + y;
+    open = true;
+  }
+  return d;
+}
+
+// pvBandPath is the shaded band of a line's [t, lo, hi] points, one closed
+// shape per run.
+function pvBandPath(pts, X, Y) {
+  let d = "", run = [];
+  const flush = () => {
+    if (run.length) {
+      d += "M" + run.map(p => X(p[0]).toFixed(1) + "," + Y(p[2]).toFixed(1)).join("L") + "L" +
+        run.slice().reverse().map(p => X(p[0]).toFixed(1) + "," + Y(p[1]).toFixed(1)).join("L") + "Z";
+    }
+    run = [];
+  };
+  for (const p of pts) {
+    if (p[1] == null) flush();
+    else run.push(p);
+  }
+  flush();
+  return d;
+}
+
+// PV_BUCKET_LINES are the lines drawn per day-plan bucket, held over it;
+// the others are drawn through the backtest's steps.
+const PV_BUCKET_LINES = ["atPlanned", "atNeeded", "controllerLat"];
+
+// pvChips is a chart's legend: one toggle per line it offers, pressed where
+// the line shows (on, or auto: shown where it says something).
+function pvChips(live, chart, state, sourceKind, extra) {
+  return `<div class="legend chips" role="group" aria-label="lines">` + panelLinesOffered(live, chart).map(l => {
+    const st = state[l.key];
+    return `<button type="button" class="lchip${st === "off" ? " off" : ""}" data-line="${l.key}" aria-pressed="${st !== "off"}"` +
+      (st === "auto" ? ` title="shown where Needed is above Planned"` : "") + `><span class="sw ${l.cls}"></span> ${esc(panelLineLabel(l.key, live, sourceKind))}` +
+      (st === "auto" ? ` <i class="auto">auto</i>` : "") + `</button>`;
+  }).join("") + (extra || "") + `</div>`;
+}
+
+// pvLatChart is one Live latency chart at the SLO's statistic: the lines
+// panelLatLines draws under state (measured, the planner's prediction at
+// Running and, where the counts differ, at Planned and at Needed, its band,
+// the controller's own prediction), the target as a line with its slider,
+// and the steps the planner calls overloaded marked along the top. at holds
+// the plans at each bucket's counts. The y scale holds the target (1.25x
+// it) unless a drag froze it (yFrozen). It returns the markup and what the
+// chart says now: the verdict, the latest measured and predicted.
+function pvLatChart(live, kind, slo, ctx, yFrozen, state, at) {
   const stat = kind === "ttft" ? slo.ttftStat : slo.tpotStat, T = kind === "ttft" ? slo.ttftT : slo.tpotT;
   const s = PANEL_STATS.includes(stat) ? stat : "p90";
   const name = kind.toUpperCase();
-  const pts = live.latency.map(r => {
-    const p = r[kind][s];
-    return {t: r.t, m: p ? p.measured : null, p: p ? pvFigValue(p.predicted) : null};
-  });
+  const lines = panelLatLines(live, kind, s, state, at);
   const ys = [];
-  for (const q of pts) for (const v of [q.m, q.p]) if (v != null && isFinite(v)) ys.push(v);
+  for (const l of lines) for (const p of l.pts) for (const v of p.slice(1)) if (v != null && isFinite(v)) ys.push(v);
   const top = ys.length ? Math.max(...ys) : 0;
   const yMax = yFrozen && T <= yFrozen ? yFrozen : pvNiceUp(Math.max(T * 1.25, top * 1.1));
   const F = PV_LAT;
-  const X = t => F.x0 + (t - live.t0) / Math.max(live.t1 - live.t0, 1) * (F.x1 - F.x0);
+  const X = t => F.x0 + (Math.min(Math.max(t, live.t0), live.t1) - live.t0) / Math.max(live.t1 - live.t0, 1) * (F.x1 - F.x0);
   const Y = v => F.py1 - Math.min(v, yMax) / yMax * (F.py1 - F.py0);
   const fTick = v => kind === "ttft" ? String(Math.round(v * 100) / 100) + " s" : String(Math.round(v * 10000) / 10) + " ms";
   let g = "";
@@ -286,15 +333,19 @@ function pvLatChart(live, kind, slo, ctx, yFrozen) {
     const x = X(t), w = Math.max(2, X(t + live.step) - x);
     g += `<rect class="ovl" data-overloaded="${kind}" x="${x.toFixed(1)}" y="${F.py0 - 10}" width="${w.toFixed(1)}" height="5"><title>no figure: the planner calls the fleet overloaded here</title></rect>`;
   }
-  g += pvThumb(kind, s, T, yMax, F.py0, F.py1, F.x0, F.x1, F.track);
-  const meas = pvRuns(pts.map(q => [X(q.t), q.m != null && isFinite(q.m) ? Y(q.m) : null]));
-  const pred = pvRuns(pts.map(q => [X(q.t), q.p != null && isFinite(q.p) ? Y(q.p) : null]));
-  g += `<path class="ser" data-series="${kind}-${s}-measured" d="${pvPath(meas)}"/>`;
-  g += `<path class="pred" data-series="${kind}-${s}-predicted" d="${pvPath(pred)}"/>`;
+  if (state.target !== "off") g += pvThumb(kind, s, T, yMax, F.py0, F.py1, F.x0, F.x1, F.track);
+  const band = lines.find(l => l.key === "band");
+  if (band) g += `<path class="${band.cls}" data-series="${kind}-band" d="${pvBandPath(band.pts, X, Y)}"/>`;
+  for (const l of lines) {
+    if (l.key === "band") continue;
+    const d = PV_BUCKET_LINES.includes(l.key) ? pvStepPath(l.pts, X, Y, live.step) :
+      pvPath(pvRuns(l.pts.map(p => [X(p[0]), p[1] != null && isFinite(p[1]) ? Y(p[1]) : null])));
+    g += `<path class="${l.cls}" data-series="${kind}-${l.key}" d="${d}"/>`;
+  }
   g += `<line class="xcross pcross" x1="0" x2="0" y1="${F.py0}" y2="${F.py1}" visibility="hidden"/>`;
   const now = panelLatencyNow(live, kind, s, ctx);
-  const judged = pts.filter(q => q.m != null && isFinite(q.m));
-  const overT = judged.filter(q => q.m > T).length;
+  const judged = live.latency.map(r => r[kind][s] ? r[kind][s].measured : null).filter(v => v != null && isFinite(v));
+  const overT = judged.filter(v => v > T).length;
   let verdict = "the check of the planner has not judged a step", tone = "";
   if (now && now.measured != null) {
     const ok = now.measured <= T;
@@ -302,22 +353,22 @@ function pvLatChart(live, kind, slo, ctx, yFrozen) {
     verdict = (ok ? "meets" : "misses") + " the target now (" + panelSec(now.measured) + (ok ? " ≤ " : " > ") + panelSec(T) + ") · over it " +
       Math.round(overT / Math.max(1, judged.length) * 100) + " % of the window";
   }
-  const aria = name + " " + s + " measured and predicted over the window; target " + panelSec(T);
+  const aria = name + " " + s + ": " + lines.map(l => panelLine(l.key).label).join(", ") + "; target " + panelSec(T);
   const markup = `<svg class="chart" viewBox="${F.vb}" data-chart="lat" data-kind="${kind}" data-ymax="${yMax}" role="img" aria-label="${esc(aria)}"><title>${esc(aria)}</title>${g}</svg>`;
-  return {markup, verdict, tone, now, stat: s, overloaded: over.length, yMax};
+  return {markup, verdict, tone, now, stat: s, overloaded: over.length, yMax, lines};
 }
 
-// pvRepChart is one role's replicas over the window: provided (solid) and
-// suggested (dashed), the controller's where the source carries them, else
-// the planner's at the SLO (panelSuggestedLabel); beside the controller's,
-// the planner's as a faint comparison line. The note under it says why.
-function pvRepChart(live, role) {
-  const prov = live.traffic.map(r => [r.t, panelCounts(r.provided, role)]);
-  const sug = live.traffic.map(r => [r.t, panelCounts(r.suggested, role)]);
-  const plan = live.controller ? live.traffic.map(r => [r.t, panelCounts(r.planner, role)]) : [];
-  const all = prov.concat(sug, plan).map(p => p[1]).filter(v => v != null);
+// pvRepChart is one role's replicas over the window: the lines
+// panelRepLines draws under state (Running, Planned, Needed, the planner's
+// figure), the gap between Running and Planned shaded, short or to spare,
+// and where Needed and Planned differ a marker naming why. The note under
+// it says where the latest bucket stands.
+function pvRepChart(live, role, state, sourceKind) {
+  const lines = panelRepLines(live, role, state);
+  const all = [];
+  for (const l of lines) for (const p of l.pts) if (p[1] != null) all.push(p[1]);
   const rMax = Math.max(6, all.length ? Math.max(...all) + 1 : 0);
-  const X = t => 40 + (t - live.t0) / Math.max(live.t1 - live.t0, 1) * 590;
+  const X = t => 40 + (Math.min(Math.max(t, live.t0), live.t1) - live.t0) / Math.max(live.t1 - live.t0, 1) * 590;
   const Y = v => 170 - v / rMax * 150;
   const rStep = rMax > 24 ? 8 : rMax > 12 ? 4 : 2;
   let g = "";
@@ -326,13 +377,36 @@ function pvRepChart(live, role) {
   }
   const ticks = pvTicks(live.t0, live.t1, 3);
   g += `<text class="ax" x="40" y="190">${esc(ticks[0])}</text><text class="ax" x="335" y="190" text-anchor="middle">${esc(ticks[1])}</text><text class="ax" x="630" y="190" text-anchor="end">${esc(ticks[2])}</text>`;
-  const path = pts => pvPath(pvRuns(pts.map(p => [X(p[0]), p[1] != null ? Y(p[1]) : null])));
-  if (plan.length) g += `<path class="plan" data-series="${role}-planner" d="${path(plan)}"/>`;
-  g += `<path class="ser" data-series="${role}-provided" d="${path(prov)}"/><path class="pred" data-series="${role}-suggested" d="${path(sug)}"/>`;
+  if (state.running !== "off" && state.planned !== "off") {
+    for (const sh of panelRepShade(live, role)) {
+      const x = X(sh.t), w = Math.max(1, X(sh.t + live.step) - x);
+      g += `<rect class="shade-${sh.kind}" data-shade="${role}-${sh.kind}" x="${x.toFixed(1)}" y="${Y(sh.hi).toFixed(1)}" width="${w.toFixed(1)}" height="${(Y(sh.lo) - Y(sh.hi)).toFixed(1)}"><title>${esc(panelShadeText(sh))}</title></rect>`;
+    }
+  }
+  for (const l of lines) g += `<path class="${l.cls}" data-series="${role}-${l.key}" d="${pvStepPath(l.pts, X, Y, live.step)}"/>`;
+  for (const m of panelRepMarks(live, role)) {
+    const x0 = X(m.t0), x1 = X(m.t1);
+    g += `<g class="mark" data-mark="${role}"><line x1="${x0.toFixed(1)}" x2="${x1.toFixed(1)}" y1="14" y2="14"/>` +
+      `<text x="${((x0 + x1) / 2).toFixed(1)}" y="11" text-anchor="middle">${esc(m.cause)}</text><title>${esc("Needed is not Planned here: " + m.cause)}</title></g>`;
+  }
   g += `<line class="xcross pcross" x1="0" x2="0" y1="20" y2="170" visibility="hidden"/>`;
   const name = role[0].toUpperCase() + role.slice(1);
-  const aria = name + " replicas, provided and " + panelSuggestedLabel(live) + (plan.length ? ", beside the " + PANEL_PLANNER_LINE + "'s" : "") + ", over the window";
-  return {markup: `<svg class="chart" viewBox="0 0 640 220" data-chart="rep" role="img" aria-label="${esc(aria)}">${g}</svg>`, note: panelWhy(live, role)};
+  const aria = name + " replicas: " + lines.map(l => panelLineLabel(l.key, live, sourceKind)).join(", ") + ", over the window";
+  return {markup: `<svg class="chart" viewBox="0 0 640 220" data-chart="rep" data-role="${role}" role="img" aria-label="${esc(aria)}">${g}</svg>`, note: pvRepNote(live, role)};
+}
+
+// pvRepNote is where a role stands at the latest bucket with Running and
+// Planned: short or to spare, and why Needed is not Planned where it is not.
+function pvRepNote(live, role) {
+  for (let i = live.traffic.length - 1; i >= 0; i--) {
+    const r = live.traffic[i];
+    const run = panelCounts(r.running, role), plan = panelCounts(r.planned, role), need = panelCounts(r.needed, role);
+    if (run == null || plan == null) continue;
+    const gap = run === plan ? "Running = Planned" : panelShadeText({kind: plan > run ? "short" : "spare", n: Math.abs(plan - run)});
+    const cut = live.controller && need != null && need !== plan ? ` · Needed ${need}, ${panelCause(r, role)}` : "";
+    return `Running ${run}, Planned ${plan}: ${gap}${cut}`;
+  }
+  return live.controller ? "no bucket of the window has the controller's figure" : "no bucket of the window was sized";
 }
 
 // pvKpis are the Live tab's cards: the rate, each latency measured now
@@ -359,7 +433,7 @@ function pvKpis(live, slo, ctx, grid, hasPrefill) {
   for (const role of hasPrefill ? ["prefill", "decode"] : ["decode"]) {
     const has = at ? panelCounts(at.provided, role) : null, wants = at ? panelCounts(at.suggested, role) : null;
     cards.push({label: role[0].toUpperCase() + role.slice(1) + " replicas", value: has == null ? "-" : String(has),
-      after: "→ " + (wants == null ? "none" : (at.suggested.atLeast ? "≥ " : "") + wants), note: "provided → " + panelSuggestedLabel(live)});
+      after: "→ " + (wants == null ? "none" : (at.suggested.atLeast ? "≥ " : "") + wants), note: "running → planned · " + panelControllerSource(live, pvSourceKind())});
   }
   const prow = grid && grid.rows ? grid.rows.find(r => r.cand.labels.includes("provided") && r.plan) : null;
   if (prow && at) {
@@ -450,7 +524,7 @@ function pvModels(inputs) {
 function pvWhy(live, inputs) {
   const rows = [];
   const roles = inputs.fleet.prefill ? ["prefill", "decode"] : ["decode"];
-  for (const role of roles) rows.push({k: role[0].toUpperCase() + role.slice(1), v: panelWhy(live, role)});
+  for (const role of roles) rows.push({k: role[0].toUpperCase() + role.slice(1), v: pvRepNote(live, role)});
   rows.push({k: "Mode", v: "the controller's: " + PANEL_NOT_ON_SOURCE, tone: "muted"});
   rows.push({k: "Models", v: pvModels(inputs)});
   rows.push(live.controller ? {k: "Planner vs controller", v: pvPlannerVsController(live, roles)} :
@@ -770,7 +844,13 @@ const el = id => document.getElementById(id);
 // crosshair, and the What-if sliders with their last answers.
 const pv = {sources: null, inputs: null, slo: null, sloSet: false, mode: "requests", tab: "live", seq: 0, liveSeq: 0,
   day: null, bt: null, grid: null, btErr: null, live: null, hover: null, running: false, drag: null,
-  wi: null, plan: null, size: null, sizeNote: "", planMs: 0, planHeader: "", inFlight: false, dirty: false, timer: 0, sizeTimer: 0, sizeAbort: null};
+  wi: null, plan: null, size: null, sizeNote: "", planMs: 0, planHeader: "", inFlight: false, dirty: false, timer: 0, sizeTimer: 0, sizeAbort: null,
+  choice: panelLoadChoice(pvStore), at: {}, atSeq: 0, atKey: ""};
+
+// pvStore is the browser storage the choice of lines is remembered in: it
+// may be missing or throw (a private window), and the panel draws the same
+// without it (panelLoadChoice, panelSaveChoice).
+function pvStore() { return typeof localStorage === "undefined" ? null : localStorage; }
 
 // pvStatus writes the status line.
 function pvStatus(text, error) {
@@ -853,6 +933,9 @@ function pvSetInputs(inputs) {
   pv.inputs = inputs;
   if (!pv.sloSet) pv.slo = pvSLO(inputs);
   pv.day = pv.bt = pv.grid = pv.live = pv.btErr = null;
+  pv.at = {};
+  pv.atKey = "";
+  pv.atSeq++;
   pv.plan = pv.size = null;
   el("pvtitle").textContent = "Capacity · " + (inputs.model || "-");
   el("pvmodel").innerHTML = `<option>${esc(inputs.model || "-")}</option>`;
@@ -934,7 +1017,7 @@ async function pvReadLive(sloOnly) {
   const sloKey = pvSLOKey(pv.slo);
   pv.running = true;
   if (!keep) el("pvlive").classList.add("stale");
-  pvStatus(keep ? "Re-pricing the suggested replicas and the candidate fleets at the new SLO..."
+  pvStatus(keep ? "Re-pricing the planner's figures, the latency at Planned and at Needed, and the candidate fleets at the new SLO..."
     : "Reading the live window: the day plan, then the check of the planner, then the candidate fleets...");
   try {
     const read = await panelReadLive({
@@ -947,6 +1030,7 @@ async function pvReadLive(sloOnly) {
         pv.day = d;
         for (const id of ["pvrep-prefill", "pvrep-decode"]) { const b = document.getElementById(id); if (b) b.classList.remove("repricing"); }
         pvRenderLive();
+        pvReadAtCounts();
       },
       bt: (b, err) => { pv.bt = b; pv.btErr = err; pvRenderLive(); },
       grid: g => { g.sloKey = sloKey; pv.grid = g; pvRenderLive(); if (pv.tab !== "live") pvRender(); },
@@ -982,6 +1066,32 @@ function pvRender() {
   else pvRenderWhatIf();
 }
 
+// pvSourceKind is the kind of source on screen: "prometheus" (live) or
+// "recording".
+function pvSourceKind() { return pv.inputs && pv.inputs.source && pv.inputs.source.kind === "prometheus" ? "prometheus" : "recording"; }
+
+// pvReadAtCounts prices the latency at Planned and at Needed where they are
+// not Running's (panelAtCountJobs), on POST /v1/plan at the SLO, and draws
+// the lines as the plans land. A newer reading (an SLO change, a new day
+// plan) stops an older one; the lines held stay drawn until the new ones
+// land, so an SLO change re-prices them in place.
+async function pvReadAtCounts() {
+  if (!pv.inputs || !pv.day) return;
+  const live = pvLiveNow(), inputs = pv.inputs;
+  const jobs = panelAtCountJobs(live, !!inputs.fleet.prefill);
+  const key = pvSLOKey(pv.slo) + "#" + jobs.map(j => j.key).join(";");
+  if (key === pv.atKey) return;
+  const seq = ++pv.atSeq;
+  const base = pvBase(inputs, pv.slo);
+  const fresh = {};
+  const at = await panelAtCountRead({ask: api, base, jobs, width: 4, current: () => seq === pv.atSeq && pv.inputs === inputs,
+    progress: got => { Object.assign(fresh, got); pv.at = Object.assign({}, pv.at, fresh); pvRenderLive(); }});
+  if (at == null) return;
+  pv.at = at;
+  pv.atKey = key;
+  pvRenderLive();
+}
+
 // pvRenderLive draws the Live tab from the answers held.
 function pvRenderLive() {
   if (!pv.day || !pv.inputs) return;
@@ -997,6 +1107,10 @@ function pvRenderLive() {
   const row = pv.hover != null ? panelNearest(live.traffic, pv.hover) : null;
   pv.charts = PV_TRAFFIC[pv.mode].map(s => pvTrafficChart(live, s, row));
   el("pvtraffic").innerHTML = pv.charts.map(c => pvTrafficHTML(c, ticks)).join("");
+  const state = panelLineState(pv.choice), srcKind = pvSourceKind();
+  el("pvpresets").innerHTML = `<span class="muted tiny">Show</span>` + Object.entries(PANEL_PRESETS).map(([k, p]) =>
+    `<button type="button" data-preset="${k}" aria-pressed="${pv.choice.preset === k && !Object.keys(pv.choice.set).length}">${esc(p.label)}</button>`).join("") +
+    (Object.keys(pv.choice.set).length ? `<span class="muted tiny">${esc(PANEL_PRESETS[pv.choice.preset].label)}, with your own toggles</span>` : "");
   for (const kind of ["ttft", "tpot"]) {
     const box = el("pvlat-" + kind);
     if (!pv.bt) {
@@ -1004,25 +1118,28 @@ function pvRenderLive() {
         esc(pv.btErr ? "the check of the planner could not run: " + pv.btErr.message : "reading the check of the planner...") + `</p>`;
       continue;
     }
-    const c = pvLatChart(live, kind, pv.slo, ctx, pv.drag && pv.drag.kind === kind && pv.drag.chart === "lat" ? pv.drag.yMax : null);
+    const c = pvLatChart(live, kind, pv.slo, ctx, pv.drag && pv.drag.kind === kind && pv.drag.chart === "lat" ? pv.drag.yMax : null, state, pv.at);
     const buttons = PANEL_STATS.map(x => `<button type="button" data-stat="${kind}" data-value="${x}" aria-pressed="${x === c.stat}">${x}</button>`).join("");
-    const nowFig = c.now ? `predicted now ${panelFigureHTML(c.now.prov)}` : "";
+    const nowFig = c.now ? `predicted now at Running ${panelFigureHTML(c.now.prov)}` : "";
+    const tgt = ` <b class="tgtval">${esc(pvTargetText(kind, kind === "ttft" ? pv.slo.ttftT : pv.slo.tpotT))}</b>`;
     box.innerHTML = `<div class="lathead"><h2>${kind.toUpperCase()} ${esc(c.stat)}: measured vs predicted</h2>` +
       `<div class="stats" role="group" aria-label="${kind.toUpperCase()} statistic">${buttons}</div></div>` +
-      `<div class="legend"><span><span class="sw ser"></span> measured</span><span><span class="sw pred"></span> predicted (planner)</span>` +
-      `<span><span class="sw tgt"></span> target <b class="tgtval">${esc(pvTargetText(kind, kind === "ttft" ? pv.slo.ttftT : pv.slo.tpotT))}</b>: drag the line or the slider</span>` + (c.overloaded ? `<span><span class="sw ovl"></span> no figure: overloaded (${c.overloaded} steps)</span>` : "") + `</div>` +
-      c.markup + `<div class="verdict ${c.tone}">${esc(c.verdict)}</div>` + (nowFig ? `<div class="chartnote">${nowFig}</div>` : "") +
-      `<div class="chartnote">Controller: ${esc(PANEL_CONTROLLER_NOTE)}</div>`;
+      pvChips(live, "lat", state, srcKind, `<span class="muted tiny">target${tgt}: drag the line or the slider</span>` +
+        (c.overloaded ? `<span><span class="sw ovl"></span> no figure: overloaded (${c.overloaded} steps)</span>` : "")) +
+      `<div class="pvplot">` + c.markup + `<div class="ltip" data-tip="${kind}" hidden></div></div>` +
+      `<div class="verdict ${c.tone}">${esc(c.verdict)}</div>` + (nowFig ? `<div class="chartnote">${nowFig}</div>` : "") +
+      `<div class="chartnote">Predicted at Planned and at Needed: the planner, priced at those counts (POST /v1/plan), drawn only where the count is not Running's. ` +
+      `Controller: ${esc(panelControllerLatencyNote(live))}.</div>`;
   }
   for (const role of ["prefill", "decode"]) {
     const box = el("pvrep-" + role);
     box.hidden = role === "prefill" && !hasPrefill;
     if (box.hidden) continue;
-    const r = pvRepChart(live, role);
-    box.innerHTML = `<div class="lathead"><h2>${role[0].toUpperCase() + role.slice(1)} replicas: provided vs suggested</h2>` +
-      `<div class="legend"><span><span class="sw ser"></span> provided</span><span><span class="sw pred"></span> ${esc(panelSuggestedLabel(live))}</span>` +
-      (live.controller ? `<span><span class="sw plan"></span> ${esc(PANEL_PLANNER_LINE)} at this SLO</span>` : "") + `</div></div>` +
-      r.markup + `<div class="verdict">${esc(r.note)}</div>` + `<div class="chartnote">${esc(panelControllerReplicasNote(live))}</div>`;
+    const r = pvRepChart(live, role, state, srcKind);
+    box.innerHTML = `<div class="lathead"><h2>${role[0].toUpperCase() + role.slice(1)} replicas: running vs planned</h2></div>` +
+      pvChips(live, "rep", state, srcKind, `<span><span class="sw shade-short"></span> short</span><span><span class="sw shade-spare"></span> to spare</span>`) +
+      `<div class="pvplot">` + r.markup + `<div class="ltip" data-tip="${role}" hidden></div></div>` +
+      `<div class="verdict">${esc(r.note)}</div>` + `<div class="chartnote">${esc(panelControllerReplicasNote(live))}</div>`;
   }
   const at = pvLivePoint(live);
   el("pvcap").innerHTML = `<table class="ptab"><thead><tr><th>Role</th><th>Per replica</th><th>Busy now</th></tr></thead><tbody>` +
@@ -1031,11 +1148,11 @@ function pvRenderLive() {
   pvRenderGrid();
   el("pvwhy").innerHTML = pvWhy(live, inputs).map(r => `<div><span>${esc(r.k)}</span><span${r.tone ? ` class="${r.tone}"` : ""}>${esc(r.v)}</span></div>`).join("");
   el("pvfoot").textContent = "Traffic graphs: the planner's day plan of the source (POST /v1/dayplan), one bucket each " + PV_DAY_STEP + "; C and U are λ·I·h and λ·I·(1−h) of " +
-    "each bucket's own λ, I and h. Measured against predicted: the check of the planner (POST /v1/backtest). " +
-    (live.controller ? "Suggested replicas: the controller's (dayplan buckets[].controller); the faint line is the planner's, the day plan's at the SLO. " :
-      "Suggested replicas: the planner's, the day plan's at the SLO; the controller's are " + PANEL_NOT_ON_SOURCE + ". ") +
-    "The grid: POST /v1/plan at each fleet. The controller's own predicted latency is " + PANEL_NOT_ON_SOURCE +
-    ". The SLO bar, the charts' statistic buttons and their target sliders set one SLO, shared by both tabs.";
+    "each bucket's own λ, I and h. Measured against predicted at Running: the check of the planner (POST /v1/backtest). " +
+    (live.controller ? "Needed and Planned: the " + panelControllerSource(live, pvSourceKind()) + "'s (dayplan buckets[].controller); the planner's figure is the day plan's at the SLO. " :
+      "Needed and Planned: the planner's, the day plan's at the SLO; the controller's are " + PANEL_NOT_ON_SOURCE + ". ") +
+    "Predicted at Planned and at Needed, and the grid: POST /v1/plan at each fleet." +
+    " The SLO bar, the charts' statistic buttons and their target sliders set one SLO, shared by both tabs.";
   pvShowCross(pv.hover);
 }
 
@@ -1088,6 +1205,22 @@ function pvShowCross(t) {
     line.setAttribute("x1", x);
     line.setAttribute("x2", x);
     line.setAttribute("visibility", "visible");
+  }
+  // The tooltip lists every line of the chart at the cursor, hidden ones
+  // too, and which counts are the same there.
+  const state = panelLineState(pv.choice);
+  for (const tip of document.querySelectorAll("#pvcharts .ltip")) {
+    tip.hidden = !row || tip.closest(".card").id !== pv.hoverChart;
+    if (tip.hidden) continue;
+    if (!row) continue;
+    const k = tip.dataset.tip, lat = k === "ttft" || k === "tpot";
+    const o = lat ? {chart: "lat", kind: k, stat: k === "ttft" ? pv.slo.ttftStat : pv.slo.tpotStat, target: k === "ttft" ? pv.slo.ttftT : pv.slo.tpotT, at: pv.at} :
+      {chart: "rep", role: k};
+    const tt = panelTooltip(live, t, Object.assign(o, {state, sourceKind: pvSourceKind()}));
+    tip.innerHTML = `<b>${esc(pvClock(tt.t, live.t1, live.step))}</b>` + tt.items.map(i =>
+      `<div class="${i.hidden ? "hid" : ""}" data-tip-line="${i.key}"><span>${esc(i.label)}${i.hidden ? " (hidden)" : ""}</span><b>${esc(i.value)}</b></div>`).join("") +
+      (tt.notes.length ? `<div class="eq">${esc(tt.notes.join(" · "))}</div>` : "");
+    tip.classList.toggle("right", f > 0.55);
   }
 }
 
@@ -1395,11 +1528,23 @@ function pvWire() {
     });
   }
   const view = el("pvlive");
+  // The presets and the legend chips choose the lines; the choice is
+  // remembered where the browser lets it be (panelSaveChoice), and the
+  // panel draws the same where it does not.
+  view.addEventListener("click", e => {
+    const p = e.target.closest("button[data-preset]"), l = e.target.closest("button[data-line]");
+    if (!p && !l) return;
+    pv.choice = p ? panelChoosePreset(p.dataset.preset) : panelToggleLine(pv.choice, l.dataset.line);
+    panelSaveChoice(pvStore, pv.choice);
+    pvRenderLive();
+  });
   view.addEventListener("pointermove", e => {
     if (pv.drag) return;
     const t = pvHoverT(e);
     if (t == null && !e.target.closest("[data-tbox], #pvcharts svg.chart")) return;
     pv.hover = t;
+    const card = e.target.closest("#pvcharts .card");
+    pv.hoverChart = card ? card.id : "";
     pvShowCross(t);
   });
   view.addEventListener("pointerleave", () => { pv.hover = null; pvShowCross(null); });

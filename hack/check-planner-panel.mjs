@@ -23,7 +23,10 @@ const ctx = vm.createContext({URLSearchParams});
 for (const f of [scen, day, pan]) vm.runInContext(fs.readFileSync(f, "utf8"), ctx, {filename: f});
 const {panelLive, panelTrafficCharts, panelLatencyChart, panelLatencyNow, panelProvenance, panelFigureText, panelFigureHTML, panelTieMove,
   panelTied, panelTieMix, panelGridFleets, panelGridRow, panelReplicaChart, panelWhy, panelTiming, panelCtx, panelFoot,
-  panelSuggestedLabel, panelControllerReplicasNote} = ctx;
+  panelSuggestedLabel, panelControllerReplicasNote, panelLineLabel, panelLinesOffered, panelLatLines, panelLineState, panelChoosePreset,
+  panelToggleLine, panelRepLines, panelRepMarks, panelRepShade, panelShadeText, panelAtCountJobs, panelAtCountRead, panelTooltip, panelSaveChoice,
+  panelLoadChoice, panelSec} = ctx;
+const PANEL_PRESETS = vm.runInContext("PANEL_PRESETS", ctx);
 const dayPlan = JSON.parse(fs.readFileSync(dayGolden, "utf8"));
 const bt = JSON.parse(fs.readFileSync(btGolden, "utf8"));
 
@@ -239,22 +242,147 @@ try {
   check("no controller: no separate planner line", !series(panelReplicaChart(live, "decode")).includes("decode-planner"));
   check("no controller: the why names the planner", /by the planner/.test(panelWhy(live, "decode")), panelWhy(live, "decode"));
   check("no controller: the note says the controller's are not on this source", /not available on this source/.test(panelControllerReplicasNote(live)));
+  // The controller's X and Y as Needed and Planned: on a recording that
+  // carries them, labelled "controller (recorded)", live "controller"; the
+  // planner's figure is offered beside them.
   const ctl = JSON.parse(JSON.stringify(hit));
   let carried = 0;
-  for (const b of ctl.buckets) if (b.actual) { b.controller = {prefill: b.actual.prefill + 1, decode: b.actual.decode + 2}; carried++; }
+  for (const b of ctl.buckets) {
+    if (!b.actual) continue;
+    const planned = {prefill: b.actual.prefill + 1, decode: b.actual.decode + 2};
+    b.controller = {planned, needed: {prefill: planned.prefill, decode: planned.decode + 1}, short: {decode: ["share-lent"]}};
+    carried++;
+  }
   check("buckets to carry the controller's figure", carried > 3, carried);
   const cl = panelLive(ctl, bt, {I: 900, O: 300, h: 0.2});
   check("controller: the source has it", cl.controller === true);
-  check("controller: suggested is the controller's", cl.traffic.every(r => r.suggested === r.controller));
-  check("controller: the planner's is kept beside it", cl.traffic.some(r => r.planner && r.planner !== r.suggested));
-  check("controller: the line says it is the controller's", panelSuggestedLabel(cl) === "suggested by the controller", panelSuggestedLabel(cl));
-  for (const role of ["prefill", "decode"]) {
-    const s = series(panelReplicaChart(cl, role));
-    check(role + ": controller, planner drawn faint beside it", s.includes(role + "-suggested") && s.includes(role + "-planner") &&
-      /class="pline planner"[^>]*data-series="[a-z]+-planner"/.test(panelReplicaChart(cl, role)), s.join(","));
-    check(role + ": the why names the controller", /by the controller/.test(panelWhy(cl, role)) && !/at the SLO/.test(panelWhy(cl, role)), panelWhy(cl, role));
-  }
+  check("controller: Planned is the controller's Y", cl.traffic.every(r => r.planned === r.controller && r.suggested === r.planned));
+  check("controller: Needed is the controller's X", cl.traffic.filter(r => r.needed).every(r => r.needed.decode === r.planned.decode + 1));
+  check("controller: the planner's is kept beside it", cl.traffic.some(r => r.planner && r.planner !== r.planned));
+  check("controller: a recording says recorded", panelLineLabel("planned", cl, "recording") === "Planned · controller (recorded)", panelLineLabel("planned", cl, "recording"));
+  check("controller: live says controller", panelLineLabel("needed", cl, "prometheus") === "Needed · controller", panelLineLabel("needed", cl, "prometheus"));
+  check("controller: the planner's figure is offered", panelLinesOffered(cl, "rep").some(l => l.key === "planner"));
   check("controller: never plain suggested", panelSuggestedLabel(cl) !== "suggested" && panelSuggestedLabel(live) !== "suggested");
+  check("no controller: Needed and Planned are the planner's, and say so", live.traffic.every(r => r.planned === r.planner && r.needed === r.planner) &&
+    panelLineLabel("planned", live, "recording") === "Planned · planner (controller not on this source)", panelLineLabel("planned", live, "recording"));
+  check("no controller: no separate planner line", !panelLinesOffered(live, "rep").some(l => l.key === "planner"));
+  check("no controller latency: no controller predicted line", !panelLinesOffered(cl, "lat").some(l => l.key === "controllerLat") && !cl.controllerLatency);
+  const ctlLat = JSON.parse(JSON.stringify(ctl));
+  for (const b of ctlLat.buckets) if (b.controller) b.controller.tpot = {mean: 0.02, p90: 0.03};
+  const cll = panelLive(ctlLat, bt, {});
+  check("controller latency: offered where the source carries it", cll.controllerLatency && panelLinesOffered(cll, "lat").some(l => l.key === "controllerLat"));
+  const ctlLine = panelLatLines(cll, "tpot", "p90", panelLineState(panelChoosePreset("all")), {}).find(l => l.key === "controllerLat");
+  check("controller latency: drawn at its statistic", ctlLine && ctlLine.pts.some(p => p[1] === 0.03), ctlLine && JSON.stringify(ctlLine.pts.slice(0, 3)));
+  check("controller latency: the label says at Running", /at Running/.test(panelLineLabel("controllerLat", cll, "recording")));
+
+  // The presets and the toggles.
+  const act = panelLineState(panelChoosePreset("act"));
+  check("act: Running, Planned, measured, at Running, at Planned and the target on",
+    ["running", "planned", "measured", "atRunning", "atPlanned", "target"].every(k => act[k] === "on"), JSON.stringify(act));
+  check("act: Needed and at Needed on auto", act.needed === "auto" && act.atNeeded === "auto");
+  check("act: the planner's figure, the band and the controller's latency off", act.planner === "off" && act.band === "off" && act.controllerLat === "off");
+  const chk = panelLineState(panelChoosePreset("check"));
+  check("check: measured and predicted at Running, no Planned", chk.measured === "on" && chk.atRunning === "on" && chk.planned === "off" && chk.atPlanned === "off");
+  check("every preset shows the prediction at Running", Object.keys(PANEL_PRESETS).every(k => panelLineState(panelChoosePreset(k)).atRunning === "on"));
+  const every = panelLineState(panelChoosePreset("all"));
+  check("everything: every line on", Object.values(every).every(v => v === "on"), JSON.stringify(every));
+  check("the default preset is act", panelLineState(null).planned === "on" && panelLineState(null).needed === "auto");
+  const offNeeded = panelToggleLine(panelChoosePreset("act"), "needed");
+  check("a toggle turns an auto line off, and wins over auto", panelLineState(offNeeded).needed === "off");
+  check("toggling it again turns it on, not back to auto", panelLineState(panelToggleLine(offNeeded, "needed")).needed === "on");
+  check("a toggle keeps the preset", offNeeded.preset === "act");
+  check("a preset clears the toggles", Object.keys(panelChoosePreset("check").set).length === 0);
+
+  // Auto: Needed is drawn only where it is above Planned.
+  const drawn = (lines, key) => { const l = lines.find(x => x.key === key); return l ? l.pts.filter(p => p[1] != null).length : 0; };
+  const eqDay = JSON.parse(JSON.stringify(ctl));
+  for (const b of eqDay.buckets) if (b.controller) b.controller.needed = b.controller.planned;
+  const eq = panelLive(eqDay, bt, {});
+  check("auto: Needed = Planned draws no Needed", drawn(panelRepLines(eq, "decode", act), "needed") === 0, drawn(panelRepLines(eq, "decode", act), "needed"));
+  check("auto: Needed > Planned draws Needed", drawn(panelRepLines(cl, "decode", act), "needed") === carried, drawn(panelRepLines(cl, "decode", act), "needed"));
+  check("auto: Needed > Planned on decode only leaves prefill's off", drawn(panelRepLines(cl, "prefill", act), "needed") === 0);
+  check("on: Needed drawn where it equals Planned", drawn(panelRepLines(eq, "decode", every), "needed") === carried);
+  check("a saved off wins over the auto rule", drawn(panelRepLines(cl, "decode", panelLineState(offNeeded)), "needed") === 0);
+  const marks = panelRepMarks(cl, "decode");
+  check("a marker names the cause where Needed is not Planned", marks.length > 0 && marks.every(m => m.cause === "share"), JSON.stringify(marks.slice(0, 2)));
+  check("no marker where they agree", panelRepMarks(eq, "decode").length === 0);
+  const capDay = JSON.parse(JSON.stringify(ctl));
+  for (const b of capDay.buckets) if (b.controller) b.controller.short = {decode: ["max-replicas", "quota"]};
+  check("the ceiling and the limits named", panelRepMarks(panelLive(capDay, bt, {}), "decode")[0].cause === "ceiling + limits", panelRepMarks(panelLive(capDay, bt, {}), "decode")[0].cause);
+  const noCause = JSON.parse(JSON.stringify(ctl));
+  for (const b of noCause.buckets) if (b.controller) delete b.controller.short;
+  check("no cause given: after share/limits", panelRepMarks(panelLive(noCause, bt, {}), "decode")[0].cause === "after share/limits");
+  const shade = panelRepShade(cl, "decode");
+  check("the gap between Running and Planned is shaded short", shade.length === carried && shade.every(s => s.kind === "short" && s.n === 2), JSON.stringify(shade[0]));
+  check("short reads short by n", panelShadeText(shade[0]) === "short by 2" && panelShadeText({kind: "spare", n: 1}) === "1 to spare");
+
+  // The latency at Planned and at Needed: priced only where the count is
+  // not Running's (or Planned's), and collapsed where two counts agree.
+  const jobs = panelAtCountJobs(cl, true);
+  const uses = jobs.flatMap(j => j.uses);
+  check("at-count jobs price Planned and Needed where they differ", uses.filter(u => u.which === "planned").length === cl.traffic.filter(r => r.planned && r.lambda > 0).length &&
+    uses.some(u => u.which === "needed"), JSON.stringify(uses.slice(0, 3)));
+  check("at-count jobs are one per fleet, rate and shape", new Set(jobs.map(j => j.key)).size === jobs.length);
+  const runDay = JSON.parse(JSON.stringify(eqDay));
+  for (const b of runDay.buckets) if (b.controller) b.controller.planned = b.controller.needed = b.actual;
+  const run = panelLive(runDay, bt, {});
+  check("nothing is priced where Planned and Needed are Running", panelAtCountJobs(run, true).length === 0);
+  const fakeAt = {};
+  for (const r of cl.traffic) fakeAt[r.t] = {planned: {ttft: {value: 0.3}, tpot: {value: 0.02}}, needed: {ttft: {value: 0.25}, tpot: {value: 0.018}}};
+  const lat = panelLatLines(cl, "tpot", "p90", act, fakeAt);
+  check("at Running always drawn beside measured", drawn(lat, "atRunning") > 0 && drawn(lat, "measured") > 0);
+  check("Planned is not Running: at Planned drawn", drawn(lat, "atPlanned") === carried, drawn(lat, "atPlanned"));
+  check("Needed > Planned: at Needed drawn (auto)", drawn(lat, "atNeeded") === carried, drawn(lat, "atNeeded"));
+  check("Needed = Planned: one line, at Planned, no at Needed", drawn(panelLatLines(eq, "tpot", "p90", every, fakeAt), "atNeeded") === 0 &&
+    drawn(panelLatLines(eq, "tpot", "p90", every, fakeAt), "atPlanned") === carried);
+  check("Running = Planned: only at Running", drawn(panelLatLines(run, "tpot", "p90", every, fakeAt), "atPlanned") === 0 &&
+    drawn(panelLatLines(run, "tpot", "p90", every, fakeAt), "atNeeded") === 0 && drawn(panelLatLines(run, "tpot", "p90", every, fakeAt), "atRunning") > 0);
+  const lowDay = JSON.parse(JSON.stringify(ctl));
+  for (const b of lowDay.buckets) if (b.controller) b.controller.needed = {prefill: b.controller.planned.prefill, decode: b.controller.planned.decode - 1};
+  const low = panelLive(lowDay, bt, {});
+  check("auto: Needed below Planned draws no line at Needed", drawn(panelLatLines(low, "tpot", "p90", act, fakeAt), "atNeeded") === 0 &&
+    drawn(panelLatLines(low, "tpot", "p90", every, fakeAt), "atNeeded") === carried, drawn(panelLatLines(low, "tpot", "p90", act, fakeAt), "atNeeded"));
+  check("the band is off on act, on on everything", drawn(lat, "band") === 0 && lat.every(l => l.key !== "band") && panelLatLines(cl, "tpot", "p90", every, fakeAt).some(l => l.key === "band"));
+
+  // The tooltip lists every line, hidden ones too, and the equal counts.
+  const tRow = cl.traffic.find(r => r.planned && r.lambda > 0);
+  const tip = panelTooltip(cl, tRow.t, {chart: "rep", role: "decode", state: act, sourceKind: "recording"});
+  const planner = tip.items.find(i => i.key === "planner");
+  check("tooltip: a hidden line is listed, with its value", planner && planner.hidden && planner.value !== "-", JSON.stringify(planner));
+  check("tooltip: every offered line is listed", tip.items.length === panelLinesOffered(cl, "rep").length);
+  const eqTip = panelTooltip(eq, tRow.t, {chart: "rep", role: "decode", state: act, sourceKind: "recording"});
+  check("tooltip: Needed = Planned is said, Needed hidden", eqTip.notes.includes("Needed = Planned") && eqTip.items.find(i => i.key === "needed").hidden, JSON.stringify(eqTip));
+  const latTip = panelTooltip(run, tRow.t, {chart: "lat", kind: "tpot", stat: "p90", state: act, at: fakeAt, target: 0.03, sourceKind: "recording"});
+  check("tooltip: Running = Planned on the latency chart", latTip.notes.includes("Running = Planned") &&
+    /Running = Planned/.test(latTip.items.find(i => i.key === "atPlanned").value), JSON.stringify(latTip.items.find(i => i.key === "atPlanned")));
+  const latTip2 = panelTooltip(cl, tRow.t, {chart: "lat", kind: "tpot", stat: "p90", state: chk, at: fakeAt, target: 0.03, sourceKind: "recording"});
+  const hiddenPlanned = latTip2.items.find(i => i.key === "atPlanned");
+  check("tooltip: at Planned listed while hidden, with its value", hiddenPlanned.hidden && hiddenPlanned.value === panelSec(0.02), JSON.stringify(hiddenPlanned));
+  check("tooltip: both at Needed and at Planned named where they differ", latTip2.items.find(i => i.key === "atNeeded").value === panelSec(0.018));
+
+  // The choice is remembered where the store works, and the panel draws
+  // the default where it does not.
+  const mem = {data: {}, getItem(k) { return this.data[k] ?? null; }, setItem(k, v) { this.data[k] = String(v); }};
+  check("the choice is saved", panelSaveChoice(() => mem, offNeeded));
+  check("and read back", JSON.stringify(panelLoadChoice(() => mem)) === JSON.stringify(offNeeded), JSON.stringify(panelLoadChoice(() => mem)));
+  const throws = () => { throw new Error("SecurityError: storage disabled"); };
+  check("a store that throws reads the default", panelLoadChoice(throws).preset === "act" && Object.keys(panelLoadChoice(throws).set).length === 0);
+  check("a store that throws does not save, and does not throw", panelSaveChoice(throws, offNeeded) === false);
+  check("no store reads the default", panelLoadChoice(() => null).preset === "act");
+  const junk = {getItem() { return "{not json"; }};
+  check("a store with junk reads the default", panelLoadChoice(() => junk).preset === "act");
+  const odd = {getItem() { return JSON.stringify({preset: "check", set: {needed: "yes", bogus: true, band: true}}); }};
+  check("a stored choice keeps only real lines set to booleans", JSON.stringify(panelLoadChoice(() => odd)) === JSON.stringify({preset: "check", set: {band: true}}),
+    JSON.stringify(panelLoadChoice(() => odd)));
+
+  let asked = 0;
+  const read = await panelAtCountRead({jobs: jobs.slice(0, 3), base: {inputsId: "x"}, width: 2, current: () => true,
+    ask: async (m, path, body) => { asked++; if (asked === 2) throw new Error("busy"); return {ttft: {line: {atRate: {figure: {value: body.fleet.decode / 10}}}}, tpot: {atRate: {figure: {value: 0.01}}}}; }});
+  check("at-count read: one plan a job, on v1/plan", asked === Math.min(3, jobs.length), asked);
+  check("at-count read: each bucket of a job gets its figure, a failed plan none", read && Object.values(read).some(e => Object.values(e).some(f => f.error === "busy")) &&
+    Object.values(read).some(e => Object.values(e).some(f => f.ttft && f.ttft.value > 0)), JSON.stringify(read).slice(0, 200));
+  const stale = await panelAtCountRead({jobs: jobs.slice(0, 2), base: {}, current: () => false, ask: async () => ({})});
+  check("at-count read: a stale reading returns nothing", stale === null);
 
   check("Server-Timing is read by stage", panelTiming(12.4, "resolve;dur=3.2, price;dur=7") === "priced in 12 ms (server: resolve 3 ms, price 7 ms)", panelTiming(12.4, "resolve;dur=3.2, price;dur=7"));
   check("without it the stages are not yet available", /not yet available/.test(panelTiming(12, "")));

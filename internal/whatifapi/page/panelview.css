@@ -7,6 +7,7 @@
   --text: #2a2e38; --strong: #111217; --head: #1b1d24; --text2: #454b59; --muted: #5d6473; --series: #2f6fd6;
   --series-fill: rgba(47, 111, 214, 0.10); --amber: #9a5800; --bad: #c42f37; --good: #22803a; --flash: rgba(242, 180, 91, 0.38);
   --link: #2457b5; --cross: #8a909c;
+  --running: #7b8190; --needed: rgba(47, 111, 214, 0.55); --short-fill: rgba(196, 47, 55, 0.12); --spare-fill: rgba(34, 128, 58, 0.12); --band-fill: rgba(17, 18, 23, 0.10);
 }
 @media (prefers-color-scheme: dark) {
   .pm:not([data-theme="light"]) {
@@ -14,6 +15,7 @@
     --text: #d8dae0; --strong: #f0f1f4; --head: #e4e6eb; --text2: #b9bec9; --muted: #9aa0ab; --series: #5b9cf6;
     --series-fill: rgba(91, 156, 246, 0.12); --amber: #f2b45b; --bad: #e0646a; --good: #7fd18b; --flash: rgba(242, 180, 91, 0.28);
     --link: #7aa7ff; --cross: #6b7280;
+    --running: #9aa0ab; --needed: rgba(91, 156, 246, 0.6); --short-fill: rgba(224, 100, 106, 0.18); --spare-fill: rgba(127, 209, 139, 0.16); --band-fill: rgba(240, 241, 244, 0.12);
   }
 }
 .pm[data-theme="dark"] {
@@ -21,6 +23,7 @@
   --text: #d8dae0; --strong: #f0f1f4; --head: #e4e6eb; --text2: #b9bec9; --muted: #9aa0ab; --series: #5b9cf6;
   --series-fill: rgba(91, 156, 246, 0.12); --amber: #f2b45b; --bad: #e0646a; --good: #7fd18b; --flash: rgba(242, 180, 91, 0.28);
   --link: #7aa7ff; --cross: #6b7280;
+  --running: #9aa0ab; --needed: rgba(91, 156, 246, 0.6); --short-fill: rgba(224, 100, 106, 0.18); --spare-fill: rgba(127, 209, 139, 0.16); --band-fill: rgba(240, 241, 244, 0.12);
 }
 
 body { margin: 0; background: #f6f7f9; font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
@@ -257,3 +260,45 @@ svg .now { fill: var(--amber); stroke: var(--panel); stroke-width: 2; }
   .kpi .kv { font-size: 22px; }
   .replaybar input[type="range"] { width: 100%; }
 }
+
+/* The Live charts' lines (panelcore.js PANEL_LINES): solid is measured,
+   dashed the model at today's count, dotted the model at the controller's
+   count; Needed is light dotted on both charts. */
+svg .ln-running { fill: none; stroke: var(--running); stroke-width: 2; }
+svg .ln-planned { fill: none; stroke: var(--series); stroke-width: 2.2; }
+svg .ln-needed { fill: none; stroke: var(--needed); stroke-width: 2; stroke-dasharray: 1.5 3; stroke-linecap: round; }
+svg .ln-planner { fill: none; stroke: var(--text2); stroke-width: 1.2; opacity: 0.4; }
+svg .ln-measured { fill: none; stroke: var(--strong); stroke-width: 2; stroke-linejoin: round; }
+svg .ln-atrunning { fill: none; stroke: var(--strong); stroke-width: 1.6; stroke-dasharray: 6 4; opacity: 0.8; }
+svg .ln-atplanned { fill: none; stroke: var(--series); stroke-width: 2.2; stroke-dasharray: 1.5 3; stroke-linecap: round; }
+svg .ln-band { fill: var(--band-fill); stroke: none; }
+svg .ln-ctl { fill: none; stroke: var(--amber); stroke-width: 1.6; stroke-dasharray: 6 4; }
+svg .shade-short { fill: var(--short-fill); }
+svg .shade-spare { fill: var(--spare-fill); }
+svg .mark line { stroke: var(--amber); stroke-width: 1.5; }
+svg .mark text { fill: var(--amber); font-size: 10px; font-weight: 600; }
+.sw.ln-running { border-top: 2px solid var(--running); }
+.sw.ln-planned { border-top: 2px solid var(--series); }
+.sw.ln-needed { border-top: 2px dotted var(--needed); }
+.sw.ln-planner { border-top: 1.5px solid var(--text2); opacity: 0.4; }
+.sw.ln-measured { border-top: 2px solid var(--strong); }
+.sw.ln-atrunning { border-top: 2px dashed var(--strong); }
+.sw.ln-atplanned { border-top: 2px dotted var(--series); }
+.sw.ln-band { height: 8px; background: var(--band-fill); }
+.sw.ln-ctl { border-top: 2px dashed var(--amber); }
+.sw.ln-target { border-top: 1px dashed var(--bad); }
+.sw.shade-short { height: 8px; background: var(--short-fill); }
+.sw.shade-spare { height: 8px; background: var(--spare-fill); }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 12px 0 4px; }
+.presets button { font: inherit; font-size: 12px; padding: 5px 10px; border: 1px solid var(--ctl-line); border-radius: 4px; background: var(--ctl); color: var(--text); cursor: pointer; }
+.presets button[aria-pressed="true"] { border-color: var(--sel-line); background: var(--sel); color: var(--strong); font-weight: 600; }
+.lchip { font: inherit; font-size: 11px; display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border: 1px solid var(--line); border-radius: 10px; background: none; color: var(--text2); cursor: pointer; }
+.lchip.off { opacity: 0.45; text-decoration: line-through; }
+.lchip .auto { font-style: normal; font-size: 9px; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; }
+.pvplot { position: relative; }
+.ltip { position: absolute; top: 4px; left: 12%; min-width: 190px; max-width: 60%; background: var(--panel); border: 1px solid var(--ctl-line); border-radius: 4px; padding: 6px 8px; font-size: 11px; color: var(--text); pointer-events: none; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12); }
+.ltip.right { left: auto; right: 4%; }
+.ltip > div { display: flex; justify-content: space-between; gap: 10px; }
+.ltip > div.hid { color: var(--muted); }
+.ltip .eq { display: block; color: var(--muted); margin-top: 3px; font-style: italic; }
+@media (max-width: 640px) { .ltip { max-width: 92%; left: 4%; } }

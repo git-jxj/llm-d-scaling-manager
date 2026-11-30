@@ -230,8 +230,10 @@ function panelLive(day, bt, win) {
     const I = sh.promptTokens != null ? sh.promptTokens : win.I != null ? win.I : null;
     const O = sh.outputTokens != null ? sh.outputTokens : win.O != null ? win.O : null;
     const h = sh.prefixHitRate != null ? sh.prefixHitRate : win.h != null ? win.h : null;
+    const c = b.controller || {};
     const row = {t: dayTime(b.start), lambda: lam, I, h, O, shape: sh.source || "", status: b.status || "",
-      provided: b.actual || null, controller: b.controller || null, planner: b.needed || null, verdict: b.verdict || ""};
+      provided: b.actual || null, controller: c.planned || null, ctlNeeded: c.needed || null, short: c.short || null,
+      ctlLat: {ttft: c.ttft || null, tpot: c.tpot || null}, planner: b.needed || null, verdict: b.verdict || ""};
     const ok = x => x != null && isFinite(x);
     row.lI = ok(lam) && ok(I) ? lam * I : null;
     row.C = ok(row.lI) && ok(h) ? row.lI * h : null;
@@ -247,13 +249,20 @@ function panelLive(day, bt, win) {
     }
     latency.push(row);
   }
-  // The suggested replicas are the controller's where the source carries
-  // them, and the planner's only where it carries none of the controller's.
-  const controller = traffic.some(r => r.controller != null);
-  for (const r of traffic) r.suggested = controller ? r.controller : r.planner;
+  // Needed and Planned are the controller's (X and Y) where the source
+  // carries them, and the planner's figure for both only where it carries
+  // none of the controller's. Running is what served (provided).
+  const controller = traffic.some(r => r.controller != null || r.ctlNeeded != null);
+  for (const r of traffic) {
+    r.running = r.provided;
+    r.planned = controller ? r.controller : r.planner;
+    r.needed = controller ? r.ctlNeeded : r.planner;
+    r.suggested = r.planned;
+  }
+  const controllerLatency = traffic.some(r => r.ctlLat.ttft || r.ctlLat.tpot);
   const ts = traffic.map(r => r.t).concat(latency.map(r => r.t));
   const step = (day && day.step) || (bt && bt.step) || 300;
-  return {traffic, latency, controller, t0: ts.length ? Math.min(...ts) : 0, t1: ts.length ? Math.max(...ts) + step : 1, step};
+  return {traffic, latency, controller, controllerLatency, t0: ts.length ? Math.min(...ts) : 0, t1: ts.length ? Math.max(...ts) + step : 1, step};
 }
 
 // PANEL_SUGGESTED_CONTROLLER and PANEL_SUGGESTED_PLANNER name the suggested
@@ -267,6 +276,372 @@ const PANEL_PLANNER_LINE = "planner";
 // panelSuggestedLabel is what the suggested replicas line is labelled on
 // live: never plain "suggested", always whose.
 function panelSuggestedLabel(live) { return live && live.controller ? PANEL_SUGGESTED_CONTROLLER : PANEL_SUGGESTED_PLANNER; }
+
+// ---- The Live charts' lines: what each is, the presets, the toggles ----
+
+// PANEL_LINES are the lines of the Live replica (rep) and latency (lat)
+// charts: the key, the chip's label and the style class. Each style means
+// one thing: solid is measured (Running, Measured), dashed is the model at
+// today's count (predicted at Running), dotted is the model at the
+// controller's count (predicted at Planned), and Needed, the count before
+// the share and limits, is light dotted on both charts. Planned is the
+// solid accent line.
+const PANEL_LINES = [
+  {key: "running", chart: "rep", label: "Running", cls: "ln-running"},
+  {key: "planned", chart: "rep", label: "Planned", cls: "ln-planned"},
+  {key: "needed", chart: "rep", label: "Needed", cls: "ln-needed"},
+  {key: "planner", chart: "rep", label: "planner's figure", cls: "ln-planner"},
+  {key: "measured", chart: "lat", label: "Measured", cls: "ln-measured"},
+  {key: "atRunning", chart: "lat", label: "predicted at Running", cls: "ln-atrunning"},
+  {key: "atPlanned", chart: "lat", label: "predicted at Planned", cls: "ln-atplanned"},
+  {key: "atNeeded", chart: "lat", label: "predicted at Needed", cls: "ln-needed"},
+  {key: "band", chart: "lat", label: "± band", cls: "ln-band"},
+  {key: "controllerLat", chart: "lat", label: "controller predicted", cls: "ln-ctl"},
+  {key: "target", chart: "lat", label: "Target", cls: "ln-target"},
+];
+
+// PANEL_PRESETS are the three presets above the charts: the lines each
+// turns on, and those it shows only where they say something (auto):
+// Needed, and the latency at Needed, where Needed is above Planned, that
+// is where the share or the limits cut it. The prediction at Running is on
+// in every preset, beside what was measured.
+const PANEL_PRESETS = {
+  check: {label: "Check the model", on: ["running", "measured", "atRunning", "controllerLat", "target"], auto: []},
+  act: {label: "Act on it", on: ["running", "planned", "measured", "atRunning", "atPlanned", "target"], auto: ["needed", "atNeeded"]},
+  all: {label: "Everything", on: PANEL_LINES.map(l => l.key), auto: []},
+};
+
+// PANEL_DEFAULT_PRESET is the preset a viewer starts on.
+const PANEL_DEFAULT_PRESET = "act";
+
+// PANEL_CHOICE_KEY is where the viewer's choice of lines is remembered.
+const PANEL_CHOICE_KEY = "llmsm.panel.lines";
+
+// panelLine is the line of key.
+function panelLine(key) { return PANEL_LINES.find(l => l.key === key); }
+
+// panelLineState is each line's state under choice ({preset, set}): "on",
+// "off" or "auto". The viewer's own toggles (set) win over the preset's,
+// auto included: the auto rule never overrides a line the viewer set.
+function panelLineState(choice) {
+  const p = PANEL_PRESETS[choice && choice.preset] || PANEL_PRESETS[PANEL_DEFAULT_PRESET];
+  const out = {};
+  for (const l of PANEL_LINES) out[l.key] = p.on.includes(l.key) ? "on" : p.auto.includes(l.key) ? "auto" : "off";
+  for (const [k, v] of Object.entries((choice && choice.set) || {})) if (k in out && typeof v === "boolean") out[k] = v ? "on" : "off";
+  return out;
+}
+
+// panelChoosePreset is the choice of preset key: its lines, none set.
+function panelChoosePreset(key) { return {preset: PANEL_PRESETS[key] ? key : PANEL_DEFAULT_PRESET, set: {}}; }
+
+// panelToggleLine is choice with key turned off where it shows (on or
+// auto), on where it does not.
+function panelToggleLine(choice, key) {
+  const st = panelLineState(choice)[key];
+  return {preset: (choice && choice.preset) || PANEL_DEFAULT_PRESET, set: Object.assign({}, (choice && choice.set) || {}, {[key]: st === "off"})};
+}
+
+// panelLoadChoice is the choice remembered in the store store() returns
+// (localStorage), or the default preset where there is none, it does not
+// read, or reading it throws: the panel draws the same without it.
+function panelLoadChoice(store) {
+  try {
+    const s = store();
+    const v = s ? JSON.parse(s.getItem(PANEL_CHOICE_KEY) || "null") : null;
+    if (v && PANEL_PRESETS[v.preset]) {
+      const set = {};
+      for (const [k, b] of Object.entries(v.set && typeof v.set === "object" ? v.set : {})) if (panelLine(k) && typeof b === "boolean") set[k] = b;
+      return {preset: v.preset, set};
+    }
+  } catch (e) { /* no store: the default */ }
+  return panelChoosePreset(PANEL_DEFAULT_PRESET);
+}
+
+// panelSaveChoice remembers choice in the store, and says whether it could.
+function panelSaveChoice(store, choice) {
+  try {
+    const s = store();
+    if (!s) return false;
+    s.setItem(PANEL_CHOICE_KEY, JSON.stringify(choice));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// panelControllerSource is whose Needed and Planned live draws: the
+// controller's, live or as a recording carried them, else the planner's,
+// and says so.
+function panelControllerSource(live, sourceKind) {
+  if (!live || !live.controller) return PANEL_SUGGESTED_PLANNER;
+  return sourceKind === "prometheus" ? "controller" : "controller (recorded)";
+}
+
+// panelLineLabel is a chip's label: the controller's lines name their
+// source (panelControllerSource), the planner's figure its own.
+function panelLineLabel(key, live, sourceKind) {
+  const l = panelLine(key);
+  if (key === "planned" || key === "needed") return l.label + " · " + panelControllerSource(live, sourceKind);
+  if (key === "controllerLat") return l.label + " · " + (sourceKind === "prometheus" ? "controller" : "controller (recorded)") + ", at Running";
+  return l.label;
+}
+
+// panelLinesOffered are the lines a chart of live offers: the planner's
+// figure only beside the controller's, its predicted latency only where the
+// source carries it.
+function panelLinesOffered(live, chart) {
+  return PANEL_LINES.filter(l => l.chart === chart && (l.key !== "planner" || live.controller) && (l.key !== "controllerLat" || live.controllerLatency));
+}
+
+// panelSameCount says role's count is the same in fleets a and b (role
+// "fleet": both roles), and false where either has none.
+function panelSameCount(a, b, role) {
+  if (!a || !b) return false;
+  if (role === "fleet") return (a.prefill || 0) === (b.prefill || 0) && (a.decode || 0) === (b.decode || 0);
+  return a[role] != null && a[role] === b[role];
+}
+
+// panelAbove says role's count of a is above b's (role "fleet": either).
+function panelAbove(a, b, role) {
+  if (!a || !b) return false;
+  if (role === "fleet") return (a.prefill || 0) > (b.prefill || 0) || (a.decode || 0) > (b.decode || 0);
+  return a[role] != null && b[role] != null && a[role] > b[role];
+}
+
+// panelRepLines are one role's replica lines as drawn under state: each
+// key's points [t, v], null where it is not drawn. Needed on auto is drawn
+// only where it is above Planned.
+function panelRepLines(live, role, state) {
+  const at = (r, k) => panelCounts(r[k], role);
+  const out = [];
+  for (const l of panelLinesOffered(live, "rep")) {
+    if (state[l.key] === "off") continue;
+    const pts = live.traffic.map(r => {
+      const v = at(r, l.key);
+      if (v == null) return [r.t, null];
+      if (l.key === "needed" && state.needed === "auto" && !panelAbove(r.needed, r.planned, role)) return [r.t, null];
+      return [r.t, v];
+    });
+    out.push({key: l.key, cls: l.cls, pts});
+  }
+  return out;
+}
+
+// PANEL_SHORT_CAUSE names each reason llmsm_replicas_short gives as the
+// marker says it: the share, the limits, or the variant's ceiling.
+const PANEL_SHORT_CAUSE = {"share-lent": "share", quota: "limits", gpu: "limits", "node-fit": "limits", "max-replicas": "ceiling"};
+
+// panelCause is why Needed and Planned differ in bucket r for role: the
+// causes the controller named, the share where Planned is above Needed (it
+// lent the variant GPUs), else "after share/limits".
+function panelCause(r, role) {
+  if (panelAbove(r.planned, r.needed, role)) return "share";
+  const reasons = (r.short && r.short[role]) || [];
+  const causes = [...new Set(reasons.map(x => PANEL_SHORT_CAUSE[x]).filter(Boolean))];
+  return causes.length ? causes.join(" + ") : "after share/limits";
+}
+
+// panelRepMarks are the stretches of a role where the controller's Needed
+// and Planned differ, each with its cause: [{t0, t1, cause}]. None where
+// the counts are the planner's.
+function panelRepMarks(live, role) {
+  if (!live.controller) return [];
+  const out = [];
+  let cur = null;
+  for (const r of live.traffic) {
+    const n = panelCounts(r.needed, role), p = panelCounts(r.planned, role);
+    const differs = n != null && p != null && n !== p;
+    const cause = differs ? panelCause(r, role) : "";
+    if (cur && (!differs || cause !== cur.cause)) { out.push(cur); cur = null; }
+    if (differs && !cur) cur = {t0: r.t, t1: r.t + live.step, cause};
+    else if (cur) cur.t1 = r.t + live.step;
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+// panelRepShade is the gap between Running and Planned per bucket of a
+// role: [{t, lo, hi, kind, n}], kind "short" where Planned is above
+// Running, "spare" where below; none where they agree.
+function panelRepShade(live, role) {
+  const out = [];
+  for (const r of live.traffic) {
+    const run = panelCounts(r.running, role), plan = panelCounts(r.planned, role);
+    if (run == null || plan == null || run === plan) continue;
+    out.push({t: r.t, lo: Math.min(run, plan), hi: Math.max(run, plan), kind: plan > run ? "short" : "spare", n: Math.abs(plan - run)});
+  }
+  return out;
+}
+
+// panelShadeText is what a gap says: "short by n" or "n to spare".
+function panelShadeText(s) { return s.kind === "short" ? "short by " + s.n : s.n + " to spare"; }
+
+// panelFigValue is a figure's value, or its fallback estimate's, or null.
+function panelFigValue(f) {
+  if (!f) return null;
+  if (f.value != null) return f.value;
+  return f.estimate && f.estimate.value != null ? f.estimate.value : null;
+}
+
+// panelAtFigure is the planner's figure of kind priced at a count (at, a
+// bucket's entry of panelAtCountRead: {planned, needed}), or null.
+function panelAtFigure(at, which, kind) {
+  const p = at && at[which];
+  return p && p[kind] ? p[kind] : null;
+}
+
+// panelLatLines are one latency chart's lines at a statistic under state:
+// each key's points [t, v] (band: [t, lo, hi]), null where not drawn. The
+// lines along Running, Planned and Needed collapse where two counts are the
+// same, since their predictions are: at Planned is drawn only where Planned
+// is not Running, at Needed only where Needed is neither, and on auto only
+// where Needed is above Planned. at holds the plans at each bucket's
+// counts, by bucket time (panelAtCountRead).
+function panelLatLines(live, kind, stat, state, at) {
+  at = at || {};
+  const out = [];
+  const shows = k => state[k] !== "off" && panelLinesOffered(live, "lat").some(l => l.key === k);
+  const add = (key, pts) => out.push({key, cls: panelLine(key).cls, pts});
+  if (shows("measured")) add("measured", live.latency.map(r => [r.t, r[kind][stat] ? r[kind][stat].measured : null]));
+  if (shows("atRunning")) add("atRunning", live.latency.map(r => [r.t, r[kind][stat] ? panelFigValue(r[kind][stat].predicted) : null]));
+  if (shows("band")) {
+    add("band", live.latency.map(r => {
+      const p = r[kind][stat];
+      const pr = p ? panelProvenance(p.predicted, kind, null, stat) : null;
+      return pr && pr.value != null && pr.band > 0 ? [r.t, pr.value * (1 - pr.band), pr.value * (1 + pr.band)] : [r.t, null];
+    }));
+  }
+  if (shows("atPlanned")) {
+    add("atPlanned", live.traffic.map(r => !r.planned || panelSameCount(r.planned, r.running, "fleet") ? [r.t, null] :
+      [r.t, panelFigValue(panelAtFigure(at[r.t], "planned", kind))]));
+  }
+  if (shows("atNeeded")) {
+    add("atNeeded", live.traffic.map(r => {
+      if (!r.needed || panelSameCount(r.needed, r.planned, "fleet") || panelSameCount(r.needed, r.running, "fleet")) return [r.t, null];
+      if (state.atNeeded === "auto" && !panelAbove(r.needed, r.planned, "fleet")) return [r.t, null];
+      return [r.t, panelFigValue(panelAtFigure(at[r.t], "needed", kind))];
+    }));
+  }
+  if (shows("controllerLat")) add("controllerLat", live.traffic.map(r => [r.t, r.ctlLat[kind] && r.ctlLat[kind][stat] != null ? r.ctlLat[kind][stat] : null]));
+  return out;
+}
+
+// panelEqualNotes says which of a bucket's counts are the same: "Running =
+// Planned", "Needed = Planned", "Running = Needed" (role "fleet": both
+// roles).
+function panelEqualNotes(r, role) {
+  if (!r) return [];
+  const out = [];
+  if (panelSameCount(r.running, r.planned, role)) out.push("Running = Planned");
+  if (panelSameCount(r.needed, r.planned, role)) out.push("Needed = Planned");
+  else if (panelSameCount(r.running, r.needed, role)) out.push("Running = Needed");
+  return out;
+}
+
+// panelTooltip is what the tooltip lists at t on a chart: every line the
+// chart offers, hidden ones too (hidden says so), with its value there, and
+// which counts are the same. chart is "rep" (of role) or "lat" (of kind,
+// at stat).
+function panelTooltip(live, t, o) {
+  const bucket = panelNearest(live.traffic, t);
+  const step = panelNearest(live.latency, t);
+  const all = {};
+  for (const l of PANEL_LINES) all[l.key] = "on";
+  const items = [];
+  if (o.chart === "rep") {
+    const shownLines = panelRepLines(live, o.role, o.state);
+    for (const l of panelLinesOffered(live, "rep")) {
+      const v = bucket ? panelCounts(bucket[l.key], o.role) : null;
+      const line = shownLines.find(x => x.key === l.key);
+      const p = line && bucket ? line.pts.find(q => q[0] === bucket.t) : null;
+      items.push({key: l.key, label: panelLineLabel(l.key, live, o.sourceKind), value: v == null ? "-" : String(v), hidden: !(p && p[1] != null)});
+    }
+    return {t: bucket ? bucket.t : t, items, notes: panelEqualNotes(bucket, o.role)};
+  }
+  const lines = panelLatLines(live, o.kind, o.stat, all, o.at);
+  const shownLines = panelLatLines(live, o.kind, o.stat, o.state, o.at);
+  const notes = panelEqualNotes(bucket, "fleet");
+  for (const l of panelLinesOffered(live, "lat")) {
+    let value = "-";
+    if (l.key === "target") value = o.target != null ? panelSec(o.target) : "-";
+    else {
+      const line = lines.find(x => x.key === l.key);
+      const rows = l.key === "measured" || l.key === "atRunning" || l.key === "band" ? step : bucket;
+      const p = line && rows ? line.pts.find(q => q[0] === rows.t) : null;
+      if (l.key === "band") value = p && p[1] != null ? panelSec(p[1]) + " – " + panelSec(p[2]) : "-";
+      else if (p && p[1] != null) value = panelSec(p[1]);
+      else if (l.key === "atPlanned" && bucket && panelSameCount(bucket.planned, bucket.running, "fleet")) value = "as at Running (Running = Planned)";
+      else if (l.key === "atNeeded" && bucket && panelSameCount(bucket.needed, bucket.planned, "fleet")) value = "as at Planned (Needed = Planned)";
+      else if (l.key === "atNeeded" && bucket && panelSameCount(bucket.needed, bucket.running, "fleet")) value = "as at Running (Running = Needed)";
+    }
+    const drawn = l.key === "target" ? o.state.target !== "off" : shownLines.some(x => x.key === l.key && x.pts.some(q => q[1] != null));
+    items.push({key: l.key, label: panelLineLabel(l.key, live, o.sourceKind), value, hidden: !drawn});
+  }
+  return {t: bucket ? bucket.t : t, items, notes};
+}
+
+// panelAtCountJobs are the plans the lines at Planned and at Needed need:
+// one per distinct fleet, rate and shape over the buckets where that count
+// is not Running's (where it is, the line at Running says the same, and
+// nothing is priced), and Needed where it is not Planned's either. Each job
+// lists the buckets it prices (uses: {t, which}).
+function panelAtCountJobs(live, hasPrefill) {
+  const jobs = new Map();
+  for (const r of live.traffic) {
+    if (!(r.lambda > 0)) continue;
+    for (const which of ["planned", "needed"]) {
+      const f = r[which];
+      if (!f || panelSameCount(f, r.running, "fleet")) continue;
+      if (which === "needed" && panelSameCount(f, r.planned, "fleet")) continue;
+      const fleet = hasPrefill ? {prefill: f.prefill, decode: f.decode} : {decode: f.decode};
+      if (!(fleet.decode >= 1) || (hasPrefill && !(fleet.prefill >= 1))) continue;
+      const rate = Math.round(r.lambda * 1e4) / 1e4;
+      const mix = {};
+      if (r.I > 0) mix.promptTokens = Math.round(r.I);
+      if (r.O > 0) mix.outputTokens = Math.max(1, Math.round(r.O));
+      if (r.h != null && isFinite(r.h)) mix.prefixHitRate = Math.round(r.h * 1000) / 1000;
+      const key = JSON.stringify([fleet, rate, mix]);
+      if (!jobs.has(key)) jobs.set(key, {key, fleet, rate, mix, uses: []});
+      jobs.get(key).uses.push({t: r.t, which});
+    }
+  }
+  return [...jobs.values()];
+}
+
+// panelAtCountRequest is job's plan: base (a plan request with no fleet or
+// traffic of its own) at the job's fleet, rate and shape.
+function panelAtCountRequest(base, job) {
+  const traffic = Object.assign({}, base.traffic || {}, {classes: {critical: {rate: job.rate}}});
+  if (Object.keys(job.mix).length) traffic.mix = Object.assign({}, (base.traffic && base.traffic.mix) || {}, job.mix);
+  return Object.assign({}, base, {fleet: job.fleet, traffic});
+}
+
+// panelAtCountRead prices o.jobs on POST /v1/plan (o.ask), o.width at
+// once, and returns the figures by bucket time: at[t][which] = {ttft,
+// tpot}, the plan's figures at its rate. A plan that fails leaves its
+// buckets without a figure. It stops where o.current() turns false and
+// then returns null; o.progress(at) draws as plans land.
+async function panelAtCountRead(o) {
+  const at = {};
+  let next = 0;
+  const run = async () => {
+    while (next < o.jobs.length) {
+      const job = o.jobs[next++];
+      let fig = null;
+      try {
+        const plan = await o.ask("POST", "v1/plan", panelAtCountRequest(o.base, job));
+        fig = {ttft: plan.ttft && plan.ttft.line ? plan.ttft.line.atRate.figure : null, tpot: plan.tpot ? plan.tpot.atRate.figure : null};
+      } catch (e) {
+        fig = {ttft: null, tpot: null, error: e.message};
+      }
+      if (!o.current()) return;
+      for (const u of job.uses) (at[u.t] = at[u.t] || {})[u.which] = fig;
+      if (o.progress) o.progress(at);
+    }
+  };
+  await Promise.all(Array.from({length: Math.max(1, Math.min(o.width || 4, o.jobs.length))}, run));
+  return o.current() ? at : null;
+}
 
 // PANEL_TRAFFIC are the traffic charts of each mode: the key, its symbol,
 // its unit and what it is read from.
@@ -682,17 +1057,24 @@ function panelWin(inputs) {
 // the controller's own figures, and anything else the source does not hold.
 const PANEL_NOT_ON_SOURCE = "not available on this source";
 
-// PANEL_CONTROLLER_NOTE is what the panel says of the controller's own
-// predicted latency, which no source carries: the controller publishes
-// none.
-const PANEL_CONTROLLER_NOTE = "its own predicted latency is " + PANEL_NOT_ON_SOURCE + ", so the planner's is shown alone";
+// panelControllerLatencyNote is what the panel says of the controller's
+// own predicted latency (llmsm_slo_predicted_*_seconds) on live's source.
+function panelControllerLatencyNote(live) {
+  return live && live.controllerLatency ?
+    "the controller's own prediction (llmsm_slo_predicted_*, at the running replicas) is the \"controller predicted\" line" :
+    "its own predicted latency is " + PANEL_NOT_ON_SOURCE + ", so the planner's is shown alone";
+}
+
+// PANEL_CONTROLLER_NOTE is the note of a source with no controller
+// latency: the planner's page, which reads none.
+const PANEL_CONTROLLER_NOTE = panelControllerLatencyNote(null);
 
 // panelControllerReplicasNote is what the panel says of the controller's
-// published replicas (llmsm_desired_replicas) on live's source.
+// replicas (llmsm_replicas_suggested and _provided) on live's source.
 function panelControllerReplicasNote(live) {
   return live && live.controller ?
-    "Suggested replicas: the controller's (llmsm_desired_replicas, as the source recorded it); the faint line is the planner's at this SLO, for comparison." :
-    "Suggested replicas: the controller's (llmsm_desired_replicas) are " + PANEL_NOT_ON_SOURCE + ", so the line is the planner's at this SLO.";
+    "Needed and Planned: the controller's (llmsm_replicas_suggested, before the share and limits; llmsm_replicas_provided, after); the faint line is the planner's at this SLO, for comparison." :
+    "Needed and Planned: the controller's (llmsm_replicas_suggested, _provided) are " + PANEL_NOT_ON_SOURCE + ", so both are the planner's at this SLO.";
 }
 
 // panelGridRequest is the plan of one candidate fleet at a rate: base (a

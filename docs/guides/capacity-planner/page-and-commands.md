@@ -313,14 +313,63 @@ Until the server gives fallback figures, a refused figure
 shows its reason and says the fallback is not yet available. It never shows
 a bare "no result".
 
-What the Live tab does not show yet:
+This tab shows the planner's figures. The capacity panel shows the
+controller's beside them; see [The capacity panel](#the-capacity-panel).
 
-- **The controller's own figures.** The controller publishes its predicted
-  latency (`llmsm_slo_predicted_*`) and the replicas it suggests
-  (`llmsm_replicas_suggested`), but no endpoint of the planner reads them.
-  So the tab shows the planner's figures alone, and says so under each
-  latency chart. When they are served, the two will stand side by side,
-  only where both exist.
+### The capacity panel
+
+Open `/panel` on the same server. Its Live tab puts the controller and the
+planner on the same charts.
+
+**Replicas, per role:**
+
+| Line | Style | What it is |
+| --- | --- | --- |
+| Running | solid grey | the replicas that served |
+| Planned | solid blue | what the controller gives the variant, after the share and the limits (`llmsm_replicas_provided`) |
+| Needed | light dotted | what the analyzers asked for, before them (`llmsm_replicas_suggested`) |
+| planner's figure | faint | what the planner's day plan needs at the SLO |
+
+The gap between Running and Planned is shaded: red where the fleet is short,
+green where it has replicas to spare. Where Needed is not Planned, a small
+marker names why: `share`, `limits` or `ceiling`, or `after share/limits`
+when the controller did not say.
+
+**TTFT and TPOT:**
+
+| Line | Style | What it is |
+| --- | --- | --- |
+| Measured | solid | what the router measured, at the SLO's statistic |
+| predicted at Running | dashed | the planner's prediction at the replicas that ran |
+| predicted at Planned | dotted blue | the planner priced at Planned |
+| predicted at Needed | light dotted | the planner priced at Needed |
+| ± band | shaded | the band of the prediction at Running |
+| controller predicted | dashed amber | the controller's own prediction, at the running replicas |
+| Target | red | the SLO target, with its slider |
+
+Where two counts are the same, their predictions are the same too, so only
+one line is drawn: at Running = Planned you see the line at Running only.
+
+**Presets.** Three buttons above the charts:
+
+- **Check the model**: measured against the prediction at Running.
+- **Act on it** (the default): Running, Planned, measured, the prediction at
+  Running and at Planned, and the target. Needed, and the latency at Needed,
+  show by themselves where Needed is above Planned: where the share or the
+  limits cut it.
+- **Everything**: every line.
+
+Each legend chip turns its line on or off. Your own toggles win over the
+automatic Needed. The page remembers your choice in the browser, and works
+the same where it cannot. The tooltip lists every line at the cursor,
+hidden ones too, and says which counts are the same.
+
+**Where the figures come from.** Each controller line names its source:
+`controller` on a live Prometheus, `controller (recorded)` from a
+recording. A source with no controller draws the planner's figure for
+Needed and Planned and labels it `planner (controller not on this source)`.
+The predictions at Planned and at Needed are `POST /v1/plan` at those
+counts; an SLO change re-prices them in place.
 
 ### Traffic in requests or tokens
 
