@@ -2,6 +2,7 @@ package slo
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -17,7 +18,11 @@ import (
 // planner's --experimental-ttft=v2agg): no slo switch turns it on, and a
 // window of aggregated pods (the both role) gives the TTFT learner no fit,
 // even where the both-role variant is handed to it as the prefill variant.
-// Carrying the model to the controller is tracked under #169.
+// Carrying the model to the controller is tracked under #169. With
+// SwitchClassTable on, the table chooses the model, so each TTFT model the
+// planner's table can name (whatif.ModelByClass, its fallbacks too) is
+// chosen in turn by a test's table for the window's class, and none fits
+// the aggregated model either.
 func TestModelLearners_TheAggregatedModelIsOff(t *testing.T) {
 	assert.False(t, modelMixtureSwitches.Agg)
 	t0 := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
@@ -25,16 +30,38 @@ func TestModelLearners_TheAggregatedModelIsOff(t *testing.T) {
 	for _, name := range ReplaySwitchNames() {
 		every[name] = true
 	}
-	for _, sws := range []map[string]bool{nil, every} {
+	require.True(t, every[SwitchClassTable])
+	var tableModels []string
+	for _, e := range whatif.ModelByClass {
+		for _, m := range []string{e.TTFT, e.TTFTFallback} {
+			if m != "" && !slices.Contains(tableModels, m) {
+				tableModels = append(tableModels, m)
+			}
+		}
+	}
+	require.NotEmpty(t, tableModels)
+	type run struct {
+		sws   map[string]bool
+		model string
+	}
+	runs := make([]run, 1, 1+len(tableModels))
+	for _, m := range tableModels {
+		runs = append(runs, run{sws: every, model: m})
+	}
+	for _, r := range runs {
 		clk := clocktesting.NewFakePassiveClock(t0)
 		a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
 		asked := emptyGateFits(a)
-		require.NoError(t, a.SetSwitchesForReplay(sws))
+		require.NoError(t, a.SetSwitchesForReplay(r.sws))
+		if r.model != "" {
+			// The gate's window reads R=agg (no serving prefill pods).
+			a.classModels = []whatif.ClassModels{{Cell: whatif.MustClassCell("R=agg"), TTFT: r.model, Evidence: "test"}}
+		}
 		refitWithAFitInUse(t, a, clk, t0)
-		require.NotEmpty(t, *asked)
+		require.NotEmpty(t, *asked, "model %q", r.model)
 		for _, sw := range *asked {
-			assert.False(t, sw.Agg, "switches %v", sws)
-			assert.NotEqual(t, whatif.QueueRankMixtureAgg, sw.Model(), "switches %v", sws)
+			assert.False(t, sw.Agg, "switches %v, model %q", r.sws, r.model)
+			assert.NotEqual(t, whatif.QueueRankMixtureAgg, sw.Model(), "switches %v, model %q", r.sws, r.model)
 		}
 	}
 
@@ -52,6 +79,12 @@ func TestModelLearners_TheAggregatedModelIsOff(t *testing.T) {
 		cycles = append(cycles, whatif.FitCycleOf(in, router, t0.Add(time.Duration(i)*15*time.Second), "", "agg"))
 	}
 	require.True(t, cycles[0].Mixture.Aggregated, "the window is an aggregated fleet's")
-	tt, _, _ := New(nil, nil).fitModel("ns", "m", "agg", "", cycles)
+	// nil: SwitchClassTable is off in New, so refitModel passes no choice.
+	tt, _, _ := New(nil, nil).fitModel("ns", "m", "agg", "", cycles, nil)
 	assert.Contains(t, tt.Abstained(), "aggregated fleet", "the learner's v2 does not fit an aggregated fleet")
+	for _, m := range tableModels {
+		sel := choiceOf(whatif.ModelSelection{Model: m}, whatif.ModelSelection{})
+		tt, _, _ = New(nil, nil).fitModel("ns", "m", "agg", "", cycles, sel)
+		assert.Contains(t, tt.Abstained(), "aggregated fleet", "the table's %q does not fit an aggregated fleet", m)
+	}
 }
