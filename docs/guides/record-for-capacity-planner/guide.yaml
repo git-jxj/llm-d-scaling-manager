@@ -114,6 +114,9 @@ manual:
       defaults to exported_namespace='<NAMESPACE>'; set it first to select otherwise, for example DCGM_SELECTOR="exported_pod=~'my-model-.*'".
       If your Prometheus honors the exporter's labels (honorLabels: true), set DCGM_SELECTOR="namespace='<NAMESPACE>'".
       A name ending in _ (vllm:hisparse_) saves every series whose name starts with it.
+      CONTROLLER_METRICS are the scaling manager's own figures, where it runs: what it asked for and provided, and
+      the latency it predicted. Prometheus keeps the model's namespace on them as exported_namespace; both that and
+      namespace are saved. Absent without the scaling manager, not a failure.
     run: |
       export METRICS="
       vllm:kv_cache_usage_perc vllm:cache_config_info vllm:inter_token_latency_seconds_sum
@@ -265,6 +268,22 @@ manual:
           t=${end}
         done
       done
+      export CONTROLLER_METRICS="llmsm_replicas_suggested llmsm_replicas_provided llmsm_replicas_short
+      llmsm_slo_predicted_ttft_seconds llmsm_slo_predicted_tpot_seconds"
+      for m in ${CONTROLLER_METRICS}; do
+        t=${FROM}
+        while [ "${t}" -lt "${TO}" ]; do
+          end=$(( t + CHUNK )); [ "${end}" -gt "${TO}" ] && end=${TO}
+          for name in "${m}" "${m}-own"; do
+            sel="${m}{exported_namespace='${NAMESPACE}'}"
+            [ "${name}" = "${m}" ] || sel="${m}{namespace='${NAMESPACE}',exported_namespace=''}"
+            curl -sS --fail-with-body ${CURL_OPTS} -G "${PROM_URL}/api/v1/query" -o "planner-export/${name}.${t}.json" \
+              --data-urlencode "query=${sel}[$(( end - t ))s]" --data-urlencode "time=${end}" \
+              || { echo "FAILED: ${m} at ${t}"; failed=1; }
+          done
+          t=${end}
+        done
+      done
       echo "failed=${failed}"
   describe:
     note: |
@@ -323,7 +342,7 @@ manual:
   check:
     note: |
       Every chunk saved and a success, then how many series each metric had. It prints bad=0 when nothing is missing.
-      Zero series is fine for a metric your fleet does not export. Then, which cache-tier series it holds.
+      Zero series is fine for a metric your fleet does not export. Then, which cache-tier and controller series it holds.
       Last, an EMPTY: line for each kube-state-metrics series the planner reads that came back empty: why, and what is lost.
     run: |
       want=$(( (TO - FROM + CHUNK - 1) / CHUNK ))
@@ -332,6 +351,12 @@ manual:
         have=$(ls planner-export/"${m//:/_}".*.json 2>/dev/null | wc -l)
         [ "${have}" -eq "${want}" ] || { echo "MISSING: ${m} has ${have} of ${want} chunks"; bad=1; }
       done
+      for m in ${CONTROLLER_METRICS}; do
+        for name in "${m}" "${m}-own"; do
+          have=$(ls planner-export/"${name}".*.json 2>/dev/null | wc -l)
+          [ "${have}" -eq "${want}" ] || { echo "MISSING: ${name} has ${have} of ${want} chunks"; bad=1; }
+        done
+      done
       for f in planner-export/*.json; do
         jq -e '.status == "success"' "${f}" >/dev/null 2>&1 || { echo "FAILED: ${f}"; bad=1; }
       done
@@ -339,8 +364,8 @@ manual:
       for f in planner-export/*.json; do
         echo "$(jq '.data.result | length' "${f}" 2>/dev/null || echo 0) $(basename "${f}" | cut -d. -f1)"
       done | awk '{n[$2] += $1} END {for (m in n) print n[m], m}' | sort -n
-      for m in ${CACHE_METRICS}; do
-        n=$(cat planner-export/"${m//:/_}".*.json 2>/dev/null | jq -s '[.[].data.result | length] | add // 0')
+      for m in ${CACHE_METRICS} ${CONTROLLER_METRICS}; do
+        n=$(cat planner-export/"${m//:/_}".*.json planner-export/"${m//:/_}"-own.*.json 2>/dev/null | jq -s '[.[].data.result | length] | add // 0')
         if [ "${n:-0}" -gt 0 ]; then echo "present: ${m}"; else echo "absent: ${m}"; fi
       done
       for m in kube_node_labels kube_pod_created kube_pod_deletion_timestamp kube_deployment_annotations; do

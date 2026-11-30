@@ -152,16 +152,23 @@ func TestCapture_AnUnreadableControllerSeriesIsUncheckedNotZero(t *testing.T) {
 	assert.Contains(t, ControllerText(sum.Controller), "forbidden")
 }
 
-// Each read selects the capture's namespace, escaped, and takes the most
-// any controller instance published, by variant, and by the series' own
-// label; the predicted latency is the slo analyzer's own learner's.
+// Each read selects the capture's namespace, escaped, as Prometheus stores
+// it on the controller's series (exported_namespace, or namespace with
+// none), and takes the most any controller instance published, by
+// variant, and by the series' own label; X is the analyzers' own, a
+// reason's shortfall the sum over its quota entries, and the predicted
+// latency the slo analyzer's own learner's.
 func TestControllerQuery(t *testing.T) {
+	sel := func(series, own string) string {
+		return series + `{exported_namespace="a\"b"` + own + `} or ` + series + `{namespace="a\"b", exported_namespace=""` + own + `}`
+	}
 	for series, want := range map[string]string{
-		constants.LLMSMReplicasSuggested:       `max by (variant_name) (llmsm_replicas_suggested{namespace="a\"b"})`,
-		constants.LLMSMReplicasProvided:        `max by (variant_name) (llmsm_replicas_provided{namespace="a\"b"})`,
-		constants.LLMSMReplicasShort:           `max by (variant_name, reason) (llmsm_replicas_short{namespace="a\"b"})`,
-		constants.LLMSMSLOPredictedTTFTSeconds: `max by (variant_name, statistic) (llmsm_slo_predicted_ttft_seconds{namespace="a\"b", learner="slo"})`,
-		constants.LLMSMSLOPredictedTPOTSeconds: `max by (variant_name, statistic) (llmsm_slo_predicted_tpot_seconds{namespace="a\"b", learner="slo"})`,
+		constants.LLMSMReplicasSuggested: `max by (variant_name) (` + sel("llmsm_replicas_suggested", `, learner=""`) + `)`,
+		constants.LLMSMReplicasProvided:  `max by (variant_name) (` + sel("llmsm_replicas_provided", "") + `)`,
+		constants.LLMSMReplicasShort: `sum by (variant_name, reason) (max by (variant_name, reason, limiter_name) (` +
+			sel("llmsm_replicas_short", "") + `))`,
+		constants.LLMSMSLOPredictedTTFTSeconds: `max by (variant_name, statistic) (` + sel("llmsm_slo_predicted_ttft_seconds", `, learner="slo"`) + `)`,
+		constants.LLMSMSLOPredictedTPOTSeconds: `max by (variant_name, statistic) (` + sel("llmsm_slo_predicted_tpot_seconds", `, learner="slo"`) + `)`,
 	} {
 		assert.Equal(t, want, ControllerQuery(`a"b`, series))
 	}

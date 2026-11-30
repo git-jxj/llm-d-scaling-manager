@@ -575,11 +575,16 @@ Where the scaling manager runs in the namespace, the capture also reads what
 it published for each variant, by `variant_name`, at every step. The planner
 does not price from any of it; the capacity panel's Live tab draws it.
 
+Prometheus stores the model's namespace on these series as
+`exported_namespace`, and the controller's own in `namespace`. The capture
+selects by `exported_namespace`, and by `namespace` where a Prometheus that
+honors the controller's labels writes no `exported_namespace`.
+
 | Series | Read by | The panel draws it as |
 | --- | --- | --- |
-| `llmsm_replicas_suggested` | variant | Needed: what the analyzers asked for, before the share and limits |
+| `llmsm_replicas_suggested` | variant (learner empty: the analyzers' own, not the v2 TTFT model's) | Needed: what the analyzers asked for, before the share and limits |
 | `llmsm_replicas_provided` | variant | Planned: what the variant gets after them |
-| `llmsm_replicas_short` | variant, `reason` | the cause named where Needed is not Planned |
+| `llmsm_replicas_short` | variant, `reason`, summed over quota entries | the cause named where Needed is not Planned |
 | `llmsm_slo_predicted_ttft_seconds` | variant, `statistic` (learner `slo`) | controller predicted, at the running replicas |
 | `llmsm_slo_predicted_tpot_seconds` | variant, `statistic` (learner `slo`) | controller predicted, at the running replicas |
 

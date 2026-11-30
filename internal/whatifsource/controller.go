@@ -24,13 +24,44 @@ var ControllerSeries = []string{
 	constants.LLMSMSLOPredictedTTFTSeconds, constants.LLMSMSLOPredictedTPOTSeconds,
 }
 
+// exportedNamespace is the label Prometheus moves a scraped series' own
+// namespace label to when the scrape target's namespace takes its place:
+// on the controller's series, the model's namespace, while namespace is
+// the controller's (docs/reference/prometheus.md).
+const exportedNamespace = "exported_namespace"
+
+// labelIs is one equality matcher of a series selector: label = value, and
+// value "" matches a series without the label.
+type labelIs struct{ label, value string }
+
 // controllerRead is how each of ControllerSeries is read: the label beside
-// variant_name it is read by ("" for none), and a matcher of its own beyond
-// the namespace's.
-var controllerRead = map[string]struct{ by, match string }{
-	constants.LLMSMReplicasShort:           {by: constants.LabelReason},
-	constants.LLMSMSLOPredictedTTFTSeconds: {by: constants.LabelStatistic, match: constants.LabelLearner + `="` + learn.SLO + `"`},
-	constants.LLMSMSLOPredictedTPOTSeconds: {by: constants.LabelStatistic, match: constants.LabelLearner + `="` + learn.SLO + `"`},
+// variant_name it is read by ("" for none), a matcher of its own beyond the
+// namespace's, and a label it is summed over (after the most any controller
+// instance published of each).
+var controllerRead = map[string]struct {
+	by    string
+	match []labelIs
+	sum   string
+}{
+	// The analyzers' own X: learner ttft-mixture is what they would ask on
+	// the v2 TTFT model, a would-be figure beside it.
+	constants.LLMSMReplicasSuggested: {match: []labelIs{{constants.LabelLearner, ""}}},
+	// A reason quota is short once per quota entry that bounds the variant.
+	constants.LLMSMReplicasShort:           {by: constants.LabelReason, sum: constants.LabelLimiterName},
+	constants.LLMSMSLOPredictedTTFTSeconds: {by: constants.LabelStatistic, match: []labelIs{{constants.LabelLearner, learn.SLO}}},
+	constants.LLMSMSLOPredictedTPOTSeconds: {by: constants.LabelStatistic, match: []labelIs{{constants.LabelLearner, learn.SLO}}},
+}
+
+// controllerSelectors are the selectors ControllerQuery reads series by in
+// namespace, any of them selecting: the model's namespace as Prometheus
+// scrapes the controller (exported_namespace), and as one that honors the
+// controller's labels keeps it (namespace, with no exported_namespace).
+func controllerSelectors(namespace, series string) [][]labelIs {
+	own := controllerRead[series].match
+	return [][]labelIs{
+		append([]labelIs{{exportedNamespace, namespace}}, own...),
+		append([]labelIs{{constants.LabelNamespace, namespace}, {exportedNamespace, ""}}, own...),
+	}
 }
 
 // ControllerQuery is the PromQL that reads series, one of ControllerSeries,
@@ -38,17 +69,29 @@ var controllerRead = map[string]struct{ by, match string }{
 // published, by variant (and by the series' own label: the reason, the
 // statistic). The series carry the variant's name in variant_name, the
 // name the capture gives the variant (the scaler the engine names it by).
+// The model's namespace is in exported_namespace as Prometheus scrapes the
+// controller, its own namespace in namespace; a Prometheus that honors the
+// controller's labels keeps the model's in namespace and writes no
+// exported_namespace. Both are read.
 func ControllerQuery(namespace, series string) string {
 	c := controllerRead[series]
 	by := constants.LabelVariantName
 	if c.by != "" {
 		by += ", " + c.by
 	}
-	match := constants.LabelNamespace + `="` + source.EscapePromQLValue(namespace) + `"`
-	if c.match != "" {
-		match += ", " + c.match
+	var sels []string
+	for _, s := range controllerSelectors(namespace, series) {
+		ms := make([]string, len(s))
+		for i, m := range s {
+			ms[i] = m.label + `="` + source.EscapePromQLValue(m.value) + `"`
+		}
+		sels = append(sels, series+"{"+strings.Join(ms, ", ")+"}")
 	}
-	return "max by (" + by + ") (" + series + "{" + match + "})"
+	q := strings.Join(sels, " or ")
+	if c.sum != "" {
+		return "sum by (" + by + ") (max by (" + by + ", " + c.sum + ") (" + q + "))"
+	}
+	return "max by (" + by + ") (" + q + ")"
 }
 
 // controllerReadings is what a capture read of the controller's series:
