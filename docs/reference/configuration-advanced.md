@@ -46,25 +46,40 @@ name on the controller Deployment. All of these need a restart.
 ### Analyzer switches
 
 Some analyzer changes ship turned off in the controller until a live run
-validates them. The capacity planner already runs with several of them on.
-`LLMSM_ANALYZER_SWITCHES` turns named ones on in the controller, so a passive
-controller can publish the same figures the planner computes.
+validates them, and the capacity planner runs with a different set of them.
+`LLMSM_ANALYZER_SWITCHES` sets named switches in the controller at start, so
+a passive controller can run with the planner's switches and its figures can
+be compared with the planner's.
 
-- **Value**: switch names separated by commas, for example
-  `slo-v2-nl-line,slo-v2-kv-hold,slo-latency-estimates`. Empty (the default)
-  changes nothing.
-- **Names**: any switch of the saturation or slo analyzer. The controller logs
-  the names it turned on at start.
-- **Unknown names** are refused, logged as an error, and counted on
-  `llmsm_config_rejected_entries{configmap="scaling-manager-settings"}`. The
-  other names still apply.
-- **Check it**: `llmsm_config_info` carries the switches that are on in its
-  `analyzer_switches` label.
+- **Value**: entries separated by commas or spaces. An entry is a switch name,
+  which turns it on, or `name=true` or `name=false`, with no spaces around
+  `=`. For example `slo-v2-nl-line,slo-v2-kv-hold,saturation-itl-baseline-from-floor=false`.
+  A switch no entry names keeps its default. Empty (the default) changes
+  nothing.
+- **Names**: any switch of the saturation or slo analyzer. The planner's set
+  is `learnreplay.PlannerSwitches` in
+  `internal/engines/analyzers/learnreplay/state.go`. The controller logs the
+  switches it set at start, and lists every accepted name when it refuses one.
+- **Refused entries**: an unknown name, a value other than `true` or `false`,
+  or a name listed both on and off. The controller logs each one as an error
+  at start and counts them on `llmsm_config_rejected_entries`, under the
+  settings ConfigMap's name (`scaling-manager-settings` unless
+  `SETTINGS_CONFIG_MAP_NAME` changes it), whether the value came from that
+  ConfigMap or from the environment. The other entries still apply. An entry
+  is checked only at start: a bad entry added to the ConfigMap while the
+  controller runs is refused at the next restart.
+- **Check it**: `llmsm_config_info` carries the switches set in its
+  `analyzer_switches` label, sorted, a switch set off as `name=false`.
+- **Recordings**: a learner recording does not say which switches were set.
+  The capacity planner replays it with its own switches, whatever the
+  controller ran with.
 - **Restart** the controller after a change. The switches are set once, when
   it starts.
 
-Run it with `passive: "true"` until the switches have been validated. A switch
-can change the replica counts the controller suggests.
+Experimental, for shadow runs: run the controller with `passive: "true"` until
+the switches have been validated. A switch can change the replica counts the
+controller suggests, and an active controller writes them; the controller
+logs a warning when switches are set and it is not passive by default.
 
 ### Warm-pool flags
 

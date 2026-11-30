@@ -3,6 +3,7 @@ package steadystate
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -16,6 +17,7 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/constants"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/allocation"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/slo"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/throughput"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/metrics"
 )
 
@@ -98,13 +100,13 @@ func TestNewEngine_AnalyzerSwitchesReachTheAnalyzers(t *testing.T) {
 	off := switchesEngine(t, nil)
 	assert.False(t, sloOf(t, off).ReadsModelInputs(), "constructor default")
 	assert.False(t, sloOf(t, off).ReadsRouterProcessing(), "constructor default")
-	assert.Empty(t, off.analyzerSwitchesOn)
+	assert.Empty(t, off.analyzerSwitchesSet)
 	assert.Zero(t, off.analyzerSwitchesRejected)
 
 	on := switchesEngine(t, []string{slo.SwitchV2RemainderSpread, slo.SwitchV2Inputs})
 	assert.True(t, sloOf(t, on).ReadsModelInputs())
 	assert.True(t, sloOf(t, on).ReadsRouterProcessing())
-	assert.Equal(t, []string{slo.SwitchV2Inputs, slo.SwitchV2RemainderSpread}, on.analyzerSwitchesOn)
+	assert.Equal(t, []string{slo.SwitchV2Inputs, slo.SwitchV2RemainderSpread}, on.analyzerSwitchesSet)
 }
 
 // An unknown name is refused, counted on llmsm_config_rejected_entries under
@@ -127,4 +129,52 @@ func TestNewEngine_AnalyzerSwitchesArePublished(t *testing.T) {
 		gaugeValues(t, registry, constants.LLMSMConfigRejectedEntries, "configmap"))
 	assert.Equal(t, map[string]float64{slo.SwitchV2Inputs: 1},
 		gaugeValues(t, registry, constants.LLMSMConfigInfo, constants.LabelAnalyzerSwitches))
+}
+
+// name=false reaches the hook as off, and name=true as on: a switch the
+// constructor turns on can be listed off, as the planner's recipe needs.
+func TestApplyAnalyzerSwitches_AnEntryCanSetASwitchOff(t *testing.T) {
+	got := map[string]map[string]bool{}
+	set, rejected := applyAnalyzerSwitches([]string{"a=false", "b=true"},
+		fakeSwitchHooks(t, []string{"a"}, []string{"b"}, got, ""))
+	assert.Empty(t, rejected)
+	assert.Equal(t, []string{"a=false", "b"}, set)
+	assert.Equal(t, map[string]map[string]bool{"saturation": {"a": false}, "slo": {"b": true}}, got)
+}
+
+// A value that is not true or false, an empty name, and a name listed both
+// on and off are refused, and reach no hook; the other entries apply.
+func TestApplyAnalyzerSwitches_ABadEntryIsRefused(t *testing.T) {
+	got := map[string]map[string]bool{}
+	set, rejected := applyAnalyzerSwitches([]string{"a=maybe", "=true", "b", "b=false", "c"},
+		fakeSwitchHooks(t, []string{"a"}, []string{"b", "c"}, got, ""))
+	assert.Equal(t, []string{"=true", "a=maybe", "b (listed both on and off)"}, rejected)
+	assert.Equal(t, []string{"c"}, set)
+	assert.Equal(t, map[string]map[string]bool{"slo": {"c": true}}, got)
+}
+
+// Every name the key accepts can be listed at once, and every one reaches
+// the real hooks: none is refused, none is lost.
+func TestNewEngine_EveryAcceptedSwitchApplies(t *testing.T) {
+	names := AnalyzerSwitchNames()
+	require.NotEmpty(t, names)
+	e := switchesEngine(t, names)
+	assert.Zero(t, e.analyzerSwitchesRejected)
+	assert.Equal(t, names, e.analyzerSwitchesSet)
+}
+
+// A switch of an analyzer the key does not reach (throughput) is refused,
+// not set on the analyzers it does reach.
+func TestNewEngine_ASwitchOfAnotherAnalyzerIsRefused(t *testing.T) {
+	var other string
+	for _, name := range throughput.ReplaySwitchNames() {
+		if !slices.Contains(AnalyzerSwitchNames(), name) {
+			other = name
+			break
+		}
+	}
+	require.NotEmpty(t, other, "premise: a throughput switch neither saturation nor slo knows")
+	e := switchesEngine(t, []string{other})
+	assert.Equal(t, 1, e.analyzerSwitchesRejected)
+	assert.Empty(t, e.analyzerSwitchesSet)
 }

@@ -61,3 +61,42 @@ func TestParseAnalyzerSwitches(t *testing.T) {
 		}
 	}
 }
+
+// The same entries in another order or spacing are no change; another entry
+// is one, and so is the key going away.
+func TestAnalyzerSwitchesKey_RestartChangeIsByEntries(t *testing.T) {
+	t.Setenv("PROMETHEUS_BASE_URL", "https://prometheus:9090")
+	cfg, err := LoadWithSettings(nil, "", map[string]string{AnalyzerSwitchesKey: "a,b=false"})
+	if err != nil {
+		t.Fatalf("LoadWithSettings() failed: %v", err)
+	}
+	changed := func(v string) bool {
+		s := Settings{Restart: map[string]string{}}
+		if v != "" {
+			s.Restart[AnalyzerSwitchesKey] = v
+		}
+		return slices.Contains(cfg.SettingsRestartChanged(s), AnalyzerSwitchesKey)
+	}
+	if changed(" b=false  a ") {
+		t.Error("reordered entries read as a change")
+	}
+	if !changed("a,b") {
+		t.Error("b=false to b read as no change")
+	}
+	if !changed("") {
+		t.Error("the key removed read as no change")
+	}
+}
+
+// The environment alone sets it.
+func TestAnalyzerSwitchesKey_FromTheEnvironment(t *testing.T) {
+	t.Setenv("PROMETHEUS_BASE_URL", "https://prometheus:9090")
+	t.Setenv(AnalyzerSwitchesKey, "a, b=false")
+	cfg, err := Load(nil, "")
+	if err != nil {
+		t.Fatalf("Load() failed: %v", err)
+	}
+	if got, want := cfg.AnalyzerSwitches(), []string{"a", "b=false"}; !slices.Equal(got, want) {
+		t.Errorf("AnalyzerSwitches() = %v, want %v", got, want)
+	}
+}

@@ -1,6 +1,7 @@
 package learnreplay
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -22,19 +23,29 @@ func TestControllerAnalyzerSwitches_EveryNameHasARow(t *testing.T) {
 }
 
 // The planner's recipe can be listed: every saturation and slo switch
-// PlannerSwitches turns on is a name the controller accepts, so a passive
-// controller can run with the planner's switches on.
+// PlannerSwitches sets, on or off, written as LLMSM_ANALYZER_SWITCHES
+// entries, sets exactly that switch to that value in that package, and no
+// entry is refused. So a passive controller can run with the planner's
+// switches, including the ones the planner turns off and the controller's
+// constructor turns on.
 func TestControllerAnalyzerSwitches_ThePlannerRecipeIsAccepted(t *testing.T) {
-	names := steadystate.AnalyzerSwitchNames()
-	on := 0
+	want := map[string]map[string]bool{}
+	var entries []string
+	off := 0
 	for _, pkg := range []string{PackageSaturation, PackageSLO} {
 		for name, set := range PlannerSwitches()[pkg] {
-			if !set {
-				continue
+			if want[pkg] == nil {
+				want[pkg] = map[string]bool{}
 			}
-			on++
-			require.Contains(t, names, name, "%s is on in PlannerSwitches and not accepted by LLMSM_ANALYZER_SWITCHES", name)
+			want[pkg][name] = set
+			entries = append(entries, name+"="+strconv.FormatBool(set))
+			if !set {
+				off++
+			}
 		}
 	}
-	require.Positive(t, on)
+	require.Positive(t, off, "premise: the planner turns some switch off")
+	got, rejected := steadystate.AnalyzerSwitchSets(entries)
+	require.Empty(t, rejected)
+	require.Equal(t, want, got)
 }
