@@ -3,6 +3,8 @@ package whatif
 import (
 	"slices"
 	"time"
+
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 )
 
 // The fit window cut into its steps, as the v2 fits read it: a window of
@@ -79,8 +81,8 @@ func FitStepsOf(cycles []FitCycle, step time.Duration) []FitStep {
 			s.First = c.At
 		}
 		s.Cycles++
-		s.Computed = sumHist(s.Computed, c.Mixture.Computed)
-		s.Prompt = sumHist(s.Prompt, c.Mixture.Prompt)
+		s.Computed = sumBuckets(sumHist(s.Computed, c.Mixture.Computed), c.Mixture.ComputedBuckets)
+		s.Prompt = sumBuckets(sumHist(s.Prompt, c.Mixture.Prompt), c.Mixture.PromptBuckets)
 		s.Output = sumHist(s.Output, c.Decode.Output)
 		if v, ok := GroupCV2(c.Decode.Groups); ok {
 			s.GroupCV2 += v
@@ -100,6 +102,18 @@ func FitStepsOf(cycles []FitCycle, step time.Duration) []FitStep {
 		s.MeanRunning = d.MeanRunning
 		s.Accepted, s.AcceptedOK = acceptedOf(d.Groups)
 		s.RouterTPOT, s.RouterTPOTOK = TPOTWindowOf(cycles[a].Router)
+	}
+	return out
+}
+
+// sumBuckets is out with bs added to it by upper bound, as sumHist adds a
+// map: a compact cycle's histogram (MixtureCycle.Compact).
+func sumBuckets(out map[float64]float64, bs []domain.LatencyBucket) map[float64]float64 {
+	for _, b := range bs {
+		if out == nil {
+			out = make(map[float64]float64, len(bs))
+		}
+		out[b.UpperBound] += b.Rate
 	}
 	return out
 }

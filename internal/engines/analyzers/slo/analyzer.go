@@ -257,6 +257,13 @@ type Analyzer struct {
 	// off from the constructor; the planner's replay turns it on
 	// (learnreplay.PlannerSwitches). Analyze does not read it.
 	latencyEstimates bool
+	// v2NLLine, v2KVHold and v2RemainderSpread are SwitchV2NLLine,
+	// SwitchV2KVHold and SwitchV2RemainderSpread (model_learners.go): the
+	// planner's default TTFT recipe, all three off from the constructor; the
+	// planner's replay turns them on (learnreplay.PlannerSwitches).
+	v2NLLine          bool
+	v2KVHold          bool
+	v2RemainderSpread bool
 	// v2WindowEvidence is SwitchV2WindowEvidence (model_window_evidence.go):
 	// off from the constructor; the v2 windows are kept as cycles and lost
 	// on a restart until the default is flipped on evidence.

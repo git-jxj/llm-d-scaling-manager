@@ -82,6 +82,9 @@ func accountsFor(t *testing.T, what string, got map[string]apitest.Timing, wall 
 // pricing, and each accounts for its handler's time.
 func TestServerTimingAccountsForTheHandler(t *testing.T) {
 	h, _ := servedAPI(t)
+	// A class the table holds is read twice, the second time with the
+	// models it chose (whatifapi.Server.resolveInputs): this times one read.
+	withTable(t, nil)
 	i := slices.IndexFunc(parityCases(), func(c parityCase) bool { return c.golden == "ttft-rate-worked-json" })
 	require.GreaterOrEqual(t, i, 0)
 	c := parityCases()[i]

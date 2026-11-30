@@ -226,7 +226,9 @@ func replayFrom(ctx context.Context, src Source, opts Options) (*Report, error) 
 	}
 	first := s.Event()
 	var start learnrec.Start
-	if err := decodeData(first, &start); err != nil {
+	if opts.start != nil {
+		start = *opts.start
+	} else if err := decodeData(first, &start); err != nil {
 		return nil, fmt.Errorf("learnreplay: start: %w", err)
 	}
 	var buf bytes.Buffer

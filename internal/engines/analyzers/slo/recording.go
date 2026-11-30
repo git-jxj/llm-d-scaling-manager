@@ -110,8 +110,9 @@ func (a *Analyzer) SlopeHoldFor() time.Duration { return a.slopeHoldFor }
 // SwitchTTFTDecodeSpeculatingHeld, SwitchTTFTJointInputs,
 // SwitchTTFTPromptSupport, SwitchSpecAcceptedAtMostK,
 // SwitchKVPerRequestOutputDispersion, SwitchV2Inputs,
-// SwitchV2EmptyGateAbstains, SwitchV2HeldOutFoldSpread,
-// SwitchLatencyEstimates and SwitchV2WindowEvidence; a name it
+// SwitchV2EmptyGateAbstains, SwitchV2HeldOutFoldSpread, SwitchLatencyEstimates,
+// SwitchV2NLLine, SwitchV2KVHold, SwitchV2RemainderSpread and
+// SwitchV2WindowEvidence; a name it
 // does not know is an error, and sets nothing. Never called on a production
 // path; a test holds that.
 func (a *Analyzer) SetSwitchesForReplay(switches map[string]bool) error {
@@ -254,6 +255,12 @@ func (a *Analyzer) switchFields() map[string]*bool {
 		// The capacity planner's latency estimates beside a refused figure
 		// (latency_estimates.go). Off from the constructor.
 		SwitchLatencyEstimates: &a.latencyEstimates,
+		// The planner's default TTFT recipe in the v2 TTFT learner: the
+		// variant v2nl-line and its two modes (model_learners.go). Off from
+		// the constructor.
+		SwitchV2NLLine:          &a.v2NLLine,
+		SwitchV2KVHold:          &a.v2KVHold,
+		SwitchV2RemainderSpread: &a.v2RemainderSpread,
 		// The v2 windows kept as steps, and across a restart
 		// (model_window_evidence.go). Off from the constructor.
 		SwitchV2WindowEvidence: &a.v2WindowEvidence,

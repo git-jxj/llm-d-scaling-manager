@@ -240,6 +240,9 @@ func (w *fitWindowWriter) mixtureStep(s *MixtureStep) {
 		s.RouterRenderMean} {
 		w.float(v)
 	}
+	w.bool(s.Aggregated)
+	w.float(s.Arrival)
+	w.bool(s.ArrivalKnown)
 }
 
 // step writes s. The step's output lengths by group (TPOTDistStep.Law) are
@@ -293,8 +296,14 @@ func (w *fitWindowWriter) step(s *FitStep) {
 }
 
 // cycle writes c: what the fits read of it (FitStepsOf). Of the router's
-// reading that is its window and its TTFT and TPOT histograms; the
-// processing histogram the mixture cycle already holds.
+// reading that is its window, its TTFT and TPOT histograms and its
+// request-processing buckets, which the slo analyzer's window keeps in
+// place of the mixture cycle's map (slo.windowCycle); the mixture cycle's
+// histograms are kept as maps or as buckets (MixtureCycle.Compact),
+// whichever it holds. The aggregated
+// pods' decode sides (MixtureCycle.RankDecodes) are left out: only the
+// aggregated model reads them, and the slo analyzer drops them from the
+// window it keeps (slo.windowCycle).
 func (w *fitWindowWriter) cycle(c *FitCycle) {
 	w.time(c.At)
 	w.float(c.Rate)
@@ -310,6 +319,7 @@ func (w *fitWindowWriter) cycle(c *FitCycle) {
 		w.buckets(r.TPOTBuckets)
 		w.float(r.TPOTSumRate)
 		w.float(r.TPOTCountRate)
+		w.buckets(r.ProcessingBuckets)
 	}
 	m := &c.Mixture
 	w.time(m.At)
@@ -321,10 +331,14 @@ func (w *fitWindowWriter) cycle(c *FitCycle) {
 	for _, h := range [...]map[float64]float64{m.Computed, m.Prompt, m.Queue, m.PrefillTTFTHist, m.DecodeTTFTHist, m.RouterProcessingHist} {
 		w.hist(h)
 	}
+	for _, bs := range [...][]domain.LatencyBucket{m.ComputedBuckets, m.PromptBuckets, m.QueueBuckets, m.RouterProcessingBuckets} {
+		w.buckets(bs)
+	}
 	for _, v := range [...]float64{m.PrefillTTFT, m.DecodeTTFT, m.RouterProcessingMean, m.RouterRenderMean} {
 		w.float(v)
 	}
 	w.uint(uint64(m.EvenWithinRows))
+	w.bool(m.Aggregated)
 	d := &c.Decode
 	w.time(d.At)
 	w.hist(d.Output)
@@ -570,6 +584,7 @@ func (r *fitWindowReader) mixtureStep() MixtureStep {
 	s.PrefillTTFTHist, s.DecodeTTFTHist, s.RouterProcessingHist = r.hist(), r.hist(), r.hist()
 	s.PrefillTTFT, s.DecodeTTFT, s.PromptMean, s.RouterMean, s.RouterP90 = r.float(), r.float(), r.float(), r.float(), r.float()
 	s.RouterProcessingMean, s.RouterRenderMean = r.float(), r.float()
+	s.Aggregated, s.Arrival, s.ArrivalKnown = r.bool(), r.float(), r.bool()
 	return s
 }
 
@@ -605,7 +620,8 @@ func (r *fitWindowReader) cycle() FitCycle {
 	c := FitCycle{At: r.time(), Rate: r.float(), RateKnown: r.bool(), EngineRate: r.float(), Latency: r.bool()}
 	if r.bool() {
 		c.Router = &domain.RouterLatency{WindowSeconds: r.float(), TTFTBuckets: r.buckets(), TTFTSumRate: r.float(),
-			TTFTCountRate: r.float(), TPOTBuckets: r.buckets(), TPOTSumRate: r.float(), TPOTCountRate: r.float()}
+			TTFTCountRate: r.float(), TPOTBuckets: r.buckets(), TPOTSumRate: r.float(), TPOTCountRate: r.float(),
+			ProcessingBuckets: r.buckets()}
 	}
 	m := &c.Mixture
 	m.At = r.time()
@@ -618,8 +634,10 @@ func (r *fitWindowReader) cycle() FitCycle {
 	}
 	m.Computed, m.Prompt, m.Queue = r.hist(), r.hist(), r.hist()
 	m.PrefillTTFTHist, m.DecodeTTFTHist, m.RouterProcessingHist = r.hist(), r.hist(), r.hist()
+	m.ComputedBuckets, m.PromptBuckets, m.QueueBuckets, m.RouterProcessingBuckets = r.buckets(), r.buckets(), r.buckets(), r.buckets()
 	m.PrefillTTFT, m.DecodeTTFT, m.RouterProcessingMean, m.RouterRenderMean = r.float(), r.float(), r.float(), r.float()
 	m.EvenWithinRows = int(r.uint())
+	m.Aggregated = r.bool()
 	d := &c.Decode
 	d.At = r.time()
 	d.Output = r.hist()

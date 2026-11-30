@@ -180,6 +180,25 @@ var recordOnlyReplicaQueries = map[string]bool{
 	registration.QueryAvgE2ELatency:         true,
 }
 
+// timingReplicaQueries are the per-request timing histograms, agnostic
+// queries (vLLM only, cut down to the model like ttftAgnosticQueries) that a
+// recording issues only with its timing option on (BeginRecordingCycleWith):
+// three more histograms per namespace a cycle. They are in none of the lists
+// above, so a cycle without the option, recording or not, issues exactly what
+// it did before they existed, and a recording without it is written byte for
+// byte as before. Read by nothing yet.
+var timingReplicaQueries = []string{
+	registration.QueryPrefillTimeBuckets,
+	registration.QueryDecodeTimeBuckets,
+	registration.QueryKVTransferTimeBuckets,
+}
+
+// TimingQueries is timingReplicaQueries: what a capture counts against its
+// query bound only when it asks them.
+func TimingQueries() []string {
+	return slices.Clone(timingReplicaQueries)
+}
+
 // ttftReadReplicaQueries are the replica queries above that the TTFT pricing
 // reads: the queue minimum (the prefill observation's busy minutes), the
 // computed-token histogram (the measured prompt spread) and the KV transfer

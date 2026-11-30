@@ -820,5 +820,23 @@
     "TTFT is not a bound, and is validated only where its figure says so: at the assumed prompt cv 2 it read 1.1x to 4.1x the router's percentile on the P2 recordings; at the sent spread (cv 0.06) up to 33% under it. V_P ASSUMED. a ASSUMED.",
     "e2e mean is a sum, TTFT mean + (OL - 1) x TPOT mean, not a percentile; in system is the rate times it (Little's law), the requests in the system on average"
   ],
-  "exitCode": 0
+  "exitCode": 0,
+  "ttftModel": {
+    "model": "rank-mixture-nl-line",
+    "experimental": true,
+    "label": "Experimental TTFT model v2nl-line",
+    "abstained": "the experimental TTFT model rank-mixture-nl-line fits against the router's measured TTFT mean and p90 and the prefill ranks' own rates on stationary steps: of the fit window's 16 steps, 16 read no router TTFT, 0 no prefill rank's rate and 0 were not stationary"
+  },
+  "models": {
+    "ttft": {
+      "model": "",
+      "class": "R=pd M=unknown A=unknown B=unknown P=none F=none T=none N=multi X=unknown L=short",
+      "reason": "classic: v2nl-line without modes abstained (the experimental TTFT model rank-mixture-nl-line fits against the router's measured TTFT mean and p90 and the prefill ranks' own rates on stationary steps: of the fit window's 16 steps, 16 read no router TTFT, 0 no prefill rank's rate and 0 were not stationary)"
+    },
+    "tpot": {
+      "model": "",
+      "class": "R=pd M=unknown A=unknown B=unknown P=none F=none T=none N=multi X=unknown L=short",
+      "reason": "classic: no TPOT model validated for this class"
+    }
+  }
 }

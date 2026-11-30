@@ -438,6 +438,13 @@ type shapeSample struct {
 //     Off, a queue is priced to clear within max(60 s, start) of now, which
 //     leaves capacity ordered now no time to work once the start is 60 s or
 //     more. Off from the controller's constructor.
+//   - saturation.SwitchFloorTrustOnShrinkingQueue: the throughput floor
+//     trusts lambda in full on a role whose backlog is shrinking, so a load
+//     step down with a queue still draining prices the queue as drain, not
+//     as resident KV (throughput_floor.go). It moves the floor's demand,
+//     which the planner's state does not read; it is on here so the
+//     planner's replay runs the model the controller is to run once the
+//     switch is validated live.
 //   - slo.SwitchTTFTRouterWaitInPrefill: the router's wait past the prefill
 //     onset priced inside the processor-sharing prefill price, at
 //     whatif.DefaultRouterWaitInPrefill (issue
@@ -461,10 +468,15 @@ type shapeSample struct {
 //     trend against load per pod, else that trend as a bound past the load
 //     measured. No figure moves. Off from the controller's constructor:
 //     the controller still refuses and holds.
+//   - slo.SwitchV2NLLine, slo.SwitchV2KVHold and slo.SwitchV2RemainderSpread:
+//     the v2 TTFT learner fits the planner's default TTFT, v2nl-line with
+//     the KV-deferral hold and the remainder spread
+//     (--experimental-ttft=v2nl-line --rank-mixture-kv-hold
+//     --rank-mixture-remainder-spread).
 //     Today the planner's replay runs no v2 learner (slo.SwitchV2Inputs is
-//     off and its goldens observe none), so neither moves a golden; they are
-//     listed so that one
-//     list says what is on for the planner.
+//     off and its goldens observe none), so none of the five v2 switches
+//     above moves a golden; they are listed so that one list says what is on for the
+//     planner.
 //
 // slo.SwitchV2WindowEvidence, the v2 learners' window kept as steps and
 // across a restart, is controller-only and not listed: the planner fits a
@@ -640,6 +652,12 @@ type shapeSample struct {
 //     A1), and pooled over every job the fill line's TTFT and TPOT tails
 //     (p90, p95) read worse beyond the noise floor.
 //
+// saturation.SwitchShareSplitCappedBacklog is not listed: it publishes the
+// claim the utilization-share split reads for a growing engine queue
+// (AnalyzerResult.RoleSplitDemand), and the capacity planner runs no share
+// split, so on it would change nothing the planner computes. It stays off
+// here as in the controller's constructor.
+//
 // Two controller switches, on from their constructor, are turned off here:
 //
 //   - saturation.SwitchITLBaselineFromFloor: a decode line with no full fit
@@ -684,6 +702,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchITLSequenceAxis:              false,
 		saturation.SwitchITLAggregatedPrefillShare:    false,
 		saturation.SwitchITLLineRowWeighted:           false,
+		saturation.SwitchFloorTrustOnShrinkingQueue:   true,
 		saturation.SwitchITLBaselineFromFloor:         false,
 		saturation.SwitchITLFloorBaselineHeld:         false,
 	}, PackageSLO: {
@@ -695,6 +714,9 @@ func PlannerSwitches() map[string]map[string]bool {
 		slo.SwitchV2EmptyGateAbstains:       true,
 		slo.SwitchV2HeldOutFoldSpread:       whatif.DefaultRankMixtureHeldOutFoldSpread,
 		slo.SwitchLatencyEstimates:          true,
+		slo.SwitchV2NLLine:                  true,
+		slo.SwitchV2KVHold:                  true,
+		slo.SwitchV2RemainderSpread:         true,
 	}}
 }
 
@@ -758,6 +780,11 @@ type ReadOptions struct {
 	// Series, when set, has the replay collect, in its own pass, every
 	// series a plan of the model may read (SeriesSet).
 	Series *SeriesWant
+	// Start is the recording's start line as a pass the caller made over
+	// the same recording decoded it, nil to decode it in the replay: the
+	// replay reads it in place of the line's data, so the line is decoded
+	// once.
+	Start *learnrec.Start
 }
 
 // StatesRead is StatesFrom, with the model counted where ro.Models counted
@@ -814,6 +841,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	snaps := map[int]*snap{}
 	opts.Mode = Normal
 	opts.Switches = withPlannerSwitches(opts.Switches)
+	opts.start = ro.Start
 	opts.discardRecording = true
 	opts.sloOptional = true
 	var (

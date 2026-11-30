@@ -24,7 +24,7 @@ func codecCycle(at time.Time) FitCycle {
 			Computed: map[float64]float64{512: 1, inf: 3.3}, Prompt: map[float64]float64{1024: 2, inf: 3.3},
 			Queue: map[float64]float64{0.1: 3, inf: 3.3}, PrefillTTFTHist: map[float64]float64{0.1: 1, inf: 2},
 			RouterProcessingHist: map[float64]float64{0.01: 3, inf: 3.3}, RouterProcessingMean: 0.004, PrefillTTFT: 0.03,
-			DecodeTTFT: 0.01, RouterRenderMean: 0.002, EvenWithinRows: 1},
+			DecodeTTFT: 0.01, RouterRenderMean: 0.002, EvenWithinRows: 1, Aggregated: true},
 		Decode: DecodeCycle{At: at, Output: map[float64]float64{256: 2, inf: 3.1}, Groups: []DecodeGroup{{Rate: 1.5, TokenTime: 0.03,
 			Accepted: 1.2, AcceptedKnown: true}, {Rate: 1.6, TokenTime: 0.031}}, MeanRunning: 12, MostRunning: 15, RanksReported: 2,
 			EngineTPOT: []domain.LatencyBucket{{UpperBound: 0.05, Rate: 3}}}}
@@ -54,6 +54,8 @@ func TestFitWindowEvidence_ReadsBackAsKept(t *testing.T) {
 		assert.True(t, reflect.DeepEqual(steps[i], KeptFitStep(steps[i])), "a kept step keeps")
 	}
 	assert.Equal(t, MixtureStepFitted, steps[0].MixtureSkip)
+	assert.True(t, steps[0].Mixture.Aggregated, "the step's pods are aggregated, as its cycles'")
+	assert.True(t, steps[0].Mixture.ArrivalKnown, "the step's arrival rate is kept")
 	assert.True(t, steps[0].TPOTOK)
 
 	ev, err := EncodeFitWindow(steps, cycles[20:])
@@ -72,4 +74,36 @@ func TestFitWindowEvidence_ReadsBackAsKept(t *testing.T) {
 	assert.Error(t, err)
 	_, _, err = DecodeFitWindow("not evidence")
 	assert.Error(t, err)
+}
+
+// A compact cycle, as the slo analyzer's window keeps it (its histograms as
+// buckets, MixtureCycle.Compact, and its request-processing histogram as
+// the router's buckets alone), reads back as kept, and is cut into the
+// steps of the cycle it was compacted from.
+func TestFitWindowEvidence_KeepsACompactCycle(t *testing.T) {
+	t0 := time.Date(2026, 11, 29, 10, 0, 1, 7, time.UTC)
+	full, compact := make([]FitCycle, 0, 25), make([]FitCycle, 0, 25)
+	for i := range 25 {
+		c := KeptFitCycle(codecCycle(t0.Add(time.Duration(i) * 15 * time.Second)))
+		full = append(full, c)
+		router := *c.Router
+		router.ProcessingBuckets = []domain.LatencyBucket{{UpperBound: 0.01, Rate: 3}, {UpperBound: math.Inf(1), Rate: 3.3}}
+		k := c
+		k.Router = &router
+		k.Mixture.RouterProcessingHist = nil
+		k.Mixture = k.Mixture.Compact()
+		compact = append(compact, k)
+	}
+	c := compact[0]
+	require.Nil(t, c.Mixture.Computed)
+	require.NotNil(t, c.Mixture.ComputedBuckets)
+	assert.True(t, reflect.DeepEqual(c, KeptFitCycle(c)), "a compact cycle keeps its buckets")
+
+	fs, cs := FitStepsOf(full, 5*time.Minute), FitStepsOf(compact, 5*time.Minute)
+	require.Len(t, cs, len(fs))
+	for i := range fs {
+		assert.Equal(t, fs[i].Computed, cs[i].Computed, "step %d", i)
+		assert.Equal(t, fs[i].Prompt, cs[i].Prompt, "step %d", i)
+		assert.Equal(t, fs[i].Mixture, cs[i].Mixture, "step %d", i)
+	}
 }

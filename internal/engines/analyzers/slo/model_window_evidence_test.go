@@ -185,7 +185,7 @@ const modelEvidenceTolerance = 1e-12
 // within modelEvidenceTolerance of the cycles' fit, and the same gates
 // pass.
 func TestModelWindowEvidence_FitsAsTheCyclesFit(t *testing.T) {
-	cycles := costCycles(int((ModelWindow + time.Hour) / costInterval))
+	cycles := costCycles(int((ModelWindow+time.Hour)/costInterval), false)
 	end := cycles[len(cycles)-1].At
 	var kept []whatif.FitCycle
 	for _, c := range cycles {
@@ -231,7 +231,7 @@ func TestModelWindowEvidence_FitsAsTheCyclesFit(t *testing.T) {
 // controller held, and refits to the same fit; without the snapshot (the
 // switch off, or no store) the refit abstains for want of a window.
 func TestModelWindowEvidence_ARestartAtEveryCycleRefitsTheSame(t *testing.T) {
-	cycles := costCycles(int((ModelWindow + time.Hour) / costInterval))
+	cycles := costCycles(int((ModelWindow+time.Hour)/costInterval), false)
 	a := New(nil, nil)
 	require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchV2WindowEvidence: true}))
 	w := &modelWindow{prefill: "p", decode: "d", prefillArgs: "pa", decodeArgs: "da"}
@@ -298,7 +298,7 @@ func TestModelWindowEvidence_OffFromTheConstructor(t *testing.T) {
 	a := New(nil, nil)
 	assert.False(t, a.v2WindowEvidence, "off from the constructor")
 	assert.Contains(t, ReplaySwitchNames(), SwitchV2WindowEvidence)
-	cycles := costCycles(2 * int(ModelStep/costInterval))
+	cycles := costCycles(2*int(ModelStep/costInterval), false)
 	w := &modelWindow{}
 	for _, c := range cycles {
 		a.keepModelCycle(w, c)
@@ -319,7 +319,7 @@ func TestModelWindowEvidence_OffFromTheConstructor(t *testing.T) {
 // already, not aged past the window, not past ModelMaxWindows, the most
 // recently observed first, and not where its evidence does not read.
 func TestModelWindowEvidence_RestoreSkipsWhatCannotServe(t *testing.T) {
-	cycles := costCycles(2 * int(ModelStep/costInterval))
+	cycles := costCycles(2*int(ModelStep/costInterval), false)
 	on, w := evidenceWindow(t, cycles)
 	on.models[reportModel("ns", "m")] = w
 	w.seen = cycles[len(cycles)-1].At
@@ -367,7 +367,7 @@ const diffFloor = 1e-6
 // its Evidence not yet made, and the window it was handed encodes as the
 // full export does.
 func TestModelWindowEvidence_ExportEncodesOnlyTheWindowsDue(t *testing.T) {
-	cycles := costCycles(2 * int(ModelStep/costInterval))
+	cycles := costCycles(2*int(ModelStep/costInterval), false)
 	on, w := evidenceWindow(t, cycles)
 	on.models[reportModel("ns", "a")] = w
 	on.models[reportModel("ns", "b")] = w
