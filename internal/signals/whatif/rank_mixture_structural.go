@@ -232,6 +232,12 @@ func (s StructuralTTFT) levelOf(in structuralInputs) (float64, string) {
 		}
 		level += s.Costs.Cost[j] * x
 	}
+	if !(level > 0) || !Finite(level) {
+		// The fixed latency is a median residual and the costs carry no
+		// sign constraint, so their sum can fall to 0 or below: that is no
+		// TTFT, and no ratio to move a quantile by.
+		return 0, fmt.Sprintf("its mean at the step's inputs is %.4g s, not a TTFT", level)
+	}
 	return level, ""
 }
 
@@ -488,7 +494,8 @@ func (m RankMixture) structuralDraws(rate float64, computed map[float64]float64,
 
 // pricedAt is s's step (AtStep) priced at rate, refused where s is not at a
 // step, where the step's inputs are not read, and at a rate other than the
-// step's own.
+// step's own (for the level, the step's own times RankMixture.AtScaledStep's
+// scale).
 func (s *StructuralTTFT) pricedAt(rate float64) (*structuralStep, *Unanswerable) {
 	p := s.at
 	switch {

@@ -7,9 +7,10 @@ import (
 	"slices"
 )
 
-// This file holds two switches on v2's tail (rank_mixture.go), both off by
-// default and both v2's only: the variant QueueRankMixtureNLLine does not
-// read them.
+// This file holds five switches on v2's tail (rank_mixture.go), each off
+// by default and each v2's only: the variant QueueRankMixtureNLLine does
+// not read them. The structural TTFT and its level, the other two, are in
+// rank_mixture_structural.go.
 //
 // Measured shape (RankMixtureOptions.MeasuredShape). v2's non-queue part is
 // deterministic in the whole prompt, Z = A0 + Spread Beta L, and the spread

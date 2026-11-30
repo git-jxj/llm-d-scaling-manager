@@ -95,3 +95,55 @@ func TestStructuralLevel_LeveledKeepsEachQuantileOverTheMean(t *testing.T) {
 	assert.InDelta(t, 2, m, 0)
 	assert.Equal(t, []float64{1, 4}, q, "off, v2's own")
 }
+
+// A level at or below 0, or not finite, is no TTFT: the step is refused,
+// for the structural TTFT and for its level alike, and no quantile is moved
+// by a ratio to it.
+func TestStructuralLevel_RefusesALevelThatIsNoTTFT(t *testing.T) {
+	known := StructuralCosts{Cost: [structuralTiers]float64{1e-4, 0, 0}, Known: [structuralTiers]bool{true, true, true}}
+	in := structuralInputs{queue: 0.1, hop: 0.05, tokens: [structuralTiers]float64{1000, 0, 0}}
+	l, why := StructuralTTFT{Costs: known, Fixed: 0.2}.levelOf(in)
+	assert.Empty(t, why)
+	assert.InDelta(t, 0.45, l, 1e-12)
+	for _, fixed := range []float64{-0.35, -1, math.NaN(), math.Inf(1)} {
+		l, why = StructuralTTFT{Costs: known, Fixed: fixed}.levelOf(in)
+		assert.Zero(t, l, "fixed %v", fixed)
+		assert.Contains(t, why, "not a TTFT", "fixed %v", fixed)
+	}
+}
+
+// AtScaledStep keeps the level the step's own and admits v2's draws at the
+// step's rate times the scale only; AtStep admits the step's own rate only.
+func TestStructuralLevel_AtScaledStepDrawsV2AtTheScaledRate(t *testing.T) {
+	steps := structuralSteps(t, wideSpread)
+	o := RankMixtureOptions{StratifiedMoments: true, NoSpread: true}
+	v2, _, err := FitRankMixture(steps, o)
+	require.NoError(t, err)
+	o.StructuralLevel = true
+	g, _, err := FitRankMixture(steps, o)
+	require.NoError(t, err)
+	qs := []float64{0.5, 0.9}
+	for _, st := range steps[:4] {
+		at := g.AtStep(st)
+		d1, u := at.Draws(st.Rate, st.Computed, st.Prompt, DefaultMixtureDraws)
+		require.Nil(t, u)
+		m1, _ := at.DrawStats(d1, qs...)
+		scaled := g.AtScaledStep(st, 0.5)
+		_, u = scaled.Draws(st.Rate, st.Computed, st.Prompt, DefaultMixtureDraws)
+		require.NotNil(t, u, "the scaled step refuses the unscaled rate")
+		d, u := scaled.Draws(0.5*st.Rate, st.Computed, st.Prompt, DefaultMixtureDraws)
+		require.Nil(t, u)
+		m, q := scaled.DrawStats(d, qs...)
+		dv, u := v2.Draws(0.5*st.Rate, st.Computed, st.Prompt, DefaultMixtureDraws)
+		require.Nil(t, u)
+		mv, qv := v2.DrawStats(dv, qs...)
+		assert.InEpsilon(t, m1, m, 1e-12, "the level is the step's own at %s", st.At)
+		for i := range qs {
+			assert.InEpsilon(t, qv[i]/mv, q[i]/m, 1e-12, "quantile %g over the mean is v2's at the scaled rate", qs[i])
+		}
+		assert.Equal(t, st.Rate, at.StructuralLevel.at.rate, "AtScaledStep did not move AtStep's own step")
+	}
+	own := g.AtScaledStep(steps[0], 0.5)
+	own.StructuralLevel = nil
+	assert.Equal(t, v2, own, "v2's own fit is untouched")
+}

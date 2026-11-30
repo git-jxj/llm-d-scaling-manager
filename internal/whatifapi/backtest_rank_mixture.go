@@ -449,7 +449,11 @@ func (rq *rankMixtureQ) price(cycles []whatif.MixtureCycle, at time.Time, stepSe
 // whatif.AggregatedAtCompletions where it did not. The structural TTFT
 // prices it at its own measured inputs and its own rate: it reads the
 // step's pods, not the fitted ranks' shares, so the rate is not scaled to
-// the fit's pods.
+// the fit's pods. The structural TTFT's level (StructuralLevel) is the
+// step's own too, but v2's shape under it is drawn at the rate scaled to
+// the fit's pods, as v2 alone is (whatif.RankMixture.AtScaledStep). The
+// load-extrapolation flag reads the rate scaled to the fit's pods in
+// either case, as the fit's top rate is.
 func (rq *rankMixtureQ) priceStep(st whatif.MixtureStep, stepSeconds float64, testPrefill int) ([]Figure, RankMixtureCheck, bool) {
 	m, rate := rq.m, st.Rate
 	var extra []whatif.Flag
@@ -461,11 +465,14 @@ func (rq *rankMixtureQ) priceStep(st whatif.MixtureStep, stepSeconds float64, te
 		}
 	}
 	scale := rq.rateScale(testPrefill)
-	if m.Structural != nil || m.StructuralLevel != nil {
+	fitRate := rate * scale
+	switch {
+	case m.Structural != nil:
 		m, scale = m.AtStep(st), 1
+	case m.StructuralLevel != nil:
+		m = m.AtScaledStep(st, scale)
 	}
-	rate *= scale
-	d, u := m.Draws(rate, rq.computedAt(st, testPrefill), st.Prompt, whatif.DefaultMixtureDraws)
+	d, u := m.Draws(rate*scale, rq.computedAt(st, testPrefill), st.Prompt, whatif.DefaultMixtureDraws)
 	if u != nil {
 		return nil, RankMixtureCheck{Refused: u.Error(), Saturated: u.Reason == whatif.Saturated}, false
 	}
@@ -481,7 +488,7 @@ func (rq *rankMixtureQ) priceStep(st whatif.MixtureStep, stepSeconds float64, te
 		chk.BusiestRho = slices.Max(c.Rho)
 	}
 	flags := append(append(append([]whatif.Flag{whatif.RankMixtureTTFT}, rq.report.ShortFlags()...), c.Flags(stepSeconds)...), extra...)
-	if rq.report.FitTopRate > 0 && rate > rq.report.FitTopRate*(1+1e-9) {
+	if rq.report.FitTopRate > 0 && fitRate > rq.report.FitTopRate*(1+1e-9) {
 		flags = append(flags, whatif.RankMixtureLoadExtrapolated)
 	}
 	qs := []float64{}
@@ -560,8 +567,8 @@ func (q *backtestQuestion) priceMixture(pred *prediction, out *BacktestStep, st 
 }
 
 // tailLines is the assumed lines of v2's tail switches
-// (whatif.RankMixtureReport MeasuredShape and FitP90Closure): none where
-// both are off.
+// (whatif.RankMixtureReport MeasuredShape to StructuralLevel): none where
+// all are off.
 func tailLines(r whatif.RankMixtureReport) []string {
 	var out []string
 	if r.MeasuredShape {

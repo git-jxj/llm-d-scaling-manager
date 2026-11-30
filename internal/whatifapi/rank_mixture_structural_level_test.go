@@ -142,3 +142,56 @@ func TestBacktest_RankMixtureStructuralLevel(t *testing.T) {
 	}
 	assert.GreaterOrEqual(t, n, 10)
 }
+
+// On a test fleet with other prefill pods than the fit's, the structural
+// level keeps the step's own mean but draws v2's shape at the rate scaled to
+// the fit's pods, as v2 alone is priced: each quantile over the mean is v2's
+// at that fleet, not v2's at the step's unscaled rate.
+func TestBacktest_RankMixtureStructuralLevelScalesV2sRate(t *testing.T) {
+	r := &stubResolver{}
+	fit := rmFit(t, r, 3120)
+	fit.mixture = withTokenRows(fit.mixture)
+	idx := make([]int, len(fit.series))
+	for i := range idx {
+		idx[i] = i
+	}
+	v2 := BacktestRequest{TTFTModel: string(whatif.QueueRankMixture), PrefillSlots: 4}
+	gReq := v2
+	gReq.RankMixtureStructuralLevel = true
+	rv, steps, err := fitRankMixtureSteps(fit, idx, DefaultBacktestStep, 4, rankMixtureSwitchesOf(v2))
+	require.NoError(t, err)
+	rg, _, err := fitRankMixtureSteps(fit, idx, DefaultBacktestStep, 4, rankMixtureSwitchesOf(gReq))
+	require.NoError(t, err)
+	require.Positive(t, rv.fitPrefill)
+	require.NotNil(t, rg.m.StructuralLevel)
+	testPrefill := 2 * rv.fitPrefill
+	n := 0
+	for _, st := range steps {
+		same, _, okSame := rg.priceStep(st, 60, rv.fitPrefill)
+		vf, _, okV := rv.priceStep(st, 60, testPrefill)
+		gf, _, okG := rg.priceStep(st, 60, testPrefill)
+		if !okSame || !okV {
+			continue
+		}
+		require.True(t, okG, "the level prices a step on another fleet where it prices it on the fit's, at %s", st.At)
+		gv, vv := figureValues(t, gf), figureValues(t, vf)
+		assert.InEpsilon(t, figureValues(t, same)[0], gv[0], 1e-12, "the mean is the step's own level, at any fleet: %s", st.At)
+		for i := 1; i < len(gv); i++ {
+			assert.InEpsilon(t, vv[i]/vv[0], gv[i]/gv[0], 1e-9, "quantile %g over the mean is v2's on the test fleet at %s",
+				backtestStats[i], st.At)
+		}
+		n++
+	}
+	assert.GreaterOrEqual(t, n, 10)
+}
+
+// figureValues is the figures' values, each required present.
+func figureValues(t *testing.T, figs []Figure) []float64 {
+	t.Helper()
+	out := make([]float64, len(figs))
+	for i, f := range figs {
+		require.NotNil(t, f.Value)
+		out[i] = *f.Value
+	}
+	return out
+}
