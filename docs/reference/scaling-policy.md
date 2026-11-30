@@ -316,6 +316,30 @@ data:
     passive: true
 ```
 
+**Without KEDA.** When the KEDA ScaledObject CRD is not served at the
+controller's start, every model is passive, whatever the layers above say,
+and the controller registers the workloads labelled
+`scaling-manager.llmd.ai/observe=true` (Deployments, and LeaderWorkerSets
+when their CRD is served) in the namespaces it manages, every 30 seconds:
+
+| label or annotation on the workload | value | stands in for |
+| --- | --- | --- |
+| label `scaling-manager.llmd.ai/observe` | `"true"` | the ScaledObject |
+| `scaling-manager.llmd.ai/model-id` | the served model name; required | the trigger's `modelID` |
+| `scaling-manager.llmd.ai/scaling-policy` | a tier; optional | the trigger's `scalingPolicy` |
+| `scaling-manager.llmd.ai/min-replicas` | 0 or more; default 1 | `minReplicaCount` |
+| `scaling-manager.llmd.ai/max-replicas` | 1 or more; default 10 | `maxReplicaCount` |
+
+The mode is `hold`. A model the layers make active is refused: it stays
+passive, its `Passive mode entered` line says `"source": "noKEDA"`, an
+`Active refused` line follows once, and the controller status carries
+`kedaAbsent` ([operations](operations.md)). To scale it, install KEDA, give
+the workload a ScaledObject with the scaler's trigger, and restart the
+controller; with KEDA present the labels are not read. A discovery error
+(Forbidden, a timeout) is read as KEDA present, so it never turns a scaling
+controller passive. Design: [passive mode without
+KEDA](../proposals/passive-without-keda.md).
+
 **What KEDA is told.** It depends on the model's ScaledObject:
 
 | the ScaledObject | mode | the trigger answers | what moves the count |
