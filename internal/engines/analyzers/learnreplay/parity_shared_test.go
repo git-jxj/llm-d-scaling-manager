@@ -12,6 +12,7 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/config"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/fleet"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/itl"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
@@ -97,14 +98,14 @@ func TestParity_TheAcceptedPerStepIsOneRule(t *testing.T) {
 	require.Equal(t, domain.ITLFinite, rm.ITLState())
 	accepted, ok := rm.AcceptedPerStep(0)
 	require.True(t, ok)
-	assert.Equal(t, 900*0.02/(1+accepted), rowSequences(rm, 0), "the shared reading, byte for byte")
-	assert.InDelta(t, 4.0, rowSequences(rm, 0), 1e-12, "18 tokens a step-window over 4.5 a step")
+	assert.Equal(t, 900*0.02/(1+accepted), itl.RowSequences(rm, 0), "the shared reading, byte for byte")
+	assert.InDelta(t, 4.0, itl.RowSequences(rm, 0), 1e-12, "18 tokens a step-window over 4.5 a step")
 
 	rm.SpecAcceptedPerStepKnown = false
-	assert.InDelta(t, 18.0, rowSequences(rm, 0), 1e-12, "no reading: one token a step")
+	assert.InDelta(t, 18.0, itl.RowSequences(rm, 0), 1e-12, "no reading: one token a step")
 
 	rm.SpecAcceptedPerStep, rm.SpecAcceptedPerStepKnown = math.Inf(1), true
-	assert.InDelta(t, 18.0, rowSequences(rm, 0), 1e-12, "an infinite reading is no reading: one token a step, not zero sequences")
+	assert.InDelta(t, 18.0, itl.RowSequences(rm, 0), 1e-12, "an infinite reading is no reading: one token a step, not zero sequences")
 
 	// At a k above 0, the line row and the decode cycle withhold exactly the
 	// readings the ITL line withholds (domain.ReplicaMetrics.ITLPerToken,
@@ -123,9 +124,9 @@ func TestParity_TheAcceptedPerStepIsOneRule(t *testing.T) {
 		over := why == domain.ITLOverMax
 		name := fmt.Sprintf("%v drafts at k %d", c.v, c.k)
 		if over {
-			assert.Equal(t, 40.0, rowSequences(row, c.k), name+": the ITL line withholds it, the line row reads the gauge")
+			assert.Equal(t, 40.0, itl.RowSequences(row, c.k), name+": the ITL line withholds it, the line row reads the gauge")
 		} else {
-			assert.InDelta(t, 900*perToken.AvgITL, rowSequences(row, c.k), 1e-12, name+": as the ITL line reads it")
+			assert.InDelta(t, 900*perToken.AvgITL, itl.RowSequences(row, c.k), 1e-12, name+": as the ITL line reads it")
 		}
 		in := domain.AnalyzerInput{Namespace: "ns", ModelID: "m", ReplicaMetrics: []domain.ReplicaMetrics{row},
 			VariantStates: []domain.VariantReplicaState{{VariantName: "d", Role: domain.RoleDecode}}}
