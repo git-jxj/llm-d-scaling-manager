@@ -1933,9 +1933,21 @@ function provisionalNote(key) {
 // TPOT_CAP is the TPOT figure's caption, as the page is served.
 const TPOT_CAP = "Time per output token on the decode replicas, for the mix.";
 
+// tpotCapNote is what the TPOT caption says of its model, " " before it. A
+// mean where the class chose TPOT v2 is the classic model's, since TPOT v2
+// prices the percentiles alone: it says so, as the Live panel does
+// (PANEL_CLASSIC_MEAN), and not the provisional reason of a model that did
+// not price it.
+function tpotCapNote(t) {
+  if (!(t && t.model)) return modelsReason("tpot") ? " " + modelsReason("tpot") : "";
+  const sel = state.inputs && state.inputs.models && state.inputs.models.tpot;
+  if (!t.model.priced && t.statistic === "mean" && sel && typeof PANEL_TPOT_V2 !== "undefined" && PANEL_TPOT_V2[sel.model]) return ` Model: ${PANEL_CLASSIC_MEAN}.`;
+  return " " + tpotModelNote(t.model) + provisionalNote("tpot");
+}
+
 function renderTPOT() {
   const p = state.plan, t = p.tpot;
-  el("tpotcap").textContent = TPOT_CAP + (t && t.model ? " " + tpotModelNote(t.model) + provisionalNote("tpot") : modelsReason("tpot") ? " " + modelsReason("tpot") : "");
+  el("tpotcap").textContent = TPOT_CAP + tpotCapNote(t);
   if (!t) {
     el("tpottitle").textContent = "TPOT";
     el("tpotchart").innerHTML = "";

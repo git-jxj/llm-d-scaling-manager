@@ -97,6 +97,27 @@ try {
   check("with no band and no ±", /no calibrated band/.test(k) && !/±/.test(k), k);
   const kf = figPlain({value: 1.82, floor: 0.93, estimate: knee}, fmtSec);
   check("a priced near-knee figure is the bound, not its own value", kf.startsWith("≥ 930 ms") && /near an uncertain knee/.test(kf) && !/1\.82/.test(kf) && !/±/.test(kf), kf);
+
+  // The Answer tab's TPOT caption (tpotCapNote). Where the class chose TPOT
+  // v2 and the statistic is the mean, TPOT v2 did not price it: the caption
+  // names the classic mean, as the Live panel does, and not the provisional
+  // reason of the model that did not price it.
+  const {tpotCapNote} = ctx;
+  const pageState = vm.runInContext("state", ctx);
+  const CLASSIC_MEAN = vm.runInContext("PANEL_CLASSIC_MEAN", ctx);
+  const v2Reason = "TPOT v2: earned by the class (pd, long window), provisional";
+  pageState.inputs = {models: {tpot: {model: "renewal-lognormal", reason: v2Reason, provisional: true}}};
+  const notPriced = {label: "TPOT v2", priced: false, notPriced: "the model prices p90 and p95, not mean"};
+  const meanCap = tpotCapNote({statistic: "mean", model: notPriced});
+  check("a TPOT mean where the class chose v2 names the classic mean", meanCap === ` Model: ${CLASSIC_MEAN}.`, meanCap);
+  check("and not the provisional v2 reason", !meanCap.includes(v2Reason) && !/not used here/.test(meanCap), meanCap);
+  const p90Cap = tpotCapNote({statistic: "p90", model: {label: "TPOT v2", priced: true}});
+  check("a TPOT p90 priced by v2 keeps its model and the provisional reason", p90Cap.includes("TPOT v2") && p90Cap.includes(v2Reason), p90Cap);
+  pageState.inputs = {models: {tpot: {model: "classic", reason: "classic: the class table"}}};
+  const classicCap = tpotCapNote({statistic: "mean", model: notPriced});
+  check("a class that chose no TPOT v2 keeps the model's own note", /not used here/.test(classicCap) && !classicCap.includes(CLASSIC_MEAN), classicCap);
+  check("no model on the plan: the inputs' reason alone", tpotCapNote(null) === " Model: classic: the class table.", tpotCapNote(null));
+  pageState.inputs = null;
 } catch (e) {
   failures.push("threw: " + (e.stack || e));
 }
