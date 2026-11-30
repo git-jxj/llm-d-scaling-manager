@@ -87,10 +87,12 @@ const (
 	// QueryPrefillTimeBuckets, QueryDecodeTimeBuckets and
 	// QueryKVTransferTimeBuckets are the per-request timing histograms per
 	// instance, over [1m]: vLLM request_prefill_time_seconds,
-	// request_decode_time_seconds and nixl_xfer_time_seconds. Issued only by
-	// a recording with its timing option on (collector timingReplicaQueries).
-	// vLLM only: registered once, under the bare name, and an SGLang pod
-	// returns no series.
+	// request_decode_time_seconds and nixl_xfer_time_seconds. Each rank is
+	// read once however often its target is scraped (perPodBucketsOnce),
+	// then a pod's ranks are summed. Issued only by a recording with its
+	// timing option on (collector timingReplicaQueries). vLLM only:
+	// registered once, under the bare name, and an SGLang pod returns no
+	// series.
 	QueryPrefillTimeBuckets    = "prefill_time_buckets"
 	QueryDecodeTimeBuckets     = "decode_time_buckets"
 	QueryKVTransferTimeBuckets = "kv_transfer_time_buckets"
@@ -254,7 +256,7 @@ func registerTTFTInputQueries(registry *source.QueryList) {
 		registry.MustRegister(source.QueryTemplate{
 			Name:        h.name,
 			Type:        source.QueryTypePromQL,
-			Template:    perPodBuckets(h.metric, TTFTInputWindow),
+			Template:    perPodBucketsOnce(h.metric),
 			Params:      []string{source.ParamNamespace},
 			Description: h.what + " per pod (1m rate, one series per bucket) (vLLM only)",
 		})

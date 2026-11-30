@@ -66,6 +66,11 @@ const (
 	// are not in kube-state-metrics; they came from the capture's flags or
 	// their defaults, which may differ from the window's workloads.
 	FlagParamsFromFlags = "engine parameters from flags, which may differ from the window's workloads"
+	// FlagEngineConfigDiffers: with Options.RecordEngineDetail, a variant's
+	// llmsm_engine_config stated a field a TTFT reads (engineConfigCompared)
+	// other than its parameters from flags, which Generate still files. A
+	// format: the variant, and the fields.
+	FlagEngineConfigDiffers = "variant %s: llmsm_engine_config states other %s than the flags, and Generate files the flags"
 	// FlagGPUsFromFlags and FlagAcceleratorFromFlags: the GPU count or the
 	// accelerator could not be read from kube-state-metrics.
 	FlagGPUsFromFlags        = "GPUs per replica from flags: kube-state-metrics has no GPU request for a variant"
@@ -570,15 +575,18 @@ func Capture(ctx context.Context, opts Options, w io.Writer) (*Summary, error) {
 		}
 		flags = append(flags, notes...)
 	}
+	var configs []learnreplay.CaptureEngineConfig
+	if scan.configs != nil {
+		configs = scan.configs.runs()
+		sum.EngineConfigs = len(configs)
+		flags = append(flags, engineConfigFlags(configs, variants)...)
+	}
 	sum.Variants, sum.Flags = variants, flags
 
 	window := learnreplay.CaptureWindow{
 		Namespace: opts.Namespace, From: opts.From, To: opts.To, Step: opts.Step,
 		Roles: roleSource(opts), Flags: flags, Variants: variants, Optional: optional,
-	}
-	if scan.configs != nil {
-		window.EngineConfigs = scan.configs.runs()
-		sum.EngineConfigs = len(window.EngineConfigs)
+		EngineConfigs: configs,
 	}
 	rec := learnrec.New(gz, 0)
 	rec.Record(learnrec.KindStart, opts.From, start)

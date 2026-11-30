@@ -105,11 +105,13 @@ type CaptureWindow struct {
 	// says which of them the fleet exported in the window.
 	Optional []CaptureSeries `learnrec:"omitzero"`
 	// EngineConfigs is the engine configuration the cluster's own metrics
-	// stated for each variant in the window, one entry per configuration
-	// and unbroken stretch of steps it was read at: written once per change,
-	// not per cycle. Captured only with the capture's engine-detail option
-	// (learnrec.SchemaTimings); nothing reads it back, and Generate files
-	// each variant's Params as before.
+	// stated for each variant in the window, one entry per configuration,
+	// carried across a short gap in its series: written once per change,
+	// not per cycle or per gap. Captured only with the capture's
+	// engine-detail option (learnrec.SchemaTimings); nothing reads it back,
+	// and Generate files each variant's Params as before. Where a
+	// controller's entry states a field a TTFT reads other than Params do,
+	// Flags says so (whatifsource.FlagEngineConfigDiffers).
 	EngineConfigs []CaptureEngineConfig `learnrec:"omitzero"`
 }
 
@@ -129,10 +131,13 @@ const (
 )
 
 // CaptureEngineConfig is one configuration a variant's metrics stated, and
-// the steps it was read at: From the first, To the last of one unbroken
-// stretch. Labels is the series' labels less the scrape target's and the
-// variant's own (namespace, Pod, instance, model and variant names), so two
-// Pods that run one configuration state one entry.
+// the steps it was read at: From the first, To the last. A gap of up to five
+// minutes in its series does not end it; a changed field, or a longer gap,
+// starts another entry. Labels is the series' labels less the scrape target's
+// and the variant's own (namespace, Pod, instance, model and variant names,
+// and vllm:cache_config_info's engine index), so two Pods that run one
+// configuration state one entry. llmsm_engine_config's engine label, the
+// engine's name, is kept.
 type CaptureEngineConfig struct {
 	ModelID, Variant string
 	Source           string

@@ -187,9 +187,20 @@ func (s *recordingSource) check(name, path string) error {
 	tee := io.TeeReader(rc, h)
 	sc := learnrec.NewScanner(tee)
 	events, start := 0, false
+	// schema is why the start line's schema does not read in this build
+	// (learnrec.Start.CheckSchema), reported after any read error.
+	var schema error
 	for sc.Scan() {
 		if events == 0 {
 			start = sc.Event().Kind == learnrec.KindStart
+			if start {
+				var s learnrec.Start
+				if err := sc.Event().DecodeData(&s); err != nil {
+					schema = fmt.Errorf("start: %w", err)
+				} else {
+					schema = s.CheckSchema()
+				}
+			}
 		}
 		events++
 		if s.observe != nil {
@@ -212,6 +223,8 @@ func (s *recordingSource) check(name, path string) error {
 		return usagef("%s: %v", path, rest)
 	case !start:
 		return usagef("%s: not a learner recording: no start line", name)
+	case schema != nil:
+		return usagef("%s: %v", name, schema)
 	}
 	copy(s.sum[:], h.Sum(nil))
 	return nil

@@ -547,14 +547,27 @@ both if you export a window by hand:
   one series per variant. Its labels are the flags it parsed off the
   Deployment or LeaderWorkerSet: step budget
   (`effective_max_batched_tokens`), batch cap (`max_num_seqs`), parallel
-  sizes, expert parallelism, KV dtype, KV connector, accelerator and GPUs
-  per replica. Present only where a controller ran.
+  sizes (`tensor_parallel_size`, `pipeline_parallel_size`,
+  `data_parallel_size`), expert parallelism (`expert_parallel`), KV dtype
+  (`kv_cache_dtype`), KV connector (`kv_connector`), accelerator
+  (`accelerator`) and GPUs per replica (`gpus`). Present only where a
+  controller ran.
 - `vllm:cache_config_info`: published by every vLLM Pod. Its labels are the
   engine's own cache configuration: block size, KV dtype, GPU blocks,
   prefix caching.
 
-Chunked prefill and the P/D role are in neither. They still come from
-`--engine-args` and the role map.
+A short gap in either series, up to five minutes, does not start a new entry.
+A changed setting does.
+
+The planner still prices each variant from `--engine-args`. When
+`llmsm_engine_config` states a different step budget, batch cap, parallel
+size, expert parallelism, KV dtype or KV connector, the capture says so in
+its caveats, naming the variant and the settings.
+
+Chunked prefill is in neither series. The planner assumes it is on for every
+vLLM V1 engine, because V1 always chunks prefill: the scaling manager reads a
+V1 engine as chunked whatever `--enable-chunked-prefill` says. The P/D role
+is in neither either. It comes from the role map.
 
 ## Counts
 

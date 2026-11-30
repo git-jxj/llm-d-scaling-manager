@@ -87,6 +87,18 @@ func TestRecording_CarriesTheEngineConfigFromThePodSpec(t *testing.T) {
 	}
 }
 
+// The recording carries chunked prefill as parsed, not as a constant: the
+// same spec on a V0 engine, whose flags do not enable it, records it off.
+func TestRecording_CarriesChunkedPrefillOffOnV0(t *testing.T) {
+	deploy := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "m-prefill", Namespace: "ns"},
+		Spec: appsv1.DeploymentSpec{Template: ttftPodSpec(corev1.EnvVar{Name: "MAX_SEQS", Value: "96"},
+			corev1.EnvVar{Name: "VLLM_USE_V1", Value: "0"})}}
+	p := recordedParams(t, scaletarget.NewDeploymentAccessor(deploy))
+	assert.False(t, p.IsV1Engine)
+	assert.False(t, p.ChunkedPrefillEnabled, "a V0 engine without --enable-chunked-prefill")
+	assert.Equal(t, int64(96), p.MaxNumSeqs, "the rest of the spec still read")
+}
+
 // The negative control: the same spec without the env the flag refers to is
 // recorded with the batch cap marked unresolved, not as a measurement.
 func TestRecording_MarksAFlagItCouldNotRead(t *testing.T) {
