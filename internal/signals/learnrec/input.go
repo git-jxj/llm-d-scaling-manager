@@ -149,8 +149,14 @@ const (
 	// KVTransferTimeBuckets) and, in a capture, the engine configuration
 	// the cluster's metrics state (the window line's EngineConfigs).
 	SchemaTimings = 2
+	// SchemaRouterDetail adds the router's per-request token histograms to
+	// the router latency (domain.RouterLatency InputTokenBuckets,
+	// CachedTokenBuckets, OutputTokenBuckets, PrefixPredictedBuckets). A
+	// recording with them names it whether or not it carries SchemaTimings'
+	// content too: a schema is the oldest reader that reads the recording.
+	SchemaRouterDetail = 3
 	// SchemaCurrent is the newest schema this build reads and writes.
-	SchemaCurrent = SchemaTimings
+	SchemaCurrent = SchemaRouterDetail
 )
 
 // SchemaVersion is the schema s's recording was written under: SchemaBase

@@ -196,6 +196,10 @@ flow control and the router's own latency go unread.
 | `llm_d_epp_per_endpoint_queue_size` | gauge | `model_server_endpoint` (no model labels) | recorded: each Pod's queue as the router read it | optional |
 | `llm_d_epp_inflight_requests` | gauge | `endpoint_name`, `producer_name` (no model labels) | recorded: the requests the router holds in flight per Pod | optional |
 | `llm_d_epp_inflight_tokens` | gauge | `endpoint_name`, `producer_name` (no model labels) | recorded: their uncached prompt tokens | optional |
+| `llm_d_epp_request_input_tokens_bucket` | histogram buckets | `le` | prompt length per request, as the router saw it; recorded with `--record-router-detail` only | optional |
+| `llm_d_epp_request_cached_tokens_bucket` | histogram buckets | `le` | cached prompt tokens per request, as the model server reported them; recorded with `--record-router-detail` only | optional |
+| `llm_d_epp_request_output_tokens_bucket` | histogram buckets | `le` | output length per request; recorded with `--record-router-detail` only | optional |
+| `llm_d_epp_prefix_predicted_cached_tokens_bucket` | histogram buckets | `le`, `plugin_name`, `endpoint_role` (no model labels) | predicted cached tokens per request, per prefix producer; recorded with `--record-router-detail` only | optional |
 
 The request-processing and render series carry no model. A recording or a
 capture gives them to a model only where the router's TTFT names that model
@@ -227,6 +231,14 @@ than v0.9.0, which exports only `inference_extension_scheduler_attempts_total`
 (with `pod_name`) and `inference_pool_per_pod_queue_size`, records no
 per-Pod view, and the recording holds none. The planner reads none of
 these yet.
+
+A capture with `--record-router-detail` also keeps the router's per-request
+token histograms at every step: the prompt, the cached prompt and the output
+of each model's requests, and each prefix producer's predicted cached tokens,
+read from the router Pods that serve the model as above. They cost four more
+range queries, all in `--namespace`. The cached-token histogram is filled
+only when the model server reports cached tokens in its response's `usage`.
+The planner reads none of them yet.
 
 ## kube-state-metrics
 
@@ -575,8 +587,8 @@ is in neither either. It comes from the role map.
 | --- | --- | --- | --- | --- | --- |
 | vLLM | 52 | 1 | 8 | 4 | 39 |
 | SGLang | 23 | 1 | 8 | 0 | 14 |
-| Router (EPP) | 30 | 0 | 1 | 2 | 27 |
+| Router (EPP) | 34 | 0 | 1 | 2 | 31 |
 | kube-state-metrics | 15 | 0 | 0 | 0 | 15 |
-| All | 120 | 2 | 17 | 6 | 95 |
+| All | 124 | 2 | 17 | 6 | 99 |
 
 A capture reads one engine's series, vLLM's or SGLang's, never both.

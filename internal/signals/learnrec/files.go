@@ -59,12 +59,20 @@ type Options struct {
 	// (SchemaTimings): three more queries per namespace a cycle. Off by
 	// default; off, a recording is written as before.
 	Timings bool
+	// RouterDetail adds the router's per-request token histograms to every
+	// router latency (SchemaRouterDetail): four more queries per namespace
+	// a cycle. Off by default; off, a recording is written as before.
+	RouterDetail bool
 }
 
-// SchemaFor is the schema a recording made with o is written under: 0, so
-// the start line names none and reads as SchemaBase, without Timings.
+// SchemaFor is the schema a recording made with o is written under: the
+// newest schema whose content an option adds, or 0, so the start line names
+// none and reads as SchemaBase, with neither Timings nor RouterDetail.
 func (o Options) SchemaFor() int {
-	if o.Timings {
+	switch {
+	case o.RouterDetail:
+		return SchemaRouterDetail
+	case o.Timings:
 		return SchemaTimings
 	}
 	return 0

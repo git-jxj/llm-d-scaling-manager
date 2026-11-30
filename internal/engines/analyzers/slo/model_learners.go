@@ -451,6 +451,9 @@ func ownedRouter(r *domain.RouterLatency, processing bool) *domain.RouterLatency
 	c.TTFTBuckets = slices.Clone(r.TTFTBuckets)
 	c.TPOTBuckets = slices.Clone(r.TPOTBuckets)
 	c.FlowControlWaitBuckets = slices.Clone(r.FlowControlWaitBuckets)
+	// The router-detail histograms are recorded and read by no fit: the
+	// window keeps none, so it holds no reference to the caller's.
+	c.InputTokenBuckets, c.CachedTokenBuckets, c.OutputTokenBuckets, c.PrefixPredictedBuckets = nil, nil, nil, nil
 	c.ProcessingBuckets = nil
 	if processing {
 		c.ProcessingBuckets = slices.Clone(r.ProcessingBuckets)
