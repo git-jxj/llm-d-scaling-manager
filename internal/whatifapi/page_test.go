@@ -44,13 +44,17 @@ func pageText(t *testing.T, name string) string {
 func TestPageServed(t *testing.T) {
 	h := New(Config{Resolver: &stubResolver{}}).Handler()
 	for path, want := range map[string]struct{ ct, contains string }{
-		"/":                 {"text/html; charset=utf-8", `<script src="page/planner.js" defer></script>`},
-		"/page/planner.js":  {"text/javascript; charset=utf-8", "FLAG_WORDS"},
-		"/page/scenario.js": {"text/javascript; charset=utf-8", "function linkProblem"},
-		"/page/dayplan.js":  {"text/javascript; charset=utf-8", "function dayPlanSVG"},
-		"/page/backtest.js": {"text/javascript; charset=utf-8", "function btSVG"},
-		"/page/panel.js":    {"text/javascript; charset=utf-8", "function panelProvenance"},
-		"/page/replay.js":   {"text/javascript; charset=utf-8", "function replayBadge"},
+		"/":                   {"text/html; charset=utf-8", `<script src="page/planner.js" defer></script>`},
+		"/page/planner.js":    {"text/javascript; charset=utf-8", "FLAG_WORDS"},
+		"/page/scenario.js":   {"text/javascript; charset=utf-8", "function linkProblem"},
+		"/page/dayplan.js":    {"text/javascript; charset=utf-8", "function dayPlanSVG"},
+		"/page/backtest.js":   {"text/javascript; charset=utf-8", "function btSVG"},
+		"/page/panelcore.js":  {"text/javascript; charset=utf-8", "function panelProvenance"},
+		"/page/panel.js":      {"text/javascript; charset=utf-8", "async function runLive"},
+		"/page/replay.js":     {"text/javascript; charset=utf-8", "function replayBadge"},
+		"/panel":              {"text/html; charset=utf-8", `<script src="page/panelview.js" defer></script>`},
+		"/page/panelview.js":  {"text/javascript; charset=utf-8", "function pvRender"},
+		"/page/panelview.css": {"text/css; charset=utf-8", "prefers-color-scheme: dark"},
 		"/page/planner.css": {"text/css; charset=utf-8", "prefers-color-scheme: dark"},
 	} {
 		rec := get(h, path, "")
@@ -125,11 +129,14 @@ func TestPageLoadsNothingExternal(t *testing.T) {
 		}
 	}
 	html := pageText(t, "index.html")
-	// Six scripts by src, scenario.js first, then dayplan.js, which calls
-	// its esc, then backtest.js, which calls both, then panel.js, which
-	// calls the first two, then replay.js, which calls panel.js, then
+	// Seven scripts by src, scenario.js first, then dayplan.js, which calls
+	// its esc, then backtest.js, which calls both, then panelcore.js, the
+	// capacity panel's shared reads, then panel.js, which calls the first
+	// two and panelcore.js, then replay.js, which calls panel.js, then
 	// planner.js, which calls them all.
-	assert.Equal(t, 6, strings.Count(html, "<script"), "six scripts, by src")
+	assert.Equal(t, 7, strings.Count(html, "<script"), "seven scripts, by src")
+	assert.Less(t, strings.Index(html, `<script src="page/backtest.js" defer></script>`), strings.Index(html, `<script src="page/panelcore.js" defer></script>`))
+	assert.Less(t, strings.Index(html, `<script src="page/panelcore.js" defer></script>`), strings.Index(html, `<script src="page/panel.js" defer></script>`))
 	assert.Less(t, strings.Index(html, `<script src="page/panel.js" defer></script>`), strings.Index(html, `<script src="page/replay.js" defer></script>`))
 	assert.Less(t, strings.Index(html, `<script src="page/replay.js" defer></script>`), strings.Index(html, `<script src="page/planner.js" defer></script>`))
 	assert.Less(t, strings.Index(html, `<script src="page/backtest.js" defer></script>`), strings.Index(html, `<script src="page/panel.js" defer></script>`))
@@ -140,7 +147,7 @@ func TestPageLoadsNothingExternal(t *testing.T) {
 	assert.GreaterOrEqual(t, strings.Index(html, `<script src="page/scenario.js" defer></script>`), 0)
 	// The page reaches its files and the API by paths relative to itself, so
 	// that a proxy may serve it under a prefix.
-	for _, name := range []string{"planner.js", "scenario.js", "dayplan.js", "backtest.js", "panel.js", "replay.js"} {
+	for _, name := range []string{"planner.js", "scenario.js", "dayplan.js", "backtest.js", "panelcore.js", "panel.js", "replay.js", "panelview.js"} {
 		js := pageText(t, name)
 		for _, abs := range []string{`"/v1/`, "`/v1/", `'/v1/`, `"/page/`} {
 			assert.NotContains(t, js, abs, "an absolute path in %s", name)
@@ -207,11 +214,16 @@ func TestPageStatesALoadAwareRouter(t *testing.T) {
 // The page asks again only where retryDelay (scenario.js, checked under node
 // by hack/check-planner-scenarios.sh) says to: a busy server's 503, never a
 // plan stopped at the server's plan budget.
+// Both ways the page sends ask it: api() (scenario.js, which every page
+// shares) and the upload (planner.js).
 func TestPageRetriesOnlyABusyServer(t *testing.T) {
-	js := pageText(t, "planner.js")
-	assert.Contains(t, js, `const wait = retryDelay(resp.status, resp.headers.get("Retry-After"), attempt);`)
-	assert.NotContains(t, js, "resp.status === 503", "planner.js decides a retry on its own")
-	assert.Contains(t, pageText(t, "scenario.js"), "function retryDelay(status, retryAfter, attempt)")
+	scenario, planner := pageText(t, "scenario.js"), pageText(t, "planner.js")
+	assert.Contains(t, scenario, `const wait = retryDelay(resp.status, resp.headers.get("Retry-After"), attempt);`)
+	assert.Contains(t, planner, `const wait = retryDelay(xhr.status, xhr.getResponseHeader("Retry-After"), attempt);`)
+	for name, js := range map[string]string{"scenario.js": scenario, "planner.js": planner, "panelview.js": pageText(t, "panelview.js")} {
+		assert.NotContains(t, js, "status === 503", "%s decides a retry on its own", name)
+	}
+	assert.Contains(t, scenario, "function retryDelay(status, retryAfter, attempt)")
 }
 
 // The page saves, exports, imports and compares scenarios: every control is
