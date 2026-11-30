@@ -32,7 +32,9 @@ import (
 // u and c, weighted by its rate. Only how the pods of one step differ sets a
 // cost; nothing that moves every pod of a step together (its load, its hour,
 // its mix) does. Each cost is fitted only where its n_eff over the fit window
-// is at least MinAggStructuralNEff, and a cost fitted under 0 is not
+// is at least MinAggStructuralNEff, a pod's reading counted once a cycle the
+// step pools (MixtureStep.Cycles), as switch F counts it, and a cost fitted
+// under 0 is not
 // identified: either abstains the model, with the reason.
 //
 // AggStructuralLoad adds a cost that grows with the tokens the pod's CPU is
@@ -235,13 +237,14 @@ func FitAggStructural(steps []MixtureStep, mode AggStructuralMode) (AggStructura
 		for j := range k {
 			mx[j] /= w
 		}
+		c := float64(max(st.Cycles, 1))
 		for _, r := range rows {
 			var d [3]float64
 			for j := range k {
 				d[j] = r.x[j] - mx[j]
-				dev2[j] += r.w * d[j] * d[j]
-				lev[j] += r.w * r.x[j]
-				wsum[j] += r.w
+				dev2[j] += c * r.w * d[j] * d[j]
+				lev[j] += c * r.w * r.x[j]
+				wsum[j] += c * r.w
 			}
 			for i := range k {
 				xty[i] += r.w * d[i] * (r.y - my)
@@ -249,7 +252,7 @@ func FitAggStructural(steps []MixtureStep, mode AggStructuralMode) (AggStructura
 					xtx[i][j] += r.w * d[i] * d[j]
 				}
 			}
-			nw++
+			nw += c
 		}
 		a.Rows += len(rows)
 		a.Steps++

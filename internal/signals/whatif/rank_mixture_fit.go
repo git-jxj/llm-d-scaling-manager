@@ -99,6 +99,10 @@ type MixtureStep struct {
 	// completed, which stops rising at the knee; the arrivals do not.
 	Arrival      float64
 	ArrivalKnown bool
+	// Cycles is the cycles the step pools (MixtureStepOf); only the
+	// aggregated model's structural level reads it, to count a pod's
+	// readings as switch F does, one a cycle.
+	Cycles int
 }
 
 // minRankRate is the least rate a rank's means are read at: below it a

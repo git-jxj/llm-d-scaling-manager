@@ -138,3 +138,22 @@ func TestRankMixtureSwitches_AggStructuralOnlyWithAgg(t *testing.T) {
 		t.Errorf("default is %q, want off", o.AggStructural)
 	}
 }
+
+// A pod's reading counts once a cycle its step pools, as switch F counts it:
+// the same steps read as single cycles fall under the n_eff gate.
+func TestFitAggStructural_NEffCountsTheCyclesAStepPools(t *testing.T) {
+	steps := structuralSteps(60, 10, 2.5e-5, 3e-6, 0, 0.03, 0, true)
+	one, _ := FitAggStructural(steps, AggStructuralOn)
+	if !strings.Contains(one.Unidentified, "n_eff") {
+		t.Fatalf("one cycle a step: unidentified %q, want an n_eff reason", one.Unidentified)
+	}
+	for i := range steps {
+		steps[i].Cycles = 20
+	}
+	twenty, _ := FitAggStructural(steps, AggStructuralOn)
+	if twenty.Unidentified != "" {
+		t.Fatalf("20 cycles a step: unidentified %q", twenty.Unidentified)
+	}
+	structNear(t, "n_eff ratio", twenty.NEff[0]/one.NEff[0], 20, 1e-9)
+	structNear(t, "cu", twenty.CU, one.CU, 1e-12)
+}
