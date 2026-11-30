@@ -369,6 +369,11 @@ type BacktestRequest struct {
 	// PrefillSlots is the prefill engine's max-num-seqs, read by
 	// TTFTModel's limited-PS check; 0 not known.
 	PrefillSlots int `json:"prefillSlots,omitempty"`
+	// AggregatedEngine is the aggregated pods' engine flags as read, for
+	// TTFTModel whatif.QueueRankMixtureAgg: K, chunked prefill, the step
+	// budget and data/expert parallelism; absent, none read (K and the
+	// budget are then fitted).
+	AggregatedEngine *whatif.AggEngine `json:"aggregatedEngine,omitempty"`
 	// TPOTModel prices the TPOT percentiles with an experimental
 	// per-request distribution in place of the planner's ratio: "" is the
 	// planner's, and whatif.TPOTRenewalLognormal the only other
@@ -858,6 +863,9 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 	if req.TTFTModel != "" && req.PrefillSlots == 0 {
 		req.PrefillSlots = fit.engine.PrefillSlots
 	}
+	if req.TTFTModel == string(whatif.QueueRankMixtureAgg) && req.AggregatedEngine == nil {
+		req.AggregatedEngine = fit.engine.Aggregated
+	}
 	if req.TPOTModel != "" {
 		if req.DecodeSlots == 0 {
 			req.DecodeSlots = fit.engine.DecodeSlots
@@ -1262,7 +1270,7 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 		if req.RankMixtureFitSteps {
 			return nil, InputErrorf("rankMixtureFitSteps changes the fit of ttftModel %q: give it with that model", whatif.QueueRankMixture)
 		}
-	case string(whatif.QueueRankMixture), string(whatif.QueueRankMixtureNLLine):
+	case string(whatif.QueueRankMixture), string(whatif.QueueRankMixtureNLLine), string(whatif.QueueRankMixtureAgg):
 		// The model prices only where its identifiability checks pass;
 		// otherwise it abstains, and every TTFT is the planner's own.
 		sw := rankMixtureSwitchesOf(req)
@@ -1282,7 +1290,7 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 			// The table's chain: the fallback, without the variant's modes,
 			// in the place of the model that abstained.
 			fw := sw
-			fw.nlLine, fw.kvHold, fw.remainderSpread, fw.remainderServer = f == string(whatif.QueueRankMixtureNLLine), false, false, false
+			fw.nlLine, fw.agg, fw.kvHold, fw.remainderSpread, fw.remainderServer = f == string(whatif.QueueRankMixtureNLLine), f == string(whatif.QueueRankMixtureAgg), false, false, false
 			from, why := q.mixture.report.Model, q.mixture.report.Abstained
 			if fitted, ferr := fitRankMixture(fit, fitIdx, q.step, req.PrefillSlots, fw); ferr != nil {
 				q.mixture = abstainedMixture(ferr.Error())
@@ -1293,7 +1301,8 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 		}
 		q.assumed = append(q.assumed, q.mixture.assumedLines()...)
 	default:
-		return nil, InputErrorf("ttftModel %q, want %q, %q or none", req.TTFTModel, whatif.QueueRankMixture, whatif.QueueRankMixtureNLLine)
+		return nil, InputErrorf("ttftModel %q, want %q, %q, %q or none", req.TTFTModel, whatif.QueueRankMixture, whatif.QueueRankMixtureNLLine,
+			whatif.QueueRankMixtureAgg)
 	}
 	switch req.TPOTModel {
 	case "":

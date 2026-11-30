@@ -72,6 +72,8 @@ type dayPlanFlags struct {
 	// (rank_mixture_fit.go): the TTFT model is fitted as serve fits it.
 	rankMixtureNLLine bool
 	rankMixtureFit    rankMixtureFit
+	// rankMixtureAgg is --experimental-ttft=v2agg, the aggregated model.
+	rankMixtureAgg bool
 	// ttftFallback is the TTFT model fitted where the one the class table
 	// chose abstains (whatif.ClassModels.TTFTFallback), "" none.
 	ttftFallback string
@@ -124,7 +126,7 @@ func runDayPlan(ctx context.Context, args []string, out, warn io.Writer) error {
 	fs.BoolVar(&f.vpServiceLine, vpServiceLineFlag, false, vpServiceLineUsage)
 	fs.BoolVar(&f.fLoadCurve, fLoadCurveFlag, false, fLoadCurveUsage)
 	fs.BoolVar(&f.decodeLoopGain, decodeLoopGainFlag, false, decodeLoopGainUsage)
-	fs.Var(experimentalTTFTValue{switches: &f.experimentalTTFT, v2: &f.rankMixtureTTFT, nlLine: &f.rankMixtureNLLine}, experimentalTTFTFlag, experimentalTTFTUsage+
+	fs.Var(experimentalTTFTValue{switches: &f.experimentalTTFT, v2: &f.rankMixtureTTFT, nlLine: &f.rankMixtureNLLine, agg: &f.rankMixtureAgg}, experimentalTTFTFlag, experimentalTTFTUsage+
 		". =v2 instead sizes with the experimental rank-mixture TTFT model fitted on the recording, as at-replicas and serve price with it, "+
 		"each bucket at its own rate and its own request shape read over at least an hour and 16000 requests around it, or at the window's (WindowShape) where that shape is outside the model's fit (ShapeOutsideFit) or the requests too few (ShapeFewRequests): where it prices TTFT the planner refuses, prefill is sized on it; every figure it sets is flagged RankMixtureTTFT and reads OUTSIDE VALIDATED REGION; "+experimentalTTFTNLLineUsage)
 	f.rankMixtureFit.registerModes(fs)
@@ -276,7 +278,7 @@ func (f *dayPlanFlags) inputs() whatifapi.InputsRequest {
 		PrefillVPPlateau: f.vpPlateau, PrefillHitAtCount: f.hitAtCount, PrefillVPServiceLine: f.vpServiceLine, PrefillFLoadCurve: f.fLoadCurve, ExperimentalTTFT: f.experimentalTTFT,
 		DecodeLoopGain: f.decodeLoopGain}
 	if f.rankMixtureTTFT {
-		in.TTFTModel = rankMixtureModel(f.rankMixtureNLLine)
+		in.TTFTModel = rankMixtureModel(f.rankMixtureNLLine, f.rankMixtureAgg)
 	}
 	if f.tpotDistribution {
 		in.TPOTModel = f.tpotModel
