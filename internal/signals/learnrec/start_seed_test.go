@@ -20,7 +20,7 @@ import (
 
 // The replicaStartSeconds seed (learner step 5a) rides the variant's state
 // with a presence bit. Both are tagged omitzero, and they and the
-// controller's published replicas with their presence bit are the only
+// controller's reading (nil where the source had none) are the only
 // omitzero fields of the state: a state recorded before them holds exactly
 // the untagged fields.
 func TestStartSeed_TheSeedFieldsAreLeftOutWhileZero(t *testing.T) {
@@ -31,7 +31,7 @@ func TestStartSeed_TheSeedFieldsAreLeftOutWhileZero(t *testing.T) {
 			tagged = append(tagged, typ.Field(i).Name)
 		}
 	}
-	assert.ElementsMatch(t, []string{"StartSeedSeconds", "StartSeedSet", "ControllerDesired", "ControllerDesiredSet"}, tagged)
+	assert.ElementsMatch(t, []string{"StartSeedSeconds", "StartSeedSet", "Controller"}, tagged)
 }
 
 // A seeded state is written with its seed and its presence bit, and reads

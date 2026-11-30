@@ -81,14 +81,11 @@ type CycleSample struct {
 	// created, a ResourceQuota refusing its pod, is not in the recording
 	// and not counted. For a LeaderWorkerSet a replica is a group.
 	PrefillNotServing, DecodeNotServing int
-	// PrefillController and DecodeController are the replicas the
-	// controller published for the counted variants at the cycle
-	// (domain.VariantReplicaState.ControllerDesired), summed. ControllerRead
-	// says every counted variant's state carried one; without it both are 0
-	// and say nothing: the source had no controller, or the capture could
-	// not read it.
-	PrefillController, DecodeController int
-	ControllerRead                      bool
+	// Controller is what the controller published for the counted
+	// variants at the cycle (domain.VariantReplicaState.Controller); nil
+	// where none of them carried anything: the source had no controller,
+	// or the capture could not read it.
+	Controller *ControllerSample
 	// DecodeKVBusiest and DecodeKVMean are the KV fill of the decode rows
 	// at the cycle (decodeKVRow), the busiest pod's and the pods' mean, as
 	// the load-balance diagnostic reads them (balance.Measure): each pod's
@@ -204,36 +201,28 @@ func sampleOf(in domain.AnalyzerInput, at time.Time, v SeriesVariants) CycleSamp
 		}
 		return false
 	}
-	controllerStates, controllerSet := 0, 0
+	var cc controllerCount
 	for _, vs := range in.VariantStates {
 		role := v.role(vs.VariantName, domain.CanonicalRole(vs.Role))
 		if !counted(vs.VariantName, role) {
 			continue
 		}
 		notServing := max(vs.PendingReplicas, 0)
-		controller := 0
-		if vs.ControllerDesiredSet {
-			controller = max(vs.ControllerDesired, 0)
-			controllerSet++
-		}
 		switch role {
 		case domain.RolePrefill:
 			s.PrefillGPUs = max(s.PrefillGPUs, vs.GPUsPerReplica)
 			s.PrefillReplicas += max(vs.CurrentReplicas-vs.PendingReplicas, 0)
 			s.PrefillNotServing += notServing
-			s.PrefillController += controller
-			controllerStates++
 		case domain.RoleDecode:
 			s.DecodeGPUs = max(s.DecodeGPUs, vs.GPUsPerReplica)
 			s.DecodeReplicas += max(vs.CurrentReplicas-vs.PendingReplicas, 0)
 			s.DecodeNotServing += notServing
-			s.DecodeController += controller
-			controllerStates++
+		default:
+			continue
 		}
+		cc.add(role, vs.Controller)
 	}
-	if s.ControllerRead = controllerStates > 0 && controllerSet == controllerStates; !s.ControllerRead {
-		s.PrefillController, s.DecodeController = 0, 0
-	}
+	s.Controller = cc.sample()
 	var weight, il, ol, hit, squared float64
 	everySquared := true
 	var prompted, decodeRows []domain.ReplicaMetrics

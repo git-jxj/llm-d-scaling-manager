@@ -523,10 +523,23 @@ func seriesSamplesOf(cycles []learnreplay.CycleSample) []whatifapi.SeriesSample 
 			FlowControlSeries: c.FlowControlSeries, EngineRate: c.EngineRate, PrefillReplicas: c.PrefillReplicas,
 			DecodeReplicas: c.DecodeReplicas, RouterQueued: c.RouterQueued,
 			PrefillNotServing: c.PrefillNotServing, DecodeNotServing: c.DecodeNotServing,
-			PrefillController: c.PrefillController, DecodeController: c.DecodeController, ControllerRead: c.ControllerRead,
+			Controller:      seriesControllerOf(c.Controller),
 			DecodeKVBusiest: c.DecodeKVBusiest, DecodeKVMean: c.DecodeKVMean, DecodeKVPods: c.DecodeKVPods}
 	}
 	return out
+}
+
+// seriesControllerOf is what the controller published for a cycle as the
+// planner API's series carries it, field for field; nil stays nil.
+func seriesControllerOf(c *learnreplay.ControllerSample) *whatifapi.SeriesController {
+	if c == nil {
+		return nil
+	}
+	return &whatifapi.SeriesController{
+		PrefillSuggested: c.PrefillSuggested, DecodeSuggested: c.DecodeSuggested, SuggestedRead: c.SuggestedRead,
+		PrefillProvided: c.PrefillProvided, DecodeProvided: c.DecodeProvided, ProvidedRead: c.ProvidedRead,
+		PrefillShort: c.PrefillShort, DecodeShort: c.DecodeShort, TTFTSeconds: c.TTFTSeconds, TPOTSeconds: c.TPOTSeconds,
+	}
 }
 
 // runConfigOf is what the state says of the configuration the fleet ran:

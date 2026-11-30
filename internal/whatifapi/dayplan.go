@@ -70,12 +70,10 @@ type SeriesSample struct {
 	// PrefillNotServing and DecodeNotServing are the priced variants'
 	// replicas asked for and not serving (learnreplay.CycleSample).
 	PrefillNotServing, DecodeNotServing int
-	// PrefillController and DecodeController are the replicas the
-	// controller published for the priced variants, and ControllerRead
-	// whether the cycle carried them (learnreplay.CycleSample): without it
-	// both say nothing.
-	PrefillController, DecodeController int
-	ControllerRead                      bool
+	// Controller is what the controller published for the priced
+	// variants at the cycle (learnreplay.ControllerSample, field for
+	// field); nil where the cycle carried none of it.
+	Controller *SeriesController
 	// DecodeKVBusiest and DecodeKVMean are the priced decode pods' KV fill,
 	// the busiest pod's and their mean, over DecodeKVPods pods
 	// (learnreplay.CycleSample): what DecodeKVSpreadOf reads.
@@ -421,14 +419,12 @@ type DayBucket struct {
 	// such as Kueue's; learnreplay.CycleSample). Actual leaves them out;
 	// absent when both are 0.
 	NotServing *FleetCounts `json:"notServing,omitempty"`
-	// Controller is the median, over the bucket's cycles that carried it,
-	// of each priced role's replicas the controller published
-	// (llmsm_desired_replicas, as the capture read it); absent where no
-	// cycle carried it: a source with no controller, or one the capture
-	// could not read. Needed is the planner's figure; this is the
-	// controller's own.
-	Controller *FleetCounts `json:"controller,omitempty"`
-	Verdict    string       `json:"verdict,omitempty"`
+	// Controller is what the controller published over the bucket's
+	// cycles (DayController); absent where no cycle carried any of it: a
+	// source with no controller, or one the capture could not read. Needed
+	// is the planner's figure; this is the controller's own.
+	Controller *DayController `json:"controller,omitempty"`
+	Verdict    string         `json:"verdict,omitempty"`
 	// Scope is ScopeDecodeOnly where the verdict judges decode alone: the
 	// source did not price prefill, so "over" says decode has a replica to
 	// spare, never that the fleet does. Empty on a whole fleet's verdict.
@@ -1072,22 +1068,6 @@ func notServingOf(samples []SeriesSample) FleetCounts {
 	}
 	had := actualOf(samples)
 	return FleetCounts{Prefill: max(medianInt(p)-had.Prefill, 0), Decode: max(medianInt(d)-had.Decode, 0)}
-}
-
-// controllerOf is the median of each role's replicas the controller
-// published over the samples that carried them; nil when none did, so that
-// a source with no controller reads as having none, not as 0.
-func controllerOf(samples []SeriesSample) *FleetCounts {
-	var p, d []int
-	for _, x := range samples {
-		if x.ControllerRead {
-			p, d = append(p, x.PrefillController), append(d, x.DecodeController)
-		}
-	}
-	if len(p) == 0 {
-		return nil
-	}
-	return &FleetCounts{Prefill: medianInt(p), Decode: medianInt(d)}
 }
 
 // shapeKnob is x rounded onto the shape grid, a whole token.

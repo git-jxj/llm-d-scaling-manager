@@ -1,6 +1,7 @@
 package whatifapi
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -106,26 +107,51 @@ func hasNote(notes []string, s string) bool {
 	return false
 }
 
-// A bucket carries the controller's published replicas, the median over
-// the cycles that read them, beside the planner's Needed; a bucket none of
-// whose cycles read them has none, not 0.
-func TestDayPlanCarriesTheControllersReplicas(t *testing.T) {
+// A bucket carries what the controller published beside the planner's
+// Needed: X as needed and Y as planned, each the median over the cycles
+// that read it, the reasons short by role, and the predicted latency by
+// statistic; a bucket none of whose cycles read any has none, not 0.
+func TestDayPlanCarriesTheControllersFigures(t *testing.T) {
 	res, err := (&stubResolver{}).Resolve(t.Context(), InputsRequest{})
 	require.NoError(t, err)
 	t0 := time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)
 	first := shaped(t0, 2, 1000)
 	for i := range first {
 		if i%4 != 0 {
-			first[i].ControllerRead, first[i].PrefillController, first[i].DecodeController = true, 1, 3
+			first[i].Controller = &SeriesController{PrefillSuggested: 1, DecodeSuggested: 4, SuggestedRead: true,
+				PrefillProvided: 1, DecodeProvided: 3, ProvidedRead: true,
+				DecodeShort: map[string]int{"share-lent": 1}, TPOTSeconds: map[string]float64{"mean": 0.02}}
 		}
 	}
 	res.Series = slices.Concat(first, shaped(t0.Add(5*time.Minute), 2, 1000))
 	p, err := DayPlan(t.Context(), res, DayPlanRequest{}, "schema-v3")
 	require.NoError(t, err)
 	require.Len(t, p.Buckets, 2)
-	assert.Equal(t, &FleetCounts{Prefill: 1, Decode: 3}, p.Buckets[0].Controller, "the cycles that read none are left out")
+	c := p.Buckets[0].Controller
+	require.NotNil(t, c, "the cycles that read none are left out")
+	assert.Equal(t, &FleetCounts{Prefill: 1, Decode: 4}, c.Needed)
+	assert.Equal(t, &FleetCounts{Prefill: 1, Decode: 3}, c.Planned)
+	assert.Equal(t, map[string][]string{"decode": {"share-lent"}}, c.Short)
+	assert.Equal(t, map[string]float64{"mean": 0.02}, c.TPOT)
+	assert.Nil(t, c.TTFT)
 	assert.Nil(t, p.Buckets[1].Controller, "no cycle read the controller: none, not 0")
-	assert.Equal(t, &FleetCounts{Prefill: 1, Decode: 3}, controllerOf([]SeriesSample{{ControllerRead: true, PrefillController: 1, DecodeController: 3}, {}}))
-	assert.Equal(t, &FleetCounts{}, controllerOf([]SeriesSample{{ControllerRead: true}}), "a published 0 is a reading")
-	assert.Nil(t, controllerOf([]SeriesSample{{PrefillController: 4, DecodeController: 4}}), "an unread figure says nothing")
+
+	assert.Equal(t, &DayController{Planned: &FleetCounts{}}, controllerOf([]SeriesSample{{Controller: &SeriesController{ProvidedRead: true}}}),
+		"a published 0 is a reading, and an unread X is no Needed")
+	assert.Equal(t, &DayController{}, controllerOf([]SeriesSample{{Controller: &SeriesController{PrefillProvided: 4, DecodeProvided: 4}}}),
+		"an unread figure says nothing")
+	assert.Nil(t, controllerOf([]SeriesSample{{}}))
+}
+
+// SeriesController mirrors learnreplay.ControllerSample field for field
+// (the command line copies one into the other, seriesControllerOf): this
+// package does not import the replay, so the field names are pinned here.
+func TestSeriesControllerFields(t *testing.T) {
+	typ := reflect.TypeFor[SeriesController]()
+	names := make([]string, 0, typ.NumField())
+	for i := range typ.NumField() {
+		names = append(names, typ.Field(i).Name)
+	}
+	assert.Equal(t, []string{"PrefillSuggested", "DecodeSuggested", "SuggestedRead", "PrefillProvided", "DecodeProvided",
+		"ProvidedRead", "PrefillShort", "DecodeShort", "TTFTSeconds", "TPOTSeconds"}, names)
 }

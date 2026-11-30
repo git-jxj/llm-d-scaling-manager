@@ -113,13 +113,14 @@ type CaptureWindow struct {
 	// controller's entry states a field a TTFT reads other than Params do,
 	// Flags says so (whatifsource.FlagEngineConfigDiffers).
 	EngineConfigs []CaptureEngineConfig `learnrec:"omitzero"`
-	// Controller is what the capture found of the replicas the controller
-	// published (llmsm_desired_replicas): present, absent (no controller in
-	// the window), or unchecked with the error that stopped the read. Each
-	// cycle carries the figure it read on its variants' states
-	// (domain.VariantReplicaState.ControllerDesired); absent leaves them
-	// unset, never 0. A capture made before it has none.
-	Controller CaptureSeries `learnrec:"omitzero"`
+	// Controller is what the capture found of each of the controller's
+	// series (whatifsource.ControllerSeries: X and Y, the reasons short,
+	// the predicted latency): present, absent (no controller in the
+	// window), or unchecked with the error that stopped the read. Each
+	// cycle carries what it read on its variants' states
+	// (domain.VariantReplicaState.Controller); absent leaves them unset,
+	// never 0. A capture made before it has none.
+	Controller []CaptureSeries `learnrec:"omitzero"`
 }
 
 // The sources of a CaptureEngineConfig.

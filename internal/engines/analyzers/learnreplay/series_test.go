@@ -5,7 +5,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/constants"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 )
 
@@ -100,30 +102,48 @@ func TestSampleOfCountsTheReplicasNotServing(t *testing.T) {
 	assert.Zero(t, h.DecodeNotServing, "a decision above what it has is not a replica asked of the cluster")
 }
 
-// A cycle carries the replicas the controller published for the counted
-// variants, summed per role, only where every counted variant's state read
-// one: a state with none (no controller, or a series the capture could not
-// read) makes the cycle's figure unread, never 0. A published 0 is read.
-func TestSampleOfReadsTheControllersReplicas(t *testing.T) {
+// A cycle carries what the controller published for the counted variants:
+// X and Y summed per role, each only where every counted variant's state
+// read it (a state with none makes the figure unread, never 0; a published
+// 0 is read), the reasons short summed per role, and the worst variant's
+// predicted latency by statistic. A cycle no counted variant read anything
+// for has none.
+func TestSampleOfReadsTheControllersFigures(t *testing.T) {
 	in := seriesInput(1)
 	for i, n := range []int{1, 3, 0} {
-		in.VariantStates[i].ControllerDesired, in.VariantStates[i].ControllerDesiredSet = n, true
+		in.VariantStates[i].Controller = &domain.ControllerReading{Suggested: n + 1, SuggestedSet: true, Provided: n, ProvidedSet: true}
 	}
-	s := sampleOf(in, time.Time{}, SeriesVariants{Prefill: "p1", Decode: "d1"})
-	assert.True(t, s.ControllerRead)
-	assert.Equal(t, 1, s.PrefillController)
-	assert.Equal(t, 3, s.DecodeController, "d1's alone")
-	all := sampleOf(in, time.Time{}, SeriesVariants{})
-	assert.True(t, all.ControllerRead, "a published 0 is a reading")
-	assert.Equal(t, 3+0, all.DecodeController, "every decode variant")
+	in.VariantStates[1].Controller.Short = map[string]int{constants.ReplicasShortReasonShareLent: 1}
+	in.VariantStates[0].Controller.TTFTSeconds = map[string]float64{"p90": 0.4}
+	in.VariantStates[1].Controller.TPOTSeconds = map[string]float64{"mean": 0.02}
+	in.VariantStates[2].Controller.TPOTSeconds = map[string]float64{"mean": 0.03, "p90": 0.05}
 
-	in.VariantStates[2].ControllerDesiredSet = false
-	none := sampleOf(in, time.Time{}, SeriesVariants{})
-	assert.False(t, none.ControllerRead, "d2 carried none")
-	assert.Zero(t, none.PrefillController)
-	assert.Zero(t, none.DecodeController)
-	assert.True(t, sampleOf(in, time.Time{}, SeriesVariants{Prefill: "p1", Decode: "d1"}).ControllerRead,
+	s := sampleOf(in, time.Time{}, SeriesVariants{Prefill: "p1", Decode: "d1"}).Controller
+	require.NotNil(t, s)
+	assert.True(t, s.SuggestedRead)
+	assert.True(t, s.ProvidedRead)
+	assert.Equal(t, [4]int{2, 4, 1, 3}, [4]int{s.PrefillSuggested, s.DecodeSuggested, s.PrefillProvided, s.DecodeProvided}, "d1's alone")
+	assert.Equal(t, map[string]int{constants.ReplicasShortReasonShareLent: 1}, s.DecodeShort)
+	assert.Nil(t, s.PrefillShort)
+	assert.Equal(t, map[string]float64{"p90": 0.4}, s.TTFTSeconds)
+	assert.Equal(t, map[string]float64{"mean": 0.02}, s.TPOTSeconds)
+
+	all := sampleOf(in, time.Time{}, SeriesVariants{}).Controller
+	require.NotNil(t, all)
+	assert.True(t, all.ProvidedRead, "a published 0 is a reading")
+	assert.Equal(t, 3+0, all.DecodeProvided, "every decode variant")
+	assert.Equal(t, 4+1, all.DecodeSuggested)
+	assert.Equal(t, map[string]float64{"mean": 0.03, "p90": 0.05}, all.TPOTSeconds, "the worst variant's, by statistic")
+
+	in.VariantStates[2].Controller.ProvidedSet = false
+	partial := sampleOf(in, time.Time{}, SeriesVariants{}).Controller
+	require.NotNil(t, partial)
+	assert.False(t, partial.ProvidedRead, "d2 carried no Y")
+	assert.Zero(t, partial.PrefillProvided)
+	assert.Zero(t, partial.DecodeProvided)
+	assert.True(t, partial.SuggestedRead, "X is read on its own")
+	assert.True(t, sampleOf(in, time.Time{}, SeriesVariants{Prefill: "p1", Decode: "d1"}).Controller.ProvidedRead,
 		"d2 is not counted, so it does not unread the cycle")
 
-	assert.False(t, sampleOf(seriesInput(1), time.Time{}, SeriesVariants{}).ControllerRead, "a source with no controller")
+	assert.Nil(t, sampleOf(seriesInput(1), time.Time{}, SeriesVariants{}).Controller, "a source with no controller")
 }

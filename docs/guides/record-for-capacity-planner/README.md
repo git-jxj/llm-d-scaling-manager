@@ -176,7 +176,7 @@ optional series (cache tiers, offloading, KV transfer, TTFT outside the engines)
   present   vllm:external_prefix_cache_hits_total  increase 6.14e+05
   absent    vllm:prompt_tokens_by_source_total
   ...
-controller's replicas: absent llmsm_desired_replicas (no controller published it in the window)
+controller's series: absent llmsm_replicas_suggested, llmsm_replicas_provided, llmsm_replicas_short, llmsm_slo_predicted_ttft_seconds, llmsm_slo_predicted_tpot_seconds (no controller published it in the window)
 wrote run.capture.jsonl.gz
 generated 57 steps into run.jsonl.gz: 72688 bytes, analyzes map[saturation.Analyze:57]
   caveat: engine parameters from flags, which may differ from the window's workloads

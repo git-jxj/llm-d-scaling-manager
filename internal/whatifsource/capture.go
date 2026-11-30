@@ -267,9 +267,9 @@ type Summary struct {
 	// EngineConfigs is how many engine configuration entries the window
 	// line holds (Options.RecordEngineDetail); 0 without the option.
 	EngineConfigs int
-	// Controller is the controller's published replicas
-	// (llmsm_desired_replicas), as the window line records it.
-	Controller learnreplay.CaptureSeries
+	// Controller is the controller's series
+	// (ControllerSeries), each as the window line records it.
+	Controller []learnreplay.CaptureSeries
 	// RangeQueries is how many range queries were asked, the optional
 	// series' and the controller's included, and Samples how many samples
 	// their answers held.
@@ -515,7 +515,7 @@ func Capture(ctx context.Context, opts Options, w io.Writer) (*Summary, error) {
 	if err != nil {
 		return nil, captureErr(api, err)
 	}
-	// The controller's published replicas, read the same way: absent or
+	// The controller's series, read the same way: absent or
 	// unreadable is recorded so, and the cycles carry no figure for it.
 	controller, ctlQueries, ctlSamples, err := checkController(ctx, opts, api.maxSamples)
 	if err != nil {
@@ -593,7 +593,7 @@ func Capture(ctx context.Context, opts Options, w io.Writer) (*Summary, error) {
 		flags = append(flags, engineConfigFlags(configs, variants)...)
 	}
 	sum.Variants, sum.Flags = variants, flags
-	setControllerReplicas(captured, controller)
+	setControllerReadings(captured, controller)
 
 	window := learnreplay.CaptureWindow{
 		Namespace: opts.Namespace, From: opts.From, To: opts.To, Step: opts.Step,

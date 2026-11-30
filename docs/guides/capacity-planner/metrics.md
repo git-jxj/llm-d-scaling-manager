@@ -569,16 +569,24 @@ vLLM V1 engine, because V1 always chunks prefill: the scaling manager reads a
 V1 engine as chunked whatever `--enable-chunked-prefill` says. The P/D role
 is in neither either. It comes from the role map.
 
-## The controller's replicas
+## The controller's figures
 
-Where the scaling manager runs in the namespace, the capture also reads the
-replicas it published for each variant, `llmsm_desired_replicas` by
-`variant_name`, at every step. The planner does not price from it. The
-capacity panel's Live tab draws it as the suggested replicas, with the
-planner's own figure as a faint comparison line. Where the window holds no
-such series, or Prometheus refuses the query, the capture records it as absent
-or unchecked and says so. It is never read as 0, and the panel then labels its
-line as the planner's.
+Where the scaling manager runs in the namespace, the capture also reads what
+it published for each variant, by `variant_name`, at every step. The planner
+does not price from any of it; the capacity panel's Live tab draws it.
+
+| Series | Read by | The panel draws it as |
+| --- | --- | --- |
+| `llmsm_replicas_suggested` | variant | Needed: what the analyzers asked for, before the share and limits |
+| `llmsm_replicas_provided` | variant | Planned: what the variant gets after them |
+| `llmsm_replicas_short` | variant, `reason` | the cause named where Needed is not Planned |
+| `llmsm_slo_predicted_ttft_seconds` | variant, `statistic` (learner `slo`) | controller predicted, at the running replicas |
+| `llmsm_slo_predicted_tpot_seconds` | variant, `statistic` (learner `slo`) | controller predicted, at the running replicas |
+
+Each series is one range query, never required. Where the window holds none
+of a series, or Prometheus refuses the query, the capture records it as
+absent or unchecked and says so. It is never read as 0; where Needed and
+Planned are missing, the panel draws the planner's figure and labels it so.
 
 ## Counts
 
