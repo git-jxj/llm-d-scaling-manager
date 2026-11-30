@@ -305,7 +305,8 @@ func (f *serveFlags) handler(fs *flag.FlagSet, warn io.Writer) (http.Handler, er
 		MaxInputs: f.maxInputs, MaxInputsBytes: cacheBytes, NoRankMixtureStratified: !stratifiedOr(f.rankMixtureStratified),
 		RankMixtureKVHold: f.rankMixtureFit.kvHold, RankMixtureRemainderSpread: f.rankMixtureFit.remainderSpread,
 		RankMixtureRemainderServer: f.rankMixtureFit.remainderServer,
-		RankMixtureMinFitWindow:    f.rankMixtureFit.window(), TPOTDistMinFitSteps: f.tpotFit.steps()}
+		RankMixtureMinFitWindow:    f.rankMixtureFit.window(), TPOTDistMinFitSteps: f.tpotFit.steps(),
+		Estimates: plannerLatencyEstimates}
 	if f.rankMixtureTTFT {
 		cfg.TTFTModel = rankMixtureModel(f.rankMixtureNLLine, f.rankMixtureAgg)
 	}

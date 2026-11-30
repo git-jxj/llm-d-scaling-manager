@@ -3,6 +3,8 @@ package whatif
 import (
 	"slices"
 	"time"
+
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 )
 
 // MixtureCycle is one cycle of a recording as the rank mixture reads it: what
@@ -31,6 +33,13 @@ type MixtureCycle struct {
 	// (RankMixtureOptions.RemainderSpread).
 	RouterProcessingHist map[float64]float64
 	RouterProcessingMean float64
+	// RouterProcessingBuckets is the same histogram as the router's
+	// buckets, read in place of RouterProcessingHist where that is nil:
+	// MixtureCyclesIn sets it from a cycle that keeps the histogram once, as
+	// its router's (the slo analyzer's window), and MixtureStepOf builds one
+	// cycle's map at a time as it pools, so a fit never holds a map for
+	// every cycle of the window at once.
+	RouterProcessingBuckets []domain.LatencyBucket
 	// RouterRenderMean is the router's mean render call over the same
 	// window, seconds; 0 with none recorded. Only the remainder server mode
 	// reads it (RankMixtureOptions.RemainderServer).
@@ -153,7 +162,11 @@ func MixtureStepOf(cycles []MixtureCycle, at time.Time) MixtureStep {
 		}
 		out.PrefillTTFTHist = poolHist(out.PrefillTTFTHist, c.PrefillTTFTHist, n)
 		out.DecodeTTFTHist = poolHist(out.DecodeTTFTHist, c.DecodeTTFTHist, n)
-		out.RouterProcessingHist = poolHist(out.RouterProcessingHist, c.RouterProcessingHist, n)
+		proc := c.RouterProcessingHist
+		if proc == nil {
+			proc = addBuckets(nil, c.RouterProcessingBuckets)
+		}
+		out.RouterProcessingHist = poolHist(out.RouterProcessingHist, proc, n)
 		if c.RouterProcessingMean > 0 {
 			rProc += c.RouterProcessingMean
 			nr++

@@ -796,6 +796,13 @@ func (a *SaturationAnalyzer) applyThroughputFloor(
 	// compare with. Uncapped: a queue that grows past what its replica
 	// drains in T is still arrivals above what the fleet drains.
 	grew := a.noteBacklogGrowth(input.Namespace, input.ModelID, queued, tune)
+	// The roles whose backlog has fallen over the same lookback, read only
+	// with SwitchFloorTrustOnShrinkingQueue on (shrinkingTrust): nil, and
+	// read nowhere, with it off.
+	var shrank map[string]bool
+	if a.floorTrustOnShrinking && a.floorTrustCompleted && a.queuePricedAsDrain {
+		shrank = a.backlogShrank(input.Namespace, input.ModelID, tune)
+	}
 	// The cap above is right for a STANDING queue only. Requests waiting in
 	// an engine can be served by that engine alone, but a queue that grows
 	// is arrivals above what the fleet serves, and those arrivals are still
@@ -1066,6 +1073,11 @@ func (a *SaturationAnalyzer) applyThroughputFloor(
 		// mu: that ratio rose as mu fell, so a lower mu swapped out more of the
 		// queues' charge and could price the same queue lower
 		// (llm-d-incubation/llm-d-scaling-manager#54).
+		//
+		// A lambda under what the role completes reads the same on a load
+		// step down, with an old queue still draining, as on a step up. With
+		// SwitchFloorTrustOnShrinkingQueue on, a role whose backlog fell over
+		// the lookback trusts it in full (shrinkingTrust).
 		want, trust := measured, 0.0
 		if inFloor {
 			swap := term.MayOrder && !term.Held && !grew[role]
@@ -1076,6 +1088,7 @@ func (a *SaturationAnalyzer) applyThroughputFloor(
 			} else {
 				trust = tune.residentTrust(term.ArrivalDemand, resident)
 			}
+			trust = shrinkingTrust(trust, shrank[role], tf.Lambda, completed[role].total)
 			want = floorBlend(measured, resident, tokens, drainTokens, trust, swap)
 		}
 		var dp drainPriced
@@ -1159,6 +1172,13 @@ func (a *SaturationAnalyzer) applyThroughputFloor(
 			// it, up to 600 s at a 300 s start. Only with the switch on:
 			// off, the line is as before the switch.
 			kv = append(kv, "drainBacklogAtLanding", dp.landing, "drainDeadline", dp.deadline)
+		}
+		if a.floorTrustOnShrinking {
+			// The role's backlog fell over the lookback, so a lambda under
+			// what it completes was trusted as a drop (shrinkingTrust). Only
+			// with SwitchFloorTrustOnShrinkingQueue on: off, the line is as
+			// before the switch.
+			kv = append(kv, "backlogShrank", shrank[role])
 		}
 		if a.decodeOwesRouterBacklog && role == domain.RoleDecode {
 			// The router's requests decode was charged on top of its own
@@ -1365,6 +1385,88 @@ func (a *SaturationAnalyzer) noteBacklogGrowth(namespace, modelID string, backlo
 		memo.seen = now
 	}
 	return grew
+}
+
+// SwitchFloorTrustOnShrinkingQueue is the replay switch for the floor's trust
+// on a role whose backlog is shrinking (shrinkingTrust). Off from the
+// controller's constructor, on in the planner (learnreplay.PlannerSwitches).
+//
+// The trust reads a lambda well under what the role completes as a lambda
+// that lags a step UP (completedTrust). On a step DOWN with a standing queue
+// the ratio reads the same: on run 10 of the GPU-sharing experiment, a load
+// of 2 req/s against the 6.0-6.5 its replicas' request rates summed to, out
+// of a queue pinned on one replica, about 0.3, and trust 0 (the last line
+// before the silence read lambda 13.66 against 18.43 completed, trust 0.80,
+// at 08:50:30). The swap then never ran, so the engine queues stayed charged
+// as resident KV (4 456 609 tokens against a supply of 164 485 at 08:51:15,
+// 2 368 709 against 166 760 at 08:55:16, a role of five replicas), and the
+// localQueueBacklog cap, which says added replicas cannot drain a queue
+// pinned on one, was bypassed for twelve minutes.
+//
+// On, a role whose backlog fell over BacklogGrowthLookback (backlogShrank) is
+// draining: it completes more than arrives, so a lambda under its completions
+// is a drop, not a lag, and is trusted in full. Only with
+// SwitchFloorTrustReadsCompletions and SwitchQueuePricedAsDrain on, both on
+// from the constructor: the standing drain price (priceDrain) then holds the
+// role at no less than the arrivals the queue implies, what it completes plus
+// its signed growth, so a lambda that lags a step up while an old queue
+// still drains is priced at those arrivals.
+const SwitchFloorTrustOnShrinkingQueue = "floor-trust-on-shrinking-queue"
+
+// shrinkingTrust is trust, or full trust where the role's backlog shrank
+// (SwitchFloorTrustOnShrinkingQueue; shrank is false with it off), lambda is
+// a finite positive rate and the role completes something. With no
+// completion on record a queue that falls is no evidence of what arrives.
+func shrinkingTrust(trust float64, shrank bool, lambda, completed float64) float64 {
+	if shrank && finitePositive(lambda) && finitePositive(completed) {
+		return 1
+	}
+	return trust
+}
+
+// backlogShrank reports, per role, whether the backlog noteBacklogGrowth just
+// recorded has been shrinking over BacklogGrowthLookback: no reading on
+// record since the one it compares with (the newest at least the lookback
+// old, else the oldest) is above the reading before it, and the newest is
+// more than BacklogGrowthMinRequests under the first. Call it after
+// noteBacklogGrowth on the same cycle.
+//
+// Not the growth band mirrored. A queue pinned on one replica drains at what
+// that replica completes less what still reaches it: on run 10, 4 to 5
+// requests a second, about 250 a minute, from 2 000 to 4 000 queued, which a
+// 10 % band (200-400) reads as standing until the queue is nearly gone. A
+// standing queue's jitter is not monotone (160, 161, 160, 161 and 100, 106
+// alternating, TestThroughputFloor_AQueueJitterDoesNotFlipTheSwap), so it
+// never reads as shrinking; a queue that only ever falls does.
+//
+// Two readings are enough: on a fresh memo (a restart, a new model) one fall
+// of more than BacklogGrowthMinRequests reads as shrinking with no history
+// behind it. That is bounded, not trusted blind: the standing drain price
+// still holds the role at what it completes plus its signed growth
+// (TestFloorTrustOnShrinkingQueue_AStepUpWithALandedScaleOutHoldsTheArrivals).
+func (a *SaturationAnalyzer) backlogShrank(namespace, modelID string, t tuning) map[string]bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	memo := a.k2Settle[namespace+"|"+modelID]
+	if memo == nil || len(memo.backlogs) < 2 {
+		return nil
+	}
+	first, last := memo.backlogs[0], memo.backlogs[len(memo.backlogs)-1]
+	out := make(map[string]bool, len(last.byRole))
+	for role, b := range last.byRole {
+		prev, seen := first.byRole[role]
+		if !seen || !(b < prev-t.BacklogGrowth.MinRequests) {
+			continue
+		}
+		falling := true
+		for i := 1; i < len(memo.backlogs) && falling; i++ {
+			before, ok := memo.backlogs[i-1].byRole[role]
+			now, ok2 := memo.backlogs[i].byRole[role]
+			falling = ok && ok2 && !(now > before)
+		}
+		out[role] = falling
+	}
+	return out
 }
 
 // localQueueBacklog is what one replica's own engine queue adds to its role's

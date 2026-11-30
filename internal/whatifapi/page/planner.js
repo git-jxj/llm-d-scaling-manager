@@ -183,10 +183,53 @@ function fmtNum(v) {
   return String(Number(v.toPrecision(4)));
 }
 
-// figPlain is a figure as plain text: the number, or "refused (reason)".
+// figPlain is a figure as plain text: the number, or "refused (reason)". A
+// figure whose estimate is a bound (a TTFT near an uncertain knee) is the
+// bound, "≥ x", never its own value as a point.
 function figPlain(f, fmt) {
   const v = val(f);
-  return v != null ? fmt(v) : "not estimated" + (f && f.refused ? " (" + plainReasonWord(f.refused) + ")" : "");
+  if (v != null && f.estimate && f.estimate.bound && typeof f.estimate.value === "number") return estimatePlain(f.estimate, fmt);
+  if (v != null && f.estimate && f.estimate.source === "model-near-knee") return fmt(v) + ", near an uncertain knee: " + estimatePlain(f.estimate, fmt);
+  if (v != null) return fmt(v) + estimateBandPlain(f.estimate);
+  if (f && f.estimate && typeof f.estimate.value === "number") return estimatePlain(f.estimate, fmt);
+  return "not estimated" + (f && f.refused ? " (" + plainReasonWord(f.refused) + ")" : "");
+}
+
+// ESTIMATE_SOURCE is each estimate source in plain words (Figure.estimate).
+const ESTIMATE_SOURCE = {model: "model", trend: "trend fit of the measured steps",
+  bound: "past the load measured: the trend at its edge", "model-near-knee": "model near an uncertain knee"};
+
+// estimateBandPlain is an estimate's band as "±40 %" for a point, or the
+// side a bound's band reaches: "" with none. A "±" is printed only where
+// the band carries a spread, a point's: a bound's band is one-sided. A
+// band too wide to plan on (band.wide) is named so, as a range, and an
+// at-most bound with one is said not to be reliable.
+function estimateBandPlain(e) {
+  const b = e && e.band;
+  if (!b) return "";
+  const cov = Math.round(b.coverage * 100) + " %";
+  const times = "×" + fmtNum(b.factor);
+  if (e.bound === "atLeast") return " (" + cov + ": at least " + fmtSec(b.lo) + (b.wide ? "; band too wide to plan on" : "") + ")";
+  if (e.bound === "atMost") {
+    if (b.wide) return ", not reliable: held-out figures exceeded such a bound by up to " + times;
+    return " (" + cov + ": at most " + fmtSec(b.hi) + ")";
+  }
+  if (b.wide) return " (band too wide to plan on: between " + fmtSec(b.lo) + " and " + fmtSec(b.hi) + ")";
+  if (typeof b.spread !== "number") return "";
+  return " ±" + Math.round(b.spread * 100) + " %";
+}
+
+// estimatePlain is a refused figure's estimate in plain words: "≈ 2.1 s
+// ±40 % (trend fit of the measured steps; model refused: no prefill speed
+// learned)", "≥" or "≤" for a bound.
+function estimatePlain(e, fmt) {
+  const sign = e.bound === "atLeast" ? "≥ " : e.bound === "atMost" ? "≤ " : "≈ ";
+  const why = [ESTIMATE_SOURCE[e.source] || e.source];
+  if (e.modelRefused) why.push("model refused: " + plainReasonWord({reason: e.modelRefused}));
+  if (e.band && e.band.calibration === "own-fit") why.push("band from the recording's own steps only");
+  if (e.band && e.band.calibration === "untested") why.push("band not yet tested on held-out recordings");
+  if (!e.band) why.push("no calibrated band");
+  return sign + fmt(e.value) + estimateBandPlain(e) + " (" + why.join("; ") + ")";
 }
 
 // figText is figPlain escaped, for HTML.
@@ -1534,8 +1577,13 @@ function renderAtTarget() {
   const p = state.plan, rate = fmtRate(p.limits.chosen.rate);
   const at = (fig, target) => {
     const v = val(fig);
+    if (v == null && fig && fig.estimate && typeof fig.estimate.value === "number") {
+      return `<span class="miss" title="${esc(fig.estimate.reason || "")}">not priced at ${rate}; estimated ${esc(estimatePlain(fig.estimate, fmtSec))}</span>`;
+    }
     if (v == null) return `<span class="miss">not known at ${rate}: ${esc(fig && fig.refused ? plainReasonWord(fig.refused) : "not estimated")}</span>`;
-    return `<span class="${v <= target ? "ok" : "miss"}">${fmtSec(v)} at ${rate}, ${v <= target ? "meets it" : "misses"}.</span>`;
+    const near = fig.estimate && fig.estimate.source === "model-near-knee"
+      ? ` Near an uncertain knee: ${esc(estimatePlain(fig.estimate, fmtSec))}.` : "";
+    return `<span class="${v <= target ? "ok" : "miss"}">${fmtSec(v)} at ${rate}, ${v <= target ? "meets it" : "misses"}.${near}</span>`;
   };
   el("ttftat").innerHTML = at(p.ttft.line.atRate.figure, p.ttft.line.target) + targetNote("ttft", "TTFT", PAGE_TTFT, p.ttft.line.target);
   el("tpotat").innerHTML = p.tpot ? at(p.tpot.atRate.figure, p.tpot.target) + targetNote("tpot", "TPOT", PAGE_TPOT, p.tpot.target) : "";

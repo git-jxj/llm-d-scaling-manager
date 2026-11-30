@@ -261,9 +261,9 @@ var resolveDay = func(ctx context.Context, f *dayPlanFlags, warn io.Writer) (*wh
 	return f.resolve(ctx, warn)
 }
 
-// resolve reads the source as serve resolves it: a recording by its file,
-// or a Prometheus window, the last day by default.
-func (f *dayPlanFlags) resolve(ctx context.Context, warn io.Writer) (*whatifapi.Resolved, error) {
+// inputs is the inputs request the flags ask, but for its source: every
+// flag that changes what resolve reads, the experimental models included.
+func (f *dayPlanFlags) inputs() whatifapi.InputsRequest {
 	check := defaultSelfCheck && !f.noSelfCheck
 	in := whatifapi.InputsRequest{Model: f.model, PrefillVariant: f.prefillVariant, DecodeVariant: f.decodeVariant, SelfCheck: &check,
 		PrefillVPPlateau: f.vpPlateau, PrefillHitAtCount: f.hitAtCount, PrefillVPServiceLine: f.vpServiceLine, PrefillFLoadCurve: f.fLoadCurve, ExperimentalTTFT: f.experimentalTTFT,
@@ -274,6 +274,26 @@ func (f *dayPlanFlags) resolve(ctx context.Context, warn io.Writer) (*whatifapi.
 	if f.tpotDistribution {
 		in.TPOTModel = f.tpotModel
 	}
+	return in
+}
+
+// fits is how resolve fits the experimental models asked on the source it
+// read: the TTFT model's options and the TPOT distribution's fewest fit
+// steps, each zero where its model is not asked.
+func (f *dayPlanFlags) fits(in whatifapi.InputsRequest) (ttft whatifapi.TTFTModelOptions, tpotSteps int) {
+	if f.rankMixtureTTFT {
+		ttft = f.rankMixtureFit.options(in.TTFTModel, whatif.DefaultRankMixtureStratified)
+	}
+	if f.tpotDistribution {
+		tpotSteps = f.tpotFit.steps()
+	}
+	return ttft, tpotSteps
+}
+
+// resolve reads the source as serve resolves it: a recording by its file,
+// or a Prometheus window, the last day by default.
+func (f *dayPlanFlags) resolve(ctx context.Context, warn io.Writer) (*whatifapi.Resolved, error) {
+	in := f.inputs()
 	src := &servedSources{warn: warn}
 	switch {
 	case f.recording != "" && f.window.prometheus != "":
@@ -302,11 +322,14 @@ func (f *dayPlanFlags) resolve(ctx context.Context, warn io.Writer) (*whatifapi.
 	if err != nil && whatifapi.IsInputError(err) {
 		return nil, usageError{err}
 	}
-	if res != nil && f.rankMixtureTTFT {
-		res.TTFTModel = f.rankMixtureFit.options(in.TTFTModel, whatif.DefaultRankMixtureStratified)
-	}
-	if res != nil && f.tpotDistribution {
-		res.TPOTMinFitSteps = f.tpotFit.steps()
+	if res != nil {
+		ttft, tpotSteps := f.fits(in)
+		if f.rankMixtureTTFT {
+			res.TTFTModel = ttft
+		}
+		if f.tpotDistribution {
+			res.TPOTMinFitSteps = tpotSteps
+		}
 	}
 	return res, err
 }

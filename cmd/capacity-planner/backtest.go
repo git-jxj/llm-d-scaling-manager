@@ -344,6 +344,10 @@ func backtestError(err error) error {
 func (f *backtestFlags) request() (whatifapi.BacktestRequest, error) {
 	req := whatifapi.BacktestRequest{Step: f.step, Settle: f.settle, Measured: f.measured, AllowConfigMismatch: f.allowMismatch,
 		FitBelow: f.fitBelow, TestAbove: f.testAbove}
+	if plannerLatencyEstimates {
+		on := true
+		req.Estimates = &on
+	}
 	if f.arrivalCV2 != 0 {
 		req.ArrivalCV2 = &f.arrivalCV2
 	}

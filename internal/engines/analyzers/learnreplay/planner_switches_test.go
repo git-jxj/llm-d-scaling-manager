@@ -92,3 +92,12 @@ func TestPlannerSwitches_TheStepOutputDispersionIsOn(t *testing.T) {
 	assert.True(t, on, "the planner prices each backtest step at its own output spread")
 	assert.True(t, withPlannerSwitches(nil)[PackageSaturation][saturation.SwitchBacktestStepOutputDispersion])
 }
+
+// The latency estimates are on for the planner (slo.SwitchLatencyEstimates);
+// the controller's constructor keeps them off (slo's
+// TestLatencyEstimates_OffFromTheConstructor).
+func TestPlannerSwitches_TheLatencyEstimatesAreOn(t *testing.T) {
+	on, set := PlannerSwitches()[PackageSLO][slo.SwitchLatencyEstimates]
+	assert.True(t, set, "PlannerSwitches names the estimates")
+	assert.True(t, on, "every figure the planner is asked for carries an estimate")
+}

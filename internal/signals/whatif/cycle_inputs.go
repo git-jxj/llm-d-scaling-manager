@@ -119,7 +119,7 @@ func MixtureCycleOf(in domain.AnalyzerInput, at time.Time, prefillVariant, decod
 		c.DecodeTTFT = dt / dw
 	}
 	if rl := in.RouterLatency; rl != nil {
-		c.RouterProcessingHist = addBuckets(nil, rl.ProcessingBuckets)
+		c.RouterProcessingHist = RouterProcessingHist(rl)
 		if rl.ProcessingCountRate > 0 && Finite(rl.ProcessingSumRate) && Finite(rl.ProcessingCountRate) {
 			c.RouterProcessingMean = rl.ProcessingSumRate / rl.ProcessingCountRate
 		}
@@ -170,6 +170,18 @@ func (r *MixtureRank) setDecodeSide(rm domain.ReplicaMetrics, n int) {
 	if Finite(rm.AvgOutputTokens) && rm.AvgOutputTokens > 0 {
 		r.Output = rm.AvgOutputTokens
 	}
+}
+
+// RouterProcessingHist is the router's request-processing histogram in r,
+// as a mixture cycle holds it (MixtureCycle.RouterProcessingHist): bucket
+// rates by upper bound. Nil where r is nil or holds none. A window that keeps
+// the histogram once, as r's buckets, rebuilds the cycle's map with it
+// before a fit.
+func RouterProcessingHist(r *domain.RouterLatency) map[float64]float64 {
+	if r == nil {
+		return nil
+	}
+	return addBuckets(nil, r.ProcessingBuckets)
 }
 
 // apiServerReading is a row's or an engine's API-server figures with their

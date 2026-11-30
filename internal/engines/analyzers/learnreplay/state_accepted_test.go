@@ -179,7 +179,8 @@ func TestLineSamplesNote_ReadsKForBothRows(t *testing.T) {
 		for _, r := range l.rows("v") {
 			line = append(line, r.Sequences)
 		}
-		return line, l.belowSequences["v"]
+		_, below = l.below["v"].BelowBand()
+		return line, below
 	}
 	line, below := read(func(string) int { return 3 })
 	require.NotEmpty(t, line, "precondition: line rows")

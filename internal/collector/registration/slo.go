@@ -33,8 +33,10 @@ const (
 	// and QuerySLORouterProcessingCount the rates of its _sum and _count:
 	// the router's own time inside its TTFT. The series carries no model
 	// label, so these are per namespace (the collector joins them to a
-	// model). Recorded for the capacity planner's experimental TTFT model,
-	// so issued only while a learner recording is on.
+	// model). Recorded for the capacity planner's experimental TTFT model
+	// while a learner recording is on, and issued for the slo analyzer's v2
+	// TTFT learner while its remainder spread runs
+	// (collector.CollectPredictionLatency).
 	QuerySLORouterProcessingBuckets = "slo_router_processing_buckets"
 	QuerySLORouterProcessingSum     = "slo_router_processing_sum"
 	QuerySLORouterProcessingCount   = "slo_router_processing_count"

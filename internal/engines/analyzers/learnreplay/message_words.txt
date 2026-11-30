@@ -732,6 +732,8 @@ assumed
 assumes
 at
 atCap
+atLeast
+atMost
 attainment
 attempted
 attention
@@ -766,6 +768,7 @@ backlogGrew
 backlogGrowth.fraction
 backlogGrowth.minRequests
 backlogRequests
+backlogShrank
 backtest-step-output-dispersion
 bad
 bad-band
@@ -1043,6 +1046,7 @@ counted
 counter
 counting
 counts
+coverage
 covers
 crash-loop
 crash-looping
@@ -1386,6 +1390,7 @@ fallback.replicas
 fallbackSource
 falls
 false
+family
 fbgemm_fp8
 fell
 few
@@ -1439,6 +1444,7 @@ float32
 float8_e4m3fn
 float8_e5m2
 floor
+floor-trust-on-shrinking-queue
 floor-trust-reads-completions
 floorBAge
 floorBHeld
@@ -2132,6 +2138,7 @@ lowerBounds
 lowered
 lowering
 lowers
+lowest
 m
 m-prefill
 m_d
@@ -2245,6 +2252,7 @@ mla
 mode
 model
 model-config
+model-near-knee
 modelAvgInputTokens
 modelAvgOutputTokens
 modelCount
@@ -2351,6 +2359,7 @@ namespaces
 nan
 narrow
 near-k_sat
+near-knee
 nearest
 nearly
 need
@@ -3067,6 +3076,7 @@ round
 routed
 routedVariants
 router
+router-processing-histogram
 router-tpot-histogram
 router-tpot-mean
 router-ttft-histogram
@@ -3319,6 +3329,7 @@ slo-itl-rollout-guard
 slo-itl-tier-hysteresis
 slo-itl-waits-after-controller-restart
 slo-kv-per-request-output-dispersion
+slo-latency-estimates
 slo-model
 slo-tpot
 slo-transient
@@ -3353,6 +3364,9 @@ slo-ttft-variant
 slo-v2-empty-gate-abstains
 slo-v2-held-out-fold-spread
 slo-v2-inputs
+slo-v2-kv-hold
+slo-v2-nl-line
+slo-v2-remainder-spread
 slo-variant
 slo.Analyze
 slo.BeginCycle
@@ -3673,6 +3687,7 @@ transients
 transitional
 treated
 treating
+trend
 tried
 trigger
 true

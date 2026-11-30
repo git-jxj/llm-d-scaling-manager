@@ -55,7 +55,8 @@ type Resolved struct {
 	Series []SeriesSample
 	// Latency is each cycle's measured latency, Latency[i] the cycle of
 	// Series[i], for a backtest (POST /v1/backtest); nil where the source
-	// carries none. Nothing that prices a fleet reads it.
+	// carries none. Nothing that prices a fleet reads it; a plan's
+	// estimates read its trends (Config.Estimates, entryTrends).
 	Latency []LatencySample
 	// Config is the configuration the source says the fleet ran, which a
 	// backtest compares between its fit and its test.

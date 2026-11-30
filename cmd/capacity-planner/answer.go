@@ -50,6 +50,11 @@ var (
 	// slo.SwitchTTFTImbalanceAcrossCounts in PlannerSwitches
 	// (whatif.DefaultPlannerImbalanceAcrossCounts).
 	plannerImbalanceAcrossCounts = learnreplay.PlannerSwitches()[learnreplay.PackageSLO][slo.SwitchTTFTImbalanceAcrossCounts]
+	// plannerLatencyEstimates puts an estimate beside every TTFT and TPOT
+	// figure serve's plans and every backtest price
+	// (whatifapi.Config.Estimates, BacktestRequest.Estimates):
+	// slo.SwitchLatencyEstimates in PlannerSwitches.
+	plannerLatencyEstimates = learnreplay.PlannerSwitches()[learnreplay.PackageSLO][slo.SwitchLatencyEstimates]
 )
 
 // answerFlags are the flags both questions take: where to read the fleet,

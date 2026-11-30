@@ -108,7 +108,9 @@ var reviewed = map[reflect.Type]buckets{
 		// (2.5), which only a replay reads and nothing restores.
 		// TakeLearnerReports hands the line's reports to the engine's metrics
 		// and keeps none, as the saturation analyzer's does.
-		// ReadsModelInputs reads the v2 inputs switch. ObserveModelInputs
+		// ReadsModelInputs reads the v2 inputs switch, and
+		// ReadsRouterProcessing the remainder spread's, which says whether
+		// the engine asks the collector for its histogram. ObserveModelInputs
 		// (issue #440) feeds the v2 learners, whose figures no decision
 		// reads, and is not recorded: a recording clears no row, so its
 		// saturation Analyze inputs are the cycles the learners read, and
@@ -117,7 +119,7 @@ var reviewed = map[reflect.Type]buckets{
 		// passive and shadow models only; RefitModel refits them at once, for
 		// ModelV2At alone.
 		readers: []string{"Name", "StateTimeout", "SlopeHoldFor", "Judging", "PathCounts", "TakeLearnerReports",
-			"ReadsModelInputs", "ObserveModelInputs", "ModelPrefillAsk", "RefitModel"},
+			"ReadsModelInputs", "ReadsRouterProcessing", "ObserveModelInputs", "ModelPrefillAsk", "RefitModel"},
 		// WithSettleView hands the slo line the engine's settle tracker; the
 		// replay hands it its own, as it does k2's (settle.go).
 		// WithPrefillEstimates hands it the saturation analyzer's prefill
