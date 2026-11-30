@@ -334,4 +334,14 @@ type VariantReplicaState struct {
 	StartSeedSeconds float64 `learnrec:"omitzero"`
 	// StartSeedSet says StartSeedSeconds holds a seed.
 	StartSeedSet bool `learnrec:"omitzero"`
+	// ControllerDesired is the replicas the controller published for the
+	// variant (llmsm_desired_replicas) as a capacity-planner capture read
+	// them at the cycle's step (internal/whatifsource). No analyzer reads
+	// it; the planner's pages show it beside their own figure. Left out of
+	// a recording while zero (omitzero).
+	ControllerDesired int `learnrec:"omitzero"`
+	// ControllerDesiredSet says ControllerDesired holds a reading: a source
+	// with no controller, or one whose series could not be read, leaves it
+	// false, never a 0.
+	ControllerDesiredSet bool `learnrec:"omitzero"`
 }

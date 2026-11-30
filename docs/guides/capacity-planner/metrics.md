@@ -569,6 +569,17 @@ vLLM V1 engine, because V1 always chunks prefill: the scaling manager reads a
 V1 engine as chunked whatever `--enable-chunked-prefill` says. The P/D role
 is in neither either. It comes from the role map.
 
+## The controller's replicas
+
+Where the scaling manager runs in the namespace, the capture also reads the
+replicas it published for each variant, `llmsm_desired_replicas` by
+`variant_name`, at every step. The planner does not price from it. The
+capacity panel's Live tab draws it as the suggested replicas, with the
+planner's own figure as a faint comparison line. Where the window holds no
+such series, or Prometheus refuses the query, the capture records it as absent
+or unchecked and says so. It is never read as 0, and the panel then labels its
+line as the planner's.
+
 ## Counts
 
 | Source | Series | required | TPOT | TTFT | optional |

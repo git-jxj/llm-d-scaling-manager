@@ -130,6 +130,7 @@ func runCapture(ctx context.Context, args []string, out, warn io.Writer) error {
 	if opts.RecordEngineDetail {
 		fmt.Fprintf(out, "engine configurations recorded: %d\n", sum.EngineConfigs)
 	}
+	fmt.Fprintln(out, whatifsource.ControllerText(sum.Controller))
 	fmt.Fprintf(out, "wrote %s\n", f.out)
 	return nil
 }
