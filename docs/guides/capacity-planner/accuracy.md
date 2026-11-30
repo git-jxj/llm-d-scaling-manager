@@ -389,8 +389,10 @@ recordings the rule failed its check. The mean absolute log ratio to
 measured (L) rose by 0.04, and the 20 figures it newly priced had a mean L of
 2.05.
 
-Seven switches change v2's tail. All are off by default, `backtest` only, and
-not validated: leave them off until a scored check passes.
+Seven switches change v2's tail, `backtest` only. Six are off by default and
+not validated: leave them off until a scored check passes. The seventh,
+`--rank-mixture-structural-level`, is on by default in `backtest` for `=v2`,
+the P/D model (provisional: client CV, below).
 
 - `--rank-mixture-measured-shape` (`rankMixtureMeasuredShape`). v2's
   non-queue part is fixed by the whole prompt, so it spreads as widely as the
@@ -461,6 +463,23 @@ not validated: leave them off until a scored check passes.
   flagged `RankMixtureStructuralLevel`. On a test fleet with other prefill
   pods than the fit's, the level is still the step's own, and v2's shape
   under it is drawn at the load on the fit's pods, as v2 alone is.
+
+  **On by default in `backtest` for `=v2`, provisional: client CV.** On the time, load and
+  cross-day folds of three client days it beat v2 alone on every fold kind,
+  with no p90 read under measured; confirmation is pending on two new client
+  days, and it goes back off if that fails. By default it applies only where
+  no tail switch but `--rank-mixture-slowest-pod` is given (another one turns
+  it off, without an error), and not to `=v2nl-line` or `=v2agg`. Where the
+  fit window cannot fit the structural TTFT, for example a recording without
+  `vllm:prompt_tokens_cached_by_source`, v2 prices alone and the answer's
+  assumed lines say why. Every TTFT it prices is flagged
+  `RankMixtureStructuralLevel`, and the assumed line says "provisional: client
+  CV". Where v2 abstains, the table's fallback answers as before. Turn it
+  off with `--rank-mixture-structural-level=false`
+  (`"rankMixtureStructuralLevel": false` in the API). It applies to
+  backtests only: the fleets, the headroom and the per-replica table stay
+  on v2 alone, because the level is a step's measured queue and is not known
+  at another load or pod count. The controller does not use it.
 
 `--rank-mixture-ident-spread` is refused with `--rank-mixture-structural`,
 which has no spread, and with `--rank-mixture-fit-p90-closure`, which

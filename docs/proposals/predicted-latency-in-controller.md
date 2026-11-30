@@ -332,6 +332,12 @@ learner, off: `slo-v2-measured-shape` (`whatif.RankMixtureSwitches.MeasuredShape
 and `slo-v2-structural-level` (`whatif.RankMixtureSwitches.StructuralLevel`,
 `backtest --rank-mixture-structural-level`).
 All are off from the analyzer's constructor and in the planner's switches.
+`backtest --rank-mixture-structural-level` alone is on by default in the
+planner's backtests (`whatif.DefaultPlannerStructuralLevel`, provisional:
+client CV). It is not on in fleet pricing: its level is a step's measured
+queue, so `MixtureWindowFit.Price` at any other load refuses with it, and a
+controller flip needs a level away from the measured load first. The
+controller's flip also waits for the shadow run.
 With `slo-v2-structural` and `slo-v2-structural-level` off, the learner's
 window keeps no prefill pod token rows; with either on, a refit holds a cost
 its window does not identify at the fit in use's

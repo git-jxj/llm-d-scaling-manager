@@ -22,9 +22,10 @@ import (
 
 // rankMixtureMeasuredShapeFlag and the rest are backtest's flags for v2's
 // seven tail switches (whatifapi.BacktestRequest RankMixtureMeasuredShape
-// to RankMixtureStructuralLevel); each takes its default from the planner's
-// switches (learnreplay.PlannerSwitches: slo.SwitchV2MeasuredShape to
-// slo.SwitchV2StructuralLevel).
+// to RankMixtureStructuralLevel); each but the last takes its default from
+// the planner's switches (learnreplay.PlannerSwitches:
+// slo.SwitchV2MeasuredShape to slo.SwitchV2Structural), the last from
+// whatif.DefaultPlannerStructuralLevel.
 const (
 	rankMixtureMeasuredShapeFlag   = "rank-mixture-measured-shape"
 	rankMixtureFitP90ClosureFlag   = "rank-mixture-fit-p90-closure"
@@ -59,15 +60,24 @@ const (
 		"--rank-mixture-per-request-slope; every TTFT is flagged RankMixtureStructural; off by default"
 	rankMixtureStructuralLevelUsage = "with --experimental-ttft=v2, move each step's mean onto the structural TTFT's level (as " +
 		"--rank-mixture-structural fits it, on the same window) and each quantile by the same ratio, so every quantile over the " +
-		"mean is v2's; only alone or with --rank-mixture-slowest-pod; every TTFT is flagged RankMixtureStructuralLevel; off by " +
-		"default"
+		"mean is v2's; every TTFT is flagged RankMixtureStructuralLevel; on by default with --experimental-ttft=v2 (provisional: " +
+		"client CV, backtests only), where no other tail switch but --rank-mixture-slowest-pod is given, and v2 alone where the fit window cannot " +
+		"fit the structural TTFT; asked for, only alone or with --rank-mixture-slowest-pod; =false turns it off"
 )
 
 // rankMixtureTail is v2's tail switches as one command was given them.
+// structuralLevel is nil where --rank-mixture-structural-level was not
+// given: the API's default then holds (whatifapi.BacktestRequest
+// RankMixtureStructuralLevel).
 type rankMixtureTail struct {
 	measuredShape, fitP90Closure, kvWaitMean bool
 	perRequestSlope, slowestPod, structural  bool
-	structuralLevel                          bool
+	structuralLevel                          *bool
+}
+
+// levelAsked says --rank-mixture-structural-level was given true.
+func (r rankMixtureTail) levelAsked() bool {
+	return r.structuralLevel != nil && *r.structuralLevel
 }
 
 // register registers the seven, each at its default in the planner's
@@ -80,22 +90,27 @@ func (r *rankMixtureTail) register(fs *flag.FlagSet) {
 	fs.BoolVar(&r.perRequestSlope, rankMixturePerRequestSlopeFlag, on[slo.SwitchV2PerRequestSlope], rankMixturePerRequestSlopeUsage)
 	fs.BoolVar(&r.slowestPod, rankMixtureSlowestPodFlag, on[slo.SwitchV2SlowestPod], rankMixtureSlowestPodUsage)
 	fs.BoolVar(&r.structural, rankMixtureStructuralFlag, on[slo.SwitchV2Structural], rankMixtureStructuralUsage)
-	fs.BoolVar(&r.structuralLevel, rankMixtureStructuralLevelFlag, on[slo.SwitchV2StructuralLevel], rankMixtureStructuralLevelUsage)
+	// The level's default is the backtest's (whatif.DefaultPlannerStructuralLevel),
+	// not the replay's: the planner's fleet pricing leaves it off.
+	fs.Var(optionalBool{&r.structuralLevel, whatif.DefaultPlannerStructuralLevel}, rankMixtureStructuralLevelFlag,
+		rankMixtureStructuralLevelUsage)
 }
 
 // check refuses any, as a usage error, without the model whose tail it
 // changes (v2, not its variant), and the structural TTFT with a switch that
 // changes a part it replaces (the measured shape, the KV-wait mean, the
-// per-request slope), and the structural TTFT's level with any but the
-// slowest pod (each other changes or replaces the v2 shape it reads).
+// per-request slope), and the structural TTFT's level, where it was asked
+// for, with any but the slowest pod (each other changes or replaces the v2
+// shape it reads). The level's default is not refused: it holds only where
+// it applies (whatifapi.BacktestRequest.RankMixtureStructuralLevel).
 func (r rankMixtureTail) check(rankMixture, nlLine bool) error {
 	if (r.measuredShape || r.fitP90Closure || r.kvWaitMean || r.perRequestSlope || r.slowestPod || r.structural ||
-		r.structuralLevel) && (!rankMixture || nlLine) {
+		r.levelAsked()) && (!rankMixture || nlLine) {
 		return usagef("--%s, --%s, --%s, --%s, --%s, --%s and --%s change v2's tail: give them with --experimental-ttft=v2",
 			rankMixtureMeasuredShapeFlag, rankMixtureFitP90ClosureFlag, rankMixtureKVWaitMeanFlag, rankMixturePerRequestSlopeFlag,
 			rankMixtureSlowestPodFlag, rankMixtureStructuralFlag, rankMixtureStructuralLevelFlag)
 	}
-	if r.structuralLevel && (r.measuredShape || r.fitP90Closure || r.kvWaitMean || r.perRequestSlope || r.structural) {
+	if r.levelAsked() && (r.measuredShape || r.fitP90Closure || r.kvWaitMean || r.perRequestSlope || r.structural) {
 		return usagef("--%s reads v2's own shape, which --%s, --%s, --%s and --%s change and --%s replaces: give it alone, "+
 			"or with --%s", rankMixtureStructuralLevelFlag, rankMixtureMeasuredShapeFlag, rankMixtureFitP90ClosureFlag,
 			rankMixtureKVWaitMeanFlag, rankMixturePerRequestSlopeFlag, rankMixtureStructuralFlag, rankMixtureSlowestPodFlag)

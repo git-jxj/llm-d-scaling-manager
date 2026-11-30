@@ -203,7 +203,7 @@ func TestBacktest_IdentSpreadRefusesASwitchThatReplacesItsSpread(t *testing.T) {
 		"kv wait mean":      ident(BacktestRequest{RankMixtureKVWaitMean: true}),
 		"per-request slope": ident(BacktestRequest{RankMixturePerRequestSlope: true}),
 		"slowest pod":       ident(BacktestRequest{RankMixtureSlowestPod: true}),
-		"structural level":  ident(BacktestRequest{RankMixtureStructuralLevel: true}),
+		"structural level":  ident(BacktestRequest{RankMixtureStructuralLevel: new(true)}),
 	} {
 		_, err := backtestQuestionOf(fit, test, req, time.Time{}, "")
 		if err != nil {

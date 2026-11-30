@@ -56,7 +56,7 @@ func TestCheckIdentSpread(t *testing.T) {
 		{rankMixtureTTFT: true, rankMixtureIdentSpread: true},
 		{rankMixtureTTFT: true, rankMixtureIdentSpread: true, fitWindow: rankMixtureFit{minFitWindow: 12 * time.Hour}},
 		{rankMixtureTTFT: true, fitWindow: rankMixtureFit{minFitWindow: 2 * time.Hour}},
-		{rankMixtureTTFT: true, rankMixtureIdentSpread: true, rankMixtureTail: rankMixtureTail{structuralLevel: true, slowestPod: true}},
+		{rankMixtureTTFT: true, rankMixtureIdentSpread: true, rankMixtureTail: rankMixtureTail{structuralLevel: new(true), slowestPod: true}},
 		{rankMixtureTTFT: true, rankMixtureIdentSpread: true, rankMixtureTail: rankMixtureTail{measuredShape: true, kvWaitMean: true,
 			perRequestSlope: true}},
 	}

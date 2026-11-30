@@ -55,24 +55,25 @@ func TestRankMixtureTail_StructuralLevelComposesOnlyWithSlowestPod(t *testing.T)
 	fs.SetOutput(io.Discard)
 	r.register(fs)
 	require.NoError(t, fs.Parse(nil))
-	assert.False(t, r.structuralLevel, "off by default")
+	assert.Nil(t, r.structuralLevel, "not given, the API's default holds")
 	require.NoError(t, fs.Parse([]string{"--" + rankMixtureStructuralLevelFlag}))
-	assert.True(t, r.structuralLevel, "the flag sets it")
+	require.NotNil(t, r.structuralLevel)
+	assert.True(t, *r.structuralLevel, "the flag sets it")
 
 	for name, c := range map[string]rankMixtureTail{
-		"measured shape":    {structuralLevel: true, measuredShape: true},
-		"closure":           {structuralLevel: true, fitP90Closure: true},
-		"kv wait mean":      {structuralLevel: true, kvWaitMean: true},
-		"per-request slope": {structuralLevel: true, perRequestSlope: true},
-		"structural":        {structuralLevel: true, structural: true},
+		"measured shape":    {structuralLevel: new(true), measuredShape: true},
+		"closure":           {structuralLevel: new(true), fitP90Closure: true},
+		"kv wait mean":      {structuralLevel: new(true), kvWaitMean: true},
+		"per-request slope": {structuralLevel: new(true), perRequestSlope: true},
+		"structural":        {structuralLevel: new(true), structural: true},
 	} {
 		err := c.check(true, false)
 		require.Error(t, err, name)
 		assert.Contains(t, err.Error(), "--"+rankMixtureStructuralLevelFlag, name)
 	}
 	for name, c := range map[string]rankMixtureTail{
-		"alone":   {structuralLevel: true},
-		"slowest": {structuralLevel: true, slowestPod: true},
+		"alone":   {structuralLevel: new(true)},
+		"slowest": {structuralLevel: new(true), slowestPod: true},
 	} {
 		assert.NoError(t, c.check(true, false), name)
 		assert.Error(t, c.check(false, false), "%s without v2", name)
@@ -85,7 +86,8 @@ func TestRankMixtureTail_StructuralLevelComposesOnlyWithSlowestPod(t *testing.T)
 func TestRankMixtureTail_EachFlagReachesItsField(t *testing.T) {
 	read := func(req whatifapi.BacktestRequest) [7]bool {
 		return [7]bool{req.RankMixtureMeasuredShape, req.RankMixtureFitP90Closure, req.RankMixtureKVWaitMean,
-			req.RankMixturePerRequestSlope, req.RankMixtureSlowestPod, req.RankMixtureStructural, req.RankMixtureStructuralLevel}
+			req.RankMixturePerRequestSlope, req.RankMixtureSlowestPod, req.RankMixtureStructural,
+			req.RankMixtureStructuralLevel != nil && *req.RankMixtureStructuralLevel}
 	}
 	flags := []string{rankMixtureMeasuredShapeFlag, rankMixtureFitP90ClosureFlag, rankMixtureKVWaitMeanFlag,
 		rankMixturePerRequestSlopeFlag, rankMixtureSlowestPodFlag, rankMixtureStructuralFlag, rankMixtureStructuralLevelFlag}
@@ -103,6 +105,9 @@ func TestRankMixtureTail_EachFlagReachesItsField(t *testing.T) {
 		var req whatifapi.BacktestRequest
 		f.rankMixtureRequest(&req, &whatifapi.Resolved{})
 		assert.Equal(t, want, read(req), "%v", args)
+		if i != len(flags)-1 {
+			assert.Nil(t, req.RankMixtureStructuralLevel, "not given, the level is left to the API's default: %v", args)
+		}
 	}
 }
 

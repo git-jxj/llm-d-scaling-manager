@@ -73,6 +73,9 @@ type RankMixtureCheck struct {
 type rankMixtureQ struct {
 	m      whatif.RankMixture
 	report RankMixtureReport
+	// levelOff is why the structural TTFT's level, on by its default, was
+	// not fitted, v2 pricing alone; "" where it was, or was not on.
+	levelOff string
 	// fitPrefill is the prefill pods the fit window served (the median of
 	// its cycles), the count the ranks' shares were read at; 0 unknown.
 	fitPrefill int
@@ -193,9 +196,45 @@ func backlogged(e *inputsEntry, idx []int, from, to time.Time) string {
 // steps of step (whatif.FitRankMixtureCycles): each step's inputs pooled over
 // its anchor's measurement window, its mean and p90 the router's at the
 // anchor. A step that is not stationary (backlogged) is left out.
+// With the structural TTFT's level on by its default (levelByDefault), a
+// fit window it cannot be fitted on is fitted by v2 alone, and the answer
+// says why (rankMixtureQ.levelOff).
 func fitRankMixture(fit *inputsEntry, fitIdx []int, step time.Duration, slots int, sw rankMixtureSwitches) (*rankMixtureQ, error) {
 	rq, _, err := fitRankMixtureSteps(fit, fitIdx, step, slots, sw)
-	return rq, err
+	if err == nil || !sw.structuralLevel || !sw.levelByDefault {
+		return rq, err
+	}
+	alone := sw
+	alone.structuralLevel, alone.levelByDefault = false, false
+	rq, _, aerr := fitRankMixtureSteps(fit, fitIdx, step, slots, alone)
+	if aerr != nil {
+		return nil, aerr
+	}
+	rq.levelOff = err.Error()
+	return rq, nil
+}
+
+// levelAsked says req asks for the structural TTFT's level
+// (BacktestRequest.RankMixtureStructuralLevel true), not by its default.
+func levelAsked(req BacktestRequest) bool {
+	return req.RankMixtureStructuralLevel != nil && *req.RankMixtureStructuralLevel
+}
+
+// structuralLevelOf is whether req prices with the structural TTFT's level,
+// and whether by its default: the value where req names one; absent, on
+// (whatif.DefaultPlannerStructuralLevel) with v2 (TTFTModel rank-mixture,
+// the P/D model) where req asks for no tail switch but the slowest pod,
+// each other changing or replacing the shape the level reads, and off
+// otherwise.
+func structuralLevelOf(req BacktestRequest) (on, byDefault bool) {
+	if req.RankMixtureStructuralLevel != nil {
+		return *req.RankMixtureStructuralLevel, false
+	}
+	if req.TTFTModel != string(whatif.QueueRankMixture) || req.RankMixtureMeasuredShape || req.RankMixtureFitP90Closure ||
+		req.RankMixtureKVWaitMean || req.RankMixturePerRequestSlope || req.RankMixtureStructural {
+		return false, false
+	}
+	return whatif.DefaultPlannerStructuralLevel, whatif.DefaultPlannerStructuralLevel
 }
 
 // rankMixtureSwitches are the rank mixture's switches, each independent of
@@ -242,8 +281,10 @@ type rankMixtureSwitches struct {
 	structural bool
 	// structuralLevel is v2's switch for the structural TTFT's level with
 	// v2's shape (whatif.RankMixtureSwitches StructuralLevel):
-	// BacktestRequest.RankMixtureStructuralLevel.
-	structuralLevel bool
+	// BacktestRequest.RankMixtureStructuralLevel. levelByDefault says it is
+	// on by its default, not asked for: a fit window the structural TTFT
+	// cannot be fitted on is then priced by v2 alone (fitRankMixture).
+	structuralLevel, levelByDefault bool
 	// identSpread is v2's identifiability rule for the spread
 	// (whatif.RankMixtureSwitches.IdentSpread):
 	// BacktestRequest.RankMixtureIdentSpread.
@@ -259,6 +300,7 @@ type rankMixtureSwitches struct {
 // an absent rankMixtureStratified to its own default; the CLI's backtest
 // always sets it.
 func rankMixtureSwitchesOf(req BacktestRequest) rankMixtureSwitches {
+	level, byDefault := structuralLevelOf(req)
 	return rankMixtureSwitches{fitSteps: req.RankMixtureFitSteps,
 		stratified:      stratifiedOf(req.RankMixtureStratified, whatif.DefaultRankMixtureStratified),
 		nlLine:          req.TTFTModel == string(whatif.QueueRankMixtureNLLine),
@@ -272,7 +314,8 @@ func rankMixtureSwitchesOf(req BacktestRequest) rankMixtureSwitches {
 		perRequestSlope: req.RankMixturePerRequestSlope,
 		slowestPod:      req.RankMixtureSlowestPod,
 		structural:      req.RankMixtureStructural,
-		structuralLevel: req.RankMixtureStructuralLevel,
+		structuralLevel: level,
+		levelByDefault:  byDefault,
 		identSpread:     req.RankMixtureIdentSpread,
 		agg:             req.TTFTModel == string(whatif.QueueRankMixtureAgg),
 		aggEngine:       aggEngineOf(req.AggregatedEngine)}
@@ -327,7 +370,7 @@ func (sw rankMixtureSwitches) fallback(f string) rankMixtureSwitches {
 	fw.kvHold, fw.remainderSpread, fw.remainderServer = false, false, false
 	if fw.nlLine || fw.agg {
 		fw.measuredShape, fw.fitP90Closure, fw.kvWaitMean, fw.perRequestSlope = false, false, false, false
-		fw.slowestPod, fw.structural, fw.structuralLevel = false, false, false
+		fw.slowestPod, fw.structural, fw.structuralLevel, fw.levelByDefault = false, false, false, false
 	}
 	return fw
 }
@@ -419,6 +462,10 @@ func (rq *rankMixtureQ) assumedLines() []string {
 			"model prices is also flagged %s", whatif.MinSpreadFitWindow, rq.report.Window(), whatif.RankMixtureShortFitWindow))
 	}
 	out = append(out, tailLines(rq.report)...)
+	if rq.levelOff != "" {
+		out = append(out, fmt.Sprintf("the structural TTFT's level, on by default for v2 (provisional: client CV), was not "+
+			"fitted (%s): v2 prices alone, and no TTFT is flagged %s", rq.levelOff, whatif.RankMixtureStructuralLevel))
+	}
 	if rq.report.SpreadFloored {
 		out = append(out, fmt.Sprintf("the folds fitted the prompt term's spread under %g: it is priced at %g", whatif.MinSpread, whatif.MinSpread))
 	}
@@ -660,7 +707,8 @@ func structuralLine(s whatif.RankMixtureStructuralReport) string {
 // as structuralLine gives it, and the fit window's mean at that level.
 func structuralLevelLine(s whatif.RankMixtureStructuralReport) string {
 	return costsLine(s, fmt.Sprintf("each step's mean is moved onto the structural TTFT's level, and each quantile by the same "+
-		"ratio, so every quantile over the mean is v2's (--rank-mixture-structural-level): %.3g s fixed, the router's hop (%.3g s "+
+		"ratio, so every quantile over the mean is v2's (--rank-mixture-structural-level, on by default for v2, provisional: "+
+		"client CV): %.3g s fixed, the router's hop (%.3g s "+
 		"where the step records none), the step's measured engine queue and each token tier's cost, fitted across the prefill pods "+
 		"within each step (%d pod readings on %d steps; the fit window prices its own mean at %.3g of measured)", s.Fixed, s.Hop,
 		s.Rows, s.Steps, s.FitMean), whatif.RankMixtureStructuralLevel)

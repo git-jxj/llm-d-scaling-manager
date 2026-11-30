@@ -411,12 +411,16 @@ type BacktestRequest struct {
 	// RankMixtureStructuralLevel prices v2 with each step's mean moved onto
 	// the structural TTFT's level (RankMixtureStructural's fit, on the same
 	// window) and each quantile by the same ratio, so every quantile over
-	// the mean is v2's (whatif.RankMixtureSwitches.StructuralLevel). Off by
-	// default (the slo analyzer's slo-v2-structural-level in
-	// learnreplay.PlannerSwitches); only with TTFTModel rank-mixture, and
-	// with no tail switch but RankMixtureSlowestPod. Every TTFT priced with
-	// it is flagged RankMixtureStructuralLevel.
-	RankMixtureStructuralLevel bool `json:"rankMixtureStructuralLevel,omitempty"`
+	// the mean is v2's (whatif.RankMixtureSwitches.StructuralLevel). Absent,
+	// it is on (whatif.DefaultPlannerStructuralLevel, provisional: client
+	// CV) with TTFTModel rank-mixture, the P/D model, where no tail switch
+	// but RankMixtureSlowestPod is asked for, and off otherwise; on by
+	// default, a fit window the structural TTFT cannot be fitted on is
+	// priced by v2 alone, and the answer says why. True asks for it: only
+	// with TTFTModel rank-mixture, and with no tail switch but
+	// RankMixtureSlowestPod. False turns it off. Every TTFT priced with it
+	// is flagged RankMixtureStructuralLevel.
+	RankMixtureStructuralLevel *bool `json:"rankMixtureStructuralLevel,omitempty"`
 	// RankMixtureIdentSpread fits v2's spread under the identifiability
 	// rule in place of the minimum fit window
 	// (whatif.RankMixtureSwitches.IdentSpread): on any window, floored at
@@ -1326,13 +1330,13 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 		return nil, err
 	}
 	if (req.RankMixtureMeasuredShape || req.RankMixtureFitP90Closure || req.RankMixtureKVWaitMean || req.RankMixturePerRequestSlope ||
-		req.RankMixtureSlowestPod || req.RankMixtureStructural || req.RankMixtureStructuralLevel) &&
+		req.RankMixtureSlowestPod || req.RankMixtureStructural || levelAsked(req)) &&
 		req.TTFTModel != string(whatif.QueueRankMixture) {
 		return nil, InputErrorf("rankMixtureMeasuredShape, rankMixtureFitP90Closure, rankMixtureKVWaitMean, "+
 			"rankMixturePerRequestSlope, rankMixtureSlowestPod, rankMixtureStructural and rankMixtureStructuralLevel change "+
 			"v2's tail: give them with ttftModel %q", whatif.QueueRankMixture)
 	}
-	if req.RankMixtureStructuralLevel && (req.RankMixtureMeasuredShape || req.RankMixtureFitP90Closure || req.RankMixtureKVWaitMean ||
+	if levelAsked(req) && (req.RankMixtureMeasuredShape || req.RankMixtureFitP90Closure || req.RankMixtureKVWaitMean ||
 		req.RankMixturePerRequestSlope || req.RankMixtureStructural) {
 		return nil, InputErrorf("rankMixtureStructuralLevel reads v2's own shape, which rankMixtureMeasuredShape, " +
 			"rankMixtureFitP90Closure, rankMixtureKVWaitMean and rankMixturePerRequestSlope change and rankMixtureStructural " +

@@ -2,6 +2,7 @@ package whatifapi
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,12 +53,12 @@ func TestBacktest_RankMixtureStructuralLevel(t *testing.T) {
 	test.mixture = btMixture(ts)
 	v2 := string(whatif.QueueRankMixture)
 	g := func(req BacktestRequest) BacktestRequest {
-		req.TTFTModel, req.PrefillSlots, req.RankMixtureStructuralLevel = v2, 4, true
+		req.TTFTModel, req.PrefillSlots, req.RankMixtureStructuralLevel = v2, 4, new(true)
 		return req
 	}
 	for name, req := range map[string]BacktestRequest{
-		"no model":          {RankMixtureStructuralLevel: true},
-		"variant":           {TTFTModel: string(whatif.QueueRankMixtureNLLine), PrefillSlots: 4, RankMixtureStructuralLevel: true},
+		"no model":          {RankMixtureStructuralLevel: new(true)},
+		"variant":           {TTFTModel: string(whatif.QueueRankMixtureNLLine), PrefillSlots: 4, RankMixtureStructuralLevel: new(true)},
 		"measured shape":    g(BacktestRequest{RankMixtureMeasuredShape: true}),
 		"closure":           g(BacktestRequest{RankMixtureFitP90Closure: true}),
 		"kv wait mean":      g(BacktestRequest{RankMixtureKVWaitMean: true}),
@@ -79,7 +80,7 @@ func TestBacktest_RankMixtureStructuralLevel(t *testing.T) {
 
 	fit.mixture = withTokenRows(fit.mixture)
 	test.mixture = withTokenRows(test.mixture)
-	base := BacktestRequest{TTFTModel: v2, PrefillSlots: 4}
+	base := BacktestRequest{TTFTModel: v2, PrefillSlots: 4, RankMixtureStructuralLevel: new(false)}
 	off := btRun(t, fit, test, base)
 	b, err := json.Marshal(off)
 	require.NoError(t, err)
@@ -155,9 +156,9 @@ func TestBacktest_RankMixtureStructuralLevelScalesV2sRate(t *testing.T) {
 	for i := range idx {
 		idx[i] = i
 	}
-	v2 := BacktestRequest{TTFTModel: string(whatif.QueueRankMixture), PrefillSlots: 4}
+	v2 := BacktestRequest{TTFTModel: string(whatif.QueueRankMixture), PrefillSlots: 4, RankMixtureStructuralLevel: new(false)}
 	gReq := v2
-	gReq.RankMixtureStructuralLevel = true
+	gReq.RankMixtureStructuralLevel = new(true)
 	rv, steps, err := fitRankMixtureSteps(fit, idx, DefaultBacktestStep, 4, rankMixtureSwitchesOf(v2))
 	require.NoError(t, err)
 	rg, _, err := fitRankMixtureSteps(fit, idx, DefaultBacktestStep, 4, rankMixtureSwitchesOf(gReq))
@@ -194,4 +195,67 @@ func figureValues(t *testing.T, figs []Figure) []float64 {
 		out[i] = *f.Value
 	}
 	return out
+}
+
+// The structural TTFT's level is on by default for v2 (provisional: client
+// CV): a request that names no value prices as one that asks for it, says
+// so, and is flagged. It yields, not refused, to a tail switch that changes
+// v2's shape, and v2's variant does not take it. Named false, the answer
+// has no trace of it. On a fit window the structural TTFT cannot be fitted
+// on, v2 prices alone, as with it off, and the answer says why. A test
+// that fails if the default reverts to off.
+func TestBacktest_RankMixtureStructuralLevelIsOnByDefault(t *testing.T) {
+	assert.True(t, whatif.DefaultPlannerStructuralLevel, "the planner's default")
+	r := &stubResolver{}
+	fit := rmFit(t, r, 3120)
+	ts, tl := btSeries(240, 0, 1)
+	test := btEntry(t, r, "test", ts, tl, btConfig("H100"))
+	test.mixture = btMixture(ts)
+	v2 := string(whatif.QueueRankMixture)
+
+	bareDefault := btRun(t, fit, test, BacktestRequest{TTFTModel: v2, PrefillSlots: 4})
+	bareOff := btRun(t, fit, test, BacktestRequest{TTFTModel: v2, PrefillSlots: 4, RankMixtureStructuralLevel: new(false)})
+	require.NotNil(t, bareDefault.RankMixture)
+	assert.Nil(t, bareDefault.RankMixture.StructuralLevel, "no cached tokens by tier: the level is not fitted")
+	assert.Equal(t, rmStepFigures(t, bareOff), rmStepFigures(t, bareDefault), "v2 prices alone, as with the level off")
+	assert.Contains(t, strings.Join(bareDefault.Assumed, "; "), "was not fitted")
+	assert.NotContains(t, strings.Join(bareOff.Assumed, "; "), "was not fitted")
+
+	fit.mixture = withTokenRows(fit.mixture)
+	test.mixture = withTokenRows(test.mixture)
+	asked := btRun(t, fit, test, BacktestRequest{TTFTModel: v2, PrefillSlots: 4, RankMixtureStructuralLevel: new(true)})
+	def := btRun(t, fit, test, BacktestRequest{TTFTModel: v2, PrefillSlots: 4})
+	off := btRun(t, fit, test, BacktestRequest{TTFTModel: v2, PrefillSlots: 4, RankMixtureStructuralLevel: new(false)})
+	require.NotNil(t, def.RankMixture)
+	require.NotNil(t, def.RankMixture.StructuralLevel, "on by default")
+	assert.Equal(t, rmStepFigures(t, asked), rmStepFigures(t, def), "the default prices as asking for it")
+	assert.NotEqual(t, rmStepFigures(t, off), rmStepFigures(t, def), "and not as with it off")
+	assert.Contains(t, strings.Join(def.Assumed, "; "), "provisional: client CV")
+	assert.Nil(t, off.RankMixture.StructuralLevel)
+	assert.NotContains(t, strings.Join(off.Assumed, "; "), "structural")
+	flagged := 0
+	for _, st := range def.Steps {
+		for _, p := range st.TTFT {
+			if slices.Contains(p.Predicted.Flags, string(whatif.RankMixtureStructuralLevel)) {
+				flagged++
+			}
+		}
+	}
+	assert.Positive(t, flagged, "every TTFT the level prices is flagged")
+
+	for name, req := range map[string]BacktestRequest{
+		"measured shape": {TTFTModel: v2, PrefillSlots: 4, RankMixtureMeasuredShape: true},
+		"structural":     {TTFTModel: v2, PrefillSlots: 4, RankMixtureStructural: true},
+		"variant":        {TTFTModel: string(whatif.QueueRankMixtureNLLine), PrefillSlots: 4},
+	} {
+		on, byDefault := structuralLevelOf(req)
+		assert.False(t, on || byDefault, name)
+		_, err := backtestQuestionOf(fit, test, req, time.Time{}, "")
+		assert.NoError(t, err, "%s: the default yields, it is not refused", name)
+	}
+	on, byDefault := structuralLevelOf(BacktestRequest{TTFTModel: v2, RankMixtureSlowestPod: true})
+	assert.True(t, on && byDefault, "with the slowest pod it holds")
+	on, byDefault = structuralLevelOf(BacktestRequest{TTFTModel: v2, RankMixtureStructuralLevel: new(true)})
+	assert.True(t, on)
+	assert.False(t, byDefault, "asked for, not by default")
 }

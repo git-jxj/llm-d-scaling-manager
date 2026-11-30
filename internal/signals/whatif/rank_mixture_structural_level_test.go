@@ -177,3 +177,31 @@ func TestStructural_FitReadsASumOfAnySign(t *testing.T) {
 	}
 	assert.Equal(t, n, f.FixedFrom, "every step whose inputs and costs are read gives a residual")
 }
+
+// The structural TTFT's level is the step's measured engine queue plus its
+// costs, so it is known only at a step's own load: fleet pricing
+// (MixtureWindowFit.Price, the planner's main view and the slo analyzer's
+// replicas-to-SLO) at any other rate or pod count refuses with it on, as
+// every candidate fleet was refused. This is why the planner's default
+// turns it on for backtests only, never for fleet pricing
+// (learnreplay.PlannerSwitches leaves slo-v2-structural-level off).
+func TestStructuralLevel_FleetPricingRefusesAnUnmeasuredLoad(t *testing.T) {
+	steps := structuralSteps(t, wideSpread)
+	o := RankMixtureOptions{StratifiedMoments: true, NoSpread: true}
+	v2, _, err := FitRankMixture(steps, o)
+	require.NoError(t, err)
+	o.StructuralLevel = true
+	g, _, err := FitRankMixture(steps, o)
+	require.NoError(t, err)
+	pooled := steps[len(steps)/2]
+	plain := MixtureWindowFit{Fitted: &RankMixtureFitted{M: v2}, Pooled: pooled}
+	level := MixtureWindowFit{Fitted: &RankMixtureFitted{M: g}, Pooled: pooled}
+	for _, c := range []struct{ rate, scale float64 }{{pooled.Rate * 1.5, 1}, {pooled.Rate, 0.5}, {pooled.Rate * 0.7, 2}} {
+		_, _, ok := plain.Price(c.rate, c.scale, 0.9)
+		require.True(t, ok, "v2 prices a fleet at %v", c)
+		_, _, ok = level.Price(c.rate, c.scale, 0.9)
+		assert.False(t, ok, "the level refuses a load it did not measure: %v", c)
+	}
+	_, _, ok := level.Price(pooled.Rate, 1, 0.9)
+	assert.True(t, ok, "at the pooled step's own load it prices")
+}

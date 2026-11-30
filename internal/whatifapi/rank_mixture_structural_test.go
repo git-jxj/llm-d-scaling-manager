@@ -66,7 +66,7 @@ func TestBacktest_RankMixtureStructural(t *testing.T) {
 		require.NoError(t, err, name)
 	}
 
-	base := BacktestRequest{TTFTModel: v2, PrefillSlots: 4}
+	base := BacktestRequest{TTFTModel: v2, PrefillSlots: 4, RankMixtureStructuralLevel: new(false)}
 	off := btRun(t, fit, test, base)
 	b, err := json.Marshal(off)
 	require.NoError(t, err)

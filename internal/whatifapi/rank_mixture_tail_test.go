@@ -41,7 +41,7 @@ func TestBacktest_RankMixtureTailSwitches(t *testing.T) {
 		assert.Contains(t, err.Error(), string(whatif.QueueRankMixture), name)
 	}
 
-	base := BacktestRequest{TTFTModel: string(whatif.QueueRankMixture), PrefillSlots: 4}
+	base := BacktestRequest{TTFTModel: string(whatif.QueueRankMixture), PrefillSlots: 4, RankMixtureStructuralLevel: new(false)}
 	off := btRun(t, fit, test, base)
 	require.NotNil(t, off.RankMixture)
 	require.Empty(t, off.RankMixture.Abstained)

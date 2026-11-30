@@ -15,8 +15,13 @@ import (
 // The planner's switches are on in StateAt's replay unless the caller sets
 // one, but for the floor's B and the held floor B, and the sequence axis's
 // three (listed off: the study held them), and v2's seven tail switches
-// (listed off: none has passed a scored check), which are off, and every one
-// is a switch its package accepts.
+// (listed off), which are off, and every one is a switch its package
+// accepts. Six have passed no scored check. The seventh, the structural
+// TTFT's level, is on by default in the planner's backtests only
+// (whatif.DefaultPlannerStructuralLevel), never in the replay that prices
+// fleets: its level is a step's measured queue, and fleet pricing at any
+// other load refuses with it (whatif
+// TestStructuralLevel_FleetPricingRefusesAnUnmeasuredLoad).
 func TestPlannerSwitches_StateAtTurnsThemOn(t *testing.T) {
 	got := withPlannerSwitches(nil)
 	require.Equal(t, PlannerSwitches(), got)
@@ -34,6 +39,8 @@ func TestPlannerSwitches_StateAtTurnsThemOn(t *testing.T) {
 	offSLO := map[string]bool{slo.SwitchV2MeasuredShape: true, slo.SwitchV2FitP90Closure: true, slo.SwitchV2KVWaitMean: true,
 		slo.SwitchV2PerRequestSlope: true, slo.SwitchV2SlowestPod: true, slo.SwitchV2Structural: true,
 		slo.SwitchV2StructuralLevel: true}
+	assert.True(t, whatif.DefaultPlannerStructuralLevel, "on in the planner's backtests")
+	assert.False(t, got[PackageSLO][slo.SwitchV2StructuralLevel], "and off in the replay that prices fleets")
 	for name, on := range got[PackageSLO] {
 		assert.Equal(t, !offSLO[name], on, name)
 	}

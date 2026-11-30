@@ -417,6 +417,19 @@ type RankMixtureSwitches struct {
 	StructuralLevel bool
 }
 
+// DefaultPlannerStructuralLevel is the planner's backtest
+// RankMixtureSwitches.StructuralLevel for v2 (QueueRankMixture, the P/D
+// model), where no other tail switch but SlowestPod is asked for: on,
+// provisionally. On the client days' time, load and cross-day folds it
+// beat v2 alone on every fold kind, with no p90 read under measured;
+// confirmation on two new client days is pending, and it goes back off if
+// that fails. It is a backtest default only. The level is a step's measured
+// queue, so fleet pricing at another load refuses with it
+// (MixtureWindowFit.Price), and the planner's replay
+// (learnreplay.PlannerSwitches) and the slo analyzer's constructor leave it
+// off: neither the fleets nor the controller price with it (#169).
+const DefaultPlannerStructuralLevel = true
+
 // DefaultRankMixtureHeldOutFoldSpread is the planner's
 // RankMixtureSwitches.HeldOutFoldSpread: on. Off, the held-out mean is
 // scored at a spread fitted on the scored steps' own p90s, so it reads
