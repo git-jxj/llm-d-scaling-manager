@@ -193,6 +193,7 @@ func (s *servedSources) experimentalSeries(data *recordingSource, set *learnrepl
 			return err
 		}
 		res.Engine.PrefillSlots = prefillSlotsOf(res)
+		res.Engine.Aggregated = aggEngineOf(res)
 	}
 	if s.tpotDistribution || tpotModel {
 		if err := decodeSeriesOf(set, data.open, res); err != nil {

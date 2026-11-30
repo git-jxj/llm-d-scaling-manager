@@ -110,6 +110,7 @@ AboveDecodeOnset
 AboveFlowControlOnset
 AcceleratorNotResolved
 Active
+AggregatedAtCompletions
 AggregatedServiceTimeIncludesDecode
 An
 Analyze
@@ -271,6 +272,7 @@ KV-cache
 KV-deferral
 KVBoundSlots
 KVDeferralOutside
+KVreq
 Kind
 KneeAtServedWork
 Kubernetes
@@ -439,6 +441,7 @@ PromptSpreadClamped
 Published
 PullUnseen
 R
+R2
 REGION
 REST_CLIENT_TIMEOUT
 ROLE
@@ -832,6 +835,7 @@ bfloat16
 biased
 binary
 bind
+binding
 binds
 bits
 bitsandbytes
@@ -927,6 +931,7 @@ case
 case-sensitive
 cases
 cause
+ceil
 ceiling
 cell
 certain
@@ -945,6 +950,7 @@ check
 checking
 checks
 choose
+chunk
 chunked
 chunked_attention
 chunked_prefill_size
@@ -1237,6 +1243,7 @@ doubling
 down
 downstreamSaturated
 dp_size
+drafts
 drainArrival
 drainBacklog
 drainBacklogAtLanding
@@ -1331,6 +1338,7 @@ episodeGap
 eplb_config
 eppQueueBytes
 eppQueueSize
+equation
 errPct
 error
 errors
@@ -1422,6 +1430,7 @@ fill
 fill-under-band
 filled
 filling
+fills
 finding
 finished_reason
 finite
@@ -1487,6 +1496,7 @@ forget
 forgets
 forgotten
 forgotten|
+form
 formula
 found
 fp8
@@ -1653,6 +1663,7 @@ hybrid_override_pattern
 hysteresis
 id
 identified
+identify
 idle
 idle-line-band
 idleAfterReady
@@ -1949,6 +1960,7 @@ labelled
 labels
 ladder
 lagFraction
+lambda
 landed
 lands
 language_config
@@ -1962,6 +1974,7 @@ latent-or-hybrid-attention
 later
 latest
 launcher
+law
 layer_types
 layers
 layers_block_type
@@ -2129,6 +2142,7 @@ loadLight
 loaded
 localQueueDemand
 locator.New
+lockstep
 log-variance
 logVerbosity
 log_balancedness
@@ -2183,6 +2197,7 @@ match
 matches
 matrix
 max
+max-num-batched-tokens
 max-num-seqs
 maxAgeSeconds
 maxBytes
@@ -2695,6 +2710,7 @@ platform
 plugin
 plus
 pod
+pod-steps
 pod-template-hash
 pod/
 podGPUs
@@ -2753,6 +2769,7 @@ prefill-required
 prefill-spare
 prefill-throughput-bound-reading
 prefill-time-mean
+prefill-token
 prefill-ttft-mean
 prefill-vp-at-served-work
 prefill-vp-floor-served
@@ -2813,6 +2830,7 @@ producer
 product
 production
 products
+progress
 projectedBacklog
 prometheus
 prometheusAllowHTTP
@@ -2833,6 +2851,7 @@ provided
 provider
 providersSkipped
 provisional
+pt
 published
 publishedSeconds
 publishes
@@ -2889,7 +2908,9 @@ ran
 range
 rank
 rank-mixture
+rank-mixture-agg
 rank-mixture-nl-line
+rank-steps
 ranks
 rate
 rate-at-tpot
@@ -3092,6 +3113,7 @@ rolloutHeld
 rollouts
 roof
 room
+root
 rose
 round
 routed
@@ -3428,6 +3450,7 @@ spare
 spec
 spec-accepted-at-most-k
 spec-accepted-per-step
+spec-decode
 spec.fallback
 speculates
 speculating
@@ -3521,6 +3544,7 @@ steered
 step
 step-budget
 step-budget-prompt-reading
+step-time
 step_interval
 steps
 still
@@ -3560,6 +3584,7 @@ switch
 system
 t
 t4
+t_d
 tag
 tail
 take
@@ -3723,6 +3748,7 @@ ttft-mixture
 ttft.percentile
 ttft.target
 ttftExcluded
+ttftModel
 ttftRefused
 turn
 turns

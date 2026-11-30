@@ -195,6 +195,9 @@ type answerFlags struct {
 	// (whatif.QueueRankMixtureNLLine) in place of v2, rankMixtureTTFT set
 	// too.
 	rankMixtureTTFT, rankMixtureNLLine bool
+	// rankMixtureAgg is its =v2agg: the aggregated model
+	// (whatif.QueueRankMixtureAgg), rankMixtureTTFT set too.
+	rankMixtureAgg bool
 	// ttftFallback is the TTFT model fitted where the one the class table
 	// chose abstains (whatif.ClassModels.TTFTFallback), "" none.
 	ttftFallback string
@@ -281,7 +284,7 @@ func (f *answerFlags) register(fs *flag.FlagSet) {
 	fs.BoolVar(&f.vpServiceLine, vpServiceLineFlag, false, vpServiceLineUsage)
 	fs.BoolVar(&f.fLoadCurve, fLoadCurveFlag, false, fLoadCurveUsage)
 	fs.BoolVar(&f.decodeLoopGain, decodeLoopGainFlag, false, decodeLoopGainUsage)
-	fs.Var(experimentalTTFTValue{switches: &f.experimentalTTFT, v2: &f.rankMixtureTTFT, nlLine: &f.rankMixtureNLLine}, experimentalTTFTFlag,
+	fs.Var(experimentalTTFTValue{switches: &f.experimentalTTFT, v2: &f.rankMixtureTTFT, nlLine: &f.rankMixtureNLLine, agg: &f.rankMixtureAgg}, experimentalTTFTFlag,
 		experimentalTTFTUsage+". On at-replicas, =v2 instead prices the tables' TTFT with the experimental rank-mixture model, fitted on "+
 			"the --recording, and "+experimentalTTFTNLLineUsage)
 	fs.Var(optionalBool{&f.rankMixtureStratified, whatif.DefaultRankMixtureStratified}, rankMixtureStratifiedFlag, rankMixtureStratifiedUsage)

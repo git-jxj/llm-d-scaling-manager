@@ -119,7 +119,7 @@ func atReplicas(ctx context.Context, args []string, out, warn io.Writer) error {
 		return err
 	}
 	rep.SchemaVersion = whatifapi.SchemaVersion
-	sel := modelChoiceOf(givenIn(f.set), f.rankMixtureTTFT, f.rankMixtureNLLine, f.tpotModel).
+	sel := modelChoiceOf(givenIn(f.set), f.rankMixtureTTFT, f.rankMixtureNLLine, f.rankMixtureAgg, f.tpotModel).
 		selectModels(whatif.ClassOf(classSignalsOf(st, variants[0].state.Variant, ps)))
 	chose := sel
 	if f.recording == "" {

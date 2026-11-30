@@ -70,7 +70,10 @@ func costBuckets(edges []float64, rate, mean, s float64) []domain.LatencyBucket 
 // histogram and its mean, as the collector reads them while the remainder
 // spread runs, and the cycle goes through the window's own copy
 // (ownedRouter, whatif.FitCycleOf's map, windowCycle) with processing as
-// SwitchV2RemainderSpread.
+// SwitchV2RemainderSpread. Each rank carries an aggregated rank's decode
+// side, as a cycle read off aggregated pods does, which the window drops,
+// and the histograms are maps, as whatif.MixtureCycleOf reads them, which
+// the window keeps as buckets.
 func costCycles(n int, processing bool) []whatif.FitCycle {
 	t0 := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
 	tokens, secs := costEdges(64), costEdges(0.005)
@@ -91,6 +94,7 @@ func costCycles(n int, processing bool) []whatif.FitCycle {
 			q := pf * rho / (1 - rho)
 			c.Mixture.Ranks = append(c.Mixture.Ranks, whatif.MixtureRankReading{Key: "p-" + strconv.Itoa(r),
 				MixtureRank: whatif.MixtureRank{Rate: rr, PrefillTime: pf, QueueTime: q, TTFT: pf + q, Computed: prompt * 0.6, Prompt: prompt}})
+			c.Mixture.RankDecodes = append(c.Mixture.RankDecodes, whatif.RankDecode{ITL: 0.03, KVFill: 0.4, GenRate: 40 * rr, SpecPerStep: -1, Output: 300})
 		}
 		ttft := 0.06 + 0.01*rate
 		router := &domain.RouterLatency{WindowSeconds: 300, TTFTBuckets: costBuckets(secs, rate, ttft, 0.6),
@@ -150,11 +154,17 @@ func BenchmarkModelLearners_PriceCycle(b *testing.B) {
 // windows the analyzer keeps at once fit in the controller's 512 MiB limit
 // beside the rest of its state, with the remainder spread's histogram kept
 // (SwitchV2RemainderSpread on) and without it (off, where the window keeps
-// none). The figures are logged for the cost table.
+// none). The figures are logged for the cost table; under -race, as CI
+// runs it, the window measures 12.2 MiB with the spread off and 13.3 MiB
+// with it on.
 //
-// Negative control: keeping the histogram twice, as the router's buckets
-// and as the mixture cycle's map (windowCycle returning c unchanged), the
-// window with the spread on measures 17.3 MiB and fails.
+// Negative control, under -race: the window keeping the computed-token,
+// prompt and queue-time histograms as maps and every rank's aggregated
+// decode side (windowCycle neither compacting the cycle nor dropping
+// MixtureCycle.RankDecodes) measures 17.0 MiB with the spread on and fails;
+// keeping the maps alone measures 16.1 MiB and fails. Keeping the
+// histogram twice as well, as the router's buckets and as the mixture
+// cycle's map (windowCycle returning c unchanged), measures 19.0 MiB.
 func TestModelLearners_WindowMemoryIsBounded(t *testing.T) {
 	for _, processing := range []bool{false, true} {
 		var before, after runtime.MemStats
