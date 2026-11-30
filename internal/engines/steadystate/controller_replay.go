@@ -21,6 +21,7 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/saturation"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/slo"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/scalingpolicy"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/learn"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/utils"
 )
 
@@ -64,6 +65,9 @@ type ControllerReplayOptions struct {
 
 // ControllerReplayRole is one role's figures for a replayed cycle.
 type ControllerReplayRole struct {
+	// Role is the role the figures are counted under (domain.RolePrefill
+	// or domain.RoleDecode).
+	Role string
 	// Suggested is X, Provided Y, summed over the role's variants.
 	Suggested, Provided int
 	// Short is the part of X minus Y each reason accounts for
@@ -200,10 +204,14 @@ func (r *ControllerReplay) Step(ctx context.Context, at time.Time, in domain.Ana
 	r.cycles++
 	e := r.e
 	e.Config.UpdateScalingPolicyConfigForNamespace(in.Namespace, map[string]config.ScalingPolicy{config.GlobalDefaultsKey: *policy})
+	meta := in.VariantMetadata
+	if len(meta) == 0 {
+		meta = metadataOfStates(in)
+	}
 	release := e.clock.Pin()
 	defer release()
 	req, err := e.collectV2ModelRequest(ctx, in.ModelID, in.Namespace, in.ReplicaMetrics, *policy,
-		in.VariantStates, in.VariantMetadata, nil, nil, in.SchedulerQueue, in.ArrivalRate)
+		in.VariantStates, meta, nil, nil, in.SchedulerQueue, in.ArrivalRate)
 	if err != nil {
 		return ControllerReplayCycle{}, fmt.Errorf("controller replay: %w", err)
 	}
@@ -219,7 +227,11 @@ func (r *ControllerReplay) Step(ctx context.Context, at time.Time, in domain.Ana
 			}
 			r.published[k] = replayPublished{n: d.TargetReplicas, at: at}
 			g := plan.gap(&d, d.TargetReplicas)
-			v := ControllerReplayRole{Suggested: g.Suggested, Provided: g.Provided}
+			role := domain.RoleDecode
+			if normalizeRole(d.Role) == domain.RolePrefill {
+				role = domain.RolePrefill
+			}
+			v := ControllerReplayRole{Role: role, Suggested: g.Suggested, Provided: g.Provided}
 			for _, s := range g.Short {
 				if v.Short == nil {
 					v.Short = map[string]int{}
@@ -227,16 +239,36 @@ func (r *ControllerReplay) Step(ctx context.Context, at time.Time, in domain.Ana
 				v.Short[s.Reason] += s.Replicas
 			}
 			out.Variants[d.VariantName] = v
-			role := domain.RoleDecode
-			if normalizeRole(d.Role) == domain.RolePrefill {
-				role = domain.RolePrefill
-			}
 			out.Roles[role] = addRole(out.Roles[role], v)
 			out.Decided = true
 		}
 	}
 	out.WarmUp = r.warmUp(in.Namespace, in.ModelID)
 	return out, nil
+}
+
+// metadataOfStates is discovery's metadata as far as a cycle's variant
+// states carry it, for a recording that holds none (the saturation
+// analyzer's input is recorded without it): every field the states share
+// with it, at domain.DefaultVariantCost, since a variant's own cost is not
+// recorded. Without metadata the optimizer decides nothing.
+func metadataOfStates(in domain.AnalyzerInput) []domain.VariantMetadata {
+	out := make([]domain.VariantMetadata, 0, len(in.VariantStates))
+	for _, vs := range in.VariantStates {
+		role := vs.Role
+		if role == "" {
+			role = domain.RoleBoth
+		}
+		out = append(out, domain.VariantMetadata{VariantName: vs.VariantName, ModelID: in.ModelID, Namespace: in.Namespace,
+			Role: role, Cost: domain.DefaultVariantCost, AcceleratorName: vs.AcceleratorName, Engine: vs.Engine,
+			GPUsPerReplica: vs.GPUsPerReplica, CurrentReplicas: vs.CurrentReplicas, DesiredReplicas: vs.DesiredReplicas,
+			PendingReplicas: vs.PendingReplicas, PendingAges: vs.PendingAges, StuckReplicas: vs.StuckReplicas,
+			HeldReplicas: vs.HeldReplicas, HeldKnown: vs.HeldKnown, FilledReplicas: vs.FilledReplicas, PodGPUs: vs.PodGPUs,
+			Tolerations: vs.Tolerations, TopologyKey: vs.TopologyKey, Placements: vs.Placements,
+			ReplicaRequests: vs.ReplicaRequests, PriorityClass: vs.PriorityClass, MinReplicas: vs.MinReplicas,
+			MaxReplicas: vs.MaxReplicas})
+	}
+	return out
 }
 
 // addRole is a with b's figures added.
@@ -252,21 +284,26 @@ func addRole(a, b ControllerReplayRole) ControllerReplayRole {
 	return a
 }
 
-// warmUp says the cycle just replayed is a cold start's: no seed, and some
-// variant of the model the saturation analyzer reported on was priced by no
-// key it learned. Once every one is, the warm-up is over for good.
+// warmUp says the cycle just replayed is a cold start's: no seed, and the
+// saturation analyzer has no ITL line report for the model yet, or one with
+// no key that priced it and no reading in its window. Once every line report
+// has one or the other, the warm-up is over for good.
 func (r *ControllerReplay) warmUp(namespace, modelID string) bool {
 	if r.seeded || r.warm {
 		return false
 	}
-	reports := r.sat.LearnerReports()[namespace+"|"+modelID]
-	if len(reports) == 0 {
-		return true
-	}
-	for _, rep := range reports {
-		if rep.PricingKey == "" {
+	lines := 0
+	for _, rep := range r.sat.LearnerReports()[namespace+"|"+modelID] {
+		if rep.Learner != learn.ITL {
+			continue
+		}
+		lines++
+		if rep.PricingKey == "" && rep.Samples == 0 {
 			return true
 		}
+	}
+	if lines == 0 {
+		return true
 	}
 	r.warm = true
 	return false

@@ -13,7 +13,7 @@ import (
 // series reads, each with the policy it ran under; the learned state a
 // controller restored rides the cycle after it, and only there.
 func TestControllerInputs_EveryCycleOnceWithItsRestores(t *testing.T) {
-	for fixture, q := range map[string]StateQuery{"ols-sweep": {}, "acceptance": {Namespace: "ns-01", ModelID: "model-01"}} {
+	for fixture, q := range map[string]StateQuery{"ols-sweep": {}, acceptanceGolden: {Namespace: "ns-01", ModelID: "model-01"}} {
 		t.Run(fixture, func(t *testing.T) {
 			rec := readGoldenRecording(t, fixture)
 			series, err := Series(rec, q, SeriesVariants{})
@@ -42,7 +42,7 @@ func TestControllerInputs_EveryCycleOnceWithItsRestores(t *testing.T) {
 			assert.Equal(t, len(series), n)
 			t.Logf("%s: %d cycles, %d restores read (%d recorded)", fixture, n, restored, restores["saturation.RestoreLearnedState"])
 			assert.LessOrEqual(t, restored, restores["saturation.RestoreLearnedState"])
-			if fixture == "acceptance" {
+			if fixture == acceptanceGolden {
 				assert.Positive(t, restored, "the acceptance run restores learned state before its cycles")
 			}
 			_, ok, err := c.Next()
@@ -51,3 +51,6 @@ func TestControllerInputs_EveryCycleOnceWithItsRestores(t *testing.T) {
 		})
 	}
 }
+
+// acceptanceGolden is the golden whose run restores learned state.
+const acceptanceGolden = "acceptance"

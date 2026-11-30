@@ -3,6 +3,7 @@ package steadystate
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -28,17 +29,21 @@ func crQueued(n int, k float64, queue int) domain.AnalyzerInput {
 			Namespace: clNS, AcceleratorName: "NVIDIA-H100-80GB-HBM3", GPUsPerReplica: 1}}}
 }
 
-// crRun replays cycles of in under switches and returns each cycle's
-// decode X/Y, run-length coded.
-func crRun(t *testing.T, switches map[string]map[string]bool, cycles int, in func(c int) domain.AnalyzerInput) (string, []ControllerReplayCycle) {
+// crRun replays cycles of in on a controller as shipped, its config first
+// changed by set where given, and returns each cycle, with its decode X/Y
+// as a trace.
+func crRun(t *testing.T, set func(*config.Config), cycles int, in func(c int) domain.AnalyzerInput) (string, []ControllerReplayCycle) {
 	t.Helper()
 	start := time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
-	r, err := NewControllerReplay(ControllerReplayOptions{Switches: switches, Interval: clCycle, Start: start})
+	r, err := NewControllerReplay(ControllerReplayOptions{Interval: clCycle, Start: start})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out []ControllerReplayCycle
-	trace := ""
+	if set != nil {
+		set(r.e.Config)
+	}
+	out := make([]ControllerReplayCycle, 0, cycles)
+	var trace strings.Builder
 	for c := range cycles {
 		got, err := r.Step(context.Background(), start.Add(time.Duration(c)*clCycle), in(c))
 		if err != nil {
@@ -46,9 +51,9 @@ func crRun(t *testing.T, switches map[string]map[string]bool, cycles int, in fun
 		}
 		out = append(out, got)
 		d := got.Roles[domain.RoleDecode]
-		trace += fmt.Sprintf("%d/%d ", d.Suggested, d.Provided)
+		fmt.Fprintf(&trace, "%d/%d ", d.Suggested, d.Provided)
 	}
-	return trace, out
+	return trace.String(), out
 }
 
 // The driver decides: a queued fleet past its threshold is ordered up, and
@@ -81,21 +86,7 @@ func crDescent(c int) domain.AnalyzerInput {
 func TestControllerReplay_AFlippedDefaultChangesXAndY(t *testing.T) {
 	shipped, _ := crRun(t, nil, 5, crDescent)
 	cold, _ := crRun(t, nil, 1, func(int) domain.AnalyzerInput { return crQueued(8, 0.30, 0) })
-	start := time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
-	r, err := NewControllerReplay(ControllerReplayOptions{Interval: clCycle, Start: start})
-	if err != nil {
-		t.Fatal(err)
-	}
-	config.SetStickyScaleDownForTest(r.e.Config, false)
-	flipped := ""
-	for c := range 5 {
-		got, err := r.Step(context.Background(), start.Add(time.Duration(c)*clCycle), crDescent(c))
-		if err != nil {
-			t.Fatal(err)
-		}
-		d := got.Roles[domain.RoleDecode]
-		flipped += fmt.Sprintf("%d/%d ", d.Suggested, d.Provided)
-	}
+	flipped, _ := crRun(t, func(c *config.Config) { config.SetStickyScaleDownForTest(c, false) }, 5, crDescent)
 	t.Logf("shipped:  %s", shipped)
 	t.Logf("hold off: %s", flipped)
 	t.Logf("cold at 0.30: %s", cold)
@@ -111,19 +102,33 @@ func TestControllerReplay_AFlippedDefaultChangesXAndY(t *testing.T) {
 	}
 }
 
-// A replay with no seed marks its first cycles as a warm-up; one restored
-// before its first cycle marks none.
+// noITL is a crafted cycle whose rows read no ITL: the line learns nothing.
+func noITL(int) domain.AnalyzerInput {
+	in := crQueued(4, 0.5, 0)
+	for i := range in.ReplicaMetrics {
+		in.ReplicaMetrics[i].AvgITL, in.ReplicaMetrics[i].AvgITLKnown = 0, false
+	}
+	return in
+}
+
+// A replay with no seed marks its cycles a warm-up while the ITL line has
+// learned nothing, and not once it has; one restored before its first cycle
+// marks none.
 func TestControllerReplay_WarmUpWithoutASeedOnly(t *testing.T) {
-	_, cold := crRun(t, nil, 3, func(int) domain.AnalyzerInput { return crQueued(4, 0.5, 0) })
-	if !cold[0].WarmUp {
-		t.Fatal("the first cycle of an unseeded replay is not marked warm-up")
+	_, cold := crRun(t, nil, 3, noITL)
+	if !cold[2].WarmUp {
+		t.Fatal("an unseeded replay whose line learned nothing is not marked warm-up")
+	}
+	_, read := crRun(t, nil, 3, func(int) domain.AnalyzerInput { return crQueued(4, 0.5, 0) })
+	if read[2].WarmUp {
+		t.Fatal("an unseeded replay whose line holds readings is still marked warm-up")
 	}
 	r, err := NewControllerReplay(ControllerReplayOptions{Interval: clCycle, Start: time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.Restore(saturation.LearnedState{})
-	got, err := r.Step(context.Background(), time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC), crQueued(4, 0.5, 0))
+	got, err := r.Step(context.Background(), time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC), noITL(0))
 	if err != nil {
 		t.Fatal(err)
 	}
