@@ -173,19 +173,23 @@ one core of a 22-core laptop, other work running):
 | TTFT refit (rank mixture, folds, held-out score) | 2.7 s | every 30 min per model, in the background, one model at a time | 270 s per 30 min: 15 % of one core, never on the decision path |
 | TPOT refit and the default R_q | 0.05 s | with the TTFT refit | 5 s per 30 min |
 | pricing: the mean, p90, p95 and the objective's percentile from one set of draws, and the prefill ask | 25 ms | at most once a minute per model | 2.5 s per minute, about 0.6 s per 15 s cycle, on the engine's loop |
-| the window | 13 MiB per model | held | 1.3 GiB; held for 16 models at most (`ModelMaxWindows`): 208 MiB |
+| the window | 12 MiB per model, 13 MiB with the remainder spread | held | 1.3 GiB; held for 16 models at most (`ModelMaxWindows`): 208 MiB |
 | queries | `6N` a cycle, `N` the namespaces | every cycle | 120 a cycle for 20 namespaces |
 
 The budgets the first draft set (200 ms per refit, 5 ms per pricing, 10 MB
 per model) do not hold for the rank mixture on a large P/D model: a refit
 calibrates the spread on two folds by bisection, each probe drawing 16,000
-requests per step, and the window keeps every cycle's histograms as maps.
+requests per step, and the window keeps every cycle's histograms.
 So the refits run every 30 minutes instead of every 5, in the background,
 one model at a time (a refit over 5 s spaces the next one twice as far),
-and a model is priced at most once a minute. The memory is the open cost:
-holding the histograms as slices, or the window as pooled steps, would cut
-it, at the price of a change to the fit cores' inputs that the parity test
-would then hold. Until then the analyzer keeps the windows of at most 16
+and a model is priced at most once a minute. The memory is the open cost.
+The window keeps the prefill pods' computed-token, prompt and queue-time
+histograms as exact-sized buckets rather than maps
+(`whatif.MixtureCycle.Compact`, which the fit pools to the same step), and
+no aggregated rank's decode side; the decode side's output lengths are
+still a map. Holding the window as pooled steps would cut it further, at
+the price of a change to the fit cores' inputs that the parity test would
+then hold. Until then the analyzer keeps the windows of at most 16
 models at once (`ModelMaxWindows`): the v2 models run for every passive
 model, and for every model with the utilization share in shadow, and 100
 windows would not fit in the controller's 512 MiB limit

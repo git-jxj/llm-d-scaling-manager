@@ -223,8 +223,8 @@ func DetectAggClass(steps []MixtureStep, eng AggEngine) AggClass {
 	var spec []float64
 	kv, rows := 0, 0
 	for _, st := range steps {
-		for _, r := range st.Ranks {
-			d := r.decode()
+		for i := range st.Ranks {
+			d := rankDecode(st.RankDecodes, i)
 			if !(d.ITL > 0) {
 				continue
 			}
@@ -355,8 +355,8 @@ func (m RankMixture) AtStep(st MixtureStep) RankMixture {
 		sc.L = st.PromptMean
 	}
 	var ol, wol, sp, wsp float64
-	for _, r := range st.Ranks {
-		d := r.decode()
+	for i, r := range st.Ranks {
+		d := rankDecode(st.RankDecodes, i)
 		if r.Rate > 0 && d.Output > 0 {
 			ol += r.Rate * d.Output
 			wol += r.Rate
@@ -395,8 +395,8 @@ type aggRow struct {
 func aggRows(steps []MixtureStep) []aggRow {
 	var out []aggRow
 	for _, st := range steps {
-		for _, r := range st.Ranks {
-			d := r.decode()
+		for i, r := range st.Ranks {
+			d := rankDecode(st.RankDecodes, i)
 			if !r.usable() || !(d.ITL > 0) || !(d.Output > 0) || !(r.Prompt > 0) {
 				continue
 			}

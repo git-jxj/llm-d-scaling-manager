@@ -29,29 +29,28 @@ type MixtureRank struct {
 	// recorded (a measured frontend of exactly 0 reads as not recorded).
 	// Only RankMixtureOptions.RemainderServer reads them.
 	Frontend, Render, RenderRate float64
-	// Decode is an aggregated rank's decode side (QueueRankMixtureAgg,
-	// rank_mixture_agg.go); nil on a prefill rank. Only the aggregated
-	// model reads it, and a pointer keeps it out of a window that does not
-	// fit that model: the slo analyzer's window drops it (windowCycle), so a
-	// rank there costs one word for it.
-	Decode *RankDecode
 }
 
-// RankDecode is an aggregated rank's decode side: ITL its mean inter-token
-// latency (the step time), seconds; KVFill its KV-cache fill, a share in
-// [0, 1], -1 not read; GenRate its generation tokens a second; SpecPerStep
-// the draft tokens accepted per step, -1 not read (no speculative decoding
-// recorded); and Output its mean output, tokens.
+// RankDecode is an aggregated rank's decode side (QueueRankMixtureAgg,
+// rank_mixture_agg.go): ITL its mean inter-token latency (the step time),
+// seconds; KVFill its KV-cache fill, a share in [0, 1], -1 not read;
+// GenRate its generation tokens a second; SpecPerStep the draft tokens
+// accepted per step, -1 not read (no speculative decoding recorded); and
+// Output its mean output, tokens. It is held beside the ranks
+// (MixtureCycle.RankDecodes, MixtureStep.RankDecodes), not in MixtureRank,
+// so that a prefill rank, and a window that does not fit the aggregated
+// model, carries nothing for it.
 type RankDecode struct {
 	ITL, KVFill, GenRate, SpecPerStep, Output float64
 }
 
-// decode is r's decode side: every figure 0 on a prefill rank.
-func (r MixtureRank) decode() RankDecode {
-	if r.Decode == nil {
-		return RankDecode{}
+// rankDecode is decodes[i]: every figure 0 where decodes holds none for
+// rank i (a prefill rank's).
+func rankDecode(decodes []RankDecode, i int) RankDecode {
+	if i < len(decodes) {
+		return decodes[i]
 	}
-	return *r.Decode
+	return RankDecode{}
 }
 
 // MixtureStep is one step of a fleet, as the model fits and prices it.
@@ -61,6 +60,9 @@ type MixtureStep struct {
 	Rate float64
 	// Ranks is the prefill ranks that served in the step.
 	Ranks []MixtureRank
+	// RankDecodes is each aggregated rank's decode side, in Ranks' order;
+	// nil on a prefill pool's step.
+	RankDecodes []RankDecode
 	// Computed, Prompt and Queue are the prefill ranks' pooled cumulative
 	// histograms: computed tokens, whole prompt tokens and queue time
 	// (seconds), upper bound to rate.

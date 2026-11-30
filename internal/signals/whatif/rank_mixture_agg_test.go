@@ -63,7 +63,8 @@ func (sc aggScenario) trueModel() RankMixture {
 func (sc aggScenario) knee(t *testing.T, xm, lm float64) float64 {
 	t.Helper()
 	m := sc.trueModel()
-	st := MixtureStep{Ranks: []MixtureRank{{Rate: 1, Computed: xm, Prompt: lm, Decode: &RankDecode{Output: sc.ol, SpecPerStep: sc.spec, ITL: 1}}}, PromptMean: lm}
+	st := MixtureStep{Ranks: []MixtureRank{{Rate: 1, Computed: xm, Prompt: lm}},
+		RankDecodes: []RankDecode{{Output: sc.ol, SpecPerStep: sc.spec, ITL: 1}}, PromptMean: lm}
 	m = m.AtStep(st)
 	lo, hi := 0.01, 1e6
 	for range 40 {
@@ -93,7 +94,8 @@ func (sc aggScenario) steps(t *testing.T, n int) []MixtureStep {
 		knee := sc.knee(t, xm, lm)
 		rate := knee * sc.load * (0.25 + 0.75*float64(i%11)/10)
 		comp, prom := expHist(xm), expHist(lm)
-		probe := MixtureStep{Ranks: []MixtureRank{{Rate: 1, Computed: xm, Prompt: lm, Decode: &RankDecode{Output: sc.ol, SpecPerStep: sc.spec, ITL: 1}}}, PromptMean: lm}
+		probe := MixtureStep{Ranks: []MixtureRank{{Rate: 1, Computed: xm, Prompt: lm}},
+			RankDecodes: []RankDecode{{Output: sc.ol, SpecPerStep: sc.spec, ITL: 1}}, PromptMean: lm}
 		mm := m.AtStep(probe)
 		d, u := mm.Draws(rate, comp, prom, 6000)
 		require.Nil(t, u, "%s step %d at %.3g of a knee %.3g", sc.name, i, rate, knee)
@@ -112,15 +114,15 @@ func (sc aggScenario) steps(t *testing.T, n int) []MixtureStep {
 		pf := es / (1 - lam*es)
 		qp := d.QueuePrefillMean()
 		ov := 0.02 + 1e-6*lm
-		ranks := make([]MixtureRank, sc.pods)
+		ranks, decodes := make([]MixtureRank, sc.pods), make([]RankDecode, sc.pods)
 		for j := range ranks {
 			// The pods' ITL reads its step with a little noise, as a
 			// minute's mean does.
 			noise := 1 + 0.01*math.Sin(float64(7*i+j))
-			ranks[j] = MixtureRank{Rate: lam, PrefillTime: pf, QueueTime: max(qp-pf, 0), TTFT: qp + ov, Computed: xm, Prompt: lm,
-				Decode: &RankDecode{ITL: tStep * noise, KVFill: k, GenRate: lam * sc.ol, SpecPerStep: sc.spec, Output: sc.ol}}
+			ranks[j] = MixtureRank{Rate: lam, PrefillTime: pf, QueueTime: max(qp-pf, 0), TTFT: qp + ov, Computed: xm, Prompt: lm}
+			decodes[j] = RankDecode{ITL: tStep * noise, KVFill: k, GenRate: lam * sc.ol, SpecPerStep: sc.spec, Output: sc.ol}
 		}
-		out = append(out, MixtureStep{At: t0.Add(time.Duration(i) * 5 * time.Minute), Rate: rate, Ranks: ranks, Computed: comp,
+		out = append(out, MixtureStep{At: t0.Add(time.Duration(i) * 5 * time.Minute), Rate: rate, Ranks: ranks, RankDecodes: decodes, Computed: comp,
 			Prompt: prom, Queue: map[float64]float64{kvEdgeLo: 1, kvEdgeHi: 1, math.Inf(1): 1}, PrefillTTFT: qp + ov,
 			PromptMean: lm, RouterMean: mean, RouterP90: q[0], Aggregated: true, Arrival: rate, ArrivalKnown: true})
 	}
@@ -141,7 +143,7 @@ func newCumHistMust(t *testing.T, b map[float64]float64) cumHist {
 // fill; a fleet without them detects neither.
 func TestDetectAggClass(t *testing.T) {
 	rank := func(kv, spec float64) MixtureStep {
-		return MixtureStep{Ranks: []MixtureRank{{Rate: 1, Decode: &RankDecode{ITL: 0.02, KVFill: kv, SpecPerStep: spec}}}, Computed: expHist(500)}
+		return MixtureStep{Ranks: []MixtureRank{{Rate: 1}}, RankDecodes: []RankDecode{{ITL: 0.02, KVFill: kv, SpecPerStep: spec}}, Computed: expHist(500)}
 	}
 	none := DetectAggClass([]MixtureStep{rank(-1, -1), rank(-1, -1)}, AggEngine{})
 	assert.False(t, none.EngineRead)
@@ -186,12 +188,13 @@ func TestMixtureCycleOf_Aggregated(t *testing.T) {
 	require.True(t, c.Aggregated)
 	require.Len(t, c.Ranks, 1)
 	r := c.Ranks[0]
-	require.NotNil(t, r.Decode)
-	assert.Equal(t, 0.025, r.Decode.ITL)
-	assert.Equal(t, 0.4, r.Decode.KVFill)
-	assert.Equal(t, 1.1, r.Decode.SpecPerStep)
-	assert.Equal(t, 500.0, r.Decode.GenRate)
-	assert.Equal(t, 250.0, r.Decode.Output)
+	require.Len(t, c.RankDecodes, 1)
+	d := c.RankDecodes[0]
+	assert.Equal(t, 0.025, d.ITL)
+	assert.Equal(t, 0.4, d.KVFill)
+	assert.Equal(t, 1.1, d.SpecPerStep)
+	assert.Equal(t, 500.0, d.GenRate)
+	assert.Equal(t, 250.0, d.Output)
 	assert.InDelta(t, 600.0, r.Computed, 1e-9)
 	assert.Equal(t, 0.3, c.PrefillTTFT, "the aggregated pods' TTFT is the engine TTFT")
 
@@ -201,9 +204,7 @@ func TestMixtureCycleOf_Aggregated(t *testing.T) {
 	pd.VariantStates = append([]domain.VariantReplicaState{{VariantName: "pre", Role: "prefill"}}, in.VariantStates...)
 	c = MixtureCycleOf(pd, time.Unix(0, 0), "", "")
 	assert.False(t, c.Aggregated)
-	for _, r := range c.Ranks {
-		assert.Nil(t, r.Decode, "negative: a P/D fleet's cycle reads no both-role row")
-	}
+	assert.Nil(t, c.RankDecodes, "negative: a P/D fleet's cycle reads no both-role row")
 }
 
 // The step cost is recovered from the pods' own ITL, KV fill and prefill
@@ -250,7 +251,8 @@ func TestRankMixtureAgg_RefusesPastTheKnee(t *testing.T) {
 			completed := 0.97 * knee
 			st := MixtureStep{Rate: completed, Arrival: arrival, ArrivalKnown: true, Computed: expHist(sc.xm), Prompt: expHist(sc.lm),
 				PromptMean: sc.lm, Aggregated: true,
-				Ranks: []MixtureRank{{Rate: completed, Computed: sc.xm, Prompt: sc.lm, Decode: &RankDecode{Output: sc.ol, SpecPerStep: sc.spec, ITL: 0.05}}}}
+				Ranks:       []MixtureRank{{Rate: completed, Computed: sc.xm, Prompt: sc.lm}},
+				RankDecodes: []RankDecode{{Output: sc.ol, SpecPerStep: sc.spec, ITL: 0.05}}}
 			mm := m.AtStep(st)
 			rate, known := st.PriceRate()
 			require.True(t, known)

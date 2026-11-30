@@ -107,7 +107,7 @@ func MixtureCycleOf(in domain.AnalyzerInput, at time.Time, prefillVariant, decod
 				rm.AvgTTFT, rm.AvgTTFTKnown, rm.PrefillComputedTokenRate/float64(n), rm.PrefillComputedTokenRateKnown, rm.AvgInputTokens)
 			r.setFrontend(api, n)
 			if role == domain.RoleBoth {
-				r.setDecodeSide(rm, n)
+				c.RankDecodes = append(c.RankDecodes, decodeSideOf(rm, n))
 			}
 			c.Ranks = append(c.Ranks, MixtureRankReading{Key: rm.PodName + "#" + strconv.Itoa(i), MixtureRank: r})
 		}
@@ -146,12 +146,12 @@ func aggregatedOnly(roles map[string]string) bool {
 	return both
 }
 
-// setDecodeSide sets an aggregated rank's decode side from its row, read
-// on its n ranks: the ITL and KV fill are the row's (every rank of a pod
-// runs its steps), the generation rate is split evenly. A figure not read
-// is 0, or -1 for the KV fill and the accepted drafts.
-func (r *MixtureRank) setDecodeSide(rm domain.ReplicaMetrics, n int) {
-	d := &RankDecode{KVFill: -1, SpecPerStep: -1}
+// decodeSideOf is an aggregated rank's decode side from its row, read on
+// its n ranks: the ITL and KV fill are the row's (every rank of a pod runs
+// its steps), the generation rate is split evenly. A figure not read is 0,
+// or -1 for the KV fill and the accepted drafts.
+func decodeSideOf(rm domain.ReplicaMetrics, n int) RankDecode {
+	d := RankDecode{KVFill: -1, SpecPerStep: -1}
 	if rm.AvgITLKnown && Finite(rm.AvgITL) && rm.AvgITL > 0 {
 		d.ITL = rm.AvgITL
 	}
@@ -170,7 +170,7 @@ func (r *MixtureRank) setDecodeSide(rm domain.ReplicaMetrics, n int) {
 	if Finite(rm.AvgOutputTokens) && rm.AvgOutputTokens > 0 {
 		d.Output = rm.AvgOutputTokens
 	}
-	r.Decode = d
+	return d
 }
 
 // RouterProcessingHist is the router's request-processing histogram in r,

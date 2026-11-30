@@ -51,6 +51,7 @@ func aggCycles(t *testing.T, n int, t0 time.Time, rateOf func(step int) (arrival
 	s, l, c := make([]SeriesSample, n), make([]LatencySample, n), make([]whatif.MixtureCycle, n)
 	var mean, p90 float64
 	var ranks []whatif.MixtureRankReading
+	var decodes []whatif.RankDecode
 	var comp, prom map[float64]float64
 	var pre float64
 	for i := range n {
@@ -60,8 +61,8 @@ func aggCycles(t *testing.T, n int, t0 time.Time, rateOf func(step int) (arrival
 		lm := 700 * (0.8 + 0.4*float64(k%5)/4)
 		if i%20 == 0 {
 			comp, prom = aggExp(xm, rate), aggExp(lm, rate)
-			st := whatif.MixtureStep{Ranks: []whatif.MixtureRank{{Rate: rate, Computed: xm, Prompt: lm, Decode: &whatif.RankDecode{Output: 250, SpecPerStep: -1, ITL: 1}}},
-				PromptMean: lm}
+			st := whatif.MixtureStep{Ranks: []whatif.MixtureRank{{Rate: rate, Computed: xm, Prompt: lm}},
+				RankDecodes: []whatif.RankDecode{{Output: 250, SpecPerStep: -1, ITL: 1}}, PromptMean: lm}
 			mm := m.AtStep(st)
 			d, u := mm.Draws(rate, comp, prom, 4000)
 			require.Nil(t, u, "cycle %d at %.3g r/s", i, rate)
@@ -75,13 +76,14 @@ func aggCycles(t *testing.T, n int, t0 time.Time, rateOf func(step int) (arrival
 			td := mm.Step.B + mm.Step.A*kv
 			es := mm.Step.S0Floor + td + xm/mm.V
 			pf := es / (1 - lam*es)
-			ranks = ranks[:0]
+			ranks, decodes = ranks[:0], decodes[:0]
 			pre = 0
 			for j := range 4 {
 				r := whatif.MixtureRank{Rate: lam, PrefillTime: pf, QueueTime: math.Max(qp-pf, 0), TTFT: qp + 0.02 + 1e-6*lm, Computed: xm,
-					Prompt: lm, Decode: &whatif.RankDecode{ITL: tStep * (1 + 0.01*math.Sin(float64(7*k+j))), KVFill: kv, GenRate: lam * 250,
-						SpecPerStep: -1, Output: 250}}
+					Prompt: lm}
 				ranks = append(ranks, whatif.MixtureRankReading{Key: "p" + strconv.Itoa(j), MixtureRank: r})
+				decodes = append(decodes, whatif.RankDecode{ITL: tStep * (1 + 0.01*math.Sin(float64(7*k+j))), KVFill: kv, GenRate: lam * 250,
+					SpecPerStep: -1, Output: 250})
 				pre += r.TTFT / 4
 			}
 		}
@@ -92,7 +94,8 @@ func aggCycles(t *testing.T, n int, t0 time.Time, rateOf func(step int) (arrival
 			TTFTBuckets: []domain.LatencyBucket{{UpperBound: p90, Rate: 0.9 * rate}, {UpperBound: 4 * p90, Rate: rate},
 				{UpperBound: math.Inf(1), Rate: rate}}}}
 		c[i] = whatif.MixtureCycle{At: at, Ranks: append([]whatif.MixtureRankReading(nil), ranks...), Computed: comp, Prompt: prom,
-			Queue: map[float64]float64{0.3: rate, 1: rate, math.Inf(1): rate}, PrefillTTFT: pre, Aggregated: true}
+			Queue: map[float64]float64{0.3: rate, 1: rate, math.Inf(1): rate}, PrefillTTFT: pre, Aggregated: true,
+			RankDecodes: append([]whatif.RankDecode(nil), decodes...)}
 	}
 	return s, l, c
 }
