@@ -175,7 +175,7 @@ func applyAnalyzerSwitches(entries []string, hooks map[string]switchHook) (set, 
 // change the replica counts an active controller writes.
 func logAnalyzerSwitches(set, rejected []string, passive bool) {
 	if len(rejected) > 0 {
-		ctrl.Log.Error(fmt.Errorf("%d analyzer switch entr(ies) refused: %v", len(rejected), rejected),
+		ctrl.Log.Error(fmt.Errorf("analyzer switch entries refused: %v", rejected),
 			"Analyzer switch entries refused; each must be a switch of the saturation or slo analyzer, "+
 				"as name, name=true or name=false. The others apply; fix the list and restart the controller",
 			"key", config.AnalyzerSwitchesKey, "rejected", rejected, "set", set, "accepted", AnalyzerSwitchNames())
