@@ -432,6 +432,10 @@ func main() {
 		"The most all recordings in the directory hold together, at least twice the cap (the "+
 			"default, 0). The volume under the directory must hold at least this much: set its "+
 			"emptyDir sizeLimit to no less. Defaults to $LEARNER_RECORDING_DIR_BYTES.")
+	learnerRecordingTimings := flag.Bool("learner-recording-timings", os.Getenv("LEARNER_RECORDING_TIMINGS") == "true",
+		"Add vLLM's prefill-time, decode-time and NIXL transfer-time histograms to every recorded row: "+
+			"three more queries per namespace a cycle, while recording only. Off (the default) records "+
+			"as before. Defaults to $LEARNER_RECORDING_TIMINGS (\"true\" turns it on).")
 
 	// Leader election timeout configuration flags
 	// These can be overridden in manager.yaml to tune for different environments
@@ -467,7 +471,7 @@ func main() {
 	// A test aid never stops scaling: options a recording cannot start with
 	// are logged, and the controller runs without one.
 	learnerRecording := learnrec.Options{Dir: *learnerRecordingDir, CapBytes: *learnerRecordingCap,
-		DirBytes: *learnerRecordingDirBytes}
+		DirBytes: *learnerRecordingDirBytes, Timings: *learnerRecordingTimings}
 	if err := learnerRecording.Check(); err != nil {
 		setupLog.Error(err, "Learner recording is off: its options are invalid", "dir", *learnerRecordingDir,
 			"capBytes", *learnerRecordingCap, "dirBytes", *learnerRecordingDirBytes)

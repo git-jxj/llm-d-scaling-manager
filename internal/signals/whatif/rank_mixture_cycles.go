@@ -104,6 +104,11 @@ type RankMixtureReport struct {
 	// the same: every figure it prices is flagged RankMixtureShortFitWindow.
 	MinFitWindow   string `json:"minFitWindow,omitempty"`
 	ShortFitWindow bool   `json:"shortFitWindow,omitempty"`
+	// FellFrom is the model the class table chose, which abstained on the
+	// fit for FellWhy, before this one was fitted in its place without the
+	// variant's modes (the table's chain); both absent otherwise.
+	FellFrom string `json:"fellFrom,omitempty"`
+	FellWhy  string `json:"fellWhy,omitempty"`
 	// fitWindow is MinFitWindow as a duration, 0 the default.
 	fitWindow time.Duration
 }

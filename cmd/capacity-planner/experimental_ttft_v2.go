@@ -131,7 +131,7 @@ func (v experimentalTTFTValue) Set(s string) error {
 	switch s {
 	case "true", "v1":
 		*v.switches, *v.v2 = true, false
-	case "false":
+	case "false", whatif.ModelOff:
 		*v.switches, *v.v2 = false, false
 	case experimentalTTFTV2:
 		*v.switches, *v.v2 = false, true
@@ -146,7 +146,7 @@ func (v experimentalTTFTValue) Set(s string) error {
 		}
 		*v.switches, *v.v2 = false, true
 	default:
-		return fmt.Errorf("want --%s, --%s=false or --%s=%s", experimentalTTFTFlag, experimentalTTFTFlag, experimentalTTFTFlag, experimentalTTFTV2)
+		return fmt.Errorf("want --%s, --%s=false (or =off), --%s=%s or --%s=%s", experimentalTTFTFlag, experimentalTTFTFlag, experimentalTTFTFlag, experimentalTTFTV2, experimentalTTFTFlag, experimentalTTFTV2NLLine)
 	}
 	if v.nlLine != nil {
 		*v.nlLine = s == experimentalTTFTV2NLLine
@@ -224,8 +224,9 @@ func (f *answerFlags) experimentalReport(ctx context.Context, rep *whatifapi.Rep
 		return err
 	}
 	if f.rankMixtureTTFT {
-		rep.TTFTModel = whatifapi.ApplyTTFTModel(res, rep, q,
-			f.rankMixtureFit.options(req.TTFTModel, stratifiedOr(f.rankMixtureStratified)))
+		o := f.rankMixtureFit.options(req.TTFTModel, stratifiedOr(f.rankMixtureStratified))
+		o.Fallback = f.ttftFallback
+		rep.TTFTModel = whatifapi.ApplyTTFTModel(res, rep, q, o)
 	}
 	if f.tpotDistribution {
 		rep.TPOTModel = whatifapi.ApplyTPOTModel(res, rep, q, f.tpotFit.steps())

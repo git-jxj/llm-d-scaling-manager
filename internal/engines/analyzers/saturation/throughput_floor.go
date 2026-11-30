@@ -679,12 +679,33 @@ func (a *SaturationAnalyzer) applyThroughputFloor(
 	roleDemand map[string]float64,
 	eppByRole map[string]float64,
 	eppQueued float64,
+	staleShape bool,
+	logger logr.Logger,
+) float64 {
+	total, _ := a.applyThroughputFloorSplit(input, cfg, replicas, variants, totalDemand, roleDemand,
+		eppByRole, eppQueued, staleShape, logger)
+	return total
+}
+
+// applyThroughputFloorSplit is applyThroughputFloor, and, per role whose
+// growing engine queue the floor charged in full, how much less the role
+// would claim with each engine queue capped at what its replica drains
+// (SwitchShareSplitCappedBacklog, splitCut): nil with the switch off.
+func (a *SaturationAnalyzer) applyThroughputFloorSplit(
+	input domain.AnalyzerInput,
+	cfg *config.ScalingPolicy,
+	replicas []capacity.ReplicaCapacity,
+	variants []domain.VariantCapacity,
+	totalDemand float64,
+	roleDemand map[string]float64,
+	eppByRole map[string]float64,
+	eppQueued float64,
 	// staleShape is set while a fleet-shape change is outstanding: every
 	// mu on record was learned under a shape the fleet has left, so the
 	// floor may hold on one but not order on it (shape_change.go).
 	staleShape bool,
 	logger logr.Logger,
-) float64 {
+) (float64, map[string]float64) {
 	tune := tuningOf(cfg)
 	roleOf := make(map[string]string, len(variants))
 	for _, vc := range variants {
@@ -976,7 +997,7 @@ func (a *SaturationAnalyzer) applyThroughputFloor(
 		drain = a.drainReads(input, replicas, variants, roleOf)
 	}
 	if len(tf.ByRole) == 0 && len(drain) == 0 {
-		return totalDemand
+		return totalDemand, nil
 	}
 	// Roles in a stable order, so a two-role fleet logs the same way each cycle.
 	roleSet := make(map[string]bool, len(tf.ByRole)+len(drain))
@@ -1009,6 +1030,9 @@ func (a *SaturationAnalyzer) applyThroughputFloor(
 	}
 	// Each role the floor raised, at its floored figure: its variants follow.
 	raised := make(map[string]float64)
+	// Each role whose growing queue the floor charged in full, by how much
+	// its claim falls with the queues capped (splitCut).
+	var cut map[string]float64
 
 	for _, role := range roles {
 		tokens, inFloor := tf.ByRole[role]
@@ -1104,6 +1128,12 @@ func (a *SaturationAnalyzer) applyThroughputFloor(
 				occupancy: max(measured, tokens), standing: a.floorTrustCompleted, completed: completed[role].total,
 			})
 		}
+		if c, ok := splitCut(a.shareSplitCappedBacklog, grew[role], dp, want); ok {
+			if cut == nil {
+				cut = make(map[string]float64)
+			}
+			cut[role] = c
+		}
 		if want == measured {
 			continue
 		}
@@ -1180,6 +1210,18 @@ func (a *SaturationAnalyzer) applyThroughputFloor(
 			// before the switch.
 			kv = append(kv, "backlogShrank", shrank[role])
 		}
+		if a.shareSplitCappedBacklog {
+			// The claim a share split over a short budget reads: the drain
+			// price, each engine queue capped at what its replica drains
+			// (splitCut). The role's demand where nothing is cut. This is
+			// the floor's figure, want less the cut: RoleSplitDemand is the
+			// role's final demand less the same cut (roleSplitDemand), so a
+			// raise after the floor, such as a hot rank's keep, is in that
+			// and not here, and a held role has a figure here and no claim.
+			// Only with SwitchShareSplitCappedBacklog on: off, the line is as
+			// before the switch.
+			kv = append(kv, "shareSplitDemand", want-cut[role])
+		}
 		if a.decodeOwesRouterBacklog && role == domain.RoleDecode {
 			// The router's requests decode was charged on top of its own
 			// queues, why (empty where it is owed none, mu-suspect where the
@@ -1217,7 +1259,81 @@ func (a *SaturationAnalyzer) applyThroughputFloor(
 			"modelTotalBefore", modelTotalBefore, "modelTotalAfter", totalDemand,
 			"roles", roles)
 	}
-	return totalDemand
+	return totalDemand, cut
+}
+
+// SwitchShareSplitCappedBacklog is the replay switch for the claim the
+// utilization-share split reads for a role whose engine queue is growing
+// (domain.AnalyzerResult.RoleSplitDemand, splitCut). Off from the
+// controller's constructor. Off in the planner too
+// (learnreplay.PlannerSwitches does not list it): the capacity planner runs no
+// share split, so nothing it computes reads the figure.
+//
+// While a role's backlog grows (backlogGrew) the floor charges every engine
+// queue in full, not capped at what its replica drains (backlogFor), and the
+// growing drain price takes the larger of its own price and that floor
+// (priceDrain). For scale-up inside a budget that is the cheap side to err
+// on: a growing queue is arrivals above what the fleet drains, and lambda
+// may still lag them. Under scarcity it is not. A request waiting in one
+// engine is served by that engine alone, so a model whose router pinned a
+// big queue on one pod read as the neediest, and won replicas that could not
+// drain it. On run 10 of the GPU-sharing experiment (arm 3, phase 3), X on
+// two replicas at about 14 req/s, its queue growing on one pod from 98 to
+// 3 138: the floor read 3.3 to 15.2 replicas while the drain price, the
+// queues capped, stayed at about 4.1 and the arrivals alone needed about 3.
+// The share planner turned toward X mid-phase.
+//
+// On, such a role also publishes the drain price without the uncapped floor
+// (RoleSplitDemand): max(resident KV, N x P), N = (arrival + B / T) / mu
+// with each engine queue capped at mu x T. The share planner reads it only
+// where a group's needs together exceed its budget; inside the budget the
+// full demand stands. RoleDemand and TotalDemand do not move.
+const SwitchShareSplitCappedBacklog = "share-split-capped-backlog"
+
+// splitCut is how far a role's claim falls when a share split reads it with
+// each engine queue capped (SwitchShareSplitCappedBacklog): want, the role's
+// demand after the floor and the drain price, less the growing drain price
+// without the floor's uncapped queue (drainPriced.capped). Only while the
+// switch is on, the role's backlog grows and the growing region priced it,
+// and only where that price is finite, positive and under want.
+func splitCut(on, grew bool, dp drainPriced, want float64) (float64, bool) {
+	if !on || !grew || dp.region != drainGrowing || !finitePositive(dp.capped) || !finitePositive(want) {
+		return 0, false
+	}
+	if c := want - dp.capped; c > 0 {
+		return c, true
+	}
+	return 0, false
+}
+
+// roleSplitDemand is AnalyzerResult.RoleSplitDemand: per role the floor cut
+// (splitCut), its final demand less the cut, never negative. Keyed by
+// domain.RoleBoth on a model that is not disaggregated (roleDemand nil),
+// whose final demand is total. A role a hold changed is left out: its demand
+// is not a reading of load, and the share planner sizes it on its demand
+// before the hold and keeps what it holds. Nil when nothing is left.
+func roleSplitDemand(cut, held, roleDemand map[string]float64, total float64) map[string]float64 {
+	var out map[string]float64
+	for role, c := range cut {
+		if _, h := held[role]; h {
+			continue
+		}
+		final := total
+		if roleDemand != nil {
+			d, ok := roleDemand[role]
+			if !ok {
+				continue
+			}
+			final = d
+		} else if role != domain.RoleBoth {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]float64)
+		}
+		out[role] = max(final-c, 0)
+	}
+	return out
 }
 
 // pickLargerFloor is, per role, the larger of the floor priced at 5c's

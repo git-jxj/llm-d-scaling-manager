@@ -150,6 +150,7 @@ func (a *SaturationAnalyzer) WithRecorder(rec *learnrec.Recorder) *SaturationAna
 // SwitchQueuePricedAsDrain, SwitchQueueDrainFluidAfterStart,
 // SwitchFloorTrustReadsCompletions, SwitchPrefillKeepsRouterPrompts, SwitchPrefillBusyShareBound,
 // SwitchFloorTrustOnShrinkingQueue,
+// SwitchShareSplitCappedBacklog,
 // SwitchLowerBoundCapsRouterShare, SwitchDecodeOwesRouterBacklog,
 // SwitchMuAtStepBudget, SwitchPlannerCapAtStepBudget and
 // SwitchStepBudgetPromptReading; a name
@@ -421,6 +422,10 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// The floor's trust in full on a role whose backlog is shrinking
 		// (throughput_floor.go). Off from the constructor, on in the planner.
 		SwitchFloorTrustOnShrinkingQueue: &a.floorTrustOnShrinking,
+		// A growing engine queue capped at what its replica drains in the
+		// claim a share split reads (RoleSplitDemand, throughput_floor.go).
+		// Off from the constructor and in the planner.
+		SwitchShareSplitCappedBacklog: &a.shareSplitCappedBacklog,
 		// llm-d-incubation/llm-d-scaling-manager#51: prefill with no mu keeps
 		// the router queue's prompts as demand (throughput_floor.go).
 		SwitchPrefillKeepsRouterPrompts: &a.prefillKeepsPrompts,

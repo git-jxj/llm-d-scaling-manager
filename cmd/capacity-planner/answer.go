@@ -198,6 +198,9 @@ type answerFlags struct {
 	// rankMixtureAgg is its =v2agg: the aggregated model
 	// (whatif.QueueRankMixtureAgg), rankMixtureTTFT set too.
 	rankMixtureAgg bool
+	// ttftFallback is the TTFT model fitted where the one the class table
+	// chose abstains (whatif.ClassModels.TTFTFallback), "" none.
+	ttftFallback string
 	// rankMixtureStratified is --rank-mixture-stratified, read with
 	// rankMixtureTTFT (whatifapi.ApplyTTFTModel): nil is the default
 	// (whatif.DefaultRankMixtureStratified).
@@ -485,6 +488,8 @@ func (f *answerFlags) stateOf(ctx context.Context, name string, src *recordingSo
 		}
 		return nil, err
 	}
+	// The check decoded the start line: the replay reads it from there.
+	ro.Start = src.start
 	endReplay := whatifapi.StageOf(ctx, whatifapi.StageReplay)
 	st, err := f.readStates(ctx, src.open, q, ro)
 	endReplay()

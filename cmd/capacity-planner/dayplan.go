@@ -74,8 +74,14 @@ type dayPlanFlags struct {
 	rankMixtureFit    rankMixtureFit
 	// rankMixtureAgg is --experimental-ttft=v2agg, the aggregated model.
 	rankMixtureAgg bool
+	// ttftFallback is the TTFT model fitted where the one the class table
+	// chose abstains (whatif.ClassModels.TTFTFallback), "" none.
+	ttftFallback string
 	// tpotFit is --tpot-dist-min-fit-steps (rank_mixture_fit.go).
 	tpotFit tpotDistFit
+	// given is whether each flag was given (nil none): a latency model
+	// flag not given takes the model the class earns (byClass).
+	given func(string) bool
 }
 
 // runDayPlan is `capacity-planner day-plan`: the prefill and decode replicas
@@ -150,6 +156,7 @@ func runDayPlan(ctx context.Context, args []string, out, warn io.Writer) error {
 		return usagef("-o %q, want text or json", f.output)
 	}
 	fs.Visit(func(fl *flag.Flag) { f.assumeITLBSet = f.assumeITLBSet || fl.Name == "assume-itl-b" })
+	f.given = givenOn(fs)
 	// The analyzers the replay runs log through controller-runtime, which
 	// the CLI never shows.
 	ctrllog.SetLogger(logr.Discard())
@@ -167,6 +174,8 @@ func runDayPlan(ctx context.Context, args []string, out, warn io.Writer) error {
 		return err
 	}
 	warnTPOTPercentile(warn, f.tpot)
+	// A model the fleet's class earned prices the plan as one asked does.
+	req.ExperimentalModels = req.ExperimentalModels || f.rankMixtureTTFT || f.tpotDistribution
 	plan, err := planDay(ctx, res, req, "schema-v"+strconv.Itoa(schemaVersion))
 	if err != nil {
 		if whatifapi.IsInputError(err) {
@@ -283,6 +292,7 @@ func (f *dayPlanFlags) inputs() whatifapi.InputsRequest {
 func (f *dayPlanFlags) fits(in whatifapi.InputsRequest) (ttft whatifapi.TTFTModelOptions, tpotSteps int) {
 	if f.rankMixtureTTFT {
 		ttft = f.rankMixtureFit.options(in.TTFTModel, whatif.DefaultRankMixtureStratified)
+		ttft.Fallback = f.ttftFallback
 	}
 	if f.tpotDistribution {
 		tpotSteps = f.tpotFit.steps()
@@ -290,9 +300,9 @@ func (f *dayPlanFlags) fits(in whatifapi.InputsRequest) (ttft whatifapi.TTFTMode
 	return ttft, tpotSteps
 }
 
-// resolve reads the source as serve resolves it: a recording by its file,
-// or a Prometheus window, the last day by default.
-func (f *dayPlanFlags) resolve(ctx context.Context, warn io.Writer) (*whatifapi.Resolved, error) {
+// readSource reads the source as serve resolves it: a recording by its
+// file, or a Prometheus window, the last day by default.
+func (f *dayPlanFlags) readSource(ctx context.Context, warn io.Writer) (*whatifapi.Resolved, error) {
 	in := f.inputs()
 	src := &servedSources{warn: warn}
 	switch {
@@ -332,6 +342,24 @@ func (f *dayPlanFlags) resolve(ctx context.Context, warn io.Writer) (*whatifapi.
 		}
 	}
 	return res, err
+}
+
+// resolve reads the source (readSource) with the models its fleet's class
+// earns: where the class earns one the flags did not ask, the source is
+// read a second time with it, since its series are read only when asked.
+func (f *dayPlanFlags) resolve(ctx context.Context, warn io.Writer) (*whatifapi.Resolved, error) {
+	res, err := f.readSource(ctx, warn)
+	if res == nil || err != nil {
+		return res, err
+	}
+	chose, sel, again := f.byClass(res)
+	if again {
+		if res, err = f.readSource(ctx, warn); res == nil || err != nil {
+			return res, err
+		}
+	}
+	res.Inputs.Models = chose.Shown(sel)
+	return res, nil
 }
 
 // request is the day plan the flags ask.

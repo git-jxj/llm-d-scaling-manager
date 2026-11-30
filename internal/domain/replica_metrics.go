@@ -676,6 +676,30 @@ type ReplicaMetrics struct {
 	// pod having a kind only when every rank had it. Nil when none. Read by
 	// the capacity planner alone (slo.SwitchTTFTTierLoad).
 	KVTransferRates []KVTransferRate `learnrec:"omitzero"`
+
+	// --- Recorded for the TTFT model's parts, behind an option ---
+	//
+	// The per-request timing histograms a TTFT built from its parts reads as
+	// laws rather than means: seconds, as per-second rates over [1m] at or
+	// under each bound, each bound's rate summed over the pod's ranks, the
+	// pod having one only when every rank had it. Collected only while a
+	// learner recording is on AND its timing option is (learnrec.Options
+	// Timings, the capture's RecordTimings), so a recording made without the
+	// option is written byte for byte as before; read by nothing in the
+	// controller. vLLM only: SGLang publishes no per-stage figure. Nil when
+	// absent.
+	//
+	// PrefillTimeBuckets is vllm:request_prefill_time_seconds_bucket, the
+	// law of AvgPrefillTime: the prefill sojourn, queue wait excluded.
+	PrefillTimeBuckets []LatencyBucket `learnrec:"omitzero"`
+	// DecodeTimeBuckets is vllm:request_decode_time_seconds_bucket: the time
+	// from a request's first token to its last.
+	DecodeTimeBuckets []LatencyBucket `learnrec:"omitzero"`
+	// KVTransferTimeBuckets is vllm:nixl_xfer_time_seconds_bucket, the law
+	// of AvgKVTransferTime: one observation per NIXL transfer handle, not
+	// per request (a request may post several). Exported only by a pod
+	// running the NIXL connector.
+	KVTransferTimeBuckets []LatencyBucket `learnrec:"omitzero"`
 }
 
 // The kinds of KVTransferRate.

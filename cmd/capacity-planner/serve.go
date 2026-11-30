@@ -292,10 +292,14 @@ func (f *serveFlags) handler(fs *flag.FlagSet, warn io.Writer) (http.Handler, er
 	if err != nil {
 		return nil, err
 	}
-	if err := f.rankMixtureFit.check(f.rankMixtureTTFT, f.rankMixtureNLLine); err != nil {
+	// The shortest fit window and the fewest fit steps are the server's
+	// defaults for every model that prices, asked by a request or chosen by
+	// the class table as well as asked here: serve takes them without a
+	// model flag. The variant's modes still need =v2nl-line.
+	if err := f.rankMixtureFit.check(true, f.rankMixtureNLLine); err != nil {
 		return nil, err
 	}
-	if err := f.tpotFit.check(tpotModel != ""); err != nil {
+	if err := f.tpotFit.check(true); err != nil {
 		return nil, err
 	}
 	warnKVHoldAlone(warn, f.rankMixtureFit.kvHold, f.rankMixtureFit.remainderSpread)
@@ -307,10 +311,13 @@ func (f *serveFlags) handler(fs *flag.FlagSet, warn io.Writer) (http.Handler, er
 		RankMixtureRemainderServer: f.rankMixtureFit.remainderServer,
 		RankMixtureMinFitWindow:    f.rankMixtureFit.window(), TPOTDistMinFitSteps: f.tpotFit.steps(),
 		Estimates: plannerLatencyEstimates}
-	if f.rankMixtureTTFT {
-		cfg.TTFTModel = rankMixtureModel(f.rankMixtureNLLine, f.rankMixtureAgg)
-	}
-	cfg.TPOTModel = tpotModel
+	// A model flag given asks its model over the class table, as on the
+	// other commands (modelChoiceOf): =off, or a TTFT value that is not a
+	// rank mixture, the classic one.
+	given := givenOn(fs)
+	choice := modelChoiceOf(func(name string) bool { return given(name) || name == experimentalTPOTFlag && f.experimentalTPOT != "" },
+		f.rankMixtureTTFT, f.rankMixtureNLLine, f.rankMixtureAgg, tpotModel)
+	cfg.TTFTModel, cfg.TPOTModel = choice.asked()
 	if f.allowUpload {
 		// Built last, so that no check refusing the flags leaves its
 		// directory behind; the client below is the one step after it.

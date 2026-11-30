@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "whatifSchema": "schema-v3",
-  "backtestId": "sha256:8796c929aec8874cf1be7f35cc9a60b67f210b24dce81a4337695fb6ea8d179d",
+  "backtestId": "sha256:ab39cfa93bdb4d31ae918407ffff3a001a375cf55490dc5bfa09cd25b97e053c",
   "banner": "The planner's figures are a model, not a bound: this check measures how far off they are on this fleet.",
   "verdict": "Over the 1 h 13 min the planner did not see: mean TTFT: within 20% of measured in 6 of the 12 five-minute steps scored (a figure, and enough measured requests); it leans high (median ratio 1.21). For 1 more it gave no figure, calling the fleet overloaded; the fleet measured mean 11.6 s there. p90 TTFT: within 20% in 0 of 5, median ratio 1.35. p90 TTFT not scored in 2: the measured p90 fell in a histogram bucket wider than 20% of its lower edge, too wide to place it, with the prediction inside it or within 20% of its edge; in the measured histogram bucket itself in 1, 200 ms to 400 ms (2.0x wide): consistent at the bucket's resolution, not within 20%, and outside it, within 20% of its edge, in 1. mean TPOT: within 20% of measured in 13 of the 13 five-minute steps scored (a figure, and enough measured requests); no overall lean (median ratio 0.99). p90 TPOT not scored in 8: the measured p90 fell in a histogram bucket wider than 20% of its lower edge, too wide to place it, with the prediction inside it or within 20% of its edge; in the measured histogram bucket itself in 8, 10 ms to 20 ms (2.0x wide): consistent at the bucket's resolution, not within 20%. To measure it, give the histogram finer edges: the router's metrics.requestTPOTBuckets in the EndpointPickerConfig (an llm-d-router build after v1.0.0), or vLLM's --custom-histogram-buckets (v0.32.0 and later). Edges about 15% apart place p90 and p95 within 20%. None of these figures falls within the conditions our own accuracy benchmarks cover (docs/guides/capacity-planner/accuracy.md): this check is the evidence for this fleet.",
   "verdictLines": [
@@ -39,7 +39,9 @@
   "settle": 120,
   "measured": "router",
   "measuredNote": "the router's histograms (server side, the same scrape as the inputs): TTFT from the request's arrival at the router, its queue included; TPOT per streamed request. Each step is priced at the inputs of the same window its histogram covers",
-  "assumed": [],
+  "assumed": [
+    "experimental TTFT model rank-mixture-nl-line abstained (fit window under 12h0m0s: too short for its own checks; the fit window's own mean not priced (median ratio 0.792, outside 0.8-1.25)): every TTFT is the planner's own, flagged RankMixtureAbstained"
+  ],
   "steps": [
     {
       "start": "2026-11-14T08:20:00Z",
@@ -79,7 +81,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -129,7 +132,8 @@
               "AssumedArrivalCV2",
               "PromptSpreadAbovePeak",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -183,7 +187,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -237,7 +242,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -436,7 +442,15 @@
           "sameBucket": true
         }
       ],
-      "relaxationSeconds": 0.013578893275379091
+      "relaxationSeconds": 0.013578893275379091,
+      "rankMixture": {
+        "busiestRho": 0,
+        "relaxationSeconds": 0,
+        "admissionShare": 0,
+        "busiestRhoK": 0,
+        "admissionWait": 0,
+        "abstained": true
+      }
     },
     {
       "start": "2026-11-14T08:25:00Z",
@@ -474,7 +488,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -524,7 +539,8 @@
               "AssumedArrivalCV2",
               "PromptSpreadAbovePeak",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -578,7 +594,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -632,7 +649,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -832,7 +850,15 @@
           "sameBucket": true
         }
       ],
-      "relaxationSeconds": 0.014744352970994726
+      "relaxationSeconds": 0.014744352970994726,
+      "rankMixture": {
+        "busiestRho": 0,
+        "relaxationSeconds": 0,
+        "admissionShare": 0,
+        "busiestRhoK": 0,
+        "admissionWait": 0,
+        "abstained": true
+      }
     },
     {
       "start": "2026-11-14T08:30:00Z",
@@ -870,7 +896,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -920,7 +947,8 @@
               "AssumedArrivalCV2",
               "PromptSpreadAbovePeak",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -974,7 +1002,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -1028,7 +1057,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -1216,7 +1246,15 @@
           "unscored": "fewRequests"
         }
       ],
-      "relaxationSeconds": 0.010618978294643963
+      "relaxationSeconds": 0.010618978294643963,
+      "rankMixture": {
+        "busiestRho": 0,
+        "relaxationSeconds": 0,
+        "admissionShare": 0,
+        "busiestRhoK": 0,
+        "admissionWait": 0,
+        "abstained": true
+      }
     },
     {
       "start": "2026-11-14T08:35:00Z",
@@ -1254,7 +1292,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -1304,7 +1343,8 @@
               "AssumedArrivalCV2",
               "PromptSpreadAbovePeak",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -1358,7 +1398,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -1412,7 +1453,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -1600,7 +1642,15 @@
           "unscored": "fewRequests"
         }
       ],
-      "relaxationSeconds": 0.02312769285376862
+      "relaxationSeconds": 0.02312769285376862,
+      "rankMixture": {
+        "busiestRho": 0,
+        "relaxationSeconds": 0,
+        "admissionShare": 0,
+        "busiestRhoK": 0,
+        "admissionWait": 0,
+        "abstained": true
+      }
     },
     {
       "start": "2026-11-14T08:40:00Z",
@@ -1638,7 +1688,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -1688,7 +1739,8 @@
               "AssumedArrivalCV2",
               "PromptSpreadAbovePeak",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -1742,7 +1794,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -1796,7 +1849,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -1984,7 +2038,15 @@
           "unscored": "fewRequests"
         }
       ],
-      "relaxationSeconds": 0.020541632707695497
+      "relaxationSeconds": 0.020541632707695497,
+      "rankMixture": {
+        "busiestRho": 0,
+        "relaxationSeconds": 0,
+        "admissionShare": 0,
+        "busiestRhoK": 0,
+        "admissionWait": 0,
+        "abstained": true
+      }
     },
     {
       "start": "2026-11-14T08:45:00Z",
@@ -2022,7 +2084,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -2072,7 +2135,8 @@
               "AssumedArrivalCV2",
               "PromptSpreadAbovePeak",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -2126,7 +2190,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -2179,7 +2244,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -2367,7 +2433,15 @@
           "unscored": "fewRequests"
         }
       ],
-      "relaxationSeconds": 0.026443171525908936
+      "relaxationSeconds": 0.026443171525908936,
+      "rankMixture": {
+        "busiestRho": 0,
+        "relaxationSeconds": 0,
+        "admissionShare": 0,
+        "busiestRhoK": 0,
+        "admissionWait": 0,
+        "abstained": true
+      }
     },
     {
       "start": "2026-11-14T08:50:00Z",
@@ -2405,7 +2479,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -2455,7 +2530,8 @@
               "AssumedArrivalCV2",
               "PromptSpreadAbovePeak",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -2509,7 +2585,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -2563,7 +2640,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -2751,7 +2829,15 @@
           "unscored": "fewRequests"
         }
       ],
-      "relaxationSeconds": 0.0372605129913662
+      "relaxationSeconds": 0.0372605129913662,
+      "rankMixture": {
+        "busiestRho": 0,
+        "relaxationSeconds": 0,
+        "admissionShare": 0,
+        "busiestRhoK": 0,
+        "admissionWait": 0,
+        "abstained": true
+      }
     },
     {
       "start": "2026-11-14T08:55:00Z",
@@ -2789,7 +2875,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -2839,7 +2926,8 @@
               "AssumedArrivalCV2",
               "PromptSpreadAbovePeak",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -2893,7 +2981,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -2947,7 +3036,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -3135,7 +3225,15 @@
           "unscored": "fewRequests"
         }
       ],
-      "relaxationSeconds": 0.029568994314277734
+      "relaxationSeconds": 0.029568994314277734,
+      "rankMixture": {
+        "busiestRho": 0,
+        "relaxationSeconds": 0,
+        "admissionShare": 0,
+        "busiestRhoK": 0,
+        "admissionWait": 0,
+        "abstained": true
+      }
     },
     {
       "start": "2026-11-14T09:00:00Z",
@@ -3172,7 +3270,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -3221,7 +3320,8 @@
               "AssumedArrivalCV2",
               "PromptSpreadAbovePeak",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -3274,7 +3374,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -3321,7 +3422,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -3503,7 +3605,15 @@
           "unscored": "fewRequests"
         }
       ],
-      "relaxationSeconds": 0.033255796292592836
+      "relaxationSeconds": 0.033255796292592836,
+      "rankMixture": {
+        "busiestRho": 0,
+        "relaxationSeconds": 0,
+        "admissionShare": 0,
+        "busiestRhoK": 0,
+        "admissionWait": 0,
+        "abstained": true
+      }
     },
     {
       "start": "2026-11-14T09:05:00Z",
@@ -3540,7 +3650,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -3589,7 +3700,8 @@
               "AssumedArrivalCV2",
               "PromptSpreadAbovePeak",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -3641,7 +3753,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -3688,7 +3801,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -3870,7 +3984,15 @@
           "unscored": "fewRequests"
         }
       ],
-      "relaxationSeconds": 0.044129647275051545
+      "relaxationSeconds": 0.044129647275051545,
+      "rankMixture": {
+        "busiestRho": 0,
+        "relaxationSeconds": 0,
+        "admissionShare": 0,
+        "busiestRhoK": 0,
+        "admissionWait": 0,
+        "abstained": true
+      }
     },
     {
       "start": "2026-11-14T09:10:00Z",
@@ -3907,7 +4029,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -3956,7 +4079,8 @@
               "AssumedArrivalCV2",
               "PromptSpreadAbovePeak",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -4008,7 +4132,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -4055,7 +4180,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -4237,7 +4363,15 @@
           "unscored": "fewRequests"
         }
       ],
-      "relaxationSeconds": 0.04032406893789745
+      "relaxationSeconds": 0.04032406893789745,
+      "rankMixture": {
+        "busiestRho": 0,
+        "relaxationSeconds": 0,
+        "admissionShare": 0,
+        "busiestRhoK": 0,
+        "admissionWait": 0,
+        "abstained": true
+      }
     },
     {
       "start": "2026-11-14T09:15:00Z",
@@ -4276,7 +4410,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -4324,7 +4459,8 @@
               "AssumedArrivalCV2",
               "PromptSpreadAbovePeak",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -4376,7 +4512,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -4428,7 +4565,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -4627,7 +4765,15 @@
           "sameBucket": true
         }
       ],
-      "relaxationSeconds": 6.775004411053932
+      "relaxationSeconds": 6.775004411053932,
+      "rankMixture": {
+        "busiestRho": 0,
+        "relaxationSeconds": 0,
+        "admissionShare": 0,
+        "busiestRhoK": 0,
+        "admissionWait": 0,
+        "abstained": true
+      }
     },
     {
       "start": "2026-11-14T09:20:00Z",
@@ -4647,6 +4793,9 @@
         {
           "statistic": "mean",
           "predicted": {
+            "flags": [
+              "RankMixtureAbstained"
+            ],
             "refused": {
               "reason": "Saturated",
               "detail": "4.13 r/s at or above the prefill knee 4.082 r/s"
@@ -4676,6 +4825,9 @@
         {
           "statistic": "p50",
           "predicted": {
+            "flags": [
+              "RankMixtureAbstained"
+            ],
             "refused": {
               "reason": "Saturated",
               "detail": "4.13 r/s at or above the prefill knee 4.082 r/s"
@@ -4709,6 +4861,9 @@
         {
           "statistic": "p90",
           "predicted": {
+            "flags": [
+              "RankMixtureAbstained"
+            ],
             "refused": {
               "reason": "Saturated",
               "detail": "4.13 r/s at or above the prefill knee 4.082 r/s"
@@ -4742,6 +4897,9 @@
         {
           "statistic": "p95",
           "predicted": {
+            "flags": [
+              "RankMixtureAbstained"
+            ],
             "refused": {
               "reason": "Saturated",
               "detail": "4.13 r/s at or above the prefill knee 4.082 r/s"
@@ -4938,7 +5096,15 @@
           "unscored": "unresolvable",
           "sameBucket": true
         }
-      ]
+      ],
+      "rankMixture": {
+        "busiestRho": 0,
+        "relaxationSeconds": 0,
+        "admissionShare": 0,
+        "busiestRhoK": 0,
+        "admissionWait": 0,
+        "abstained": true
+      }
     },
     {
       "start": "2026-11-14T09:25:00Z",
@@ -4977,7 +5143,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -5026,7 +5193,8 @@
               "AssumedArrivalCV2",
               "PromptSpreadAbovePeak",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -5079,7 +5247,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -5132,7 +5301,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -5333,6 +5503,14 @@
         }
       ],
       "relaxationSeconds": 1.0412882272400326,
+      "rankMixture": {
+        "busiestRho": 0,
+        "relaxationSeconds": 0,
+        "admissionShare": 0,
+        "busiestRhoK": 0,
+        "admissionWait": 0,
+        "abstained": true
+      },
       "backlog": 14.254052007068907,
       "backlogWait": 0.040295138176675856
     },
@@ -5371,7 +5549,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -5420,7 +5599,8 @@
               "AssumedArrivalCV2",
               "PromptSpreadAbovePeak",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -5472,7 +5652,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -5519,7 +5700,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -5701,7 +5883,15 @@
           "unscored": "fewRequests"
         }
       ],
-      "relaxationSeconds": 0.038452974202102516
+      "relaxationSeconds": 0.038452974202102516,
+      "rankMixture": {
+        "busiestRho": 0,
+        "relaxationSeconds": 0,
+        "admissionShare": 0,
+        "busiestRhoK": 0,
+        "admissionWait": 0,
+        "abstained": true
+      }
     },
     {
       "start": "2026-11-14T09:35:00Z",
@@ -5738,7 +5928,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -5787,7 +5978,8 @@
               "AssumedArrivalCV2",
               "PromptSpreadAbovePeak",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -5839,7 +6031,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -5886,7 +6079,8 @@
               "AssumedPoissonArrivals",
               "AssumedArrivalCV2",
               "AssumedShape",
-              "HeldLine"
+              "HeldLine",
+              "RankMixtureAbstained"
             ],
             "validation": {
               "validated": false,
@@ -6068,7 +6262,15 @@
           "unscored": "fewRequests"
         }
       ],
-      "relaxationSeconds": 0.035934903166344276
+      "relaxationSeconds": 0.035934903166344276,
+      "rankMixture": {
+        "busiestRho": 0,
+        "relaxationSeconds": 0,
+        "admissionShare": 0,
+        "busiestRhoK": 0,
+        "admissionWait": 0,
+        "abstained": true
+      }
     }
   ],
   "summary": {
@@ -6841,5 +7043,55 @@
     "Each step is measured at its last cycle, over the rate window its histogram was read over (the router's, recorded with it; the engines' one minute): a step shorter than the window is measured over the window, so neighbouring steps share requests and are not independent. A step whose window reaches before the test, or over a change of replicas, is not judged. A percentile is scored with 50 requests or more at p50, 100 at p90 and 200 at p95 (50 for the mean); measured percentiles are interpolated inside the histogram's buckets, and one whose bucket is wider than 20% of its lower edge is too wide to place: the bucket, not the traffic, would set it. A prediction more than 20% beyond that bucket's nearer edge is a certain miss, scored against that edge, which understates the miss, and never within; one nearer is shown and not scored (unresolvable). The router's TPOT p90 and p95 are read from its TPOT histogram and, above their first edge, the decode engines' together, each at its sampling noise: the bracket both allow is the bucket, and a reading inside it (log survival linear in log TPOT) the measured figure. The verdict quotes the mean, the histogram's sum over its count.",
     "Median ratio is the middle step's predicted over measured; typical and worst-10% miss the median and p90 of the factor between them; under the upper bound the share measured at or under the planner's own upper estimate, where it gives one; within, the share inside 20%. A measured figure above the histogram's top bucket, or a prediction more than 20% under the coarse bucket the measured one fell in, counts as read low.",
     "In region: the figure falls within the conditions our own accuracy benchmarks cover (docs/guides/capacity-planner/accuracy.md)."
-  ]
+  ],
+  "rankMixture": {
+    "model": "rank-mixture-nl-line",
+    "experimental": true,
+    "abstained": "fit window under 12h0m0s: too short for its own checks; the fit window's own mean not priced (median ratio 0.792, outside 0.8-1.25)",
+    "assumed": "experimental TTFT model rank-mixture-nl-line (OUTSIDE VALIDATED REGION): limited-processor-sharing (K = 256) per rank on 2 ranks (busiest share 1.32 of the mean), S(x) = 0.0349 s + x / 1.851e+04 tok/s; no KV-deferral wait (not fitted); Z measured by part, not calibrated: overhead 0 s + 88 us x L (sigma 0), decode 0.0995 s + 0 us x L (sigma 0.478), router remainder 0 s + 0 us x L; KV-deferral and prompt slopes fitted on the 12 steps under busiest-rank utilization 0.9 (3 left out); shares read at the priced rate, the mean of the 5 of 15 fit steps nearest it",
+    "s0": 0.034948815559512875,
+    "v": 18509.815428906197,
+    "shares": [
+      0.6588319283151525,
+      0.3411680716848476
+    ],
+    "shareCv": 0.22187465575035256,
+    "evenWithinRows": 0,
+    "a0": 0.09953060583659157,
+    "beta": 0.00008803487271062747,
+    "betaOverhead": 0.00008803487271062747,
+    "betaDecode": 0,
+    "betaRemainder": 0,
+    "spread": 1,
+    "foldSpread": [],
+    "spreadDefaulted": true,
+    "fitP90": 1.2014776158300042,
+    "fitSteps": 15,
+    "queue": "limited-processor-sharing",
+    "slots": 256,
+    "zParts": {
+      "overheadA": 0,
+      "overheadB": 0.00008803487271062747,
+      "decodeA": 0.09953060583659157,
+      "decodeB": 0,
+      "remainderA": 0,
+      "remainderB": 0,
+      "overheadSigma": 0,
+      "decodeSigma": 0.4778269814874608
+    },
+    "fitMean": 0.7922719138274875,
+    "stratified": true
+  },
+  "models": {
+    "ttft": {
+      "model": "",
+      "class": "R=pd M=unknown A=unknown B=unknown P=none F=hi T=none N=multi X=same L=short",
+      "reason": "classic: v2nl-line without modes abstained (fit window under 12h0m0s: too short for its own checks; the fit window's own mean not priced (median ratio 0.792, outside 0.8-1.25))"
+    },
+    "tpot": {
+      "model": "",
+      "class": "R=pd M=unknown A=unknown B=unknown P=none F=hi T=none N=multi X=same L=short",
+      "reason": "classic: no TPOT model validated for this class"
+    }
+  }
 }
