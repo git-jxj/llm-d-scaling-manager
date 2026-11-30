@@ -216,9 +216,11 @@ function panelCtx(answer, inputs) {
 
 // panelLive is the Live view's series: per day-plan bucket the traffic
 // (lambda, I, h, O, and lambda*I, C, U, G from them), the replicas
-// provided and those the planner suggests at the SLO; per backtest step
-// each statistic measured and predicted. win is the source's own shape
-// (inputs.observed), for a bucket priced at it.
+// provided, those the controller published (controller) and those the
+// planner suggests at the SLO (planner); suggested is the controller's
+// where the source carries any, else the planner's, and live.controller
+// says which. Per backtest step each statistic measured and predicted. win
+// is the source's own shape (inputs.observed), for a bucket priced at it.
 function panelLive(day, bt, win) {
   win = win || {};
   const traffic = [];
@@ -229,7 +231,7 @@ function panelLive(day, bt, win) {
     const O = sh.outputTokens != null ? sh.outputTokens : win.O != null ? win.O : null;
     const h = sh.prefixHitRate != null ? sh.prefixHitRate : win.h != null ? win.h : null;
     const row = {t: dayTime(b.start), lambda: lam, I, h, O, shape: sh.source || "", status: b.status || "",
-      provided: b.actual || null, suggested: b.needed || null, verdict: b.verdict || ""};
+      provided: b.actual || null, controller: b.controller || null, planner: b.needed || null, verdict: b.verdict || ""};
     const ok = x => x != null && isFinite(x);
     row.lI = ok(lam) && ok(I) ? lam * I : null;
     row.C = ok(row.lI) && ok(h) ? row.lI * h : null;
@@ -245,10 +247,26 @@ function panelLive(day, bt, win) {
     }
     latency.push(row);
   }
+  // The suggested replicas are the controller's where the source carries
+  // them, and the planner's only where it carries none of the controller's.
+  const controller = traffic.some(r => r.controller != null);
+  for (const r of traffic) r.suggested = controller ? r.controller : r.planner;
   const ts = traffic.map(r => r.t).concat(latency.map(r => r.t));
   const step = (day && day.step) || (bt && bt.step) || 300;
-  return {traffic, latency, t0: ts.length ? Math.min(...ts) : 0, t1: ts.length ? Math.max(...ts) + step : 1, step};
+  return {traffic, latency, controller, t0: ts.length ? Math.min(...ts) : 0, t1: ts.length ? Math.max(...ts) + step : 1, step};
 }
+
+// PANEL_SUGGESTED_CONTROLLER and PANEL_SUGGESTED_PLANNER name the suggested
+// replicas line: the controller's own, or the planner's where the source
+// carries none of the controller's. PANEL_PLANNER_LINE names the planner's
+// faint comparison line beside the controller's.
+const PANEL_SUGGESTED_CONTROLLER = "suggested by the controller";
+const PANEL_SUGGESTED_PLANNER = "planner (controller not on this source)";
+const PANEL_PLANNER_LINE = "planner";
+
+// panelSuggestedLabel is what the suggested replicas line is labelled on
+// live: never plain "suggested", always whose.
+function panelSuggestedLabel(live) { return live && live.controller ? PANEL_SUGGESTED_CONTROLLER : PANEL_SUGGESTED_PLANNER; }
 
 // PANEL_TRAFFIC are the traffic charts of each mode: the key, its symbol,
 // its unit and what it is read from.
@@ -368,26 +386,32 @@ function panelLatencyNow(live, kind, stat, ctx) {
 // panelCounts reads a role's count off a day plan's fleet, null where none.
 function panelCounts(f, role) { return f && f[role] != null ? f[role] : null; }
 
-// panelReplicaChart is one role's provided and suggested replicas.
+// panelReplicaChart is one role's provided and suggested replicas, and,
+// beside the controller's, the planner's as a faint comparison line.
 function panelReplicaChart(live, role) {
-  return panelChart([{name: role + "-provided", cls: "measured", pts: live.traffic.map(r => [r.t, panelCounts(r.provided, role)])},
-    {name: role + "-suggested", cls: "predicted", pts: live.traffic.map(r => [r.t, panelCounts(r.suggested, role)]), dashed: true}],
-  live.t0, live.t1, {fmt: v => v.toFixed(0), aria: role + " replicas, provided and suggested"});
+  const series = [{name: role + "-provided", cls: "measured", pts: live.traffic.map(r => [r.t, panelCounts(r.provided, role)])},
+    {name: role + "-suggested", cls: "predicted", pts: live.traffic.map(r => [r.t, panelCounts(r.suggested, role)]), dashed: true}];
+  if (live.controller) series.push({name: role + "-planner", cls: "planner", pts: live.traffic.map(r => [r.t, panelCounts(r.planner, role)]), dashed: true});
+  return panelChart(series, live.t0, live.t1,
+    {fmt: v => v.toFixed(0), aria: role + " replicas, provided and " + panelSuggestedLabel(live) + (live.controller ? ", beside the " + PANEL_PLANNER_LINE + "'s" : "")});
 }
 
 // panelWhy is why the suggested count of a role differs from the one
-// provided, at the latest bucket the plan sized.
+// provided, at the latest bucket that has both, naming whose suggestion it
+// is: the controller's, or the planner's at the SLO.
 function panelWhy(live, role) {
+  const who = live.controller ? "suggested by the controller" : "suggested by the planner";
+  const slo = live.controller ? "" : " at the SLO";
   for (let i = live.traffic.length - 1; i >= 0; i--) {
     const r = live.traffic[i];
     const has = panelCounts(r.provided, role), wants = panelCounts(r.suggested, role);
     if (has == null || wants == null) continue;
     const at = r.suggested.atLeast ? "at least " : "";
-    if (wants > has) return `${at}${wants} suggested, ${has} provided: ${wants - has} short at the SLO`;
-    if (wants < has) return `${at}${wants} suggested, ${has} provided: ${has - wants} to spare at the SLO`;
-    return `${has} provided, as suggested`;
+    if (wants > has) return `${at}${wants} ${who}, ${has} provided: ${wants - has} short${slo}`;
+    if (wants < has) return `${at}${wants} ${who}, ${has} provided: ${has - wants} to spare${slo}`;
+    return `${has} provided, as ${who}`;
   }
-  return "no bucket of the window was sized";
+  return live.controller ? "no bucket of the window has the controller's figure" : "no bucket of the window was sized";
 }
 
 // panelGridFleets is the candidate fleets the grid prices: the provided
@@ -427,10 +451,6 @@ function panelGridRow(cand, plan, rate, ctx) {
   else verdict = "misses: serves " + panelNum(lim.value, "r/s") + " r/s";
   return {cand, ttft, tpot, max: lim.value != null ? lim.value : null, verdict, meets: lim.value != null && lim.value >= rate};
 }
-
-// panelController is the controller's own figures for the window: the
-// server reads none yet, so null, and the panel shows the planner's alone.
-function panelController() { return null; }
 
 // PANEL_TIE_KEYS are the seven sliders, in order: the request quantities
 // first, then the token rates.
@@ -663,9 +683,17 @@ function panelWin(inputs) {
 const PANEL_NOT_ON_SOURCE = "not available on this source";
 
 // PANEL_CONTROLLER_NOTE is what the panel says of the controller's own
-// figures, which no endpoint serves yet.
-const PANEL_CONTROLLER_NOTE = "its own figures (llmsm_slo_predicted_*, llmsm_replicas_suggested) are " + PANEL_NOT_ON_SOURCE +
-  ", so the planner's are shown alone";
+// predicted latency, which no source carries: the controller publishes
+// none.
+const PANEL_CONTROLLER_NOTE = "its own predicted latency is " + PANEL_NOT_ON_SOURCE + ", so the planner's is shown alone";
+
+// panelControllerReplicasNote is what the panel says of the controller's
+// published replicas (llmsm_desired_replicas) on live's source.
+function panelControllerReplicasNote(live) {
+  return live && live.controller ?
+    "Suggested replicas: the controller's (llmsm_desired_replicas, as the source recorded it); the faint line is the planner's at this SLO, for comparison." :
+    "Suggested replicas: the controller's (llmsm_desired_replicas) are " + PANEL_NOT_ON_SOURCE + ", so the line is the planner's at this SLO.";
+}
 
 // panelGridRequest is the plan of one candidate fleet at a rate: base (a
 // plan request with no fleet or rate of its own) at the candidate's

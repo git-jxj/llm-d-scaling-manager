@@ -150,6 +150,7 @@ svg .gl0 { stroke: var(--ctl-line); stroke-width: 1; }
 svg .area { fill: var(--series-fill); stroke: none; }
 svg .ser { fill: none; stroke: var(--series); stroke-width: 2; stroke-linejoin: round; }
 svg .pred { fill: none; stroke: var(--amber); stroke-width: 2; stroke-dasharray: 6 4; }
+svg .plan { fill: none; stroke: var(--text2); stroke-width: 1.5; stroke-dasharray: 3 3; opacity: 0.45; }
 svg .tgt { stroke: var(--bad); stroke-width: 1.2; stroke-dasharray: 4 3; }
 svg .tgthit { stroke: transparent; stroke-width: 12; cursor: ns-resize; touch-action: none; }
 svg .track { stroke: var(--ctl-line); stroke-width: 4; stroke-linecap: round; }
@@ -180,6 +181,7 @@ svg .now { fill: var(--amber); stroke: var(--panel); stroke-width: 2; }
 .sw { display: inline-block; width: 14px; height: 0; vertical-align: middle; }
 .sw.ser { border-top: 2px solid var(--series); }
 .sw.pred { border-top: 2px dashed var(--amber); }
+.sw.plan { border-top: 1.5px dotted var(--text2); opacity: 0.45; }
 .sw.tgt { border-top: 1px dashed var(--bad); }
 .sw.sug { border-top: 2px dashed var(--series); opacity: 0.45; }
 .sw.ovl { height: 6px; background: var(--bad); opacity: 0.75; }

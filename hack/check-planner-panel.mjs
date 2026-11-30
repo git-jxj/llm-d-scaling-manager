@@ -22,7 +22,8 @@ const [scen, day, pan, dayGolden, btGolden] = [
 const ctx = vm.createContext({URLSearchParams});
 for (const f of [scen, day, pan]) vm.runInContext(fs.readFileSync(f, "utf8"), ctx, {filename: f});
 const {panelLive, panelTrafficCharts, panelLatencyChart, panelLatencyNow, panelProvenance, panelFigureText, panelFigureHTML, panelTieMove,
-  panelTied, panelTieMix, panelGridFleets, panelGridRow, panelReplicaChart, panelWhy, panelTiming, panelCtx, panelFoot} = ctx;
+  panelTied, panelTieMix, panelGridFleets, panelGridRow, panelReplicaChart, panelWhy, panelTiming, panelCtx, panelFoot,
+  panelSuggestedLabel, panelControllerReplicasNote} = ctx;
 const dayPlan = JSON.parse(fs.readFileSync(dayGolden, "utf8"));
 const bt = JSON.parse(fs.readFileSync(btGolden, "utf8"));
 
@@ -228,6 +229,32 @@ try {
   check("a fleet short of the rate misses", !row.meets && /misses/.test(row.verdict), row.verdict);
   const refusedRow = panelGridRow(same[0], {ttft: {line: {atRate: {figure: {refused: {reason: "Saturated"}}}}}, limits: {fleet: {refused: {reason: "NoPrefillCapacity"}}}}, 4, {});
   check("a fleet not priced says why", /not priced: NoPrefillCapacity/.test(refusedRow.verdict), refusedRow.verdict);
+
+  // The suggested replicas: the planner's, labelled as the planner's, on a
+  // source with no controller (the golden carries none); the controller's,
+  // with the planner's as a faint comparison line, on one that has it.
+  check("the golden carries no controller figure", !live.controller && live.traffic.every(r => r.controller == null));
+  check("no controller: suggested is the planner's", live.traffic.every(r => r.suggested === r.planner));
+  check("no controller: the line says it is the planner's", panelSuggestedLabel(live) === "planner (controller not on this source)", panelSuggestedLabel(live));
+  check("no controller: no separate planner line", !series(panelReplicaChart(live, "decode")).includes("decode-planner"));
+  check("no controller: the why names the planner", /by the planner/.test(panelWhy(live, "decode")), panelWhy(live, "decode"));
+  check("no controller: the note says the controller's are not on this source", /not available on this source/.test(panelControllerReplicasNote(live)));
+  const ctl = JSON.parse(JSON.stringify(hit));
+  let carried = 0;
+  for (const b of ctl.buckets) if (b.actual) { b.controller = {prefill: b.actual.prefill + 1, decode: b.actual.decode + 2}; carried++; }
+  check("buckets to carry the controller's figure", carried > 3, carried);
+  const cl = panelLive(ctl, bt, {I: 900, O: 300, h: 0.2});
+  check("controller: the source has it", cl.controller === true);
+  check("controller: suggested is the controller's", cl.traffic.every(r => r.suggested === r.controller));
+  check("controller: the planner's is kept beside it", cl.traffic.some(r => r.planner && r.planner !== r.suggested));
+  check("controller: the line says it is the controller's", panelSuggestedLabel(cl) === "suggested by the controller", panelSuggestedLabel(cl));
+  for (const role of ["prefill", "decode"]) {
+    const s = series(panelReplicaChart(cl, role));
+    check(role + ": controller, planner drawn faint beside it", s.includes(role + "-suggested") && s.includes(role + "-planner") &&
+      /class="pline planner"[^>]*data-series="[a-z]+-planner"/.test(panelReplicaChart(cl, role)), s.join(","));
+    check(role + ": the why names the controller", /by the controller/.test(panelWhy(cl, role)) && !/at the SLO/.test(panelWhy(cl, role)), panelWhy(cl, role));
+  }
+  check("controller: never plain suggested", panelSuggestedLabel(cl) !== "suggested" && panelSuggestedLabel(live) !== "suggested");
 
   check("Server-Timing is read by stage", panelTiming(12.4, "resolve;dur=3.2, price;dur=7") === "priced in 12 ms (server: resolve 3 ms, price 7 ms)", panelTiming(12.4, "resolve;dur=3.2, price;dur=7"));
   check("without it the stages are not yet available", /not yet available/.test(panelTiming(12, "")));

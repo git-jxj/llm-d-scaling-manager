@@ -105,3 +105,27 @@ func hasNote(notes []string, s string) bool {
 	}
 	return false
 }
+
+// A bucket carries the controller's published replicas, the median over
+// the cycles that read them, beside the planner's Needed; a bucket none of
+// whose cycles read them has none, not 0.
+func TestDayPlanCarriesTheControllersReplicas(t *testing.T) {
+	res, err := (&stubResolver{}).Resolve(t.Context(), InputsRequest{})
+	require.NoError(t, err)
+	t0 := time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)
+	first := shaped(t0, 2, 1000)
+	for i := range first {
+		if i%4 != 0 {
+			first[i].ControllerRead, first[i].PrefillController, first[i].DecodeController = true, 1, 3
+		}
+	}
+	res.Series = slices.Concat(first, shaped(t0.Add(5*time.Minute), 2, 1000))
+	p, err := DayPlan(t.Context(), res, DayPlanRequest{}, "schema-v3")
+	require.NoError(t, err)
+	require.Len(t, p.Buckets, 2)
+	assert.Equal(t, &FleetCounts{Prefill: 1, Decode: 3}, p.Buckets[0].Controller, "the cycles that read none are left out")
+	assert.Nil(t, p.Buckets[1].Controller, "no cycle read the controller: none, not 0")
+	assert.Equal(t, &FleetCounts{Prefill: 1, Decode: 3}, controllerOf([]SeriesSample{{ControllerRead: true, PrefillController: 1, DecodeController: 3}, {}}))
+	assert.Equal(t, &FleetCounts{}, controllerOf([]SeriesSample{{ControllerRead: true}}), "a published 0 is a reading")
+	assert.Nil(t, controllerOf([]SeriesSample{{PrefillController: 4, DecodeController: 4}}), "an unread figure says nothing")
+}

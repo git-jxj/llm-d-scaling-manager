@@ -99,3 +99,31 @@ func TestSampleOfCountsTheReplicasNotServing(t *testing.T) {
 	assert.Zero(t, h.PrefillNotServing, "every replica ready")
 	assert.Zero(t, h.DecodeNotServing, "a decision above what it has is not a replica asked of the cluster")
 }
+
+// A cycle carries the replicas the controller published for the counted
+// variants, summed per role, only where every counted variant's state read
+// one: a state with none (no controller, or a series the capture could not
+// read) makes the cycle's figure unread, never 0. A published 0 is read.
+func TestSampleOfReadsTheControllersReplicas(t *testing.T) {
+	in := seriesInput(1)
+	for i, n := range []int{1, 3, 0} {
+		in.VariantStates[i].ControllerDesired, in.VariantStates[i].ControllerDesiredSet = n, true
+	}
+	s := sampleOf(in, time.Time{}, SeriesVariants{Prefill: "p1", Decode: "d1"})
+	assert.True(t, s.ControllerRead)
+	assert.Equal(t, 1, s.PrefillController)
+	assert.Equal(t, 3, s.DecodeController, "d1's alone")
+	all := sampleOf(in, time.Time{}, SeriesVariants{})
+	assert.True(t, all.ControllerRead, "a published 0 is a reading")
+	assert.Equal(t, 3+0, all.DecodeController, "every decode variant")
+
+	in.VariantStates[2].ControllerDesiredSet = false
+	none := sampleOf(in, time.Time{}, SeriesVariants{})
+	assert.False(t, none.ControllerRead, "d2 carried none")
+	assert.Zero(t, none.PrefillController)
+	assert.Zero(t, none.DecodeController)
+	assert.True(t, sampleOf(in, time.Time{}, SeriesVariants{Prefill: "p1", Decode: "d1"}).ControllerRead,
+		"d2 is not counted, so it does not unread the cycle")
+
+	assert.False(t, sampleOf(seriesInput(1), time.Time{}, SeriesVariants{}).ControllerRead, "a source with no controller")
+}

@@ -80,7 +80,8 @@ function renderLive() {
   }).join("");
   const roles = state.inputs.fleet.prefill ? ["prefill", "decode"] : ["decode"];
   el("livereplicas").innerHTML = roles.map(r => `<figure class="pcell" data-role="${r}"><figcaption>${r[0].toUpperCase() + r.slice(1)} replicas` +
-    ` <span class="hint">provided (solid) · suggested by the planner at this SLO (dashed)</span> <span class="pval" data-role-val="${r}"></span></figcaption>` +
+    ` <span class="hint">provided (solid) · ${esc(panelSuggestedLabel(live))} (dashed)` +
+    (live.controller ? ` · ${esc(PANEL_PLANNER_LINE)} at this SLO (faint)` : "") + `</span> <span class="pval" data-role-val="${r}"></span></figcaption>` +
     panelReplicaChart(live, r) + `<div class="pwhyline">${esc(panelWhy(live, r))}</div></figure>`).join("");
   el("livelatnote").textContent = !panel.bt ? "" : replayed ? replayFitNote(replay.st) :
     `Measured against predicted over the check's test steps (${panel.bt.split || "split"}): the planner fitted on the part before them.`;

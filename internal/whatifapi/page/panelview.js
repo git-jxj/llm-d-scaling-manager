@@ -8,8 +8,12 @@
 // DOM part take answers and return values or markup, so
 // hack/check-planner-panelview.mjs runs them under node.
 //
-// The controller's own figures (its predicted latency, its suggested
-// replicas, its mode) are read by no endpoint of the planner: where the mock
+// The controller's suggested replicas are its published
+// llmsm_desired_replicas, as the source recorded them (dayplan
+// buckets[].controller): where the source carries them they are the
+// suggested line, the planner's a faint comparison line; where it does not,
+// the line is the planner's and says so. Its other figures (its predicted
+// latency, its mode) are read by no endpoint of the planner: where the mock
 // shows them, the panel says so (PANEL_NOT_ON_SOURCE) and shows the
 // planner's alone. Nothing is drawn that the API did not answer.
 
@@ -304,11 +308,14 @@ function pvLatChart(live, kind, slo, ctx, yFrozen) {
 }
 
 // pvRepChart is one role's replicas over the window: provided (solid) and
-// suggested by the planner at the SLO (dashed), with the line under it.
+// suggested (dashed), the controller's where the source carries them, else
+// the planner's at the SLO (panelSuggestedLabel); beside the controller's,
+// the planner's as a faint comparison line. The note under it says why.
 function pvRepChart(live, role) {
   const prov = live.traffic.map(r => [r.t, panelCounts(r.provided, role)]);
   const sug = live.traffic.map(r => [r.t, panelCounts(r.suggested, role)]);
-  const all = prov.concat(sug).map(p => p[1]).filter(v => v != null);
+  const plan = live.controller ? live.traffic.map(r => [r.t, panelCounts(r.planner, role)]) : [];
+  const all = prov.concat(sug, plan).map(p => p[1]).filter(v => v != null);
   const rMax = Math.max(6, all.length ? Math.max(...all) + 1 : 0);
   const X = t => 40 + (t - live.t0) / Math.max(live.t1 - live.t0, 1) * 590;
   const Y = v => 170 - v / rMax * 150;
@@ -320,10 +327,11 @@ function pvRepChart(live, role) {
   const ticks = pvTicks(live.t0, live.t1, 3);
   g += `<text class="ax" x="40" y="190">${esc(ticks[0])}</text><text class="ax" x="335" y="190" text-anchor="middle">${esc(ticks[1])}</text><text class="ax" x="630" y="190" text-anchor="end">${esc(ticks[2])}</text>`;
   const path = pts => pvPath(pvRuns(pts.map(p => [X(p[0]), p[1] != null ? Y(p[1]) : null])));
+  if (plan.length) g += `<path class="plan" data-series="${role}-planner" d="${path(plan)}"/>`;
   g += `<path class="ser" data-series="${role}-provided" d="${path(prov)}"/><path class="pred" data-series="${role}-suggested" d="${path(sug)}"/>`;
   g += `<line class="xcross pcross" x1="0" x2="0" y1="20" y2="170" visibility="hidden"/>`;
   const name = role[0].toUpperCase() + role.slice(1);
-  const aria = name + " replicas, provided and suggested by the planner at the SLO, over the window";
+  const aria = name + " replicas, provided and " + panelSuggestedLabel(live) + (plan.length ? ", beside the " + PANEL_PLANNER_LINE + "'s" : "") + ", over the window";
   return {markup: `<svg class="chart" viewBox="0 0 640 220" data-chart="rep" role="img" aria-label="${esc(aria)}">${g}</svg>`, note: panelWhy(live, role)};
 }
 
@@ -351,7 +359,7 @@ function pvKpis(live, slo, ctx, grid, hasPrefill) {
   for (const role of hasPrefill ? ["prefill", "decode"] : ["decode"]) {
     const has = at ? panelCounts(at.provided, role) : null, wants = at ? panelCounts(at.suggested, role) : null;
     cards.push({label: role[0].toUpperCase() + role.slice(1) + " replicas", value: has == null ? "-" : String(has),
-      after: "→ " + (wants == null ? "none" : (at.suggested.atLeast ? "≥ " : "") + wants), note: "provided → suggested by the planner"});
+      after: "→ " + (wants == null ? "none" : (at.suggested.atLeast ? "≥ " : "") + wants), note: "provided → " + panelSuggestedLabel(live)});
   }
   const prow = grid && grid.rows ? grid.rows.find(r => r.cand.labels.includes("provided") && r.plan) : null;
   if (prow && at) {
@@ -435,16 +443,30 @@ function pvModels(inputs) {
   return "TTFT " + name("ttft") + " · TPOT " + name("tpot");
 }
 
-// pvWhy is the "why suggested is not provided" card: per role the planner's
-// reason, then what only the controller knows.
+// pvWhy is the "why suggested is not provided" card: per role the reason,
+// the controller's suggestion where the source carries it, else the
+// planner's; then what only the controller knows, and the two side by side
+// where both are there.
 function pvWhy(live, inputs) {
   const rows = [];
-  if (inputs.fleet.prefill) rows.push({k: "Prefill", v: panelWhy(live, "prefill")});
-  rows.push({k: "Decode", v: panelWhy(live, "decode")});
+  const roles = inputs.fleet.prefill ? ["prefill", "decode"] : ["decode"];
+  for (const role of roles) rows.push({k: role[0].toUpperCase() + role.slice(1), v: panelWhy(live, role)});
   rows.push({k: "Mode", v: "the controller's: " + PANEL_NOT_ON_SOURCE, tone: "muted"});
   rows.push({k: "Models", v: pvModels(inputs)});
-  rows.push({k: "Planner vs controller", v: PANEL_NOT_ON_SOURCE, tone: "muted"});
+  rows.push(live.controller ? {k: "Planner vs controller", v: pvPlannerVsController(live, roles)} :
+    {k: "Planner vs controller", v: "the controller's replicas are " + PANEL_NOT_ON_SOURCE, tone: "muted"});
   return rows;
+}
+
+// pvPlannerVsController is each role's latest controller and planner
+// suggestion, side by side, at the latest bucket that has both.
+function pvPlannerVsController(live, roles) {
+  for (let i = live.traffic.length - 1; i >= 0; i--) {
+    const r = live.traffic[i];
+    if (!r.controller || !r.planner) continue;
+    return roles.map(role => `${role}: controller ${panelCounts(r.controller, role) ?? "-"}, planner ${(r.planner.atLeast ? "≥ " : "") + (panelCounts(r.planner, role) ?? "-")}`).join("; ");
+  }
+  return "no bucket has both";
 }
 
 // ---- What if ----
@@ -998,8 +1020,9 @@ function pvRenderLive() {
     if (box.hidden) continue;
     const r = pvRepChart(live, role);
     box.innerHTML = `<div class="lathead"><h2>${role[0].toUpperCase() + role.slice(1)} replicas: provided vs suggested</h2>` +
-      `<div class="legend"><span><span class="sw ser"></span> provided</span><span><span class="sw pred"></span> suggested by the planner at this SLO</span></div></div>` +
-      r.markup + `<div class="verdict">${esc(r.note)}</div>`;
+      `<div class="legend"><span><span class="sw ser"></span> provided</span><span><span class="sw pred"></span> ${esc(panelSuggestedLabel(live))}</span>` +
+      (live.controller ? `<span><span class="sw plan"></span> ${esc(PANEL_PLANNER_LINE)} at this SLO</span>` : "") + `</div></div>` +
+      r.markup + `<div class="verdict">${esc(r.note)}</div>` + `<div class="chartnote">${esc(panelControllerReplicasNote(live))}</div>`;
   }
   const at = pvLivePoint(live);
   el("pvcap").innerHTML = `<table class="ptab"><thead><tr><th>Role</th><th>Per replica</th><th>Busy now</th></tr></thead><tbody>` +
@@ -1008,8 +1031,10 @@ function pvRenderLive() {
   pvRenderGrid();
   el("pvwhy").innerHTML = pvWhy(live, inputs).map(r => `<div><span>${esc(r.k)}</span><span${r.tone ? ` class="${r.tone}"` : ""}>${esc(r.v)}</span></div>`).join("");
   el("pvfoot").textContent = "Traffic graphs: the planner's day plan of the source (POST /v1/dayplan), one bucket each " + PV_DAY_STEP + "; C and U are λ·I·h and λ·I·(1−h) of " +
-    "each bucket's own λ, I and h. Measured against predicted: the check of the planner (POST /v1/backtest). Suggested replicas: the day plan's at the SLO. " +
-    "The grid: POST /v1/plan at each fleet. The controller's own series (llmsm_slo_predicted_*, llmsm_replicas_*) are " + PANEL_NOT_ON_SOURCE +
+    "each bucket's own λ, I and h. Measured against predicted: the check of the planner (POST /v1/backtest). " +
+    (live.controller ? "Suggested replicas: the controller's (dayplan buckets[].controller); the faint line is the planner's, the day plan's at the SLO. " :
+      "Suggested replicas: the planner's, the day plan's at the SLO; the controller's are " + PANEL_NOT_ON_SOURCE + ". ") +
+    "The grid: POST /v1/plan at each fleet. The controller's own predicted latency is " + PANEL_NOT_ON_SOURCE +
     ". The SLO bar, the charts' statistic buttons and their target sliders set one SLO, shared by both tabs.";
   pvShowCross(pv.hover);
 }

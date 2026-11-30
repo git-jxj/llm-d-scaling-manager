@@ -417,6 +417,7 @@ svg.pchart .ptick { fill: var(--muted); font-size: 10px; }
 svg.pchart .pline { fill: none; stroke-width: 1.6; }
 svg.pchart .pline.measured { stroke: var(--series-1); }
 svg.pchart .pline.predicted { stroke: var(--series-2); }
+svg.pchart .pline.planner { stroke: var(--muted); stroke-width: 1.2; opacity: 0.5; }
 svg.pchart .ptarget { stroke: var(--critical); stroke-width: 1; }
 svg.pchart .pcross { stroke: var(--axis); stroke-width: 1; }
 .pfig .pband { color: var(--text-secondary); }

@@ -1,6 +1,7 @@
 package whatifsource
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/constants"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/learnreplay"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/whatifsource/promtest"
 )
 
@@ -97,4 +99,33 @@ func TestCapture_AnUnreadableControllerSeriesIsUncheckedNotZero(t *testing.T) {
 // controller instance published, by variant.
 func TestControllerQuery(t *testing.T) {
 	assert.Equal(t, `max by (variant_name) (llmsm_desired_replicas{namespace="a\"b"})`, ControllerQuery(`a"b`))
+}
+
+// The figure survives generate: the recording a capture generates carries
+// it on the Analyze inputs, and the series the planner's pages read takes it
+// from there, step by step; the step the controller published nothing reads
+// unread.
+func TestCapture_TheControllersReplicasReachTheGeneratedSeries(t *testing.T) {
+	srv := promtest.New()
+	defer srv.Close()
+	baseFleet(t, srv, testPod)
+	published := map[int]float64{0: 2, 2: 4}
+	srv.Set(ControllerQuery(testNS), promtest.Series{Labels: map[string]string{constants.LabelVariantName: "m-dec"},
+		Value: func(at time.Time) (float64, bool) {
+			v, ok := published[int(at.Sub(t0)/(15*time.Second))]
+			return v, ok
+		}})
+	opts := roleOfOpts(t, srv)
+	opts.To = t0.Add(2 * 15 * time.Second)
+	d, _ := capture(t, opts)
+	rep, err := learnreplay.Replay(context.Background(), d.raw, learnreplay.Options{Mode: learnreplay.Generate})
+	require.NoError(t, err)
+	series, err := learnreplay.Series(rep.Recording, learnreplay.StateQuery{}, learnreplay.SeriesVariants{})
+	require.NoError(t, err)
+	require.Len(t, series, 3)
+	for i, s := range series {
+		want, ok := published[i]
+		assert.Equal(t, ok, s.ControllerRead, "step %d", i)
+		assert.Equal(t, int(want), s.DecodeController, "step %d", i)
+	}
 }
