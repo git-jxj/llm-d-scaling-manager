@@ -118,3 +118,13 @@ func TestPlannerSwitches_TheClassTableIsOn(t *testing.T) {
 	assert.True(t, set, "PlannerSwitches names the class table")
 	assert.True(t, on, "the planner picks its models by class")
 }
+
+// The planner reads its TPOT mean through the floor below the band, so its
+// replay of the slo analyzer does too (slo.SwitchTPOTBelowBand). That the
+// controller's constructor does not is held in the slo package
+// (TestTPOTBelowBand_TheMeanReadsTheFloorOnlyWithTheSwitch).
+func TestPlannerSwitches_TheTPOTMeanReadsTheFloor(t *testing.T) {
+	on, set := PlannerSwitches()[PackageSLO][slo.SwitchTPOTBelowBand]
+	assert.True(t, set, "PlannerSwitches names the shared TPOT mean")
+	assert.True(t, on, "the planner's mean reads the floor below the band")
+}

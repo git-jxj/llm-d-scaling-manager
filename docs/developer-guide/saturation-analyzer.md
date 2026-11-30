@@ -913,7 +913,7 @@ The bound and its rounding allowance are one rule, `domain.AcceptedOverMax`
 read, not held at `num_speculative_tokens`.
 
 The v2 TPOT model's decode cycle (`whatif.DecodeCycleAcceptedAtMost`) and the
-planner's line rows (`learnreplay` `rowSequences`) read `E` by the same rule
+planner's line rows (`itl.RowSequences`) read `E` by the same rule
 under `spec-accepted-at-most-k`. They read `E` as read
 (`domain.ReplicaMetrics.AcceptedPerStep` at 0), not held at k as the step
 budget holds it. Over `num_speculative_tokens` by more than the allowance,

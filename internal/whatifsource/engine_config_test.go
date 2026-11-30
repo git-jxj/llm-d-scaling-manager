@@ -204,7 +204,7 @@ func TestGenerate_RefusesANewerSchema(t *testing.T) {
 	raw := string(line) + "\n" + rest
 	_, err = learnreplay.Replay(context.Background(), []byte(raw), learnreplay.Options{Mode: learnreplay.Generate})
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "schema is 3")
+	assert.Contains(t, err.Error(), fmt.Sprintf("schema is %d", learnrec.SchemaCurrent+1))
 
 	// The control: the capture as written plays.
 	_, err = learnreplay.Replay(context.Background(), d.raw, learnreplay.Options{Mode: learnreplay.Generate})

@@ -117,6 +117,11 @@ type ReplicaMetricsCollector struct {
 	// histograms too (timingReplicaQueries, BeginRecordingCycleWith). Never
 	// set without cycleRecord, and cleared by EndCycle like it.
 	cycleTimings bool
+	// cycleRouterDetail is whether this recording cycle issues the router's
+	// per-request token histograms too (RouterDetailQueries,
+	// RecordRouterDetail). Never set without cycleRecord, and cleared by
+	// BeginRecordingCycleWith and EndCycle.
+	cycleRouterDetail bool
 	// cycleTTFTNamespaces is the namespaces this cycle reads the TTFT
 	// pricing's inputs for (ReadTTFTInputsIn). Part of the cycle, like
 	// cycleRecord.
@@ -158,6 +163,30 @@ func (c *ReplicaMetricsCollector) recordsTimings() bool {
 	c.cycleMu.Lock()
 	defer c.cycleMu.Unlock()
 	return c.cycleTimings
+}
+
+// RecordRouterDetail turns on, for the open recording cycle, the router's
+// per-request token histograms (RouterDetailQueries): the recording's
+// router-detail option (learnrec.Options.RouterDetail, the capture's
+// RecordRouterDetail). Call it after BeginRecordingCycleWith. It does
+// nothing outside a cycle or in a cycle that does not record, and
+// BeginRecordingCycleWith and EndCycle turn it off again, so a cycle that
+// never calls it issues exactly what it did before the option existed.
+func (c *ReplicaMetricsCollector) RecordRouterDetail(on bool) {
+	c.cycleMu.Lock()
+	defer c.cycleMu.Unlock()
+	if c.cycleResults == nil {
+		return
+	}
+	c.cycleRouterDetail = c.cycleRecord && on
+}
+
+// recordsRouterDetail reports whether the open cycle issues the router's
+// per-request token histograms (RecordRouterDetail).
+func (c *ReplicaMetricsCollector) recordsRouterDetail() bool {
+	c.cycleMu.Lock()
+	defer c.cycleMu.Unlock()
+	return c.cycleRouterDetail
 }
 
 // ReadTTFTInputsIn names the namespaces whose replica collections this cycle
@@ -272,6 +301,7 @@ func (c *ReplicaMetricsCollector) BeginRecordingCycleWith(record, timings bool) 
 	c.cyclePods = make(map[string]namespacePods)
 	c.cycleRecord = record
 	c.cycleTimings = record && timings
+	c.cycleRouterDetail = false
 	c.cycleTTFTNamespaces = nil
 	c.cyclePredictNamespaces = nil
 	c.cyclePredictRows = nil
@@ -284,6 +314,7 @@ func (c *ReplicaMetricsCollector) EndCycle() {
 	defer c.cycleMu.Unlock()
 	c.cycleRecord = false
 	c.cycleTimings = false
+	c.cycleRouterDetail = false
 	c.cycleTTFTNamespaces = nil
 	c.cyclePredictNamespaces = nil
 	c.cyclePredictRows = nil

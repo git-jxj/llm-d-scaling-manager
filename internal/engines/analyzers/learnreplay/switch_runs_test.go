@@ -224,6 +224,12 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	// which no golden replay calls. No golden moves; its unit tests and the
 	// parity tests hold it (heldBy).
 	slo.SwitchClassTable: nil,
+	// The TPOT mean read as the planner reads its own, through the floor
+	// below the band (issue llm-d-incubation/llm-d-scaling-manager#169,
+	// item 3). Only an observed model keeps the readings and publishes the
+	// mean, and no golden replay observes one. No golden moves; its unit
+	// test and the parity test hold it (heldBy).
+	slo.SwitchTPOTBelowBand: nil,
 	// ev-shindin/llm-scaling-manager#495's one slow pod (mu_slow_pod.go), four switches, measured each
 	// alone against all off:
 	//
@@ -2392,6 +2398,14 @@ var heldBy = map[string][]heldTest{
 	slo.SwitchV2KVHold: {
 		{"../slo", "TestModelLearners_ThePlannerRecipeReachesTheFit"},
 		{"../../../../cmd/capacity-planner", "TestV2Parity_TheNLLineRecipeAgreesOnTheRecording"},
+	},
+	// The first runs the switch off from the constructor and on and
+	// asserts the published mean; the second reads the controller's floor
+	// below the band on recordings against the planner's, and the mean
+	// through it.
+	slo.SwitchTPOTBelowBand: {
+		{"../slo", "TestTPOTBelowBand_TheMeanReadsTheFloorOnlyWithTheSwitch"},
+		{"../../../../cmd/capacity-planner", "TestTPOTMeanParity_TheControllerReadsThePlannersMean"},
 	},
 	slo.SwitchV2RemainderSpread: {
 		{"../slo", "TestModelLearners_ThePlannerRecipeReachesTheFit"},
