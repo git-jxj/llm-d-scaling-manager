@@ -366,7 +366,9 @@ hidden ones too, and says which counts are the same.
 
 **Where the figures come from.** Each controller line names its source:
 `controller` on a live Prometheus, `controller (recorded)` from a
-recording. A source with no controller draws the planner's figure for
+recording, `controller (replayed, no quota/inventory)` in replay mode on a
+recording without them ([the controller, replayed](#replay-a-recording-as-if-it-were-live)).
+A source with no controller draws the planner's figure for
 Needed and Planned and labels it `planner (controller not on this source)`.
 The predictions at Planned and at Needed are `POST /v1/plan` at those
 counts; an SLO change re-prices them in place.
@@ -451,8 +453,30 @@ Each snapshot is a learned state held in memory. Give
 `--inputs-cache-size` room for all of them. If one is dropped, the server
 reads it again when the cursor reaches it, and the bar says so.
 
-The controller's own decisions do not show side by side yet. See
-[the API](api.md#replay-mode) for the cursor's endpoint.
+**The controller, replayed.** On a recording that does not carry the
+controller's own series, the server also runs the controller over the
+recording as the cursor moves, and `/panel` draws its X and Y as Needed and
+Planned. The label reads `controller (replayed, no quota/inventory)`, then
+the switch set. Pick the set above the charts:
+
+- **controller as shipped**: the controller's defaults.
+- **controller with the planner's recipe**: the planner's switches, set on
+  the controller.
+
+The page asks the day plan again when you switch, and remembers your pick
+in the browser. It works the same where the browser cannot store it.
+
+The replay is not the controller in your cluster. It has no quota, no node
+inventory, no scale targets and no router source, and it uses the default
+variant cost. It starts with nothing learned, so its first cycles are a
+warm-up: grey-shaded on the replica charts and named in the tooltip. A
+bucket the replay has not reached yet has no Needed or Planned.
+
+The two sets often draw the same line. On days bound by the KV cache, the
+switches the sets differ in rarely move X or Y.
+
+See [the API](api.md#replay-mode) for the cursor's endpoint and the
+replayed fields.
 
 ## When a term is refused
 

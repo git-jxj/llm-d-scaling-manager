@@ -539,6 +539,7 @@ decode is sized alone, and the missing target adds nothing to `refused`.
 | `lead` | the source's | Each role's scale-up lead time, seconds: `{"prefill": 180, "decode": 90}`. A role left out takes the start time the source learned (`fleet.<role>.startSeconds` in the inputs), else 0. |
 | `minRequests` | 30 | A bucket with fewer requests is `tooLittleData`, not sized. |
 | `experimentalModels` | false | Price the plan with the experimental TTFT and TPOT models the inputs were resolved with (`ttftModel`, `tpotModel` in `POST /v1/inputs`, or a server started with `--experimental-ttft=v2` or `--experimental-tpot=v2`), as a plan and a size on those inputs are. Inputs resolved with no model are refused (400). Where the TTFT model prices a TTFT the planner refuses, prefill is sized on it, each such bucket's `limit` flagged `RankMixtureTTFT`. Where a model prices a target the plan asks, each bucket is sized at its own rate and at its own request shape, read over a window around it of at least 16000 requests and an hour (at most 2 hours; `shape.model` gives the window and its mean prompt and computed tokens and computed-token p90, and `shape.promptTokens` and `outputTokens` are then the window's): the TTFT model draws from that window's prompt and computed-token histograms, so a bucket's own prefix hit is priced; the TPOT model keeps its ratio at the window's output lengths, around the planner's mean at the bucket's own. A bucket whose shape lies outside what the TTFT model's fit steps served (mean prompt or computed tokens outside their rate-weighted 5th to 95th percentile, or a computed-token p90 above the largest step's) is sized at the window's shape, flagged `WindowShape` and `ShapeOutsideFit` (`shape.model.outsideFit` says which and the range); one whose window cannot reach 16000 requests is too, flagged `WindowShape` and `ShapeFewRequests`; a note counts each. A bucket at a stated shape or term is the planner's own, and the TPOT model prices a p90 or p95 target, not the mean; a note says, per model, why each bucket it did not price is the planner's. |
+| `controllerReplay` | none | Replay mode only: also return what the controller, replayed over the recording played back, ordered. `shipped` runs it with its defaults; `planner` with the planner's switches. Anything else is a 400. See [the replayed controller](#the-replayed-controller). |
 
 A term the source cannot price at any rate is not a bucket's refusal. The plan
 probes each shape once at one replica a role: a TPOT it cannot price
@@ -575,6 +576,7 @@ bucket when the stated length lies outside what the buckets observed.
 | `searched` | How many fleets the plan priced. |
 | `ttftModel`, `tpotModel` | With `experimentalModels`, each model as the inputs fitted it (as in `POST /v1/inputs`), `abstained` saying why one priced nothing; a note counts the buckets each priced. Absent otherwise. |
 | `models` | Which TTFT and TPOT models priced the plan, and why: the inputs' `models`. |
+| `controllerReplay`, `buckets[].controllerReplayed`, `buckets[].controllerReplayedWarmUp` | Replay mode, where the request asks for `controllerReplay`: what the replayed controller ordered. See [the replayed controller](#the-replayed-controller). Absent otherwise. |
 | `refused[]` | Every term the source cannot price at any rate, and the busiest bucket refused beside a gap (term `window`), with `role`, `term` (`ttft`, `tpot`, `decodeKnee`, `fleet`, or `window` for the busiest bucket refused `WindowGapAtPeak`), `reason`, `detail`, `hint` (what to do), `effect` (what the plan did instead) and `buckets`. Empty when every term priced. |
 | `lead`, `buckets[].held`, `hours[].held`, `summary.heldReplicaHours`, `summary.heldGpuHours` | With a scale-up lead for either role: `lead.prefill` and `lead.decode` (`seconds`, and `source`: `request`, `learned`, `seeded` or `none`); a bucket's `held`, each role's most need over the bucket and every bucket that starts within the role's lead after it ends (a bucket not sized can hold the replicas of one after it); an hour's, each role's most held over its buckets; and the held replica-hours and GPU-hours, each scale-up's replicas counted from one lead before their bucket. All absent with no lead, but `lead` is present when one is asked, even at 0. |
 | `notes` | What it does not price: the steady state each bucket is sized at, the scale-up lead it holds ahead, and the prefix hit rate. A note names the source's gaps when its cycles do not cover its span. |
@@ -682,6 +684,29 @@ the cursor keeps its speed. While the recording warms, a move is a 400.
 curl -s http://127.0.0.1:8080/v1/replay -H 'Content-Type: application/json' -d '{"seekCycle": 2000, "speed": 60}' |
   jq '{cycle, totalCycles, at, figuresCycle}'
 ```
+
+### The replayed controller
+
+In replay mode the server also runs the controller's decision chain over
+the recording, a cycle at a time, up to the cursor. It runs once per
+switch set, `shipped` (the controller's defaults) and `planner` (the
+planner's switches), and keeps what each ordered. A day plan of the played
+recording that sends `controllerReplay` gets it back:
+
+| Key | What it is |
+| --- | --- |
+| `buckets[].controllerReplayed` | What the replayed controller ordered over the bucket's cycles, as `buckets[].controller`: `needed` (X), `planned` (Y), `short`. No `ttft` or `tpot`. Absent where the replay has not reached the bucket. |
+| `buckets[].controllerReplayedWarmUp` | True where some of those cycles are a warm-up: the replay starts with nothing learned. |
+| `controllerReplay` | `label` (`controller (replayed, no quota/inventory)`), `set` and `setLabel`, `status` (`replaying`, `done`, `failed` or `unavailable`; `detail` says why for the last two), `cycles` replayed, `through` (the last one's time) and `warmUpCycles`. |
+
+The replay is not the controller in your cluster. It has no quota, no node
+inventory, no scale targets and no router source, and it uses the default
+variant cost. The two sets often give the same X and Y: on days bound by
+the KV cache, the switches they differ in rarely move them.
+
+A day plan of any other source, or from a server not in replay mode, has
+`status` `unavailable`. The replay's figures are kept in memory only; the
+planner serves no `/metrics`, so no scrape sees them.
 
 ## The self-check
 
