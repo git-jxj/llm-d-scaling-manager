@@ -775,6 +775,11 @@ type ReadOptions struct {
 	// Series, when set, has the replay collect, in its own pass, every
 	// series a plan of the model may read (SeriesSet).
 	Series *SeriesWant
+	// Start is the recording's start line as a pass the caller made over
+	// the same recording decoded it, nil to decode it in the replay: the
+	// replay reads it in place of the line's data, so the line is decoded
+	// once.
+	Start *learnrec.Start
 }
 
 // StatesRead is StatesFrom, with the model counted where ro.Models counted
@@ -831,6 +836,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	snaps := map[int]*snap{}
 	opts.Mode = Normal
 	opts.Switches = withPlannerSwitches(opts.Switches)
+	opts.start = ro.Start
 	opts.discardRecording = true
 	opts.sloOptional = true
 	var (

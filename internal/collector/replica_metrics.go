@@ -113,6 +113,10 @@ type ReplicaMetricsCollector struct {
 	// one, and cleared by EndCycle, so it can never outlive the recording
 	// that asked for it.
 	cycleRecord bool
+	// cycleTimings is whether this recording cycle issues the timing
+	// histograms too (timingReplicaQueries, BeginRecordingCycleWith). Never
+	// set without cycleRecord, and cleared by EndCycle like it.
+	cycleTimings bool
 	// cycleTTFTNamespaces is the namespaces this cycle reads the TTFT
 	// pricing's inputs for (ReadTTFTInputsIn). Part of the cycle, like
 	// cycleRecord.
@@ -146,6 +150,14 @@ func (c *ReplicaMetricsCollector) RecordsTTFTInputs() bool {
 	c.cycleMu.Lock()
 	defer c.cycleMu.Unlock()
 	return c.cycleRecord
+}
+
+// recordsTimings reports whether the open cycle issues the timing histograms
+// (timingReplicaQueries): a recording cycle opened with its timing option.
+func (c *ReplicaMetricsCollector) recordsTimings() bool {
+	c.cycleMu.Lock()
+	defer c.cycleMu.Unlock()
+	return c.cycleTimings
 }
 
 // ReadTTFTInputsIn names the namespaces whose replica collections this cycle
@@ -245,11 +257,21 @@ func (c *ReplicaMetricsCollector) BeginCycle() {
 // The engine passes whether its recorder is writing this cycle
 // (Engine.beginCollectorCycle); EndCycle turns them off again.
 func (c *ReplicaMetricsCollector) BeginRecordingCycle(record bool) {
+	c.BeginRecordingCycleWith(record, false)
+}
+
+// BeginRecordingCycleWith is BeginRecordingCycle, with the per-request timing
+// histograms (timingReplicaQueries) issued too when both record and timings
+// are set: the recording's timing option (learnrec.Options.Timings, the
+// capture's RecordTimings). Without timings a recording cycle issues exactly
+// what BeginRecordingCycle does.
+func (c *ReplicaMetricsCollector) BeginRecordingCycleWith(record, timings bool) {
 	c.cycleMu.Lock()
 	defer c.cycleMu.Unlock()
 	c.cycleResults = make(map[source.CacheKey]*source.MetricResult)
 	c.cyclePods = make(map[string]namespacePods)
 	c.cycleRecord = record
+	c.cycleTimings = record && timings
 	c.cycleTTFTNamespaces = nil
 	c.cyclePredictNamespaces = nil
 	c.cyclePredictRows = nil
@@ -261,6 +283,7 @@ func (c *ReplicaMetricsCollector) EndCycle() {
 	c.cycleMu.Lock()
 	defer c.cycleMu.Unlock()
 	c.cycleRecord = false
+	c.cycleTimings = false
 	c.cycleTTFTNamespaces = nil
 	c.cyclePredictNamespaces = nil
 	c.cyclePredictRows = nil
