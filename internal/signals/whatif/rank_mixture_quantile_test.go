@@ -311,3 +311,67 @@ func TestCumHist_PPFMatchesTheLogsPerDraw(t *testing.T) {
 		}
 	}
 }
+
+// sameBits holds only for slices of the same length, not empty, with the
+// same bits in every element: one bit off anywhere, 0 beside -0 or a shorter
+// slice is not the same.
+func TestSameBits(t *testing.T) {
+	a := []float64{1, 0, math.NaN(), math.Inf(-1), 0x1p-1070}
+	assert.True(t, sameBits(a, slices.Clone(a)))
+	for i := range a {
+		b := slices.Clone(a)
+		b[i] = math.Float64frombits(math.Float64bits(b[i]) ^ 1)
+		assert.False(t, sameBits(a, b), "bit 0 of element %d", i)
+	}
+	assert.False(t, sameBits(a, a[:len(a)-1]))
+	assert.False(t, sameBits(a[:len(a)-1], a))
+	assert.False(t, sameBits([]float64{0}, []float64{math.Copysign(0, -1)}))
+	assert.False(t, sameBits(nil, nil))
+	assert.False(t, sameBits([]float64{}, []float64{}))
+}
+
+// drawSteps shares a weight slice only between a step and the last step
+// before it with weights, and only where their weights are the same bits:
+// every step reads the weights its own Draws gives, a step whose shares move
+// with the rate keeps its own, a refused step has none, and Stats leaves the
+// shared slice as it was.
+func TestDrawSteps_SharesOnlyEqualWeights(t *testing.T) {
+	comp, prom := expHist(3000), expHist(60000)
+	rows := make([]ShareRow, nearShareSteps+1)
+	for i := range rows {
+		rows[i] = ShareRow{Rate: float64(i + 1), Shares: []float64{0.4 + 0.02*float64(i), 0.6 - 0.02*float64(i)}}
+	}
+	m := RankMixture{S0: 0.05, V: 20000, Shares: []float64{0.5, 0.5}, ShareRows: rows}
+	rates := []float64{1, 1.2, 1e4, 6, 6.1, 1}
+	steps := make([]MixtureStep, len(rates))
+	for i, r := range rates {
+		steps[i] = MixtureStep{Rate: r, Computed: comp, Prompt: prom}
+	}
+	got := drawSteps(m, steps)
+	require.Len(t, got, len(steps))
+	fresh := make([][]float64, len(steps))
+	for i, st := range steps {
+		d, u := m.Draws(st.Rate, st.Computed, st.Prompt, DefaultMixtureDraws)
+		require.Equal(t, u != nil, got[i].priceError, "step %d", i)
+		require.Equal(t, bitsOf(d.W...), bitsOf(got[i].d.W...), "step %d: its own weights", i)
+		fresh[i] = d.W
+	}
+	require.True(t, got[2].priceError, "the step at 1e4 r/s must saturate")
+	require.True(t, sameBits(fresh[0], fresh[1]), "rates 1 and 1.2 must give the same weights")
+	require.False(t, sameBits(fresh[1], fresh[3]), "rates 1 and 6 must give other weights")
+	shared := func(i, j int) bool { return &got[i].d.W[0] == &got[j].d.W[0] }
+	assert.True(t, shared(0, 1), "equal weights are shared")
+	assert.True(t, shared(3, 4), "equal weights are shared after a refused step")
+	assert.False(t, shared(1, 3), "other weights are not shared")
+	assert.False(t, shared(0, 5), "weights are shared only with the last step's")
+	assert.False(t, shared(4, 5), "other weights are not shared")
+
+	for _, p := range got {
+		if !p.priceError {
+			p.d.Stats(0.02, 1e-6, pinnedQuantiles...)
+		}
+	}
+	for i := range steps {
+		assert.Equal(t, bitsOf(fresh[i]...), bitsOf(got[i].d.W...), "step %d: Stats moved the shared weights", i)
+	}
+}

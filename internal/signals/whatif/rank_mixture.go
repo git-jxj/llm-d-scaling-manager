@@ -564,11 +564,9 @@ func gammaDraw(rng *rand.Rand, shape, scale float64) float64 {
 // mean, and each quantile of qs.
 //
 // A quantile is the first draw, in TTFT order, at which the running sum of
-// the weights reaches q times their total. It is found by selection
-// (weightedQuantile), not by sorting the draws, wherever that is provably
-// the draw the sort reads (for weights in the normal range); elsewhere the
-// draws are sorted (sortedQuantiles).
-// Both give the same bits.
+// the weights reaches q times their total. It is read by selection where
+// that is provably the sort's draw, and by the sort elsewhere, with the same
+// bits (rank_mixture_quantile.go says when).
 func (d RankMixtureDraws) Stats(a0, sb float64, qs ...float64) (mean float64, quantiles []float64) {
 	var buf *[]drawPoint
 	var ps []drawPoint
@@ -589,7 +587,7 @@ func (d RankMixtureDraws) Stats(a0, sb float64, qs ...float64) (mean float64, qu
 		}
 		if buf != nil {
 			ps = append(ps, drawPoint{y, d.W[i]})
-			selectable = selectable && !math.IsNaN(y) && d.W[i] >= 0 && !math.IsInf(d.W[i], 1)
+			selectable = selectable && !math.IsNaN(y) && d.W[i] >= 0
 		}
 		mean += y * d.W[i]
 		tw += d.W[i]

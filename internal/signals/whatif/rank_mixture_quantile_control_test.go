@@ -23,9 +23,11 @@ import (
 // They also keep the negative controls. Each mutation of the selection below
 // must fail a test here or in rank_mixture_quantile_test.go:
 //
+//   - a margin under half of selectTolerance: TestWeightedQuantile_ToleranceEdge;
 //   - a margin 2^-20 of selectTolerance: TestWeightedQuantile_MarginIsLoadBearing;
 //   - no margin at all: the same test and TestStats_SelectionMatchesTheSort_NearTies;
 //   - no NaN guard in Stats: TestWeightedQuantile_NaNGuardIsLoadBearing;
+//   - no negative-weight guard in Stats: TestStats_NegativeWeightsGoToTheSort;
 //   - no bit check on the group read: TestWeightedQuantile_SignedZeroGroupIsAmbiguous;
 //   - the sort fed selection's order, not the draws':
 //     TestSortedQuantiles_DrawOrderIsLoadBearing.
@@ -293,4 +295,93 @@ func TestSortedQuantiles_DrawOrderIsLoadBearing(t *testing.T) {
 		}
 	}
 	assert.Positive(t, differ, "the sort read the same bits from selection's order: the rebuild is untested")
+}
+
+// Stats leaves draws with a weight below 0 to the sort: their running sums go
+// down as well as up, and selection's partitions assume they do not. On these
+// inputs selection alone reads figures the sort does not, so Stats keeps the
+// sort's bits only through its guard.
+func TestStats_NegativeWeightsGoToTheSort(t *testing.T) {
+	rng := rand.New(rand.NewPCG(13, 14))
+	wrong, priced := 0, 0
+	for trial := range 400 {
+		n := 3 + trial%40
+		d := variedDraws(rng, n, func(int) float64 { return rng.Float64() },
+			func(rng *rand.Rand, _, _ int) float64 { return rng.NormFloat64() + 0.3 })
+		ps, tw := pointsAt(d)
+		if !(tw > 0) {
+			continue
+		}
+		priced++
+		requireSameStats(t, fmt.Sprintf("trial %d", trial), d, 0, 0, pinnedQuantiles...)
+		for _, q := range pinnedQuantiles {
+			want := make([]float64, 1)
+			sortedQuantiles(slices.Clone(ps), tw, []float64{q}, want)
+			if got, ok := weightedQuantile(slices.Clone(ps), q*tw, selectTolerance(n, tw)); ok && math.Float64bits(got) != math.Float64bits(want[0]) {
+				wrong++
+			}
+		}
+	}
+	require.Positive(t, priced, "no trial had a positive total")
+	assert.Positive(t, wrong, "selection never misread negative weights: the guard is untested")
+}
+
+// The margin is pinned from below. The draws are built for the widest gap
+// between the two sums: a draw of weight 1 at TTFT 1, k draws of weight 1.5u
+// at 2, one of weight 1 at 3, and the pivot's draws at 4. The sort adds each
+// 1.5u to a sum near 1 and rounds it up to 2u; selection, whose first
+// partition is at 4, adds them after both draws of weight 1 and rounds each
+// to nothing. At a target on the sort's sum through 3, a margin under half of
+// selectTolerance reads 4, where the sort reads 3; selectTolerance refuses.
+// Half is the widest gap such inputs give (selectTolerance's comment), so
+// this catches any margin cut below half of the bound, not one cut less.
+func TestWeightedQuantile_ToleranceEdge(t *testing.T) {
+	const u = 0x1p-53
+	for _, k := range []int{65514, 1 << 20} {
+		n := k + 5
+		pivots := map[int]bool{}
+		seed := selectSeed
+		for range 3 {
+			var i int
+			i, seed = pivotIndex(seed, n)
+			pivots[i] = true
+		}
+		ps := make([]drawPoint, 0, n)
+		ones := []float64{1, 3}
+		for i := range n {
+			switch {
+			case pivots[i]:
+				ps = append(ps, drawPoint{4, 4 * float64(k) * u})
+			case len(ones) > 0:
+				ps = append(ps, drawPoint{ones[0], 1})
+				ones = ones[1:]
+			default:
+				ps = append(ps, drawPoint{2, 1.5 * u})
+			}
+		}
+		tw := 0.0
+		for _, p := range ps {
+			tw += p.w
+		}
+		sorted := slices.Clone(ps)
+		slices.SortFunc(sorted, func(a, b drawPoint) int { return cmp.Compare(a.y, b.y) })
+		// The target is the sort's sum through 3, about 2 + 2 k u; selection's
+		// is 2.
+		target := 0.0
+		for _, p := range sorted {
+			if p.y <= 3 {
+				target += p.w
+			}
+		}
+		require.Equal(t, 3.0, sortRead(sorted, target), "k %d: the sort must read the draw at 3", k)
+		require.Greater(t, target, 2+float64(k)*u, "k %d: the sort's sum must round up", k)
+
+		tol := selectTolerance(n, tw)
+		if got, ok := weightedQuantile(slices.Clone(ps), target, tol); ok {
+			require.Equal(t, 3.0, got, "k %d: selectTolerance read the wrong draw", k)
+		}
+		got, ok := weightedQuantile(slices.Clone(ps), target, 0.4999*tol)
+		require.True(t, ok, "k %d: a margin 0.4999 of selectTolerance refused: the inputs no longer reach the edge", k)
+		require.Equal(t, 4.0, got, "k %d: a margin 0.4999 of selectTolerance read the sort's draw: the inputs no longer reach the edge", k)
+	}
 }

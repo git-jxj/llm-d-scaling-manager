@@ -16,14 +16,14 @@ import (
 // linear time, and keeps the sort for the cases selection cannot prove.
 //
 // Selection adds the weights in another order than the sort, so its sums
-// differ from the sort's in their last bits. Both are sums of the same
-// non-negative weights, each within n u of the exact sum (n the draws, u the
-// unit round-off), so selection decides only where its sum clears the target
-// by selectTolerance, well over both errors together; nearer than that, the
-// sort decides. Equal TTFTs are one group: the sort may order them either
-// way, but every order reads the same value where they are one bit pattern,
-// and the sort decides where they are not (0 and -0). A NaN TTFT, or a
-// weight below 0 or infinite, leaves it to the sort as well.
+// differ from the sort's in their last bits. Selection decides only where its
+// sum clears the target by selectTolerance, a bound on that difference;
+// nearer than that, the sort decides. Equal TTFTs are one group: the sort may
+// order them either way, but every order reads the same value where they are
+// one bit pattern, and the sort decides where they are not (0 and -0). A NaN
+// TTFT, or a weight below 0, leaves it to the sort as well. An infinite
+// weight needs no guard of its own: the total, and so the margin, is then
+// infinite or NaN, and selection refuses.
 
 // drawPoint is one draw's TTFT and weight.
 type drawPoint struct{ y, w float64 }
@@ -36,10 +36,27 @@ var drawPointPool = sync.Pool{New: func() any { return new([]drawPoint) }}
 const maxSelectRounds = 200
 
 // selectTolerance is how far a sum selection decides on must be from the
-// target: eight times the round-off of a sum of n non-negative terms of
-// total about tw, n u tw (u = 2^-53).
+// target: 2 (n+1) u tw, u = 2^-53 the unit round-off.
+//
+// The bound, for n non-negative weights in the normal range and n under
+// 2^26. Selection's sum below a pivot (base plus wl, round after round) adds
+// the weights of the draws below it in some tree; the sort's running sum
+// adds the same weights in TTFT order. A sum of m non-negative terms, in any
+// tree of m-1 adds, is within g S of the exact sum S, g = (m-1)u/(1-(m-1)u),
+// and S is at most the exact total T, so the two differ by at most 2 g T.
+// tw, Stats' own sum of all n weights, is at least T(1-g), so 2 g T is at
+// most 2(n-1)u tw/(1-2(n-1)u). Rounding target+tol and target-tol moves the
+// comparison by at most u tw (1+2u), the target being at most about tw
+// wherever selection can decide, and rounding tol itself by u tol. So the
+// margin needs tol (1-u) >= 2(n-1)u tw (1+2(n-1)u) + u tw (1+2u); 2(n+1)u tw
+// clears it by 3u tw less terms in (n u)^2 u tw, which holds for n under
+// 2^26. The target q tw is the same number on both sides.
+//
+// No input reaches the bound itself: per draw, the two sums can round in
+// opposite directions only in adjacent binades, so the worst difference
+// built is about half of it (TestWeightedQuantile_ToleranceEdge).
 func selectTolerance(n int, tw float64) float64 {
-	return float64(n+1) * 0x1p-50 * tw
+	return float64(n+1) * 0x1p-52 * tw
 }
 
 // weightedQuantile is the TTFT sortedQuantiles reads at target, found by
@@ -53,7 +70,7 @@ func weightedQuantile(ps []drawPoint, target, tol float64) (float64, bool) {
 	lo, hi := 0, len(ps)
 	// base is the sum of the weights of ps[:lo], every draw below ps[lo:hi].
 	base := 0.0
-	seed := uint64(0x9e3779b97f4a7c15)
+	seed := selectSeed
 	for range maxSelectRounds {
 		if lo >= hi {
 			return 0, false
@@ -103,14 +120,24 @@ func weightedQuantile(ps []drawPoint, target, tol float64) (float64, bool) {
 	return 0, false
 }
 
+// selectSeed is the state of the sequence that picks the pivots.
+const selectSeed uint64 = 0x9e3779b97f4a7c15
+
+// pivotIndex is the next position, of n, the pivot sequence picks, and its
+// next state.
+func pivotIndex(seed uint64, n int) (int, uint64) {
+	seed = seed*6364136223846793005 + 1442695040888963407
+	return int((seed >> 33) % uint64(n)), seed
+}
+
 // selectPivot is the median of three of ps's TTFTs, at positions a fixed
 // sequence picks, and the sequence's next state.
 func selectPivot(ps []drawPoint, seed uint64) (float64, uint64) {
-	n := uint64(len(ps))
 	var y [3]float64
 	for k := range y {
-		seed = seed*6364136223846793005 + 1442695040888963407
-		y[k] = ps[(seed>>33)%n].y
+		var i int
+		i, seed = pivotIndex(seed, len(ps))
+		y[k] = ps[i].y
 	}
 	a, b, c := y[0], y[1], y[2]
 	if a > b {
