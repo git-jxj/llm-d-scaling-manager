@@ -92,7 +92,8 @@ type groupVersionResourcer interface {
 // other error -- Forbidden, a timeout, a refused connection -- reports
 // present, with the error: a controller that cannot tell keeps the KEDA
 // path it has always had, rather than turning every model passive.
-// Checked once at startup; a KEDA installed later is used after a restart.
+// Read at startup; on a controller that found it absent, KEDAProber asks
+// again while it runs and restarts the controller once KEDA is served.
 func DetectKEDA(restConfig *rest.Config) (bool, error) {
 	cfg := rest.CopyConfig(restConfig)
 	if cfg.Timeout <= 0 || cfg.Timeout > DetectTimeout {

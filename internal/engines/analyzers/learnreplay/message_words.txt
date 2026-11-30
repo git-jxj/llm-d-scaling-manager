@@ -135,6 +135,7 @@ C1-single
 C4-no-signal
 CA
 CONFIG_MAP_NAME
+CRD
 Ca
 Cannot
 Check
@@ -3046,6 +3047,7 @@ rest-client-timeout
 restart
 restarted
 restarting
+restarts
 restore
 restored
 restoredKeys

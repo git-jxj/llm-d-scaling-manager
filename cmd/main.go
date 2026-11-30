@@ -283,8 +283,8 @@ const settingsReadTimeout = 60 * time.Second
 // passive, and how one becomes active.
 const kedaAbsentStatus = "the KEDA ScaledObject CRD was not served at start: every model is passive, " +
 	"registered from the Deployments and LeaderWorkerSets labelled " + registry.ObserveLabel + "=true. " +
-	"A model set active stays passive: install KEDA, give the workload a ScaledObject with this scaler's trigger, " +
-	"and restart the controller"
+	"A model set active stays passive: install KEDA, and the controller restarts itself on the KEDA path " +
+	"within a minute of the CRD being served; then give the workload a ScaledObject with this scaler's trigger"
 
 // nolint:gocyclo
 func main() {
@@ -593,7 +593,8 @@ func main() {
 	default:
 		cfg.SetKEDAAbsent(true)
 		setupLog.Info("KEDA ScaledObject CRD not found: every model is passive, and the scaling manager registers the Deployments " +
-			"and LeaderWorkerSets labelled " + registry.ObserveLabel + "=true. Install KEDA and restart the controller to scale.")
+			"and LeaderWorkerSets labelled " + registry.ObserveLabel + "=true. Discovery is asked again every minute; " +
+			"once KEDA is installed the controller restarts itself to scale.")
 	}
 
 	tlsOpts := []func(*tls.Config){
@@ -1365,6 +1366,12 @@ func main() {
 			os.Exit(1)
 		}
 		env.ControllerWritesKEDACopy = kedaCopy != nil
+		env.NoKEDA = func() (bool, []string) {
+			if !cfg.KEDAAbsent() {
+				return false, nil
+			}
+			return true, passiveResolver.Refused()
+		}
 		if nsAdmission != nil {
 			env.Manages = cfg.Manages
 		}
@@ -1412,8 +1419,22 @@ func main() {
 
 	// The second registration source, with no KEDA only: the Deployments and
 	// LeaderWorkerSets labelled registry.ObserveLabel, every model passive.
-	// Leader only, uncached metadata lists, the namespaces the role writer
-	// scans; on the one-manifest install, the managed ones.
+	// Leader only, uncached metadata lists: one LIST per kind in each readable
+	// watched namespace, or, on a cluster-scoped install (the one manifest
+	// included), one cluster-wide LIST per kind, filtered by the managed
+	// namespaces when the watchNamespaces setting names some.
+	if cfg.KEDAAbsent() {
+		// Asked again every minute, on every replica: a KEDA installed
+		// later, or a CRD still being established at start, restarts the
+		// controller on the KEDA path (crd.KEDAProber says why a restart).
+		if err := mgr.Add(&crd.KEDAProber{
+			Detect: func() (bool, error) { return crd.DetectKEDA(restConfig) },
+			Log:    ctrl.Log.WithName("keda-probe"),
+		}); err != nil {
+			setupLog.Error(err, "unable to add the KEDA probe to the manager")
+			os.Exit(1)
+		}
+	}
 	switch {
 	case !cfg.KEDAAbsent():
 	case watchNS != "" && len(readableWatched) == 0:
@@ -1676,6 +1697,11 @@ func main() {
 			// Not a failure: the container restarts and the cache is rebuilt
 			// from the namespaces that are readable now.
 			setupLog.Info("Exiting to rebuild the cache for the watched namespaces that are readable now")
+			os.Exit(1)
+		}
+		if errors.Is(err, crd.ErrKEDAInstalled) {
+			// Not a failure: the container restarts and takes the KEDA path.
+			setupLog.Info("Exiting so the kubelet restarts the controller on the KEDA path", "reason", err.Error())
 			os.Exit(1)
 		}
 		setupLog.Error(err, "problem running manager")

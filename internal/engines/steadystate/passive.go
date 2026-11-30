@@ -107,7 +107,8 @@ func (e *Engine) reportPassiveChange(logger logr.Logger, va *llmdvariant.Variant
 	}
 	if cur.source == config.PassiveSourceNoKEDA && prev.source != config.PassiveSourceNoKEDA {
 		logger.Info("Active refused: KEDA is not installed, so nothing would scale this variant, and it stays passive. "+
-			"Install KEDA, give the workload a ScaledObject with this scaler's trigger, and restart the controller", kv...)
+			"Install KEDA (the controller restarts itself on the KEDA path once the CRD is served), "+
+			"then give the workload a ScaledObject with this scaler's trigger", kv...)
 	}
 	if cur.mode == passive.ObserveUnsafe && prev.mode != passive.ObserveUnsafe {
 		logger.Info("Passive observe is unsupported here: the ScaledObject's scalingModifiers formula names "+
