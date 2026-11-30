@@ -79,8 +79,9 @@ func ControllerQuery(namespace, series string) string {
 	if c.by != "" {
 		by += ", " + c.by
 	}
-	var sels []string
-	for _, s := range controllerSelectors(namespace, series) {
+	selectors := controllerSelectors(namespace, series)
+	sels := make([]string, 0, len(selectors))
+	for _, s := range selectors {
 		ms := make([]string, len(s))
 		for i, m := range s {
 			ms[i] = m.label + `="` + source.EscapePromQLValue(m.value) + `"`
