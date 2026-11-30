@@ -112,7 +112,8 @@ func (a *Analyzer) SlopeHoldFor() time.Duration { return a.slopeHoldFor }
 // SwitchKVPerRequestOutputDispersion, SwitchV2Inputs,
 // SwitchV2EmptyGateAbstains, SwitchV2HeldOutFoldSpread, SwitchLatencyEstimates,
 // SwitchV2NLLine, SwitchV2KVHold, SwitchV2RemainderSpread,
-// SwitchV2MeasuredShape, SwitchV2FitP90Closure and SwitchV2KVWaitMean; a name it
+// SwitchV2MeasuredShape, SwitchV2FitP90Closure, SwitchV2KVWaitMean,
+// SwitchV2PerRequestSlope and SwitchV2SlowestPod; a name it
 // does not know is an error, and sets nothing. Never called on a production
 // path; a test holds that.
 func (a *Analyzer) SetSwitchesForReplay(switches map[string]bool) error {
@@ -257,6 +258,10 @@ func (a *Analyzer) switchFields() map[string]*bool {
 		SwitchV2MeasuredShape: &a.v2MeasuredShape,
 		SwitchV2FitP90Closure: &a.v2FitP90Closure,
 		SwitchV2KVWaitMean:    &a.v2KVWaitMean,
+		// v2's per-request slope and slowest pod (model_learners.go). Off
+		// from the constructor.
+		SwitchV2PerRequestSlope: &a.v2PerRequestSlope,
+		SwitchV2SlowestPod:      &a.v2SlowestPod,
 		// The capacity planner's latency estimates beside a refused figure
 		// (latency_estimates.go). Off from the constructor.
 		SwitchLatencyEstimates: &a.latencyEstimates,

@@ -385,6 +385,18 @@ type BacktestRequest struct {
 	// with TTFTModel rank-mixture. Every TTFT priced with it is flagged
 	// RankMixtureKVWaitMean.
 	RankMixtureKVWaitMean bool `json:"rankMixtureKVWaitMean,omitempty"`
+	// RankMixturePerRequestSlope moves each request's v2 non-queue part with
+	// its own prompt at the slope read within the fit window's steps, the
+	// between-step slope setting the level only
+	// (whatif.RankMixtureSwitches.PerRequestSlope); RankMixtureSlowestPod
+	// reads v2's quantiles at the slowest pod (whatif.RankMixtureSwitches
+	// SlowestPod). Each is off by default (the slo analyzer's
+	// slo-v2-per-request-slope and slo-v2-slowest-pod in
+	// learnreplay.PlannerSwitches); only with TTFTModel rank-mixture. Every
+	// TTFT priced with one is flagged RankMixturePerRequestSlope or
+	// RankMixtureSlowestPod.
+	RankMixturePerRequestSlope bool `json:"rankMixturePerRequestSlope,omitempty"`
+	RankMixtureSlowestPod      bool `json:"rankMixtureSlowestPod,omitempty"`
 	// PrefillSlots is the prefill engine's max-num-seqs, read by
 	// TTFTModel's limited-PS check; 0 not known.
 	PrefillSlots int `json:"prefillSlots,omitempty"`
@@ -1220,9 +1232,10 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 	if err := checkRemainderServer(req.RankMixtureRemainderServer, req.RankMixtureRemainderSpread, req.TTFTModel); err != nil {
 		return nil, err
 	}
-	if (req.RankMixtureMeasuredShape || req.RankMixtureFitP90Closure || req.RankMixtureKVWaitMean) &&
-		req.TTFTModel != string(whatif.QueueRankMixture) {
-		return nil, InputErrorf("rankMixtureMeasuredShape, rankMixtureFitP90Closure and rankMixtureKVWaitMean change v2's tail: "+
+	if (req.RankMixtureMeasuredShape || req.RankMixtureFitP90Closure || req.RankMixtureKVWaitMean || req.RankMixturePerRequestSlope ||
+		req.RankMixtureSlowestPod) && req.TTFTModel != string(whatif.QueueRankMixture) {
+		return nil, InputErrorf("rankMixtureMeasuredShape, rankMixtureFitP90Closure, rankMixtureKVWaitMean, "+
+			"rankMixturePerRequestSlope and rankMixtureSlowestPod change v2's tail: "+
 			"give them with ttftModel %q", whatif.QueueRankMixture)
 	}
 	switch req.TTFTModel {

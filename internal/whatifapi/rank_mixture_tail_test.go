@@ -30,6 +30,10 @@ func TestBacktest_RankMixtureTailSwitches(t *testing.T) {
 		"closure, variant":  {TTFTModel: string(whatif.QueueRankMixtureNLLine), PrefillSlots: 4, RankMixtureFitP90Closure: true},
 		"kv mean, no model": {RankMixtureKVWaitMean: true},
 		"kv mean, variant":  {TTFTModel: string(whatif.QueueRankMixtureNLLine), PrefillSlots: 4, RankMixtureKVWaitMean: true},
+		"slope, no model":   {RankMixturePerRequestSlope: true},
+		"slope, variant":    {TTFTModel: string(whatif.QueueRankMixtureNLLine), PrefillSlots: 4, RankMixturePerRequestSlope: true},
+		"slowest, no model": {RankMixtureSlowestPod: true},
+		"slowest, variant":  {TTFTModel: string(whatif.QueueRankMixtureNLLine), PrefillSlots: 4, RankMixtureSlowestPod: true},
 	} {
 		_, err := backtestQuestionOf(fit, test, req, time.Time{}, "")
 		require.Error(t, err, name)
@@ -44,6 +48,7 @@ func TestBacktest_RankMixtureTailSwitches(t *testing.T) {
 	b, err := json.Marshal(off)
 	require.NoError(t, err)
 	for _, k := range []string{"measuredShape", "shapeScale", "fitP90Closure", "fitP90Before", "a0Floor", "kvWaitMean",
+		"perRequestSlope", "slowestPod", string(whatif.RankMixturePerRequestSlope), string(whatif.RankMixtureSlowestPod),
 		string(whatif.RankMixtureMeasuredShape), string(whatif.RankMixtureFitP90Closed), string(whatif.RankMixtureKVWaitMean)} {
 		assert.NotContains(t, string(b), k, "off, the answer has no trace of the tail switches")
 	}
@@ -109,4 +114,42 @@ func TestBacktest_RankMixtureTailSwitches(t *testing.T) {
 		}
 	}
 	assert.Greater(t, flagged, 20)
+	// The per-request slope and the slowest pod: each step's mean is v2's,
+	// every TTFT the model prices is flagged, and the assumed lines say so.
+	for _, c := range []struct {
+		flag, line string
+		set        func(*BacktestRequest)
+		on         func(*RankMixtureReport) bool
+	}{
+		{string(whatif.RankMixturePerRequestSlope), "--rank-mixture-per-request-slope",
+			func(r *BacktestRequest) { r.RankMixturePerRequestSlope = true }, func(r *RankMixtureReport) bool { return r.PerRequestSlope }},
+		{string(whatif.RankMixtureSlowestPod), "--rank-mixture-slowest-pod",
+			func(r *BacktestRequest) { r.RankMixtureSlowestPod = true }, func(r *RankMixtureReport) bool { return r.SlowestPod || r.SlowestPodOff != "" }},
+	} {
+		req := base
+		c.set(&req)
+		got := btRun(t, fit, test, req)
+		require.Empty(t, got.RankMixture.Abstained, c.flag)
+		assert.True(t, c.on(got.RankMixture), c.flag)
+		assert.Contains(t, strings.Join(got.Assumed, "; "), c.line)
+		assert.Equal(t, off.RankMixture.Spread, got.RankMixture.Spread, c.flag)
+		means := 0
+		for i, st := range got.Steps {
+			for j, p := range st.TTFT {
+				if p.Predicted.Value == nil || !strings.Contains(strings.Join(p.Predicted.Flags, ","), string(whatif.RankMixtureTTFT)) {
+					continue
+				}
+				if c.on(got.RankMixture) && (c.flag != string(whatif.RankMixtureSlowestPod) || got.RankMixture.SlowestPod) {
+					assert.Contains(t, p.Predicted.Flags, c.flag)
+				}
+				if p.Statistic == "mean" {
+					ov := off.Steps[i].TTFT[j].Predicted.Value
+					require.NotNil(t, ov)
+					assert.InEpsilon(t, *ov, *p.Predicted.Value, 1e-6, "%s step %d: the mean is v2's", c.flag, i)
+					means++
+				}
+			}
+		}
+		assert.GreaterOrEqual(t, means, 10, c.flag)
+	}
 }

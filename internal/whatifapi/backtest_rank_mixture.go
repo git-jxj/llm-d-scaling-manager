@@ -215,6 +215,11 @@ type rankMixtureSwitches struct {
 	// kvWaitMean is v2's KV-wait switch (whatif.RankMixtureSwitches
 	// KVWaitMean): BacktestRequest.RankMixtureKVWaitMean.
 	kvWaitMean bool
+	// perRequestSlope and slowestPod are v2's per-request slope and
+	// slowest-pod switches (whatif.RankMixtureSwitches PerRequestSlope and
+	// SlowestPod): BacktestRequest RankMixturePerRequestSlope and
+	// RankMixtureSlowestPod.
+	perRequestSlope, slowestPod bool
 }
 
 // rankMixtureSwitchesOf is the switches req turns on. The server has set
@@ -230,7 +235,9 @@ func rankMixtureSwitchesOf(req BacktestRequest) rankMixtureSwitches {
 		minFitWindow:    minFitWindowOf(req.RankMixtureMinFitWindow),
 		measuredShape:   req.RankMixtureMeasuredShape,
 		fitP90Closure:   req.RankMixtureFitP90Closure,
-		kvWaitMean:      req.RankMixtureKVWaitMean}
+		kvWaitMean:      req.RankMixtureKVWaitMean,
+		perRequestSlope: req.RankMixturePerRequestSlope,
+		slowestPod:      req.RankMixtureSlowestPod}
 }
 
 // model is the model sw fits.
@@ -256,7 +263,7 @@ func (sw rankMixtureSwitches) shared() whatif.RankMixtureSwitches {
 	return whatif.RankMixtureSwitches{FitSteps: sw.fitSteps, Stratified: sw.stratified, NLLine: sw.nlLine,
 		KVHold: sw.kvHold, RemainderSpread: sw.remainderSpread, RemainderServer: sw.remainderServer, MinFitWindow: sw.minFitWindow,
 		HeldOutFoldSpread: whatif.DefaultRankMixtureHeldOutFoldSpread, MeasuredShape: sw.measuredShape, FitP90Closure: sw.fitP90Closure,
-		KVWaitMean: sw.kvWaitMean}
+		KVWaitMean: sw.kvWaitMean, PerRequestSlope: sw.perRequestSlope, SlowestPod: sw.slowestPod}
 }
 
 // stratifiedOf is a request's rankMixtureStratified: the value where it
@@ -362,7 +369,7 @@ func (rq *rankMixtureQ) price(cycles []whatif.MixtureCycle, at time.Time, stepSe
 			qs = append(qs, q)
 		}
 	}
-	mean, quant := d.Stats(rq.m.A0, rq.m.Spread*rq.m.Beta, qs...)
+	mean, quant := rq.m.DrawStats(d, qs...)
 	out := make([]Figure, len(backtestStats))
 	j := 0
 	for i, q := range backtestStats {
@@ -448,6 +455,23 @@ func tailLines(r whatif.RankMixtureReport) []string {
 	if r.KVWaitMean {
 		out = append(out, "the KV-deferral wait is fitted to the engines' measured queue-time mean and P(q > 0.3 s) in place of "+
 			"the 0.3 s and 1 s edges (--rank-mixture-kv-wait-mean): every TTFT is also flagged "+string(whatif.RankMixtureKVWaitMean))
+	}
+	if r.PerRequestSlope {
+		line := fmt.Sprintf("each request's prompt moves its non-queue part at %.3g us a token about its step's mean, the slope the "+
+			"fit window's steps show within them, in place of the between-step %.3g us, which sets the level only, so each "+
+			"step's mean is v2's (--rank-mixture-per-request-slope)", 1e6*r.PerRequestSlopeValue, 1e6*r.PerRequestSlopeBetween)
+		if r.PerRequestSlopeOff != "" {
+			line += "; the relation was not read (" + r.PerRequestSlopeOff + "), so the slope is the between-step one"
+		}
+		out = append(out, line+": every TTFT is also flagged "+string(whatif.RankMixturePerRequestSlope))
+	}
+	switch {
+	case r.SlowestPod:
+		out = append(out, fmt.Sprintf("the TTFT's p90 and p95 are read at the slowest pod, %.3g of the router's mean above the pool "+
+			"as the fit window's per-pod TTFT measures it, the mean the pool's (--rank-mixture-slowest-pod): every TTFT is also "+
+			"flagged %s", r.SlowestPodExcess, whatif.RankMixtureSlowestPod))
+	case r.SlowestPodOff != "":
+		out = append(out, "the TTFT's quantiles stay pooled (--rank-mixture-slowest-pod): "+r.SlowestPodOff)
 	}
 	return out
 }

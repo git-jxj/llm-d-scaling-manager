@@ -362,6 +362,18 @@ type RankMixtureOptions struct {
 	// (FitKVDeferralMean, rank_mixture_tail.go). v2's, off by default;
 	// FitRankMixtureNL does not read it.
 	KVWaitMean bool
+	// PerRequestSlope prices each request's prompt about its step's mean
+	// at the slope read within steps on the fit window, Spread Beta then
+	// setting the level only (RankMixture.PerRequestSlope,
+	// fitPerRequestSlope, rank_mixture_tail.go). v2's, off by default;
+	// FitRankMixtureNL does not read it.
+	PerRequestSlope bool
+	// SlowestPod reads the TTFT's quantiles at the slowest pod, by the
+	// excess the fit window's per-pod TTFT measures (RankMixture
+	// SlowestPodOn, fitSlowestPod, rank_mixture_tail.go); the fit itself is
+	// the pooled one. v2's, off by default; FitRankMixtureNL does not read
+	// it.
+	SlowestPod bool
 }
 
 // MinSpreadFitWindow is the shortest fit window the planner calibrates the
@@ -549,6 +561,12 @@ type RankMixtureFit struct {
 	// Closure is the p90 closure's diagnostics (RankMixtureOptions
 	// FitP90Closure); nil where it did not run.
 	Closure *FitP90Closure
+	// PerRequestSlope is the per-request slope's diagnostics
+	// (RankMixtureOptions.PerRequestSlope); nil where it did not run.
+	PerRequestSlope *PerRequestSlopeFit
+	// SlowestPod is the slowest pod's diagnostics (RankMixtureOptions
+	// SlowestPod); nil where it did not run.
+	SlowestPod *SlowestPodFit
 }
 
 // fold is one self-check fold: its parameters fitted on what came before
@@ -668,17 +686,35 @@ func FitRankMixture(steps []MixtureStep, o RankMixtureOptions) (RankMixture, Ran
 			return RankMixture{}, RankMixtureFit{}, fmt.Errorf("the measured shape: %w", err)
 		}
 	}
+	if o.PerRequestSlope {
+		// Drawn with the slope on (at 0 until it is read): the means, and
+		// so A0, are v2's at any slope.
+		m.PerRequestSlopeOn = true
+		if m.Shape == nil {
+			m.ShapeScale = 1
+		}
+	}
 	all := drawSteps(m, steps)
 	a0, ok := a0Of(all, s)
 	if !ok {
 		return RankMixture{}, RankMixtureFit{}, errors.New("the fit window prices no step with a measured mean")
 	}
 	m.A0 = a0
+	if o.PerRequestSlope {
+		m.setPerRequestSlope(steps, all, &diag)
+	}
 	diag.FitP90, _ = medianP90(all, a0, s)
 	if o.FitP90Closure && calibrated {
 		if err := m.closeFitP90(steps, all, o, &diag); err != nil {
 			return RankMixture{}, RankMixtureFit{}, fmt.Errorf("the p90 closure: %w", err)
 		}
+	}
+	if o.SlowestPod {
+		// Read after the fit: the spread, A0 and the closure are the pooled
+		// mixture's, and only the priced quantiles move.
+		f := fitSlowestPod(steps)
+		m.SlowestPodOn, m.SlowestPodExcess = f.Off == "", f.Excess
+		diag.SlowestPod = &f
 	}
 	return m, diag, nil
 }

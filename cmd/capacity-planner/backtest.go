@@ -329,6 +329,7 @@ func (f *backtestFlags) rankMixture(req *whatifapi.BacktestRequest, testPath str
 	req.RankMixtureMinFitWindow = f.fitWindow.windowField()
 	req.RankMixtureMeasuredShape, req.RankMixtureFitP90Closure = f.rankMixtureTail.measuredShape, f.rankMixtureTail.fitP90Closure
 	req.RankMixtureKVWaitMean = f.rankMixtureTail.kvWaitMean
+	req.RankMixturePerRequestSlope, req.RankMixtureSlowestPod = f.rankMixtureTail.perRequestSlope, f.rankMixtureTail.slowestPod
 	if err := withRankMixture(testPath, test, nil); err != nil {
 		return err
 	}

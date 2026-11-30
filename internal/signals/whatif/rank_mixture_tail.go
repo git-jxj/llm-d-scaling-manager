@@ -2,6 +2,7 @@ package whatif
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 )
@@ -57,6 +58,47 @@ import (
 // limited-PS admission wait, a few per cent of requests, which the model
 // prices on its own, so the queue's mean reads a little high, not low.
 
+// Per-request slope (RankMixtureOptions.PerRequestSlope). v2's prompt slope,
+// Spread Beta, is fitted between steps: how the steps' mean TTFT moves with
+// their mean prompt (FitBeta, then the spread's bisection). Each request's
+// Z is then priced at that slope on its own prompt, drawn from its step's
+// histogram, so the step's prompt spread passes into its TTFT spread at the
+// between-step slope. On production days the measured TTFT spread follows
+// the steps' prompt spread far less steeply than that. With the switch,
+// the between-step slope sets the level only, A0 + Spread Beta times the
+// step's mean prompt, and a request's prompt moves its Z about that mean at
+// the per-request slope k (RankMixtureDraws.Stats): the step's mean is v2's
+// by construction, at any A0 and spread. k is read from the within-step
+// relation on the fit window: over its steps, the measured router TTFT's
+// p90 less its mean against the step's own prompt histogram's p90 less its
+// mean, with the uncached (computed) tokens' histogram's p90 less its mean
+// held as a second regressor where every step records it. k is the slope
+// in [0, Spread Beta] at which the model's own TTFT spread, on the same
+// steps and regressors, follows the prompt spread as the measured one does
+// (fitPerRequestSlope): queueing spreads the TTFT too, so the slope is read
+// through the model, not off the measured relation alone. Where the
+// relation is not read (too few steps, prompt spreads that do not vary,
+// Spread Beta 0), k is Spread Beta, v2's, and the fit says why. With the
+// measured shape the parts are drawn at the step's mean prompt and k alone
+// moves Z with the prompt; with the p90 closure the spread sets the level
+// only, as with the measured shape, and the window's p90 is closed by the
+// shape's scale, which multiplies k's term (and the parts' shape).
+
+// Slowest pod (RankMixtureOptions.SlowestPod, #482). The router's p90 and
+// p95 are read over the pooled mixture of the ranks, each rank's load set
+// by its share. On production P/D the slowest pod's engine TTFT sits well
+// above the rate-weighted pool, and the busiest pod by rate is not the
+// slow one, so the pooled shares do not carry it. With the switch, the
+// fit window's per-pod series (each rank's mean TTFT and rate) give the
+// slowest pod's excess over the pool, as a share of the router's mean,
+// the median over its steps (fitSlowestPod). The quantiles are then read
+// over the draws of the model's slowest rank, the one whose mean is
+// highest, shifted up so that its mean sits that share of the pooled
+// mean above the pool where the model's own rank spread leaves it under
+// that (RankMixtureDraws.slowest). The mean stays the pooled one, and the
+// fit (the spread, A0, the p90 closure) is the pooled mixture's: only the
+// priced quantiles move.
+
 // The flags of the switches.
 const (
 	// RankMixtureMeasuredShape is on every TTFT v2 priced with its
@@ -71,7 +113,270 @@ const (
 	// wait fitted to the measured queue-time mean
 	// (RankMixtureSwitches.KVWaitMean).
 	RankMixtureKVWaitMean Flag = "RankMixtureKVWaitMean"
+	// RankMixturePerRequestSlope is on every TTFT v2 priced with each
+	// request's prompt moving its Z at the slope read within steps, the
+	// between-step slope setting the level only
+	// (RankMixtureSwitches.PerRequestSlope).
+	RankMixturePerRequestSlope Flag = "RankMixturePerRequestSlope"
+	// RankMixtureSlowestPod is on every TTFT v2 priced with its quantiles
+	// read at the slowest pod (RankMixtureSwitches.SlowestPod).
+	RankMixtureSlowestPod Flag = "RankMixtureSlowestPod"
 )
+
+// SlowestPodFit is the slowest pod's diagnostics (RankMixtureOptions
+// SlowestPod): Excess is the slowest pod's engine TTFT less the
+// rate-weighted pool's, a share of the router's mean, the median over
+// Steps steps that read two ranks or more; Off says why it was not read.
+type SlowestPodFit struct {
+	Excess float64
+	Steps  int
+	Off    string
+}
+
+// fitSlowestPod reads the slowest pod's excess on steps (above).
+func fitSlowestPod(steps []MixtureStep) SlowestPodFit {
+	var xs []float64
+	for _, st := range steps {
+		if !(st.RouterMean > 0) {
+			continue
+		}
+		var tw, w float64
+		slow, n := math.Inf(-1), 0
+		for _, r := range st.Ranks {
+			if r.usable() && r.TTFT > 0 && Finite(r.TTFT) {
+				tw += r.Rate * r.TTFT
+				w += r.Rate
+				slow = max(slow, r.TTFT)
+				n++
+			}
+		}
+		if n < 2 {
+			continue
+		}
+		xs = append(xs, (slow-tw/w)/st.RouterMean)
+	}
+	f := SlowestPodFit{Steps: len(xs)}
+	if len(xs) < minSlopeSteps {
+		f.Off = fmt.Sprintf("%d steps read two ranks' TTFT and the router's mean, under %d", len(xs), minSlopeSteps)
+		return f
+	}
+	f.Excess = max(medianOf(xs), 0)
+	return f
+}
+
+// rank is the draws of rank r alone (Per draws each, in the shares'
+// order).
+func (d RankMixtureDraws) rank(r int) RankMixtureDraws {
+	lo, hi := r*d.Per, min((r+1)*d.Per, len(d.QP))
+	s := d
+	s.QP, s.L, s.W = d.QP[lo:hi], d.L[lo:hi], d.W[lo:hi]
+	if d.Z != nil {
+		s.Z = d.Z[lo:hi]
+	}
+	if d.ZShape != nil {
+		s.ZShape = d.ZShape[lo:hi]
+	}
+	return s
+}
+
+// slowest is Stats with its quantiles read at the slowest pod (above):
+// over the draws of the rank whose mean is highest, shifted up by
+// excess times the pooled mean less that rank's own excess over it, held
+// at 0 or above. The mean is the pooled one. With one rank, or the draws
+// not split by rank, it is Stats.
+func (d RankMixtureDraws) slowest(a0, sb, excess float64, qs ...float64) (mean float64, quantiles []float64) {
+	if d.Per <= 0 || len(d.QP) < 2*d.Per {
+		return d.Stats(a0, sb, qs...)
+	}
+	mean, _ = d.Stats(a0, sb)
+	slow, slowMean := 0, math.Inf(-1)
+	for r := 0; r*d.Per < len(d.QP); r++ {
+		if m, _ := d.rank(r).Stats(a0, sb); m > slowMean {
+			slow, slowMean = r, m
+		}
+	}
+	_, quantiles = d.rank(slow).Stats(a0, sb, qs...)
+	shift := max(excess*mean-(slowMean-mean), 0)
+	for i := range quantiles {
+		quantiles[i] += shift
+	}
+	return mean, quantiles
+}
+
+// PerRequestSlopeFit is the per-request slope's diagnostics
+// (RankMixtureOptions.PerRequestSlope): Slope is the slope priced, seconds
+// a whole-prompt token, before the p90 closure's scale (RankMixture
+// ShapeScale); Between is Spread Beta, v2's between-step slope it replaces
+// per request; Measured is the measured relation, the slope of the router
+// TTFT's p90 less mean on the step prompt's p90 less mean, seconds a token,
+// on Steps steps; Uncached says the uncached tokens' spread was held as a
+// second regressor; AtBound says the model's relation did not meet the
+// measured one inside [0, Between], and Slope is that bound. Off says why
+// the relation was not read; Slope is then Between.
+type PerRequestSlopeFit struct {
+	Slope, Between, Measured float64
+	Steps                    int
+	Uncached, AtBound        bool
+	Off                      string
+}
+
+// minSlopeSteps is the fewest steps the per-request slope's relation is
+// read on.
+const minSlopeSteps = 8
+
+// weightedMean is xs' mean at weights w; 0 where w sums to nothing.
+func weightedMean(xs, w []float64) float64 {
+	var s, tw float64
+	for i := range xs {
+		s += xs[i] * w[i]
+		tw += w[i]
+	}
+	if !(tw > 0) {
+		return 0
+	}
+	return s / tw
+}
+
+// filled is n copies of v.
+func filled(n int, v float64) []float64 {
+	out := make([]float64, n)
+	for i := range out {
+		out[i] = v
+	}
+	return out
+}
+
+// histSpread is a cumulative histogram's p90 less its mean, as cumHist
+// draws them; ok is false where it holds nothing.
+func histSpread(b map[float64]float64) (float64, bool) {
+	h, ok := newCumHist(b)
+	if !ok {
+		return 0, false
+	}
+	var mean, prev float64
+	for i, c := range h.cum {
+		mean += (c - prev) * h.bucketMean(i)
+		prev = c
+	}
+	return h.ppf(0.9) - mean, true
+}
+
+// partialSlope is the least-squares slope of y on x, with u held as a
+// second regressor where u is not nil (both residualized on u first).
+func partialSlope(x, y, u []float64) (float64, bool) {
+	if u != nil {
+		ax, bx, ok1 := olsLine(u, x)
+		ay, by, ok2 := olsLine(u, y)
+		if !ok1 || !ok2 {
+			return 0, false
+		}
+		rx, ry := make([]float64, len(x)), make([]float64, len(y))
+		for i := range x {
+			rx[i], ry[i] = x[i]-ax-bx*u[i], y[i]-ay-by*u[i]
+		}
+		x, y = rx, ry
+	}
+	_, b, ok := olsLine(x, y)
+	return b, ok
+}
+
+// fitPerRequestSlope reads the per-request slope (above) on steps, drawn as
+// all with the slope on, at the between-step slope between (Spread Beta).
+func fitPerRequestSlope(steps []MixtureStep, all []pricedStep, between float64) PerRequestSlopeFit {
+	f := PerRequestSlopeFit{Slope: between, Between: between, Uncached: true}
+	var idx []int
+	var x, y, u []float64
+	for i, st := range steps {
+		p := all[i]
+		if p.priceError || !(p.mean > 0) || !(p.p90 > 0) || !p.d.SlopeOn {
+			continue
+		}
+		xs, ok := histSpread(st.Prompt)
+		if !ok {
+			continue
+		}
+		us, okU := histSpread(st.Computed)
+		f.Uncached = f.Uncached && okU
+		idx, x, y, u = append(idx, i), append(x, xs), append(y, p.p90-p.mean), append(u, us)
+	}
+	f.Steps = len(idx)
+	if !f.Uncached {
+		u = nil
+	}
+	switch {
+	case !(between > 0):
+		f.Off = "v2's between-step prompt slope is 0"
+		return f
+	case len(idx) < minSlopeSteps:
+		f.Off = fmt.Sprintf("%d steps read the router's p90 and mean and the prompt histogram, under %d", len(idx), minSlopeSteps)
+		return f
+	case cvOf(x) < MinPromptSpreadCV:
+		f.Off = "the steps' prompt spreads do not vary"
+		return f
+	}
+	measured, ok := partialSlope(x, y, u)
+	if !ok && u != nil {
+		u, f.Uncached = nil, false
+		measured, ok = partialSlope(x, y, u)
+	}
+	if !ok {
+		f.Off = "the measured relation is not read"
+		return f
+	}
+	f.Measured = measured
+	pred := make([]float64, len(idx))
+	model := func(k float64) (float64, bool) {
+		for j, i := range idx {
+			d := all[i].d
+			d.Slope, d.ShapeScale = k, 1
+			mean, q := d.Stats(0, 0, 0.9)
+			pred[j] = q[0] - mean
+		}
+		return partialSlope(x, pred, u)
+	}
+	lo, hi := 0.0, between
+	blo, ok1 := model(lo)
+	bhi, ok2 := model(hi)
+	switch {
+	case !ok1 || !ok2 || !(bhi > blo):
+		f.Off = "the model's spread does not follow the prompt spread"
+		return f
+	case measured <= blo:
+		f.Slope, f.AtBound = lo, true
+		return f
+	case measured >= bhi:
+		f.Slope, f.AtBound = hi, true
+		return f
+	}
+	for range spreadIterations {
+		mid := (lo + hi) / 2
+		b, ok := model(mid)
+		if !ok {
+			f.Off = "the model's spread does not follow the prompt spread"
+			f.Slope = between
+			return f
+		}
+		if b < measured {
+			lo = mid
+		} else {
+			hi = mid
+		}
+	}
+	f.Slope = (lo + hi) / 2
+	return f
+}
+
+// setPerRequestSlope reads the per-request slope on steps, drawn as all
+// with it on (RankMixture.PerRequestSlopeOn), sets it on m and on all's
+// draws, and records the fit in diag.
+func (m *RankMixture) setPerRequestSlope(steps []MixtureStep, all []pricedStep, diag *RankMixtureFit) {
+	f := fitPerRequestSlope(steps, all, m.Spread*m.Beta)
+	m.PerRequestSlope = f.Slope
+	for i := range all {
+		all[i].d.Slope = f.Slope
+	}
+	diag.PerRequestSlope = &f
+}
 
 // MaxShapeScale bounds the measured shape's scale the p90 closure solves
 // for; the bisection runs over [0, MaxShapeScale].
@@ -152,7 +457,10 @@ func (m *RankMixture) closeFitP90(steps []MixtureStep, all []pricedStep, o RankM
 	}
 	c.A0Floor = parts.Overhead.A + parts.Remainder.A
 	s, a0 := m.Spread, m.A0
-	if m.Shape == nil {
+	// With the measured shape or the per-request slope the spread sets the
+	// level only, and the shape's scale closes the p90.
+	shaped := m.Shape != nil || m.PerRequestSlopeOn
+	if !shaped {
 		if sc, _, ok := spreadFor([]fold{{ps: all}}); ok {
 			s = sc
 			if s < o.SpreadFloor {
@@ -171,13 +479,13 @@ func (m *RankMixture) closeFitP90(steps []MixtureStep, all []pricedStep, o RankM
 		a0 = c.A0Floor
 	}
 	m.Spread, m.A0 = s, a0
-	if m.Shape != nil {
+	if shaped {
 		k, atBound, ok := scaleFor(all, a0, s)
 		if ok {
 			m.ShapeScale, c.ScaleAtBound = k, atBound
 		}
 	}
-	diag.FitP90, _ = medianP90(scaled(all, m.ShapeScale, m.Shape != nil), a0, s)
+	diag.FitP90, _ = medianP90(scaled(all, m.ShapeScale, shaped), a0, s)
 	diag.Closure = c
 	return nil
 }

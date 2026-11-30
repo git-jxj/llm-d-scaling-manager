@@ -27,9 +27,11 @@ import (
 // switches (learnreplay.PlannerSwitches: slo.SwitchV2MeasuredShape and
 // slo.SwitchV2FitP90Closure, both off).
 const (
-	rankMixtureMeasuredShapeFlag = "rank-mixture-measured-shape"
-	rankMixtureFitP90ClosureFlag = "rank-mixture-fit-p90-closure"
-	rankMixtureKVWaitMeanFlag    = "rank-mixture-kv-wait-mean"
+	rankMixtureMeasuredShapeFlag   = "rank-mixture-measured-shape"
+	rankMixtureFitP90ClosureFlag   = "rank-mixture-fit-p90-closure"
+	rankMixtureKVWaitMeanFlag      = "rank-mixture-kv-wait-mean"
+	rankMixturePerRequestSlopeFlag = "rank-mixture-per-request-slope"
+	rankMixtureSlowestPodFlag      = "rank-mixture-slowest-pod"
 )
 
 // rankMixtureMeasuredShapeUsage and rankMixtureFitP90ClosureUsage are
@@ -43,11 +45,19 @@ const (
 		"plus the router's hop); every TTFT is flagged RankMixtureFitP90Closed; off by default"
 	rankMixtureKVWaitMeanUsage = "with --experimental-ttft=v2, fit the KV-deferral wait to the engines' measured queue-time mean " +
 		"and the 0.3 s edge in place of the 0.3 s and 1 s edges; every TTFT is flagged RankMixtureKVWaitMean; off by default"
+	rankMixturePerRequestSlopeUsage = "with --experimental-ttft=v2, move each request's non-queue part with its own prompt at the " +
+		"slope the fit window's steps show within them (the router TTFT's spread against the step's prompt histogram), the " +
+		"between-step slope setting the level only, so each step's mean is unchanged; every TTFT is flagged " +
+		"RankMixturePerRequestSlope; off by default"
+	rankMixtureSlowestPodUsage = "with --experimental-ttft=v2, read the TTFT's p90 and p95 at the slowest pod, by the excess the " +
+		"fit window's per-pod TTFT measures over the pool, not over the pooled mixture; the mean is unchanged; every TTFT is " +
+		"flagged RankMixtureSlowestPod; off by default"
 )
 
 // rankMixtureTail is v2's tail switches as one command was given them.
 type rankMixtureTail struct {
 	measuredShape, fitP90Closure, kvWaitMean bool
+	perRequestSlope, slowestPod              bool
 }
 
 // register registers both, each at its default in the planner's switches.
@@ -56,14 +66,17 @@ func (r *rankMixtureTail) register(fs *flag.FlagSet) {
 	fs.BoolVar(&r.measuredShape, rankMixtureMeasuredShapeFlag, on[slo.SwitchV2MeasuredShape], rankMixtureMeasuredShapeUsage)
 	fs.BoolVar(&r.fitP90Closure, rankMixtureFitP90ClosureFlag, on[slo.SwitchV2FitP90Closure], rankMixtureFitP90ClosureUsage)
 	fs.BoolVar(&r.kvWaitMean, rankMixtureKVWaitMeanFlag, on[slo.SwitchV2KVWaitMean], rankMixtureKVWaitMeanUsage)
+	fs.BoolVar(&r.perRequestSlope, rankMixturePerRequestSlopeFlag, on[slo.SwitchV2PerRequestSlope], rankMixturePerRequestSlopeUsage)
+	fs.BoolVar(&r.slowestPod, rankMixtureSlowestPodFlag, on[slo.SwitchV2SlowestPod], rankMixtureSlowestPodUsage)
 }
 
 // check refuses either, as a usage error, without the model whose tail it
 // changes (v2, not its variant).
 func (r rankMixtureTail) check(rankMixture, nlLine bool) error {
-	if (r.measuredShape || r.fitP90Closure || r.kvWaitMean) && (!rankMixture || nlLine) {
-		return usagef("--%s, --%s and --%s change v2's tail: give them with --experimental-ttft=v2", rankMixtureMeasuredShapeFlag,
-			rankMixtureFitP90ClosureFlag, rankMixtureKVWaitMeanFlag)
+	if (r.measuredShape || r.fitP90Closure || r.kvWaitMean || r.perRequestSlope || r.slowestPod) && (!rankMixture || nlLine) {
+		return usagef("--%s, --%s, --%s, --%s and --%s change v2's tail: give them with --experimental-ttft=v2",
+			rankMixtureMeasuredShapeFlag, rankMixtureFitP90ClosureFlag, rankMixtureKVWaitMeanFlag, rankMixturePerRequestSlopeFlag,
+			rankMixtureSlowestPodFlag)
 	}
 	return nil
 }

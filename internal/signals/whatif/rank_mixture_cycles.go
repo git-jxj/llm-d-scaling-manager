@@ -122,6 +122,32 @@ type RankMixtureReport struct {
 	// KVWaitMean says the KV-deferral wait was fitted to the measured
 	// queue-time mean (RankMixtureSwitches.KVWaitMean).
 	KVWaitMean bool `json:"kvWaitMean,omitempty"`
+	// PerRequestSlope says each request's prompt moved its Z at the slope
+	// read within steps, the between-step slope setting the level only
+	// (RankMixtureSwitches.PerRequestSlope): PerRequestSlopeValue is that
+	// slope, seconds a whole-prompt token, before the shape's scale
+	// (ShapeScale); PerRequestSlopeBetween the between-step slope (Spread
+	// Beta) it replaces per request; PerRequestSlopeMeasured the measured
+	// relation, the router TTFT's p90 less mean on the step prompt's, seconds
+	// a token; PerRequestSlopeUncached that the uncached tokens' spread was
+	// held as a second regressor; PerRequestSlopeAtBound that the slope is
+	// a bound of [0, PerRequestSlopeBetween]; PerRequestSlopeOff why the
+	// relation was not read, the slope then the between-step one.
+	PerRequestSlope         bool    `json:"perRequestSlope,omitempty"`
+	PerRequestSlopeValue    float64 `json:"perRequestSlopeValue,omitempty"`
+	PerRequestSlopeBetween  float64 `json:"perRequestSlopeBetween,omitempty"`
+	PerRequestSlopeMeasured float64 `json:"perRequestSlopeMeasured,omitempty"`
+	PerRequestSlopeUncached bool    `json:"perRequestSlopeUncached,omitempty"`
+	PerRequestSlopeAtBound  bool    `json:"perRequestSlopeAtBound,omitempty"`
+	PerRequestSlopeOff      string  `json:"perRequestSlopeOff,omitempty"`
+	// SlowestPod says the TTFT's quantiles were read at the slowest pod
+	// (RankMixtureSwitches.SlowestPod): SlowestPodExcess is the slowest
+	// pod's engine TTFT over the pool the fit window's per-pod series
+	// measure, a share of the router's mean, and SlowestPodOff why it was
+	// not read (the quantiles then pooled).
+	SlowestPod       bool    `json:"slowestPod,omitempty"`
+	SlowestPodExcess float64 `json:"slowestPodExcess,omitempty"`
+	SlowestPodOff    string  `json:"slowestPodOff,omitempty"`
 	// fitWindow is MinFitWindow as a duration, 0 the default.
 	fitWindow time.Duration
 }
@@ -136,8 +162,9 @@ func (r RankMixtureReport) Window() time.Duration {
 
 // ShortFlags is the flags every figure the model prices carries for its fit:
 // RankMixtureShortFitWindow where the window was under the default,
-// RankMixtureMeasuredShape and RankMixtureFitP90Closed where those switches
-// set the fit, none otherwise.
+// RankMixtureMeasuredShape, RankMixtureFitP90Closed, RankMixtureKVWaitMean,
+// RankMixturePerRequestSlope and RankMixtureSlowestPod where those
+// switches set the fit, none otherwise.
 func (r RankMixtureReport) ShortFlags() []Flag {
 	var out []Flag
 	if r.ShortFitWindow {
@@ -151,6 +178,12 @@ func (r RankMixtureReport) ShortFlags() []Flag {
 	}
 	if r.KVWaitMean {
 		out = append(out, RankMixtureKVWaitMean)
+	}
+	if r.PerRequestSlope {
+		out = append(out, RankMixturePerRequestSlope)
+	}
+	if r.SlowestPod {
+		out = append(out, RankMixtureSlowestPod)
 	}
 	return out
 }
@@ -291,6 +324,17 @@ type RankMixtureSwitches struct {
 	// slo.SwitchV2KVWaitMean, off from the constructor. The variant does not
 	// read it.
 	KVWaitMean bool
+	// PerRequestSlope is v2's per-request slope switch
+	// (RankMixtureOptions.PerRequestSlope): the planner's backtest
+	// --rank-mixture-per-request-slope, the learner's
+	// slo.SwitchV2PerRequestSlope, off from the constructor. The variant
+	// does not read it.
+	PerRequestSlope bool
+	// SlowestPod is v2's slowest-pod switch (RankMixtureOptions.SlowestPod):
+	// the planner's backtest --rank-mixture-slowest-pod, the learner's
+	// slo.SwitchV2SlowestPod, off from the constructor. The variant does
+	// not read it.
+	SlowestPod bool
 }
 
 // DefaultRankMixtureHeldOutFoldSpread is the planner's
@@ -315,7 +359,7 @@ func (sw RankMixtureSwitches) Options(slots int) RankMixtureOptions {
 		SpreadFloor: MinSpread, CleanFitSteps: sw.FitSteps, SharesAtLoad: sw.FitSteps,
 		StratifiedMoments: sw.Stratified, KVHold: sw.KVHold, RemainderSpread: sw.RemainderSpread,
 		RemainderServer: sw.RemainderServer, MeasuredShape: sw.MeasuredShape, FitP90Closure: sw.FitP90Closure,
-		KVWaitMean: sw.KVWaitMean}
+		KVWaitMean: sw.KVWaitMean, PerRequestSlope: sw.PerRequestSlope, SlowestPod: sw.SlowestPod}
 }
 
 // Model is the model sw fits.
@@ -591,7 +635,7 @@ func (w MixtureWindowFit) Price(rate, scale float64, qs ...float64) (mean float6
 	if u != nil {
 		return 0, nil, false
 	}
-	mean, quantiles = d.Stats(m.A0, m.Spread*m.Beta, qs...)
+	mean, quantiles = m.DrawStats(d, qs...)
 	if !Finite(mean) {
 		return 0, nil, false
 	}
@@ -608,6 +652,14 @@ func (w MixtureWindowFit) Price(rate, scale float64, qs ...float64) (mean float6
 func (r *RankMixtureReport) tail(m RankMixture, diag RankMixtureFit) {
 	if m.Shape != nil && m.Parts == nil {
 		r.MeasuredShape, r.ShapeScale = true, m.ShapeScale
+	}
+	if f := diag.PerRequestSlope; f != nil && m.PerRequestSlopeOn && m.Parts == nil {
+		r.PerRequestSlope, r.ShapeScale = true, m.ShapeScale
+		r.PerRequestSlopeValue, r.PerRequestSlopeBetween, r.PerRequestSlopeMeasured = f.Slope, f.Between, f.Measured
+		r.PerRequestSlopeUncached, r.PerRequestSlopeAtBound, r.PerRequestSlopeOff = f.Uncached, f.AtBound, f.Off
+	}
+	if f := diag.SlowestPod; f != nil && m.Parts == nil {
+		r.SlowestPod, r.SlowestPodExcess, r.SlowestPodOff = m.SlowestPodOn, f.Excess, f.Off
 	}
 	if c := diag.Closure; c != nil {
 		r.FitP90Closure, r.FitP90Before, r.A0Floor = true, c.FitP90Before, c.A0Floor

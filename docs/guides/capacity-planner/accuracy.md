@@ -289,7 +289,7 @@ The model prices only what its inputs identify. It abstains on the whole backtes
 Every TTFT is then the planner's own, flagged `RankMixtureAbstained`, and `rankMixture.abstained` says why. On
 the public staircases (about an hour each, at one prompt length) it abstains.
 
-Three switches change v2's tail. Both are off by default, `backtest` only, and
+Five switches change v2's tail. All are off by default, `backtest` only, and
 not validated: leave them off until a scored check passes.
 
 - `--rank-mixture-measured-shape` (`rankMixtureMeasuredShape`). v2's
@@ -315,6 +315,23 @@ not validated: leave them off until a scored check passes.
   its measured mean queue time and the share waiting over 0.3 s.
   `rankMixture.kvWaitMean` says so, and every TTFT is flagged
   `RankMixtureKVWaitMean`.
+- `--rank-mixture-per-request-slope` (`rankMixturePerRequestSlope`). v2's
+  prompt slope is fitted between steps, on mean prompts, and then applied
+  to each request's own prompt, so a step's prompt spread passes into its
+  TTFT spread too steeply. With the switch, that slope sets the level only,
+  and each request's prompt moves its TTFT at the slope the fit window's
+  steps show within them: the router TTFT's spread against the step's own
+  prompt histogram, with the uncached-token histogram held beside it where
+  recorded. Each step's mean is v2's. `rankMixture.perRequestSlopeValue`
+  and `perRequestSlopeBetween` give both slopes, and every TTFT is flagged
+  `RankMixturePerRequestSlope`.
+- `--rank-mixture-slowest-pod` (`rankMixtureSlowestPod`). The p90 and p95
+  are read over the pooled pods, but on production P/D the slowest pod's
+  TTFT sits well above the pool, and it is not the busiest. With the
+  switch, the p90 and p95 are read at the model's slowest pod, raised to
+  the excess the fit window's per-pod TTFT measures over the pool. The
+  mean stays the pool's. `rankMixture.slowestPodExcess` gives the excess,
+  and every TTFT is flagged `RankMixtureSlowestPod`.
 
 The answer's `rankMixture` block names every fitted figure, and each step's
 `rankMixture` block its checks. The model needs a recording made by this version

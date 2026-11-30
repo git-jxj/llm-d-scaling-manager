@@ -264,6 +264,19 @@ const (
 // is tracked under llm-d-incubation/llm-d-scaling-manager#169.
 const SwitchV2KVWaitMean = "slo-v2-kv-wait-mean"
 
+// SwitchV2PerRequestSlope is the replay switch for v2's per-request prompt
+// slope read within steps (whatif.RankMixtureSwitches.PerRequestSlope, the
+// planner's backtest --rank-mixture-per-request-slope), and
+// SwitchV2SlowestPod the one for v2's quantiles read at the slowest pod
+// (whatif.RankMixtureSwitches.SlowestPod, backtest
+// --rank-mixture-slowest-pod). Off from the constructor and in the
+// planner's switches; carrying either to the controller is tracked under
+// llm-d-incubation/llm-d-scaling-manager#169.
+const (
+	SwitchV2PerRequestSlope = "slo-v2-per-request-slope"
+	SwitchV2SlowestPod      = "slo-v2-slowest-pod"
+)
+
 // HeldOutPasses says a TTFT fit's held-out folds put at least
 // ModelMinHeldOutShare of their steps within the tolerance; a fit with no
 // held-out step passes (the planner's identifiability checks stand alone).
@@ -563,7 +576,8 @@ var modelMixtureSwitches = whatif.RankMixtureSwitches{Stratified: whatif.Default
 // with the analyzer's v2 switches set (SwitchV2HeldOutFoldSpread,
 // SwitchV2NLLine, SwitchV2KVHold, SwitchV2RemainderSpread, and v2's tail
 // switches SwitchV2MeasuredShape, SwitchV2FitP90Closure and
-// SwitchV2KVWaitMean, off from the constructor under #169). The planner
+// SwitchV2KVWaitMean, SwitchV2PerRequestSlope and SwitchV2SlowestPod, off
+// from the constructor under #169). The planner
 // fits the same struct from its own flags (whatifapi.TTFTModelOptions).
 func (a *Analyzer) mixtureSwitches() whatif.RankMixtureSwitches {
 	sw := modelMixtureSwitches
@@ -571,6 +585,7 @@ func (a *Analyzer) mixtureSwitches() whatif.RankMixtureSwitches {
 	sw.NLLine, sw.KVHold, sw.RemainderSpread = a.v2NLLine, a.v2KVHold, a.v2RemainderSpread
 	sw.MeasuredShape, sw.FitP90Closure = a.v2MeasuredShape, a.v2FitP90Closure
 	sw.KVWaitMean = a.v2KVWaitMean
+	sw.PerRequestSlope, sw.SlowestPod = a.v2PerRequestSlope, a.v2SlowestPod
 	return sw
 }
 

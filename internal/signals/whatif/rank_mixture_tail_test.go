@@ -146,25 +146,38 @@ func TestFitP90Closure_FloorsA0(t *testing.T) {
 	}
 }
 
-// Off, both switches leave the fit as it was: no shape, no closure, and the
-// report carries none of their fields.
+// Off, the switches leave the fit as it was: no shape, no closure, no
+// per-request slope, and the report carries none of their fields.
 func TestTailSwitches_OffLeaveTheFit(t *testing.T) {
 	steps := syntheticSteps(t, tailTruth(), 96)
 	m, d, err := FitRankMixture(steps, RankMixtureOptions{})
 	require.NoError(t, err)
 	assert.Nil(t, m.Shape)
 	assert.Zero(t, m.ShapeScale)
+	assert.False(t, m.PerRequestSlopeOn)
+	assert.Zero(t, m.PerRequestSlope)
 	assert.Nil(t, d.Closure)
+	assert.Nil(t, d.PerRequestSlope)
+	assert.False(t, m.SlowestPodOn)
+	assert.Nil(t, d.SlowestPod)
+	dr, u := m.Draws(steps[0].Rate, steps[0].Computed, steps[0].Prompt, DefaultMixtureDraws)
+	require.Nil(t, u)
+	assert.False(t, dr.SlopeOn)
+	assert.Zero(t, dr.LMean)
 	var r RankMixtureReport
 	r.tail(m, d)
 	assert.Equal(t, RankMixtureReport{}, r)
 	assert.Empty(t, r.ShortFlags())
-	r.MeasuredShape, r.FitP90Closure, r.KVWaitMean = true, true, true
-	assert.Equal(t, []Flag{RankMixtureMeasuredShape, RankMixtureFitP90Closed, RankMixtureKVWaitMean}, r.ShortFlags())
-	o := RankMixtureSwitches{MeasuredShape: true, FitP90Closure: true, KVWaitMean: true}.Options(4)
+	r.MeasuredShape, r.FitP90Closure, r.KVWaitMean, r.PerRequestSlope, r.SlowestPod = true, true, true, true, true
+	assert.Equal(t, []Flag{RankMixtureMeasuredShape, RankMixtureFitP90Closed, RankMixtureKVWaitMean, RankMixturePerRequestSlope,
+		RankMixtureSlowestPod},
+		r.ShortFlags())
+	o := RankMixtureSwitches{MeasuredShape: true, FitP90Closure: true, KVWaitMean: true, PerRequestSlope: true, SlowestPod: true}.Options(4)
 	assert.True(t, o.KVWaitMean)
 	assert.True(t, o.MeasuredShape)
 	assert.True(t, o.FitP90Closure)
+	assert.True(t, o.PerRequestSlope)
+	assert.True(t, o.SlowestPod)
 }
 
 // The KV-wait mean holds each step's priced KV wait to the queue time the

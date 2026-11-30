@@ -213,6 +213,10 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	slo.SwitchV2MeasuredShape: nil,
 	slo.SwitchV2FitP90Closure: nil,
 	slo.SwitchV2KVWaitMean:    nil,
+	// v2's per-request slope and slowest pod: as the tail switches above,
+	// only a refit of the v2 TTFT learner reads them. No golden moves.
+	slo.SwitchV2PerRequestSlope: nil,
+	slo.SwitchV2SlowestPod:      nil,
 	// The capacity planner's latency estimates beside its figures. Analyze
 	// never reads it: only the planner's answers carry an estimate, and no
 	// golden replay prices one. No golden moves; its unit tests hold it
@@ -2391,6 +2395,15 @@ var heldBy = map[string][]heldTest{
 	slo.SwitchV2KVWaitMean: {
 		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
 		{"../../../signals/whatif", "TestKVWaitMean_HoldsTheMeasuredQueueMean"},
+	},
+	slo.SwitchV2PerRequestSlope: {
+		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
+		{"../../../signals/whatif", "TestPerRequestSlope_ReadsTheWithinStepRelation"},
+		{"../../../signals/whatif", "TestPerRequestSlope_HoldsEveryStepsMean"},
+	},
+	slo.SwitchV2SlowestPod: {
+		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
+		{"../../../signals/whatif", "TestSlowestPod_ReadsTheQuantilesAtTheSlowestPod"},
 	},
 	slo.SwitchV2HeldOutFoldSpread: {
 		{"../slo", "TestModelLearners_TheFoldSpreadSwitchReachesTheFit"},

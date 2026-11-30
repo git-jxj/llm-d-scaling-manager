@@ -308,14 +308,17 @@ shadow model's v2 sizing is would-be only.
 
 ## v2's tail switches
 
-v2's three tail switches are in the shared fit and reach the controller's TTFT
+v2's five tail switches are in the shared fit and reach the controller's TTFT
 learner, off: `slo-v2-measured-shape` (`whatif.RankMixtureSwitches.MeasuredShape`,
 `backtest --rank-mixture-measured-shape`), `slo-v2-fit-p90-closure`
 (`whatif.RankMixtureSwitches.FitP90Closure`, `backtest --rank-mixture-fit-p90-closure`)
-and `slo-v2-kv-wait-mean` (`whatif.RankMixtureSwitches.KVWaitMean`,
-`backtest --rank-mixture-kv-wait-mean`).
-Both are off from the analyzer's constructor and in the planner's switches.
-`TestModelLearners_TheTailSwitchesReachTheFit` holds them off. Turning either
+`slo-v2-kv-wait-mean` (`whatif.RankMixtureSwitches.KVWaitMean`,
+`backtest --rank-mixture-kv-wait-mean`), `slo-v2-per-request-slope`
+(`whatif.RankMixtureSwitches.PerRequestSlope`, `backtest --rank-mixture-per-request-slope`)
+and `slo-v2-slowest-pod` (`whatif.RankMixtureSwitches.SlowestPod`,
+`backtest --rank-mixture-slowest-pod`).
+All are off from the analyzer's constructor and in the planner's switches.
+`TestModelLearners_TheTailSwitchesReachTheFit` holds them off. Turning any
 on in the controller waits for a scored check on held-out production days,
 and is tracked under #169.
 

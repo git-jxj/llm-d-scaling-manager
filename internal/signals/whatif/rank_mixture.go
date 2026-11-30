@@ -222,6 +222,23 @@ type RankMixture struct {
 	// A0 + Spread Beta L. Only v2 sets it; Parts, where set, is drawn instead.
 	Shape      *ZParts
 	ShapeScale float64
+	// PerRequestSlopeOn says a request's Z moves with its own prompt by
+	// PerRequestSlope, seconds a whole-prompt token, about its step's mean
+	// prompt, in place of Spread Beta (RankMixtureOptions.PerRequestSlope,
+	// rank_mixture_tail.go): Z is A0 + Spread Beta times the step's mean
+	// prompt, plus ShapeScale times PerRequestSlope times the prompt less
+	// that mean (and the measured shape drawn at the mean prompt, where
+	// Shape is set). Spread Beta then sets the level only. Only v2 sets it.
+	PerRequestSlopeOn bool
+	PerRequestSlope   float64
+	// SlowestPodOn says the TTFT's quantiles are read at the slowest pod,
+	// not over the pooled mixture (RankMixtureOptions.SlowestPod,
+	// rank_mixture_tail.go): the draws of the rank whose mean is highest,
+	// shifted up so that its mean sits SlowestPodExcess times the pooled
+	// mean above the pool where the model's own rank spread leaves it
+	// under that. The mean stays the pooled one. Only v2 sets it.
+	SlowestPodOn     bool
+	SlowestPodExcess float64
 }
 
 // MaxRelaxationShare is the largest relaxation time, as a share of the step
@@ -392,6 +409,16 @@ type RankMixtureDraws struct {
 	ZShape     []float64
 	LMean      float64
 	ShapeScale float64
+	// SlopeOn says Stats prices each request's prompt about LMean at Slope
+	// seconds a token (RankMixture.PerRequestSlope): a0 + sb LMean +
+	// ShapeScale (Slope (L - LMean) + ZShape), so the mean is v2's at any a0
+	// and sb, and sb sets the level only. ZShape, where set, is then drawn
+	// at the mean prompt.
+	SlopeOn bool
+	Slope   float64
+	// Per is the draws per rank, rank by rank in the order of the shares
+	// (RankMixtureDraws.slowest reads one rank's).
+	Per int
 	// Checks is the assumptions' checks at the rate.
 	Checks RankMixtureChecks
 }
@@ -429,7 +456,7 @@ func (m RankMixture) Draws(rate float64, computed, prompt map[float64]float64, n
 		pooledES, pooledCS2 = m.serviceMoments(hx)
 	}
 	rng := rand.New(rand.NewPCG(mixtureSeed, uint64(len(shares))))
-	out := RankMixtureDraws{QP: make([]float64, 0, per*len(shares)), L: make([]float64, 0, per*len(shares)),
+	out := RankMixtureDraws{Per: per, QP: make([]float64, 0, per*len(shares)), L: make([]float64, 0, per*len(shares)),
 		W: make([]float64, 0, per*len(shares))}
 	s := make([]float64, per)
 	var rhoSum float64
@@ -507,8 +534,18 @@ func (m RankMixture) Draws(rate float64, computed, prompt map[float64]float64, n
 		}
 	}
 	out.Z = m.Parts.draws(out.L)
+	if m.PerRequestSlopeOn && out.Z == nil {
+		out.LMean, out.SlopeOn = weightedMean(out.L, out.W), true
+		out.Slope, out.ShapeScale = m.PerRequestSlope, m.ShapeScale
+	}
 	if m.Shape != nil && out.Z == nil {
-		out.ZShape, out.LMean = m.Shape.centred(out.L, out.W)
+		if out.SlopeOn {
+			// The prompt moves Z by Slope alone: the parts are drawn at
+			// the mean prompt, their spreads kept.
+			out.ZShape, _ = m.Shape.centred(filled(len(out.L), out.LMean), out.W)
+		} else {
+			out.ZShape, out.LMean = m.Shape.centred(out.L, out.W)
+		}
 		out.ShapeScale = m.ShapeScale
 	}
 	if m.Parts != nil && m.Parts.Remainder.Server.restPastFit(rate) {
@@ -581,7 +618,8 @@ func gammaDraw(rng *rand.Rand, shape, scale float64) float64 {
 
 // Stats is the draws' TTFT at Z = a0 + sb L (sb the spread times beta), or
 // at a0 + sb LMean plus the measured shape where the draws carry one
-// (ZShape): the mean, and each quantile of qs.
+// (ZShape), or plus the per-request slope's term where they carry it
+// (SlopeOn): the mean, and each quantile of qs.
 //
 // A quantile is the first draw, in TTFT order, at which the running sum of
 // the weights reaches q times their total. It is read by selection where
@@ -601,13 +639,7 @@ func (d RankMixtureDraws) Stats(a0, sb float64, qs ...float64) (mean float64, qu
 	var tw float64
 	selectable := true
 	for i := range d.QP {
-		y := a0 + d.QP[i] + sb*d.L[i]
-		switch {
-		case d.Z != nil:
-			y = d.QP[i] + d.Z[i]
-		case d.ZShape != nil:
-			y = a0 + d.QP[i] + sb*d.LMean + d.ShapeScale*d.ZShape[i]
-		}
+		y := d.ttft(i, a0, sb)
 		if buf != nil {
 			ps = append(ps, drawPoint{y, d.W[i]})
 			selectable = selectable && !math.IsNaN(y) && d.W[i] >= 0
@@ -640,15 +672,28 @@ func (d RankMixtureDraws) Stats(a0, sb float64, qs ...float64) (mean float64, qu
 		// TTFTs follows the order it is given: rebuild them in draw order.
 		ps = ps[:0]
 		for i := range d.QP {
-			y := a0 + d.QP[i] + sb*d.L[i]
-			if d.Z != nil {
-				y = d.QP[i] + d.Z[i]
-			}
-			ps = append(ps, drawPoint{y, d.W[i]})
+			ps = append(ps, drawPoint{d.ttft(i, a0, sb), d.W[i]})
 		}
 		sortedQuantiles(ps, tw, qs, quantiles)
 	}
 	return mean, quantiles
+}
+
+// ttft is draw i's TTFT at a0 and sb, as Stats reads it.
+func (d RankMixtureDraws) ttft(i int, a0, sb float64) float64 {
+	switch {
+	case d.Z != nil:
+		return d.QP[i] + d.Z[i]
+	case d.SlopeOn:
+		z := d.Slope * (d.L[i] - d.LMean)
+		if d.ZShape != nil {
+			z += d.ZShape[i]
+		}
+		return a0 + d.QP[i] + sb*d.LMean + d.ShapeScale*z
+	case d.ZShape != nil:
+		return a0 + d.QP[i] + sb*d.LMean + d.ShapeScale*d.ZShape[i]
+	}
+	return a0 + d.QP[i] + sb*d.L[i]
 }
 
 // Price is the model's TTFT at rate: the mean (q 0) or the q quantile, and
@@ -658,13 +703,22 @@ func (m RankMixture) Price(rate float64, computed, prompt map[float64]float64, q
 	if u != nil {
 		return 0, RankMixtureChecks{}, u
 	}
-	sb := m.Spread * m.Beta
 	if q == 0 {
-		mean, _ := d.Stats(m.A0, sb)
+		mean, _ := m.DrawStats(d)
 		return mean, d.Checks, nil
 	}
-	_, qv := d.Stats(m.A0, sb, q)
+	_, qv := m.DrawStats(d, q)
 	return qv[0], d.Checks, nil
+}
+
+// DrawStats is m's TTFT on its draws d: the mean, and each quantile of qs,
+// at m's A0 and Spread Beta (Stats), the quantiles at the slowest pod
+// where m reads them there (SlowestPodOn).
+func (m RankMixture) DrawStats(d RankMixtureDraws, qs ...float64) (mean float64, quantiles []float64) {
+	if m.SlowestPodOn && len(qs) > 0 {
+		return d.slowest(m.A0, m.Spread*m.Beta, m.SlowestPodExcess, qs...)
+	}
+	return d.Stats(m.A0, m.Spread*m.Beta, qs...)
 }
 
 // Assumed is the model's parameters in words, for an answer's assumed line.

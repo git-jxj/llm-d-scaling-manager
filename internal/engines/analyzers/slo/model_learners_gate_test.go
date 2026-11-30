@@ -127,30 +127,39 @@ func TestModelLearners_TheTailSwitchesReachTheFit(t *testing.T) {
 	assert.False(t, a0.v2MeasuredShape, "off from the constructor")
 	assert.False(t, a0.v2FitP90Closure, "off from the constructor")
 	assert.False(t, a0.v2KVWaitMean, "off from the constructor")
+	assert.False(t, a0.v2PerRequestSlope, "off from the constructor")
+	assert.False(t, a0.v2SlowestPod, "off from the constructor")
 	assert.False(t, modelMixtureSwitches.MeasuredShape)
 	assert.False(t, modelMixtureSwitches.FitP90Closure)
 	assert.False(t, modelMixtureSwitches.KVWaitMean)
-	for _, name := range []string{SwitchV2MeasuredShape, SwitchV2FitP90Closure, SwitchV2KVWaitMean} {
+	assert.False(t, modelMixtureSwitches.PerRequestSlope)
+	assert.False(t, modelMixtureSwitches.SlowestPod)
+	for _, name := range []string{SwitchV2MeasuredShape, SwitchV2FitP90Closure, SwitchV2KVWaitMean, SwitchV2PerRequestSlope,
+		SwitchV2SlowestPod} {
 		assert.Contains(t, ReplaySwitchNames(), name)
 	}
 	t0 := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
-	for _, c := range []struct{ shape, closure, kv bool }{{false, false, false}, {true, false, false}, {false, true, false},
-		{false, false, true}, {true, true, true}} {
+	for _, c := range []struct{ shape, closure, kv, slope, slow bool }{{false, false, false, false, false},
+		{true, false, false, false, false}, {false, true, false, false, false}, {false, false, true, false, false},
+		{false, false, false, true, false}, {false, false, false, false, true}, {true, true, true, true, true}} {
 		clk := clocktesting.NewFakePassiveClock(t0)
 		a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
 		asked := emptyGateFits(a)
 		require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchV2MeasuredShape: c.shape, SwitchV2FitP90Closure: c.closure,
-			SwitchV2KVWaitMean: c.kv}))
+			SwitchV2KVWaitMean: c.kv, SwitchV2PerRequestSlope: c.slope, SwitchV2SlowestPod: c.slow}))
 		refitWithAFitInUse(t, a, clk, t0)
 		require.NotEmpty(t, *asked)
 		want := modelMixtureSwitches
 		want.MeasuredShape, want.FitP90Closure, want.KVWaitMean = c.shape, c.closure, c.kv
+		want.PerRequestSlope, want.SlowestPod = c.slope, c.slow
 		for _, sw := range *asked {
 			assert.Equal(t, want, sw, "switches %+v", c)
 			o := sw.Options(4)
 			assert.Equal(t, c.shape, o.MeasuredShape, "switches %+v", c)
 			assert.Equal(t, c.closure, o.FitP90Closure, "switches %+v", c)
 			assert.Equal(t, c.kv, o.KVWaitMean, "switches %+v", c)
+			assert.Equal(t, c.slope, o.PerRequestSlope, "switches %+v", c)
+			assert.Equal(t, c.slow, o.SlowestPod, "switches %+v", c)
 		}
 	}
 }
