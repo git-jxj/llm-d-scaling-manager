@@ -55,7 +55,7 @@ func TestPageServed(t *testing.T) {
 		"/panel":              {"text/html; charset=utf-8", `<script src="page/panelview.js" defer></script>`},
 		"/page/panelview.js":  {"text/javascript; charset=utf-8", "function pvRender"},
 		"/page/panelview.css": {"text/css; charset=utf-8", "prefers-color-scheme: dark"},
-		"/page/planner.css": {"text/css; charset=utf-8", "prefers-color-scheme: dark"},
+		"/page/planner.css":   {"text/css; charset=utf-8", "prefers-color-scheme: dark"},
 	} {
 		rec := get(h, path, "")
 		require.Equal(t, http.StatusOK, rec.Code, path)
