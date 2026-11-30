@@ -128,6 +128,10 @@ type WorkloadSource struct {
 	// NamespacesFunc, when set, returns the namespaces to scan on each pass
 	// in place of Namespaces and AllNamespaces. An error skips the pass.
 	NamespacesFunc func(ctx context.Context) ([]string, error)
+	// Manages, when set, reports whether the controller manages a namespace
+	// (the live watchNamespaces setting): a workload elsewhere is not
+	// registered, as KEDA's calls about it are not admitted.
+	Manages func(namespace string) bool
 	// LeaderWorkerSets lists LeaderWorkerSets too; set when their CRD is
 	// served.
 	LeaderWorkerSets bool
@@ -207,6 +211,9 @@ func (s *WorkloadSource) Pass(ctx context.Context) {
 				continue
 			}
 			for i := range items {
+				if s.Manages != nil && !s.Manages(items[i].Namespace) {
+					continue
+				}
 				id := key(items[i].Namespace, items[i].Name)
 				present[id] = true
 				if s.register(ctx, &items[i], k) {

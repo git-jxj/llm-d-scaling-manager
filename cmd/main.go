@@ -279,6 +279,13 @@ func logLevelInputs(fs *flag.FlagSet, getenv func(string) string) (verbositySet 
 // before the configuration (and its REST timeout) is loaded.
 const settingsReadTimeout = 60 * time.Second
 
+// kedaAbsentStatus is the controller status's kedaAbsent: why every model is
+// passive, and how one becomes active.
+const kedaAbsentStatus = "the KEDA ScaledObject CRD was not served at start: every model is passive, " +
+	"registered from the Deployments and LeaderWorkerSets labelled " + registry.ObserveLabel + "=true. " +
+	"A model set active stays passive: install KEDA, give the workload a ScaledObject with this scaler's trigger, " +
+	"and restart the controller"
+
 // nolint:gocyclo
 func main() {
 	// `manager preflight check` runs the install's prerequisite checks and
@@ -570,20 +577,23 @@ func main() {
 		setupLog.Info("LeaderWorkerSet CRD not found - support disabled (Deployment-only mode)")
 	}
 
-	// KEDA is not optional: The scaling manager discovers the workloads it manages by being called
-	// about them over the external-scaler contract, and KEDA is what makes those
-	// calls. Without it nothing ever registers, so the scaling manager runs and manages nothing —
-	// which is quiet enough to be worth saying loudly here.
-	//
-	// The CRD check is a diagnostic only. Nothing branches on it: there is no
-	// ScaledObject watch, index or cached read left to gate (see
-	// docs/plans/engine/keda-driven-discovery.md).
-	if crd.CheckKEDACRD(restConfig, setupLog) {
+	// KEDA: the scaling manager discovers the workloads it scales by being
+	// called about them over the external-scaler contract, and KEDA is what
+	// makes those calls (docs/plans/engine/keda-driven-discovery.md). Without
+	// KEDA nothing could be scaled, so every model is passive and labelled
+	// workloads are registered instead (registry.WorkloadSource,
+	// docs/proposals/passive-without-keda.md). Absent only on proof: an error
+	// keeps the KEDA path, so a Forbidden or a timeout never turns a scaling
+	// cluster passive.
+	switch kedaPresent, err := crd.DetectKEDA(restConfig); {
+	case err != nil:
+		setupLog.Error(err, "Cannot tell whether KEDA is installed; keeping the KEDA path: workloads are discovered when KEDA calls the external scaler")
+	case kedaPresent:
 		setupLog.Info("KEDA ScaledObject CRD detected - The scaling manager will be discovered by KEDA calling its external scaler")
-	} else {
-		setupLog.Info("WARNING: KEDA ScaledObject CRD not found. The scaling manager discovers workloads only when KEDA " +
-			"calls its external scaler, so nothing will be discovered or scaled until KEDA is installed " +
-			"and a ScaledObject names this scaler in a trigger.")
+	default:
+		cfg.SetKEDAAbsent(true)
+		setupLog.Info("KEDA ScaledObject CRD not found: every model is passive, and the scaling manager registers the Deployments " +
+			"and LeaderWorkerSets labelled " + registry.ObserveLabel + "=true. Install KEDA and restart the controller to scale.")
 	}
 
 	tlsOpts := []func(*tls.Config){
@@ -829,6 +839,9 @@ func main() {
 	// What this process read, so the installer can tell a restart is due. The
 	// bootstrap below refreshes it with the settings ConfigMap's live passive.
 	controllerStatus.SetPassiveDefault(cfg.PassiveDefault())
+	if cfg.KEDAAbsent() {
+		controllerStatus.SetKEDAAbsent(kedaAbsentStatus)
+	}
 	if err := mgr.Add(controllerStatus); err != nil {
 		setupLog.Error(err, "unable to add the controller-status publisher to the manager")
 		os.Exit(1)
@@ -1282,7 +1295,11 @@ func main() {
 			setupLog.Error(nil, "--keda-namespace and the kedaNamespace setting need --external-scaler-tls-bootstrap: KEDA's copy is of the certificate the controller provisions")
 			os.Exit(1)
 		}
-		kedaCopy = &scalertls.KEDACopy{Namespace: kedaNS, SecretName: scalertls.KEDACopySecretName(config.SystemNamespace())}
+		if cfg.KEDAAbsent() {
+			setupLog.Info("KEDA is not installed: KEDA's copy of the scaler's client certificate is not written", "kedaNamespace", kedaNS)
+		} else {
+			kedaCopy = &scalertls.KEDACopy{Namespace: kedaNS, SecretName: scalertls.KEDACopySecretName(config.SystemNamespace())}
+		}
 	}
 	var tlsSecrets *scalertls.SecretNames
 	switch *externalScalerTLSSecrets {
@@ -1389,6 +1406,31 @@ func main() {
 		wirePassive(passiveResolver, passiveComponents{RoleWriter: writer})
 		if err := mgr.Add(writer); err != nil {
 			setupLog.Error(err, "unable to add the DisaggregatedSet role writer to the manager")
+			os.Exit(1)
+		}
+	}
+
+	// The second registration source, with no KEDA only: the Deployments and
+	// LeaderWorkerSets labelled registry.ObserveLabel, every model passive.
+	// Leader only, uncached metadata lists, the namespaces the role writer
+	// scans; on the one-manifest install, the managed ones.
+	switch {
+	case !cfg.KEDAAbsent():
+	case watchNS != "" && len(readableWatched) == 0:
+		setupLog.Info("KEDA is not installed, but no watched namespace is readable: no workload is registered")
+	default:
+		source := &registry.WorkloadSource{
+			Reader:           mgr.GetAPIReader(),
+			Registry:         registry.Default,
+			Namespaces:       readableWatched,
+			AllNamespaces:    watchNS == "",
+			LeaderWorkerSets: lwsEnabled,
+		}
+		if nsAdmission != nil {
+			source.Manages = cfg.Manages
+		}
+		if err := mgr.Add(source); err != nil {
+			setupLog.Error(err, "unable to add the workload registration source to the manager")
 			os.Exit(1)
 		}
 	}
