@@ -115,6 +115,24 @@ type BelowBand struct {
 	ByCount        itl.Model
 }
 
+// BelowBandOf is the floor below the band e's readings give, read (Read):
+// the floor (e.BelowBandPoint at no bottom, as the capacity planner's replay
+// reads every reading it kept as below the band), the fewest sequences its
+// readings ran and the floor kept by them (e.BelowBandByCount). A nil e, or
+// too few readings, gives a LeastITL of 0, and the line is read no lower
+// than the band's bottom (LowestFill). The controller's slo analyzer builds
+// its TPOT mean's floor with it (slo.SwitchTPOTBelowBand); the planner
+// reads the same two estimates of the same admission
+// (itl.BelowBandKeeper) through its replay's state.
+func BelowBandOf(e *itl.Evidence) BelowBand {
+	b := BelowBand{Read: true}
+	if p, ok := e.BelowBandPoint(math.Inf(1)); ok {
+		b.LeastITL = p.ITLSec
+	}
+	b.LeastSequences, b.ByCount = e.BelowBandByCount()
+	return b
+}
+
 // check refuses a Decode the planner cannot price, naming the first input
 // that fails. The order is the order an operator fixes them in: the question
 // first, then the line, the capacity, the cap and the shape.
@@ -635,6 +653,20 @@ func (d Decode) fillForTPOT(t float64, r TPOTRatio, lo float64) (float64, bool) 
 	}
 	_, global := r.At(lo)
 	return lo, global
+}
+
+// MeanTPOT is the mean TPOT, in seconds, of a request on a replica whose
+// time-average fill is k: the line read at the fill the request sees
+// (SeenFill), held up by the floor at its own count (readFill), as
+// SLOAtReplicas prices its MeanTPOT at the fill it answers. It is the one
+// mean the capacity planner and the controller's slo analyzer read
+// (slo.SwitchTPOTBelowBand, issue
+// llm-d-incubation/llm-d-scaling-manager#169, item 3): each side's line,
+// floor below the band (BelowBand) and capacity go in, one figure comes
+// out. d is not checked: a Decode SLOAtReplicas refuses reads its line as
+// it stands, NaN where that reads none.
+func (d Decode) MeanTPOT(k float64) float64 {
+	return d.tpotRead(d.seenFill(k), one())
 }
 
 // tpotRead is the TPOT, times R_q, a request running at fill k prices: the
