@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -51,6 +52,14 @@ const (
 
 	// DefaultWorkloadInterval is the time between two WorkloadSource passes.
 	DefaultWorkloadInterval = 30 * time.Second
+
+	// WorkloadKeepOnListFailure is how long after its last successful list
+	// a workload's entry is kept live while its lists fail: the source
+	// refreshes it every pass until then. After it, the entry expires at the
+	// registry TTL (DefaultTTL), so a list that fails for good drops the
+	// workload WorkloadKeepOnListFailure plus the TTL after it was last
+	// listed.
+	WorkloadKeepOnListFailure = 30 * time.Minute
 )
 
 // Bounds reads the min and max annotations: the defaults when absent, and an
@@ -112,9 +121,16 @@ var (
 // ObserveLabel=true, metadata only and uncached: no informer, no watch. A
 // workload with a usable ModelIDAnnotation becomes one entry, named after
 // it, with SourceKey SourceWorkloadLabel (so the Enricher, which reads
-// ScaledObjects, leaves it alone) and the workload as its target. An entry
-// whose workload is no longer listed is forgotten on the next successful
-// list of its namespace; a failed list keeps it.
+// ScaledObjects, leaves it alone) and the workload as its target. The entry
+// key is namespace/name, as for a ScaledObject, so a Deployment and a
+// LeaderWorkerSet of one name in one namespace cannot both be registered:
+// the Deployment is, and the LeaderWorkerSet is reported.
+//
+// An entry whose workload is no longer listed is forgotten on the next
+// successful list of its namespace, and one whose namespace is no longer
+// scanned on the next pass. A failed list keeps the entries of its
+// namespace for WorkloadKeepOnListFailure after their last successful list,
+// then lets them expire at the registry TTL.
 type WorkloadSource struct {
 	// Reader lists the workloads. It must be uncached (the manager's
 	// GetAPIReader): a cached list would start an informer on every
@@ -146,6 +162,20 @@ type WorkloadSource struct {
 	problems map[string]string
 	// listFailed is the last list failure logged per namespace and kind.
 	listFailed map[string]string
+	// listedAt is when each owned entry was last registered by a
+	// successful list; released is the owned entries a failing list no
+	// longer keeps, logged once.
+	listedAt map[string]time.Time
+	released map[string]bool
+	// now is the clock; time.Now when nil.
+	now func() time.Time
+}
+
+func (s *WorkloadSource) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
 }
 
 // NeedLeaderElection makes the source run on the leader only, where the
@@ -200,8 +230,9 @@ func (s *WorkloadSource) Pass(ctx context.Context) {
 			return
 		}
 		// seen is what the pass registered; present is everything it
-		// listed, registered or not.
-		seen, present := map[string]bool{}, map[string]bool{}
+		// listed, registered or not, by problem key; kindOf is the kind
+		// each listed name was first listed as.
+		seen, present, kindOf := map[string]bool{}, map[string]bool{}, map[string]string{}
 		listed := true
 		for _, k := range kinds {
 			items, err := s.list(ctx, ns, k)
@@ -215,6 +246,16 @@ func (s *WorkloadSource) Pass(ctx context.Context) {
 					continue
 				}
 				id := key(items[i].Namespace, items[i].Name)
+				if first, dup := kindOf[id]; dup {
+					// The registry is keyed namespace/name: the second kind
+					// would overwrite the first.
+					pk := id + "#" + k.gvk.Kind
+					present[pk] = true
+					s.reportProblem(ctx, pk, &items[i], k, fmt.Errorf("a %s of the same name is registered, and the entry is keyed by "+
+						"namespace and name: rename one, or remove %s from one", first, ObserveLabel))
+					continue
+				}
+				kindOf[id] = k.gvk.Kind
 				present[id] = true
 				if s.register(ctx, &items[i], k) {
 					seen[id] = true
@@ -223,8 +264,62 @@ func (s *WorkloadSource) Pass(ctx context.Context) {
 		}
 		if listed {
 			s.forgetUnseen(ns, seen, present)
+		} else {
+			s.keepUnseen(ctx, ns, seen)
 		}
 	}
+	s.forgetOutOfScope(namespaces)
+}
+
+// keepUnseen refreshes, while a list of ns ("" for every namespace) fails,
+// the entries this source registered there that the pass did not register,
+// up to WorkloadKeepOnListFailure after their last successful list; past
+// it, each is logged once and left to expire at the registry TTL.
+func (s *WorkloadSource) keepUnseen(ctx context.Context, ns string, seen map[string]bool) {
+	now := s.clock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, entryNS := range s.owned {
+		if (ns != metav1.NamespaceAll && entryNS != ns) || seen[k] {
+			continue
+		}
+		if now.Sub(s.listedAt[k]) <= WorkloadKeepOnListFailure {
+			s.Registry.Touch(entryNS, k[len(entryNS)+1:])
+			continue
+		}
+		if !s.released[k] {
+			if s.released == nil {
+				s.released = map[string]bool{}
+			}
+			s.released[k] = true
+			log.FromContext(ctx).Info("WARNING: the labelled workloads have not been listed for "+WorkloadKeepOnListFailure.String()+
+				"; this entry is no longer kept, and expires at the registry TTL", "namespace", entryNS, "name", k[len(entryNS)+1:],
+				"lastListed", s.listedAt[k], "ttl", s.Registry.TTL())
+		}
+	}
+}
+
+// forgetOutOfScope forgets the entries this source registered in a
+// namespace the pass no longer scans: one dropped from Namespaces or
+// NamespacesFunc, or one Manages no longer admits.
+func (s *WorkloadSource) forgetOutOfScope(namespaces []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k, entryNS := range s.owned {
+		inScope := slices.Contains(namespaces, entryNS) || slices.Contains(namespaces, metav1.NamespaceAll)
+		if inScope && (s.Manages == nil || s.Manages(entryNS)) {
+			continue
+		}
+		s.Registry.Forget(entryNS, k[len(entryNS)+1:])
+		s.drop(k)
+	}
+}
+
+// drop removes what the source holds about owned entry k. Callers hold mu.
+func (s *WorkloadSource) drop(k string) {
+	delete(s.owned, k)
+	delete(s.listedAt, k)
+	delete(s.released, k)
 }
 
 // list returns the labelled workloads of one kind in ns ("" for every
@@ -254,7 +349,7 @@ func (s *WorkloadSource) register(ctx context.Context, w *metav1.PartialObjectMe
 	case err != nil:
 		problem = err
 	}
-	s.reportProblem(ctx, w, k, problem)
+	s.reportProblem(ctx, key(w.Namespace, w.Name), w, k, problem)
 	if problem != nil {
 		return false
 	}
@@ -275,7 +370,13 @@ func (s *WorkloadSource) register(ctx context.Context, w *metav1.PartialObjectMe
 	if s.owned == nil {
 		s.owned = map[string]string{}
 	}
-	s.owned[key(w.Namespace, w.Name)] = w.Namespace
+	id := key(w.Namespace, w.Name)
+	s.owned[id] = w.Namespace
+	if s.listedAt == nil {
+		s.listedAt = map[string]time.Time{}
+	}
+	s.listedAt[id] = s.clock()
+	delete(s.released, id)
 	s.mu.Unlock()
 	return true
 }
@@ -292,7 +393,7 @@ func (s *WorkloadSource) forgetUnseen(ns string, seen, present map[string]bool) 
 			continue
 		}
 		s.Registry.Forget(entryNS, k[len(entryNS)+1:])
-		delete(s.owned, k)
+		s.drop(k)
 	}
 	for k := range s.problems {
 		if inScope(k) && !present[k] {
@@ -301,14 +402,13 @@ func (s *WorkloadSource) forgetUnseen(ns string, seen, present map[string]bool) 
 	}
 }
 
-// reportProblem logs a workload's annotation problem once per change, and
-// once more when it is gone.
-func (s *WorkloadSource) reportProblem(ctx context.Context, w *metav1.PartialObjectMetadata, k workloadKind, problem error) {
+// reportProblem logs a workload's problem, kept under key id, once per change,
+// and once more when it is gone.
+func (s *WorkloadSource) reportProblem(ctx context.Context, id string, w *metav1.PartialObjectMetadata, k workloadKind, problem error) {
 	text := ""
 	if problem != nil {
 		text = problem.Error()
 	}
-	id := key(w.Namespace, w.Name)
 	s.mu.Lock()
 	if s.problems == nil {
 		s.problems = map[string]string{}
@@ -352,6 +452,6 @@ func (s *WorkloadSource) listFailure(ctx context.Context, ns string, k workloadK
 		return
 	}
 	s.listFailed[id] = err.Error()
-	log.FromContext(ctx).Error(err, "Cannot list the labelled workloads; their entries are kept until a list succeeds",
+	log.FromContext(ctx).Error(err, "Cannot list the labelled workloads; their entries are kept, for up to "+WorkloadKeepOnListFailure.String()+" after their last successful list",
 		"namespace", ns, "kind", k.gvk.Kind)
 }
