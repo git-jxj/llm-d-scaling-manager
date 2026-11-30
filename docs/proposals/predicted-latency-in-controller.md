@@ -267,7 +267,8 @@ figures, does not run, so a window would cost a slot for nothing.
    floor below the band, the floor kept by sequence count included, read
    from the readings below the band each observed cycle keeps by the
    planner's admission (`itl.BelowBandKeeper`). The readings live in the
-   model's window and start again with it.
+   model's window and start again with it; a pod unread for 30 minutes
+   (the line's horizon) is forgotten, and starts on a ramp if it returns.
 9. When the decisions are applied, the engine adds the v2 prefill ask of a
    passive or shadow model to `llmsm_replicas_suggested` under
    `learner="ttft-mixture"`: the higher of the analyzers' own and the ask.

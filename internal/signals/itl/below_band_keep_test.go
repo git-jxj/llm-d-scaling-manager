@@ -60,3 +60,32 @@ func TestBelowBandKeeper_KeepsOnlyReadingsOffARampBelowTheBottom(t *testing.T) {
 		t.Errorf("a ramp keeps nothing: %d readings", len(readings))
 	}
 }
+
+// ForgetPodsBefore drops only the pods last read before the cutoff: a pod
+// read since stays, a forgotten pod read again starts on a ramp, and the
+// readings below the band stay.
+func TestBelowBandKeeper_ForgetsPodsLastReadBeforeTheCutoff(t *testing.T) {
+	var b BelowBandKeeper
+	s := Steadiness{For: time.Minute, MaxKDrift: 0.05}
+	t0 := time.Unix(0, 0)
+	for i := range 8 {
+		at := t0.Add(time.Duration(i) * 15 * time.Second)
+		b.Note(keepRow("gone", 0.04, 0.010), 0.04, 0, at, s, 0.15)
+		b.Note(keepRow("kept", 0.04, 0.010), 0.04, 0, at, s, 0.15)
+	}
+	later := t0.Add(time.Hour)
+	b.Note(keepRow("kept", 0.04, 0.010), 0.04, 0, later, s, 0.15)
+	b.ForgetPodsBefore(later.Add(-time.Minute))
+	if _, ok := b.fills["gone"]; ok {
+		t.Error("a pod last read an hour ago: forgotten")
+	}
+	if _, ok := b.fills["kept"]; !ok {
+		t.Error("a pod read since the cutoff: kept")
+	}
+	if !b.OnRamp("gone", 0.04, RowShape(keepRow("gone", 0.04, 0.010)).KVreq, later.Add(15*time.Second), s) {
+		t.Error("a forgotten pod read again: on a ramp")
+	}
+	if readings, _ := b.Evidence("dec").BelowBand(); len(readings) != 9 {
+		t.Errorf("the readings below the band stay: %d, want both pods' 4 and the kept pod's last", len(readings))
+	}
+}

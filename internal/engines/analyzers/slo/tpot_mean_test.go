@@ -68,3 +68,47 @@ func TestTPOTBelowBand_TheMeanReadsTheFloorOnlyWithTheSwitch(t *testing.T) {
 	assert.Equal(t, dec.MeanTPOT(0.04), on, "on: the planner's mean, through the floor")
 	assert.Greater(t, on, off, "the floor holds the mean up")
 }
+
+// The window forgets a pod unread for the line's horizon
+// (itl.BelowBandKeeper.ForgetPodsBefore), so a controller's window holds the
+// pods still serving: read again after that long, the pod starts on a ramp
+// and its first reading below the band is not kept, where one read again
+// within the horizon is steady at once, as the planner's replay reads it.
+func TestTPOTBelowBand_APodBackAfterTheHorizonStartsOnARamp(t *testing.T) {
+	for name, tc := range map[string]struct {
+		gap  time.Duration
+		kept int
+	}{
+		"within the horizon": {gap: itl.DefaultObservationMaxAge - time.Minute, kept: 1},
+		"past the horizon":   {gap: itl.DefaultObservationMaxAge + time.Minute, kept: 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t0 := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+			clk := clocktesting.NewFakePassiveClock(t0)
+			a := New(nil, nil).WithClock(clk).WithModelRefits(365*24*time.Hour, false)
+			require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchTPOTBelowBand: true}))
+			in, router := modelInputsCycle()
+			in.Config = &config.ScalingPolicy{}
+			in.ReplicaMetrics[1].KvUsageInstant, in.ReplicaMetrics[1].KvUsageInstantKnown = 0.04, true
+			last := t0
+			for i := range 30 {
+				last = t0.Add(time.Duration(i) * 15 * time.Second)
+				clk.SetTime(last)
+				a.beginCycle()
+				a.ObserveModelInputs(in, router)
+			}
+			readings := func() int {
+				w := a.models[reportModel("ns", "m")]
+				require.NotNil(t, w)
+				r, _ := w.below.Evidence("d1").BelowBand()
+				return len(r)
+			}
+			before := readings()
+			require.Positive(t, before, "precondition: the steady pod's readings below the band are kept")
+			clk.SetTime(last.Add(tc.gap))
+			a.beginCycle()
+			a.ObserveModelInputs(in, router)
+			assert.Equal(t, before+tc.kept, readings())
+		})
+	}
+}

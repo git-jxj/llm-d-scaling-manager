@@ -7,6 +7,7 @@ import (
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/config"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/itl"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/prefill"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
@@ -47,6 +48,13 @@ func (a *Analyzer) noteBelowBandLocked(w *modelWindow, in domain.AnalyzerInput, 
 	for _, vs := range in.VariantStates {
 		roles[vs.VariantName] = vs.Role
 	}
+	// The window lives as long as the model's arguments do, past every pod
+	// it served: a pod unread for the line's horizon is gone, and its fill
+	// readings go with it (itl.BelowBandKeeper.ForgetPodsBefore), before
+	// this cycle's are read, so one read again after that long starts on a
+	// ramp. The planner's replay, bounded by its recording, forgets none:
+	// the two part only on such a pod.
+	w.below.ForgetPodsBefore(now.Add(-itl.DefaultObservationMaxAge))
 	kOf := a.maxAcceptedFor(in.Namespace, in.ModelID)
 	for _, rm := range in.ReplicaMetrics {
 		if !prefill.Serving(rm) || domain.CanonicalRole(roles[rm.VariantName]) == domain.RolePrefill {

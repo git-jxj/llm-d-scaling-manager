@@ -33,10 +33,14 @@ func tpotParityRecording(t *testing.T, path string) []byte {
 // included, as the planner's replay states for its decode (whatif.BelowBand,
 // byte for byte); and the mean either side reads with it
 // (whatif.Decode.MeanTPOT) is the planner's own, at every fill, the one its
-// replicas-to-slo answer prices included. The line, the band and the
-// capacity are the planner's on both sides: each side fits its own line
-// (the slo tracker, saturation's under the planner's refit), a separate row
-// of the parity audit, so the mean compared is the reader and the evidence
+// replicas-to-slo answer prices included. Everything of the decode but its
+// floor below the band is held equal, the planner's on both sides: the
+// line, the band, the capacity, the KV per request and the replica cap the
+// floor by count reads its count from, and the arrival burst SeenFill reads
+// (the controller's decodeOf sets none, so it reads the fill as it is).
+// Each side fits its own line (the slo tracker, saturation's under the
+// planner's refit) and reads its own capacity and shape, separate rows of
+// the parity audit, so the mean compared is the reader and the evidence
 // that hold it up, not the line.
 //
 // Negative controls: with the switch off, as the controller's constructor

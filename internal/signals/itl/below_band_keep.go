@@ -98,6 +98,20 @@ func (b *BelowBandKeeper) OnRamp(pod string, k, kvReq float64, now time.Time, s 
 	return ramp
 }
 
+// ForgetPodsBefore drops the fill readings (OnRamp) of each pod last read
+// before cutoff, so a keeper that lives as long as a controller holds the
+// pods still serving, not every pod a model ever ran. A pod read again after
+// that starts on a ramp, where the capacity planner's replay, which never
+// calls it, reads it steady at once off its last reading; the readings
+// below the band (Evidence) are kept.
+func (b *BelowBandKeeper) ForgetPodsBefore(cutoff time.Time) {
+	for pod, trace := range b.fills {
+		if len(trace) == 0 || trace[len(trace)-1].at.Before(cutoff) {
+			delete(b.fills, pod)
+		}
+	}
+}
+
 // RowShape is the shape a row's lengths read: its mean prompt and output and
 // its prefix-cache hit, with its output dispersion where the row read E[O^2].
 func RowShape(rm domain.ReplicaMetrics) shape.Shape {
