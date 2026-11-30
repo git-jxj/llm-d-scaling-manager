@@ -178,7 +178,7 @@ func TestKVWaitMean_HoldsTheMeasuredQueueMean(t *testing.T) {
 	steps := syntheticSteps(t, tailTruth(), 96)
 	same, _, err := FitRankMixture(steps, RankMixtureOptions{KVWaitMean: true})
 	require.NoError(t, err)
-	var sameMean, sameEdge []float64
+	sameMean, sameEdge := make([]float64, 0, len(steps)), make([]float64, 0, len(steps))
 	for _, st := range steps {
 		var qw, w float64
 		for _, r := range st.Ranks {
@@ -202,7 +202,7 @@ func TestKVWaitMean_HoldsTheMeasuredQueueMean(t *testing.T) {
 	held, _, err := FitRankMixture(steps, RankMixtureOptions{KVWaitMean: true})
 	require.NoError(t, err)
 	require.True(t, held.KV.Known)
-	var ratioEdges, ratioHeld []float64
+	ratioEdges, ratioHeld := make([]float64, 0, len(steps)), make([]float64, 0, len(steps))
 	for _, st := range steps {
 		var qw, w float64
 		for _, r := range st.Ranks {
