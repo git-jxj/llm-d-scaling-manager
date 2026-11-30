@@ -2366,6 +2366,34 @@ it. Lines starting `PASSIVE-` in the `-v` output are the evidence: the
 replica timeline, the metrics, the HPA's own `desiredReplicas`, and the log
 lines.
 
+### Passive mode without KEDA (own cluster)
+
+Label `no-keda`, 4 specs in one container, in `passive_no_keda_test.go`.
+They check [passive mode without KEDA](../proposals/passive-without-keda.md)
+on a cluster that serves no KEDA, so they need a kind cluster of their own:
+`deploy-e2e-infra` with `SCALER_BACKEND=none` installs no KEDA, and a cluster
+an earlier run installed KEDA on fails the specs' first check.
+
+```bash
+make create-kind-cluster    # a fresh cluster, without KEDA
+make test-e2e-no-keda-with-setup
+# or, on a cluster deployed with SCALER_BACKEND=none make deploy-e2e-infra:
+make test-e2e-no-keda
+```
+
+The model's Deployment carries `scaling-manager.llmd.ai/observe=true` and
+its model ID, and its per-model entry says `passive: false` with thresholds
+that want one more replica. The specs check the controller status's
+`kedaAbsent`, the `Passive mode entered` line with `"source": "noKEDA"` and
+the `Active refused` line, `llmsm_passive_mode{mode="hold"}` and a
+`llmsm_desired_replicas` above the held count, `spec.replicas` held at 1 for
+the 90 s window, and the series gone once the label is removed. The suite's
+KEDA check is skipped for `SCALER_BACKEND=none`; the specs check the
+opposite themselves and fail, never skip, when `keda.sh/v1alpha1` is served.
+`-ginkgo.fail-on-empty` fails a filter that matches nothing. Lines starting
+`NO-KEDA-EVIDENCE` and `PASSIVE-` are the evidence. That KEDA installed
+changes nothing is what every other suite checks.
+
 ### Whole-node utilization-share specs (own cluster shape)
 
 Seven specs, label `utilization-share-wholenode`, put a large model whose
