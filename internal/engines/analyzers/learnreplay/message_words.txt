@@ -1645,11 +1645,13 @@ hopPerToken
 hopRefused
 horizon
 horizons
+horizontalpodautoscaler
 host
 hot-rank-hold
 hotRankHeld
 hotRankHolds
 hotReplicas
+hpa
 hqq
 http
 http_request_duration_seconds_count
@@ -1870,6 +1872,7 @@ kPrice
 kSpread
 kSpreadOverThreshold
 kSpreadThreshold
+keda-hpa-
 keda-namespace
 kedaNamespace
 keep
@@ -1893,6 +1896,8 @@ known-truth
 kube-state-metrics
 kube_deployment_annotations
 kube_deployment_spec_replicas
+kube_horizontalpodautoscaler_info
+kube_horizontalpodautoscaler_labels
 kube_node_labels
 kube_pod_container_info
 kube_pod_container_resource_requests
@@ -1954,6 +1959,7 @@ l4
 l40
 label
 label_
+label_app_kubernetes_io_part_of
 labelled
 labels
 ladder
@@ -2192,6 +2198,7 @@ mark
 marked
 marks
 match
+matched
 matches
 matrix
 max
@@ -3209,6 +3216,8 @@ scaledobject
 scalefromzero
 scaler
 scales
+scaletargetref_kind
+scaletargetref_name
 scaling
 scaling-decision
 scaling-manager
@@ -3326,6 +3335,7 @@ shorten
 shorter
 shortfall
 should
+shows
 sibling
 siblingRate
 siblingRateNow

@@ -267,6 +267,8 @@ second, give `--accelerator`.
 | `kube_deployment_spec_replicas` | gauge | `deployment` (no `pod`) | desired replicas; variants parked at zero | optional |
 | `kube_pod_container_info` | gauge | `container`, `image_spec`, `image` | the vLLM release a `vllm-openai` image tag names | optional |
 | `kube_deployment_annotations` | gauge | `deployment`, `annotation_scaling_manager_llmd_ai_vllm_version`, `annotation_scaling_manager_llmd_ai_model_config` (no `pod`) | the vLLM release and the model config the annotations state; needs kube-state-metrics' `--metric-annotations-allowlist=deployments=[scaling-manager.llmd.ai/vllm-version,scaling-manager.llmd.ai/model-config]` | optional |
+| `kube_horizontalpodautoscaler_info` | gauge | `horizontalpodautoscaler`, `scaletargetref_kind`, `scaletargetref_name` (no `pod`) | which variant each ScaledObject scales, so the [controller's figures](#the-controllers-figures) reach it | optional |
+| `kube_horizontalpodautoscaler_labels` | gauge | `horizontalpodautoscaler`, `label_app_kubernetes_io_part_of` (no `pod`) | the ScaledObject of an HPA it names itself; needs kube-state-metrics' `--metric-labels-allowlist=horizontalpodautoscalers=[app.kubernetes.io/part-of]` | optional |
 
 `label_nvidia_com_gpu_memory` is the memory of one GPU, not of the node.
 `annotation_scaling_manager_llmd_ai_model_config` carries the whole
@@ -593,6 +595,22 @@ of a series, or Prometheus refuses the query, the capture records it as
 absent or unchecked and says so. It is never read as 0; where Needed and
 Planned are missing, the panel draws the planner's figure and labels it so.
 
+The controller names a variant by its ScaledObject (`variant_name` is
+`qwen-decode-llmsm`, say); the capture names it by the workload it scales
+(`qwen-decode`). The capture puts the figures on a variant in this order:
+
+1. The variant the ScaledObject's HPA scales, from
+   `kube_horizontalpodautoscaler_info`. KEDA names that HPA
+   `keda-hpa-<ScaledObject>`. An HPA named in the ScaledObject's
+   `spec.advanced.horizontalPodAutoscalerConfig.name` is found by its
+   `app.kubernetes.io/part-of` label, and only where kube-state-metrics
+   exports that label.
+2. Else, the variant with the ScaledObject's own name, as `--role-of` may
+   name it.
+3. Else, none. The capture prints `controller's <name> matched no variant at
+   N steps` and the reason, for example no kube-state-metrics or no HPA
+   found. The window line records the same.
+
 ## Counts
 
 | Source | Series | required | TPOT | TTFT | optional |
@@ -600,7 +618,7 @@ Planned are missing, the panel draws the planner's figure and labels it so.
 | vLLM | 52 | 1 | 8 | 4 | 39 |
 | SGLang | 23 | 1 | 8 | 0 | 14 |
 | Router (EPP) | 30 | 0 | 1 | 2 | 27 |
-| kube-state-metrics | 15 | 0 | 0 | 0 | 15 |
-| All | 120 | 2 | 17 | 6 | 95 |
+| kube-state-metrics | 17 | 0 | 0 | 0 | 17 |
+| All | 122 | 2 | 17 | 6 | 97 |
 
 A capture reads one engine's series, vLLM's or SGLang's, never both.

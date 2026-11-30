@@ -270,6 +270,9 @@ type Summary struct {
 	// Controller is the controller's series
 	// (ControllerSeries), each as the window line records it.
 	Controller []learnreplay.CaptureSeries
+	// ControllerVariants is how each name the controller published by
+	// was matched to a variant, as the window line records it.
+	ControllerVariants []learnreplay.CaptureScaler
 	// RangeQueries is how many range queries were asked, the optional
 	// series' and the controller's included, and Samples how many samples
 	// their answers held.
@@ -593,13 +596,13 @@ func Capture(ctx context.Context, opts Options, w io.Writer) (*Summary, error) {
 		flags = append(flags, engineConfigFlags(configs, variants)...)
 	}
 	sum.Variants, sum.Flags = variants, flags
-	setControllerReadings(captured, controller)
+	sum.ControllerVariants = setControllerReadings(captured, controller, variants)
 
 	window := learnreplay.CaptureWindow{
 		Namespace: opts.Namespace, From: opts.From, To: opts.To, Step: opts.Step,
 		Roles: roleSource(opts), Flags: flags, Variants: variants, Optional: optional,
 		EngineConfigs: configs,
-		Controller: controller.series,
+		Controller:    controller.series, ControllerVariants: sum.ControllerVariants,
 	}
 	rec := learnrec.New(gz, 0)
 	rec.Record(learnrec.KindStart, opts.From, start)

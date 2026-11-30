@@ -296,6 +296,7 @@ kube_pod_info kube_pod_owner kube_replicaset_owner kube_pod_labels kube_pod_stat
 kube_pod_status_ready kube_pod_status_ready_time kube_pod_created kube_pod_start_time
 kube_pod_deletion_timestamp kube_pod_container_resource_requests kube_node_labels
 kube_deployment_spec_replicas kube_pod_container_info kube_deployment_annotations
+kube_horizontalpodautoscaler_info kube_horizontalpodautoscaler_labels
 "
 export CACHE_METRICS="
 vllm:external_prefix_cache_queries_total vllm:external_prefix_cache_hits_total
@@ -490,7 +491,8 @@ for m in ${CACHE_METRICS} ${CONTROLLER_METRICS}; do
   n=$(cat planner-export/"${m//:/_}".*.json planner-export/"${m//:/_}"-own.*.json 2>/dev/null | jq -s '[.[].data.result | length] | add // 0')
   if [ "${n:-0}" -gt 0 ]; then echo "present: ${m}"; else echo "absent: ${m}"; fi
 done
-for m in kube_node_labels kube_pod_created kube_pod_deletion_timestamp kube_deployment_annotations; do
+for m in kube_node_labels kube_pod_created kube_pod_deletion_timestamp kube_deployment_annotations \
+  kube_horizontalpodautoscaler_info; do
   n=$(cat planner-export/"${m}".*.json 2>/dev/null | jq -s '[.[].data.result | length] | add // 0')
   [ "${n:-0}" -gt 0 ] && continue
   case "${m}" in
@@ -506,6 +508,9 @@ for m in kube_node_labels kube_pod_created kube_pod_deletion_timestamp kube_depl
     kube_deployment_annotations) echo "EMPTY: kube_deployment_annotations: off unless kube-state-metrics has" \
       "--metric-annotations-allowlist=deployments=[scaling-manager.llmd.ai/vllm-version], or denylisted." \
       "Without it the vLLM release comes from the image tag, or is unknown (vLLM defaults then unknown)." ;;
+    kube_horizontalpodautoscaler_info) echo "EMPTY: kube_horizontalpodautoscaler_info: normal when no" \
+      "ScaledObject scales the namespace; otherwise disabled or denylisted in kube-state-metrics. Without it" \
+      "the controller's figures reach only a variant named as its ScaledObject; the capture lists the rest unmatched." ;;
   esac
 done
 

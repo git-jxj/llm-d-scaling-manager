@@ -1,8 +1,12 @@
 package whatifsource
 
 import (
+	"cmp"
 	"context"
+	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/prometheus/common/model"
@@ -67,8 +71,9 @@ func controllerSelectors(namespace, series string) [][]labelIs {
 // ControllerQuery is the PromQL that reads series, one of ControllerSeries,
 // for each variant in namespace: the most any controller instance
 // published, by variant (and by the series' own label: the reason, the
-// statistic). The series carry the variant's name in variant_name, the
-// name the capture gives the variant (the scaler the engine names it by).
+// statistic). The series carry in variant_name the name of the
+// ScaledObject that scales the variant, which matchControllerVariants
+// matches to the variant the capture names by its scale target.
 // The model's namespace is in exported_namespace as Prometheus scrapes the
 // controller, its own namespace in namespace; a Prometheus that honors the
 // controller's labels keeps the model's in namespace and writes no
@@ -102,6 +107,9 @@ func ControllerQuery(namespace, series string) string {
 type controllerReadings struct {
 	series []learnreplay.CaptureSeries
 	at     map[model.Time]map[string]*domain.ControllerReading
+	// targets is the scale target of each ScaledObject's HPA, read only
+	// where the controller published something (scalerTargetsOf).
+	targets scalerTargets
 }
 
 // reading is variant's reading at at, made where there is none yet.
@@ -163,7 +171,15 @@ func checkController(ctx context.Context, opts Options, maxSamples int) (control
 		}
 		out.series = append(out.series, cs)
 	}
-	return out, len(ControllerSeries), api.held(), nil
+	queries := len(ControllerSeries)
+	if len(out.at) > 0 {
+		targets, n, err := scalerTargetsOf(ctx, api, opts)
+		if err != nil {
+			return out, 0, 0, err
+		}
+		out.targets, queries = targets, queries+n
+	}
+	return out, queries, api.held(), nil
 }
 
 // setReading records one sample of series, read by label, on r, and says
@@ -198,15 +214,191 @@ func setReading(r *domain.ControllerReading, series, label string, v float64) bo
 	return true
 }
 
+// The controller publishes a variant's figures by the name of the
+// ScaledObject that scales it (variant_name), and finds the variant from
+// the ScaledObject's spec.scaleTargetRef, which a past window no longer
+// shows. A capture names the variant by its scale target. The link between
+// the two names is the HPA KEDA makes of each ScaledObject: kube-state-
+// metrics exports its scale target, and KEDA names it keda-hpa-<name>
+// unless spec.advanced.horizontalPodAutoscalerConfig.name names it, and
+// labels it app.kubernetes.io/part-of=<name> either way (kedacore/keda,
+// controllers/keda/hpa.go).
+const (
+	kedaHPAPrefix = "keda-hpa-"
+	ksmHPAPartOf  = "label_app_kubernetes_io_part_of"
+	// How a name the controller published by was matched to a variant
+	// (learnreplay.CaptureScaler.By).
+	matchedByHPA  = "hpa"
+	matchedByName = "name"
+)
+
+// scaleTarget is the workload an HPA scales, as kube-state-metrics shows it.
+type scaleTarget struct{ kind, name string }
+
+// scalerTargets is the scale target of each ScaledObject's HPA as
+// kube-state-metrics showed it: at each step, and the latest of the window
+// for a step at which it showed none. why, when not empty, says why there
+// is none: no kube-state-metrics read, or a query that failed.
+type scalerTargets struct {
+	at     map[model.Time]map[string]scaleTarget
+	latest map[string]scaleTarget
+	why    string
+}
+
+// of is the scale target of scaler's HPA at at.
+func (s scalerTargets) of(at model.Time, scaler string) (scaleTarget, bool) {
+	if t, ok := s.at[at][scaler]; ok {
+		return t, true
+	}
+	t, ok := s.latest[scaler]
+	return t, ok
+}
+
+// scalerTargetsOf reads, over the window, the scale target of each
+// ScaledObject's HPA in the namespace: the HPA's ScaledObject is its
+// app.kubernetes.io/part-of label where kube-state-metrics exports it, else
+// its name less keda-hpa-. An HPA with neither is of no ScaledObject the
+// capture can name. It returns the range queries it asked. Only a cancelled
+// ctx is an error; a failed query is said in why.
+func scalerTargetsOf(ctx context.Context, api *windowAPI, opts Options) (scalerTargets, int, error) {
+	if !opts.KubeStateMetrics {
+		return scalerTargets{why: "the capture read no kube-state-metrics (--kube-state-metrics), so the scale target of its ScaledObject is unknown"}, 0, nil
+	}
+	k := KSMQueries(opts.Namespace)
+	partOf := map[string]string{}
+	labels, _, err := api.fetch(ctx, k.HPALabels)
+	if err != nil && ctx.Err() != nil {
+		return scalerTargets{}, 0, ctx.Err()
+	}
+	for _, vec := range labels {
+		for _, s := range vec {
+			if so := string(s.Metric[ksmHPAPartOf]); so != "" {
+				partOf[string(s.Metric["horizontalpodautoscaler"])] = so
+			}
+		}
+	}
+	info, _, err := api.fetch(ctx, k.HPAInfo)
+	if err != nil {
+		if ctx.Err() != nil {
+			return scalerTargets{}, 0, ctx.Err()
+		}
+		return scalerTargets{why: "kube_horizontalpodautoscaler_info could not be read: " + err.Error()}, 2, nil
+	}
+	out := scalerTargets{at: map[model.Time]map[string]scaleTarget{}, latest: map[string]scaleTarget{}}
+	for _, at := range slices.Sorted(maps.Keys(info)) {
+		for _, s := range info[at] {
+			hpa := string(s.Metric["horizontalpodautoscaler"])
+			so, ok := partOf[hpa]
+			if !ok {
+				if so, ok = strings.CutPrefix(hpa, kedaHPAPrefix); !ok {
+					continue
+				}
+			}
+			t := scaleTarget{kind: string(s.Metric["scaletargetref_kind"]), name: string(s.Metric["scaletargetref_name"])}
+			if t.name == "" {
+				continue
+			}
+			if out.at[at] == nil {
+				out.at[at] = map[string]scaleTarget{}
+			}
+			out.at[at][so], out.latest[so] = t, t
+		}
+	}
+	return out, 2, nil
+}
+
+// matchedReading is one step's reading of a name the controller published
+// by, and the variant it was matched to ("" for none).
+type matchedReading struct {
+	scaler, variant, by, why string
+	r                        *domain.ControllerReading
+}
+
+// matchControllerVariants matches each name the controller published
+// figures by to the captured variant they are of, step by step: the
+// variant its ScaledObject's HPA scales, else the variant of its own name
+// (one --role-of names so, or a ScaledObject named as its target). Two
+// names on one variant at a step keep the HPA's, then the first by name;
+// the other is unmatched. It returns each step's readings by variant, and
+// every name with the variant it was matched to, or why none, and on how
+// many steps: nothing published is dropped unsaid.
+func matchControllerVariants(c controllerReadings, targets scalerTargets, variants []learnreplay.CaptureVariant) (
+	map[model.Time]map[string]*domain.ControllerReading, []learnreplay.CaptureScaler) {
+	known := map[string]bool{}
+	for _, v := range variants {
+		known[v.Name] = true
+	}
+	byVariant := map[model.Time]map[string]*domain.ControllerReading{}
+	type key struct{ scaler, variant, by, why string }
+	steps := map[key]int{}
+	for at, readings := range c.at {
+		var ms []matchedReading
+		for scaler, r := range readings {
+			m := matchedReading{scaler: scaler, r: r}
+			t, hasTarget := targets.of(at, scaler)
+			switch {
+			case hasTarget && known[t.name]:
+				m.variant, m.by = t.name, matchedByHPA
+			case known[scaler]:
+				m.variant, m.by = scaler, matchedByName
+			case hasTarget:
+				m.why = "its HPA scales " + t.kind + "/" + t.name + ", no variant the capture found"
+			case targets.why != "":
+				m.why = targets.why + ", and no variant has its name"
+			default:
+				m.why = "kube-state-metrics shows no HPA of it (" + kedaHPAPrefix + scaler +
+					", or one labelled app.kubernetes.io/part-of=" + scaler + "), and no variant has its name"
+			}
+			ms = append(ms, m)
+		}
+		slices.SortFunc(ms, func(a, b matchedReading) int {
+			if (a.by == matchedByHPA) != (b.by == matchedByHPA) {
+				if a.by == matchedByHPA {
+					return -1
+				}
+				return 1
+			}
+			return strings.Compare(a.scaler, b.scaler)
+		})
+		taken := map[string]string{}
+		for _, m := range ms {
+			if m.variant != "" {
+				if other, ok := taken[m.variant]; ok {
+					m.why = "its variant " + m.variant + " has the figures of " + other + " at the step"
+					m.variant, m.by = "", ""
+				} else {
+					taken[m.variant] = m.scaler
+					if byVariant[at] == nil {
+						byVariant[at] = map[string]*domain.ControllerReading{}
+					}
+					byVariant[at][m.variant] = m.r
+				}
+			}
+			steps[key{m.scaler, m.variant, m.by, m.why}]++
+		}
+	}
+	out := make([]learnreplay.CaptureScaler, 0, len(steps))
+	for k, n := range steps {
+		out = append(out, learnreplay.CaptureScaler{Name: k.scaler, Variant: k.variant, By: k.by, Why: k.why, Steps: n})
+	}
+	slices.SortFunc(out, func(a, b learnreplay.CaptureScaler) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.Variant, b.Variant), strings.Compare(a.Why, b.Why))
+	})
+	return byVariant, out
+}
+
 // setControllerReadings stamps each captured cycle's variant states with
 // what the controller published for the variant at the cycle's step
-// (domain.VariantReplicaState.Controller), where it published anything.
-func setControllerReadings(cycles []stepCycle, c controllerReadings) {
+// (domain.VariantReplicaState.Controller), where it published anything,
+// and returns how each name it published by was matched
+// (matchControllerVariants).
+func setControllerReadings(cycles []stepCycle, c controllerReadings, variants []learnreplay.CaptureVariant) []learnreplay.CaptureScaler {
 	if len(c.at) == 0 {
-		return
+		return nil
 	}
+	byTime, matched := matchControllerVariants(c, c.targets, variants)
 	for i := range cycles {
-		byVariant := c.at[model.TimeFromUnixNano(cycles[i].at.UnixNano())]
+		byVariant := byTime[model.TimeFromUnixNano(cycles[i].at.UnixNano())]
 		states := cycles[i].cycle.Input.VariantStates
 		for j := range states {
 			if r, ok := byVariant[states[j].VariantName]; ok {
@@ -214,6 +406,26 @@ func setControllerReadings(cycles []stepCycle, c controllerReadings) {
 			}
 		}
 	}
+	return matched
+}
+
+// ControllerVariantsText is the lines the capture prints of how each name
+// the controller published figures by was matched to a variant: the
+// variant and how, or that it matched none and why.
+func ControllerVariantsText(scalers []learnreplay.CaptureScaler) []string {
+	lines := make([]string, 0, len(scalers))
+	for _, s := range scalers {
+		how := "its HPA scales it"
+		if s.By == matchedByName {
+			how = "the variant has its name"
+		}
+		if s.Variant == "" {
+			lines = append(lines, fmt.Sprintf("controller's %s matched no variant at %d steps, its figures not on any cycle: %s", s.Name, s.Steps, s.Why))
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("controller's %s is variant %s at %d steps (%s)", s.Name, s.Variant, s.Steps, how))
+	}
+	return lines
 }
 
 // ControllerText is the line the capture prints of the controller's

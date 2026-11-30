@@ -123,7 +123,7 @@ grep -qx "bad=1" "$out" || { echo "FAIL: a failed cache-tier query passed the ch
 # 4. The check names each empty kube-state-metrics series it reads, with why
 # and what is lost; one the fleet exports is not named.
 out="$TMP/ok.out"
-for m in kube_pod_created kube_pod_deletion_timestamp kube_deployment_annotations kube_node_labels; do
+for m in kube_pod_created kube_pod_deletion_timestamp kube_deployment_annotations kube_node_labels kube_horizontalpodautoscaler_info; do
   grep -q "^EMPTY: $m: " "$out" || { echo "FAIL: the check did not name the empty $m" >&2; fail=1; }
 done
 grep -q "^EMPTY: kube_node_labels: .*--metric-labels-allowlist=nodes=\[nvidia.com/gpu.product\]" "$out" || {
