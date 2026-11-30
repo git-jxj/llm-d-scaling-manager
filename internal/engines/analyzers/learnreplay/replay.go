@@ -92,6 +92,10 @@ type Options struct {
 	// the replay applies, before it applies each, and, past the event the
 	// replay stops after, every one to the end (StatesRead).
 	series *SeriesSet
+	// start, when set, is the recording's start line as the caller decoded
+	// it (ReadOptions.Start): the replay builds from it, and does not decode
+	// the line's data again.
+	start *learnrec.Start
 }
 
 // build makes the analyzers and the store a recording's start describes.

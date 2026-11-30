@@ -38,6 +38,10 @@ type recordingSource struct {
 	// reader that would otherwise read every line in a pass of its own
 	// (learnreplay.ModelCounter).
 	observe func(learnrec.RawEvent)
+	// start is the start line check decoded to check its schema, set once
+	// check passes and nil before: the replay that follows reads it rather
+	// than decoding the line again (learnreplay.ReadOptions.Start).
+	start *learnrec.Start
 }
 
 // memoryRecording is the source of a recording held in memory.
@@ -190,15 +194,19 @@ func (s *recordingSource) check(name, path string) error {
 	// schema is why the start line's schema does not read in this build
 	// (learnrec.Start.CheckSchema), reported after any read error.
 	var schema error
+	var decoded *learnrec.Start
+	s.start = nil
 	for sc.Scan() {
 		if events == 0 {
 			start = sc.Event().Kind == learnrec.KindStart
 			if start {
-				var s learnrec.Start
-				if err := sc.Event().DecodeData(&s); err != nil {
+				// The scanner checked the line: the start is decoded
+				// once, here, and the replay reads it (s.start).
+				var st learnrec.Start
+				if err := learnrec.DecodeChecked(sc.Event().Data, &st); err != nil {
 					schema = fmt.Errorf("start: %w", err)
-				} else {
-					schema = s.CheckSchema()
+				} else if schema = st.CheckSchema(); schema == nil {
+					decoded = &st
 				}
 			}
 		}
@@ -227,5 +235,6 @@ func (s *recordingSource) check(name, path string) error {
 		return usagef("%s: %v", name, schema)
 	}
 	copy(s.sum[:], h.Sum(nil))
+	s.start = decoded
 	return nil
 }
