@@ -323,10 +323,22 @@ const (
 	RankMixtureTTFT Flag = "RankMixtureTTFT"
 	// RankMixtureShortFitWindow is on every TTFT priced by the experimental
 	// model, or its variant, fitted on a window shorter than
-	// MinSpreadFitWindow because the caller lowered the minimum: the
+	// MinSpreadFitWindow, because the caller lowered the minimum or fitted
+	// under the identifiability rule (RankMixtureSwitches.IdentSpread): the
 	// window's own checks read fewer loads and hours than the default
 	// asks.
 	RankMixtureShortFitWindow Flag = "RankMixtureShortFitWindow"
+	// RankMixtureSpreadUnidentified is on every TTFT priced by v2 under
+	// the identifiability rule (RankMixtureSwitches.IdentSpread) where its
+	// self-check folds did not solve for the spread: the spread is 1, not
+	// calibrated.
+	RankMixtureSpreadUnidentified Flag = "RankMixtureSpreadUnidentified"
+	// RankMixtureLoadExtrapolated is a TTFT priced by v2 under the
+	// identifiability rule at a rate, scaled to the fit's prefill pods,
+	// above the highest step rate its fit window fitted
+	// (RankMixtureReport.FitTopRate): priced all the same, past the loads
+	// the fit saw.
+	RankMixtureLoadExtrapolated Flag = "RankMixtureLoadExtrapolated"
 	// RankMixtureAbstained is a TTFT the planner priced itself where the
 	// experimental model was asked for and abstained: an identifiability
 	// check failed, and the model prices nothing it cannot identify.

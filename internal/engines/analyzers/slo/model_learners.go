@@ -15,6 +15,7 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/config"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/constants"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/itl"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/learn"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/prefill"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
@@ -162,6 +163,12 @@ type modelWindow struct {
 	// unreadSince is the first cycle of a run whose variant pair or
 	// argument tags did not read (unreadPair), zero while they read.
 	unreadSince time.Time
+	// below is the readings below the band the model's cycles kept, each
+	// variant's, for the TPOT mean's floor (SwitchTPOTBelowBand,
+	// noteBelowBandLocked); empty with the switch off. A new window starts
+	// it again, as it does the cycles: the capacity planner's replay keeps
+	// its own across an argument change.
+	below itl.BelowBandKeeper
 }
 
 // modelPricing is a model's last v2 TTFT pricing and what it was priced at:
@@ -426,6 +433,7 @@ func (a *Analyzer) observeModelLocked(in domain.AnalyzerInput, router *domain.Ro
 		// variants of a role), the window starts again below.
 		w.seen, w.observed, w.counts = now, a.cycle, map[learn.Reason]int64{modelIdle: 1}
 		w.now = modelFigures{ttftReason: constants.SLOModelSignalMissing, tpotReason: constants.SLOModelSignalMissing}
+		a.noteBelowBandLocked(w, in, now)
 		return w, whatif.FitCycle{}, false
 	}
 	if w == nil || w.prefill != pv || w.decode != dv || w.prefillArgs != pArgs || w.decodeArgs != dArgs {
@@ -436,6 +444,7 @@ func (a *Analyzer) observeModelLocked(in domain.AnalyzerInput, router *domain.Ro
 		a.models[key] = w
 	}
 	w.seen, w.observed, w.counts = now, a.cycle, map[learn.Reason]int64{}
+	a.noteBelowBandLocked(w, in, now)
 	c := whatif.FitCycleAcceptedAtMost(in, ownedRouter(router, a.v2RemainderSpread), now, pv, dv, a.maxAcceptedFor(in.Namespace, in.ModelID))
 	if len(c.Mixture.Ranks) == 0 && len(c.Decode.Groups) == 0 && len(c.Decode.Output) == 0 {
 		w.counts[modelIdle]++
@@ -610,10 +619,12 @@ const (
 // modelMixtureSwitches is the TTFT learner's fit switches with every slo
 // switch off: v2 with the stratified service moments, as the capacity
 // planner fits v2. The learner's switches (mixtureSwitches) set the rest;
-// a shorter fit window has no slo switch. The aggregated model (Agg) is
-// planner-only and off here: v2 refuses a window of aggregated pods
-// (TestModelLearners_TheAggregatedModelIsOff), and carrying the model to
-// the controller is tracked under #169.
+// a shorter fit window has no slo switch. The aggregated model (Agg) and
+// v2's identifiability rule for the spread (IdentSpread) are planner-only
+// and off here: v2 refuses a window of aggregated pods
+// (TestModelLearners_TheAggregatedModelIsOff), the rule is never set
+// (TestModelLearners_TheIdentSpreadRuleIsOff), and carrying either to the
+// controller is tracked under #169.
 var modelMixtureSwitches = whatif.RankMixtureSwitches{Stratified: whatif.DefaultRankMixtureStratified}
 
 // mixtureSwitches is the TTFT learner's fit switches: modelMixtureSwitches

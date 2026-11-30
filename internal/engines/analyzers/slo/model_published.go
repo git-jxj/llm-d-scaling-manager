@@ -8,7 +8,6 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/constants"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/metrics"
-	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/itl"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/learn"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/prefill"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
@@ -24,7 +23,9 @@ import (
 //   - TTFT, v2 (learner ttft-mixture): the rank mixture at the current rate
 //     and serving prefill pods (priceModelLocked).
 //   - TPOT, default (learner slo): the mean is the analyzer's ITL line at the
-//     decode variant's current fill, the p90 and p95 that mean times R_q, the
+//     decode variant's current fill (held up by the floor below the band
+//     under SwitchTPOTBelowBand, tpotMeansLocked), the p90 and p95 that mean
+//     times R_q, the
 //     capacity planner's default ratio read from the window's router TPOT
 //     histograms (whatif.TPOTRatioFromWindows).
 //   - TPOT, v2 (learner tpot-distribution): p90 and p95, the distribution's
@@ -86,9 +87,9 @@ func currentFill(rows []domain.ReplicaMetrics, variant string) (float64, bool) {
 
 // modelPredictions is the TTFT v2 and the TPOT figures of a model observed
 // this cycle (the default TTFT's are on its TTFT readings): lines is each
-// generating variant's ITL line, as priced this cycle. Nil for a model not
-// observed.
-func (a *Analyzer) modelPredictions(input domain.AnalyzerInput, lines map[string]itl.Model) []metrics.SLOPrediction {
+// generating variant's decode, its ITL line as priced this cycle
+// (decodeOf). Nil for a model not observed.
+func (a *Analyzer) modelPredictions(input domain.AnalyzerInput, lines map[string]whatif.Decode) []metrics.SLOPrediction {
 	a.mu.Lock()
 	w := a.modelObservedLocked(input.Namespace, input.ModelID)
 	if w == nil {
@@ -102,6 +103,7 @@ func (a *Analyzer) modelPredictions(input domain.AnalyzerInput, lines map[string
 		v2Ratio = [2]float64{w.tpot.fit.Ratio(0.9), w.tpot.fit.Ratio(0.95)}
 	}
 	defaultRatio := w.tpot.defaultRatio
+	means := a.tpotMeansLocked(w, input.ReplicaMetrics, lines)
 	a.mu.Unlock()
 
 	var out []metrics.SLOPrediction
@@ -114,15 +116,10 @@ func (a *Analyzer) modelPredictions(input domain.AnalyzerInput, lines map[string
 		}
 	}
 	for _, vs := range input.VariantStates {
-		line, ok := lines[vs.VariantName]
+		mean, ok := means[vs.VariantName]
 		if !ok {
 			continue
 		}
-		k, kok := currentFill(input.ReplicaMetrics, vs.VariantName)
-		if !kok {
-			continue
-		}
-		mean := line.ITLAt(k)
 		if !(mean > 0) || !whatif.Finite(mean) {
 			continue
 		}

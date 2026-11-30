@@ -2,7 +2,6 @@ package whatif
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 )
@@ -160,6 +159,15 @@ type RankMixtureReport struct {
 	// its FitMean is the fit window's at that level. The rest of the report
 	// is v2's own.
 	StructuralLevel *RankMixtureStructuralReport `json:"structuralLevel,omitempty"`
+	// IdentSpread says the spread was fitted under the identifiability
+	// rule (RankMixtureSwitches.IdentSpread): on any window, floored at 1,
+	// and 1 where the folds did not solve for it (SpreadUnidentified).
+	// FitTopRate is then the highest step rate the fit window fitted,
+	// requests a second over the fit's prefill pods
+	// (RankMixtureLoadExtrapolated).
+	IdentSpread        bool    `json:"identSpread,omitempty"`
+	SpreadUnidentified bool    `json:"spreadUnidentified,omitempty"`
+	FitTopRate         float64 `json:"fitTopRate,omitempty"`
 	// FellFrom is the model the class table chose, which abstained on the
 	// fit for FellWhy, before this one was fitted in its place without the
 	// variant's modes (the table's chain); both absent otherwise.
@@ -167,6 +175,14 @@ type RankMixtureReport struct {
 	FellWhy  string `json:"fellWhy,omitempty"`
 	// fitWindow is MinFitWindow as a duration, 0 the default.
 	fitWindow time.Duration
+	// span is the fit window's length, set under IdentSpread.
+	span time.Duration
+}
+
+// Span is the fit window's length where the fit was made under the
+// identifiability rule (IdentSpread), 0 otherwise.
+func (r RankMixtureReport) Span() time.Duration {
+	return r.span
 }
 
 // Window is the shortest fit window the model was allowed to price from.
@@ -179,15 +195,19 @@ func (r RankMixtureReport) Window() time.Duration {
 
 // ShortFlags is the flags every figure the model prices carries for its fit:
 // RankMixtureShortFitWindow where the window was under the default,
-// RankMixtureMeasuredShape, RankMixtureFitP90Closed, RankMixtureKVWaitMean,
-// RankMixturePerRequestSlope, RankMixtureSlowestPod and
-// RankMixtureStructural or RankMixtureStructuralLevel (with
+// RankMixtureSpreadUnidentified where the identifiability rule priced the
+// spread at 1, and RankMixtureMeasuredShape, RankMixtureFitP90Closed,
+// RankMixtureKVWaitMean, RankMixturePerRequestSlope, RankMixtureSlowestPod
+// and RankMixtureStructural or RankMixtureStructuralLevel (with
 // RankMixtureStructuralHeld where a cost was held) where those switches set
-// the fit, none otherwise.
+// the fit. None otherwise.
 func (r RankMixtureReport) ShortFlags() []Flag {
 	var out []Flag
 	if r.ShortFitWindow {
 		out = append(out, RankMixtureShortFitWindow)
+	}
+	if r.SpreadUnidentified {
+		out = append(out, RankMixtureSpreadUnidentified)
 	}
 	if r.MeasuredShape {
 		out = append(out, RankMixtureMeasuredShape)
@@ -334,6 +354,15 @@ type RankMixtureSwitches struct {
 	// MinSpreadFitWindow, the default. A model priced from a window under
 	// the default is flagged RankMixtureShortFitWindow.
 	MinFitWindow time.Duration
+	// IdentSpread replaces v2's minimum fit window by an identifiability
+	// rule (RankMixtureOptions.IdentSpread): the spread is fitted on any
+	// window and floored at 1; where the folds do not solve for it, it is
+	// 1, flagged RankMixtureSpreadUnidentified, and v2 does not abstain for
+	// it. A window under MinSpreadFitWindow is flagged
+	// RankMixtureShortFitWindow. Off by default; the variant and the
+	// aggregated model (Agg) do not read it. The planner's
+	// BacktestRequest.RankMixtureIdentSpread.
+	IdentSpread bool
 	// Agg fits the aggregated model QueueRankMixtureAgg
 	// (FitRankMixtureAgg) in place of v2, on the aggregated pods' engine
 	// flags Engine as read.
@@ -412,6 +441,9 @@ func (sw RankMixtureSwitches) Options(slots int) RankMixtureOptions {
 		RemainderServer: sw.RemainderServer, MeasuredShape: sw.MeasuredShape, FitP90Closure: sw.FitP90Closure,
 		KVWaitMean: sw.KVWaitMean, PerRequestSlope: sw.PerRequestSlope, SlowestPod: sw.SlowestPod,
 		Structural: sw.Structural, StructuralHeld: sw.StructuralHeld, StructuralLevel: sw.StructuralLevel}
+	if sw.IdentSpread && !sw.NLLine && !sw.Agg {
+		o.MinSpreadSpan, o.IdentSpread = 0, true
+	}
 	if sw.Agg {
 		e := sw.Engine
 		o.Agg = &e
@@ -520,6 +552,13 @@ func FitRankMixtureCycles(cycles []FitCycle, step time.Duration, slots int, sw R
 		r.fitWindow, r.MinFitWindow = sw.MinFitWindow, sw.MinFitWindow.String()
 		r.ShortFitWindow = !diag.SpreadDefaulted && diag.Span < MinSpreadFitWindow
 	}
+	if sw.IdentSpread && !sw.NLLine {
+		r.IdentSpread, r.SpreadUnidentified, r.span = true, diag.SpreadUnidentified, diag.Span
+		r.ShortFitWindow = diag.Span < MinSpreadFitWindow
+		for _, st := range steps {
+			r.FitTopRate = max(r.FitTopRate, st.Rate)
+		}
+	}
 	if slots <= 0 {
 		r.Queue = string(QueueProcessorSharing)
 	}
@@ -554,7 +593,9 @@ func AbstainedRankMixture(why string) *RankMixtureFitted {
 // Two of the checks are on the calibration itself. The spread solves an
 // equation, the folds' median p90 ratio equal to 1, by bisection over
 // [0, MaxSpread]; a spread, pooled or one fold's, that ends at the upper
-// bound has not solved it, and is the bound, not an estimate. A0 is refitted
+// bound has not solved it, and is the bound, not an estimate; it abstains,
+// but under the identifiability rule (IdentSpread) the spread is then priced
+// at 1 and flagged (SpreadUnidentified), and it does not. A0 is refitted
 // at each spread to hold the mean, so a spread that grows moves A0 down by as
 // much as it moves the mean of Z up. A0 is Z at a prompt of no tokens, a
 // time: a negative A0 is that counterweight, not a location.
@@ -576,7 +617,7 @@ func (rq *RankMixtureFitted) Identified() *RankMixtureFitted {
 	if r.SpreadDefaulted {
 		why = append(why, fmt.Sprintf("spread not calibrated (fit window under %s)", r.Window()))
 	}
-	if r.Spread >= MaxSpread || slices.ContainsFunc(r.FoldSpread, func(s float64) bool { return s >= MaxSpread }) {
+	if !r.SpreadUnidentified && spreadUnsolved(r.Spread, false, r.FoldSpread) {
 		why = append(why, fmt.Sprintf("spread not identified (a self-check fold's p90 ratio does not reach 1 at any spread up to %g)",
 			MaxSpread))
 	}

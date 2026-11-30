@@ -203,6 +203,35 @@ func TestModelLearners_TheStructuralLevelSwitchReachesTheFit(t *testing.T) {
 	}
 }
 
+// The controller does not fit under v2's identifiability rule for the
+// spread (whatif.RankMixtureSwitches.IdentSpread, the planner's
+// backtest --rank-mixture-ident-spread): no slo switch turns it on, so
+// every fit the learner asks for keeps the minimum fit window, and a window
+// under it abstains. Carrying the rule to the controller is tracked under
+// #169.
+func TestModelLearners_TheIdentSpreadRuleIsOff(t *testing.T) {
+	assert.False(t, modelMixtureSwitches.IdentSpread)
+	t0 := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
+	every := map[string]bool{}
+	for _, name := range ReplaySwitchNames() {
+		every[name] = true
+	}
+	for _, sws := range []map[string]bool{nil, every} {
+		clk := clocktesting.NewFakePassiveClock(t0)
+		a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
+		asked := emptyGateFits(a)
+		require.NoError(t, a.SetSwitchesForReplay(sws))
+		refitWithAFitInUse(t, a, clk, t0)
+		require.NotEmpty(t, *asked)
+		for _, sw := range *asked {
+			assert.False(t, sw.IdentSpread, "switches %v", sws)
+			o := sw.Options(4)
+			assert.False(t, o.IdentSpread, "switches %v", sws)
+			assert.Equal(t, whatif.MinSpreadFitWindow, o.MinSpreadSpan, "a short window abstains: switches %v", sws)
+		}
+	}
+}
+
 // With no fit in use, a refit whose held-out folds scored no step: off, as
 // before, it passes and is installed, and the model prices; with
 // SwitchV2EmptyGateAbstains it does not pass, nothing is installed (no fit
