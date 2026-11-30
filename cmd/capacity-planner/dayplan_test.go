@@ -613,6 +613,9 @@ func jsonStrict(b []byte, v any) error {
 // without a recording, and a TPOT model the planner does not know is a usage
 // error.
 func TestDayPlanV2AbstainedIsTheDefault(t *testing.T) {
+	// The staircase is a P/D lab window, which the class table's short
+	// entry holds: without the table, only the flags ask.
+	withTable(t, nil)
 	plain, code := dayJSON(t, "--recording", stair("ttft-staircase-b-on"))
 	require.Equal(t, 3, code)
 	v2, code := dayJSON(t, "--recording", stair("ttft-staircase-b-on"), "--experimental-ttft=v2", "--experimental-tpot=v2")

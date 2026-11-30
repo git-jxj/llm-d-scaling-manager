@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "whatifSchema": "schema-v3",
-  "dayPlanId": "sha256:6a983b5f5bacd6da01b0ce9dfd78c6028191c7bb32e416d203e82fb22e599ca1",
+  "dayPlanId": "sha256:17d9f4968fb6b53609b69f6409c9a910aecc2d2aeaf6b8ad95fe25c0c030ffd0",
   "inputsId": "sha256:615136db4ad0cc3f5fb97b94410f23727f1cb1cfe4d968f3564d287ee654b87b",
   "banner": "TTFT model UNVALIDATED. Not a bound, and which way it errs depends on the prompt spread. At the assumed cv 2 (flags AssumedPromptSpread, SpreadBeyondProcessorSharing) it reads high: over the router at 13 of 14 points, worst 3.15x at p90 and 4.13x at p95. At the spread actually sent it reads low: under at 9 of 14, worst 33% under.",
   "from": "2026-11-01T21:50:00Z",
@@ -1158,11 +1158,17 @@
     }
   },
   "searched": 81,
+  "ttftModel": {
+    "model": "rank-mixture-nl-line",
+    "experimental": true,
+    "label": "Experimental TTFT model v2nl-line",
+    "abstained": "the experimental TTFT model rank-mixture-nl-line fits against the router's measured TTFT mean and p90 and the prefill ranks' own rates on stationary steps: of the fit window's 13 steps, 12 read no router TTFT, 0 no prefill rank's rate and 1 were not stationary"
+  },
   "models": {
     "ttft": {
       "model": "",
       "class": "R=pd M=unknown A=unknown B=unknown P=none F=lo T=none N=single X=unknown L=short",
-      "reason": "classic: v2nl-line without modes not used (the plan did not ask for experimentalModels)"
+      "reason": "classic: v2nl-line without modes abstained (the experimental TTFT model rank-mixture-nl-line fits against the router's measured TTFT mean and p90 and the prefill ranks' own rates on stationary steps: of the fit window's 13 steps, 12 read no router TTFT, 0 no prefill rank's rate and 1 were not stationary)"
     },
     "tpot": {
       "model": "",
@@ -1177,6 +1183,7 @@
     "An hour's need, and the peak, is a fleet that holds every sized bucket in it, priced again at each bucket's rate and shape: the cheapest of the buckets' own fleets that holds them all, in the order a bucket's need is chosen, else each role's most over them. It is not searched for the cheapest: a smaller mix may hold them too. The busiest bucket's own fleet is given beside it (busiest); it need not hold a bucket of a lower rate but longer requests.",
     "A bucket with fewer than 30 requests is not sized (too little data); a bucket no cycle fell in has no data.",
     "Had is the median serving pods of the priced prefill and decode variants over the bucket's cycles; the rate is the model's. A bucket in which another variant also served is flagged OtherVariantsServed. The prefix hit rate is reported, not priced.",
+    "Experimental TTFT model v2nl-line (rank-mixture-nl-line) asked: it abstained on this source (the experimental TTFT model rank-mixture-nl-line fits against the router's measured TTFT mean and p90 and the prefill ranks' own rates on stationary steps: of the fit window's 13 steps, 12 read no router TTFT, 0 no prefill rank's rate and 1 were not stationary), so the planner's own prices every bucket.",
     "Where prefill is not priced, decode is sized on its own limit alone: a lower bound (at least). The fleet's limit, which decode admission can hold down, is not priced."
   ],
   "gaps": {
