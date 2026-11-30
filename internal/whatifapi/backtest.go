@@ -1378,8 +1378,7 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 		if f := req.TTFTFallback; q.mixture.report.Abstained != "" && f != "" && f != req.TTFTModel && len(test.mixture) == len(test.series) {
 			// The table's chain: the fallback, without the variant's modes,
 			// in the place of the model that abstained.
-			fw := sw
-			fw.nlLine, fw.agg, fw.kvHold, fw.remainderSpread, fw.remainderServer = f == string(whatif.QueueRankMixtureNLLine), f == string(whatif.QueueRankMixtureAgg), false, false, false
+			fw := sw.fallback(f)
 			from, why := q.mixture.report.Model, q.mixture.report.Abstained
 			if fitted, ferr := fitRankMixture(fit, fitIdx, q.step, req.PrefillSlots, fw); ferr != nil {
 				q.mixture = abstainedMixture(ferr.Error())

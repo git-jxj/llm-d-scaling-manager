@@ -2422,7 +2422,7 @@ var heldBy = map[string][]heldTest{
 		{"../../../signals/whatif", "TestStructural_GatesEachCostOnItsNEff"},
 	},
 	slo.SwitchV2StructuralLevel: {
-		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
+		{"../slo", "TestModelLearners_TheStructuralLevelSwitchReachesTheFit"},
 		{"../../../signals/whatif", "TestStructuralLevel_MeanIsTheStructuralTTFTsTailIsV2s"},
 	},
 	slo.SwitchV2HeldOutFoldSpread: {

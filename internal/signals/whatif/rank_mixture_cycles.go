@@ -563,7 +563,7 @@ func FitRankMixtureCycles(cycles []FitCycle, step time.Duration, slots int, sw R
 		r.Queue = string(QueueProcessorSharing)
 	}
 	r.tail(m, diag)
-	r.KVWaitMean = sw.KVWaitMean && !sw.NLLine && m.KV.Known
+	r.KVWaitMean = sw.KVWaitMean && !sw.NLLine && !sw.Agg && m.KV.Known
 	if r.FoldSpread == nil {
 		r.FoldSpread = []float64{}
 	}

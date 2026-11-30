@@ -116,7 +116,8 @@ const rankMixtureIdentSpreadFlag = "rank-mixture-ident-spread"
 const rankMixtureIdentSpreadUsage = "with --experimental-ttft=v2, fit the spread on any fit window, floored at 1, in place of the " +
 	"12-hour minimum; where the self-check folds do not solve for it, price at 1, flagged RankMixtureSpreadUnidentified, and do " +
 	"not abstain for it; a TTFT priced above the fit window's rates is flagged RankMixtureLoadExtrapolated; refused with " +
-	"--rank-mixture-min-fit-window, whose minimum it replaces; off by default"
+	"--rank-mixture-min-fit-window, whose minimum it replaces, and with --rank-mixture-structural, which has no spread, or " +
+	"--rank-mixture-fit-p90-closure, which solves for the spread again; off by default"
 
 // rankMixtureMinFitWindowFlag is the shortest fit window's flag.
 const rankMixtureMinFitWindowFlag = "rank-mixture-min-fit-window"

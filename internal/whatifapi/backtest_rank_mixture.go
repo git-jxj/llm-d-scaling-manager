@@ -317,6 +317,21 @@ func (sw rankMixtureSwitches) shared() whatif.RankMixtureSwitches {
 		StructuralLevel: sw.structuralLevel, IdentSpread: sw.identSpread}
 }
 
+// fallback is sw for the table's fallback model f, fitted in the place of
+// a model that abstained: without the variant's modes (KV hold, the
+// remainder's spread and server), and, for the variant or the aggregated
+// model, without v2's tail switches, which neither takes.
+func (sw rankMixtureSwitches) fallback(f string) rankMixtureSwitches {
+	fw := sw
+	fw.nlLine, fw.agg = f == string(whatif.QueueRankMixtureNLLine), f == string(whatif.QueueRankMixtureAgg)
+	fw.kvHold, fw.remainderSpread, fw.remainderServer = false, false, false
+	if fw.nlLine || fw.agg {
+		fw.measuredShape, fw.fitP90Closure, fw.kvWaitMean, fw.perRequestSlope = false, false, false, false
+		fw.slowestPod, fw.structural, fw.structuralLevel = false, false, false
+	}
+	return fw
+}
+
 // stratifiedOf is a request's rankMixtureStratified: the value where it
 // names one, def where it is absent.
 func stratifiedOf(asked *bool, def bool) bool {

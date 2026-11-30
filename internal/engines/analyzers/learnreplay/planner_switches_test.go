@@ -14,9 +14,9 @@ import (
 
 // The planner's switches are on in StateAt's replay unless the caller sets
 // one, but for the floor's B and the held floor B, and the sequence axis's
-// three (listed off: the study held them), and v2's three tail switches (listed
-// off: neither has passed a scored check), which are off, and every one is a
-// switch its package accepts.
+// three (listed off: the study held them), and v2's seven tail switches
+// (listed off: none has passed a scored check), which are off, and every one
+// is a switch its package accepts.
 func TestPlannerSwitches_StateAtTurnsThemOn(t *testing.T) {
 	got := withPlannerSwitches(nil)
 	require.Equal(t, PlannerSwitches(), got)

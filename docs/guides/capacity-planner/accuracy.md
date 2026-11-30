@@ -405,7 +405,8 @@ not validated: leave them off until a scored check passes.
   1. With the switch, that gap is closed on the window after the fit, and
   `a0` is floored at the fixed latency the window measures outside the
   prefill queue: the prefill engine's pre-queue overhead plus the router's
-  hop. The floor also stops `a0` going negative. `rankMixture` reports
+  hop. The floor is two fitted intercepts, so it does not of itself keep
+  `a0` above 0. `rankMixture` reports
   `fitP90Before`, `a0Floor` and `a0Floored`, and every TTFT is flagged
   `RankMixtureFitP90Closed`.
 - `--rank-mixture-kv-wait-mean` (`rankMixtureKVWaitMean`). The KV-deferral
@@ -422,7 +423,7 @@ not validated: leave them off until a scored check passes.
   and each request's prompt moves its TTFT at the slope the fit window's
   steps show within them: the router TTFT's spread against the step's own
   prompt histogram, with the uncached-token histogram held beside it where
-  recorded. Each step's mean is v2's. `rankMixture.perRequestSlopeValue`
+  every fit step records it. Each step's mean is v2's. `rankMixture.perRequestSlopeValue`
   and `perRequestSlopeBetween` give both slopes, and every TTFT is flagged
   `RankMixturePerRequestSlope`.
 - `--rank-mixture-slowest-pod` (`rankMixtureSlowestPod`). The p90 and p95

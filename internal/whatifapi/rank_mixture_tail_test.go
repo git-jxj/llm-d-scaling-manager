@@ -153,3 +153,25 @@ func TestBacktest_RankMixtureTailSwitches(t *testing.T) {
 		assert.GreaterOrEqual(t, means, 10, c.flag)
 	}
 }
+
+// The table's fallback fits the variant or the aggregated model without
+// v2's tail switches, which neither takes (an aggregated fallback with the
+// KV-wait mean on flagged every figure RankMixtureKVWaitMean for a fit it
+// never ran), and without the variant's modes; a fallback to v2 keeps them.
+func TestRankMixtureSwitches_FallbackDropsTheTailSwitches(t *testing.T) {
+	sw := rankMixtureSwitches{stratified: true, kvHold: true, remainderSpread: true, remainderServer: true,
+		measuredShape: true, fitP90Closure: true, kvWaitMean: true, perRequestSlope: true, slowestPod: true,
+		structural: true, structuralLevel: true, identSpread: true}
+	for _, f := range []whatif.QueueModel{whatif.QueueRankMixtureNLLine, whatif.QueueRankMixtureAgg} {
+		fw := sw.fallback(string(f))
+		assert.Equal(t, f == whatif.QueueRankMixtureNLLine, fw.nlLine, f)
+		assert.Equal(t, f == whatif.QueueRankMixtureAgg, fw.agg, f)
+		tail := fw.shared()
+		assert.False(t, tail.MeasuredShape || tail.FitP90Closure || tail.KVWaitMean || tail.PerRequestSlope || tail.SlowestPod ||
+			tail.Structural || tail.StructuralLevel, "%s takes no tail switch: %+v", f, tail)
+		assert.False(t, fw.kvHold || fw.remainderSpread || fw.remainderServer, f)
+		assert.True(t, fw.stratified && fw.identSpread, "%s keeps what is not v2's tail", f)
+	}
+	fw := sw.fallback(string(whatif.QueueRankMixture))
+	assert.True(t, fw.measuredShape && fw.structuralLevel, "a fallback to v2 keeps its tail switches")
+}
