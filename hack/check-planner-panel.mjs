@@ -1,4 +1,4 @@
-// Runs the capacity panel's functions (internal/whatifapi/page/panel.js) on
+// Runs the capacity panel's functions (internal/whatifapi/page/panelcore.js) on
 // the day plan and the backtest the CLI's goldens hold, and on figures made
 // to stand for each case a figure can be in: every traffic quantity is drawn
 // and C + U is lambda*I at every bucket, the latency charts draw measured
@@ -8,14 +8,14 @@
 // everything taken from an answer is escaped. Called by
 // hack/check-planner-scenarios.sh.
 //
-// Usage: node hack/check-planner-panel.mjs [scenario.js dayplan.js panel.js day.json backtest.json]
+// Usage: node hack/check-planner-panel.mjs [scenario.js dayplan.js panelcore.js day.json backtest.json]
 import fs from "node:fs";
 import vm from "node:vm";
 
 const [scen, day, pan, dayGolden, btGolden] = [
   process.argv[2] || "internal/whatifapi/page/scenario.js",
   process.argv[3] || "internal/whatifapi/page/dayplan.js",
-  process.argv[4] || "internal/whatifapi/page/panel.js",
+  process.argv[4] || "internal/whatifapi/page/panelcore.js",
   process.argv[5] || "cmd/capacity-planner/testdata/day-plan-ols-sweep-json.golden",
   process.argv[6] || "cmd/capacity-planner/testdata/backtest-q32-split-json.golden",
 ];

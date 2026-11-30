@@ -127,10 +127,8 @@ const TERM_NAMES = {
   tpotRatio: "R_q", prefill: "prefill",
 };
 
-// PAGE_TTFT and PAGE_TPOT are the objectives the page sets when the policy
-// sets none: a TTFT target is required to read a prefill limit.
-const PAGE_TTFT = {statistic: "p90", seconds: 1};
-const PAGE_TPOT = {statistic: "mean", seconds: 0.05};
+// PAGE_TTFT and PAGE_TPOT, the objectives set where the policy sets none,
+// are panelcore.js's: the capacity panel sets the same.
 
 const TTFT_STATS = ["mean", "p50", "p90", "p95", "p99"];
 const TPOT_STATS = ["mean", "p50", "p90", "p95", "p99"];
@@ -300,47 +298,6 @@ function setStatus(text, error) {
   el("status").classList.toggle("error", !!error);
 }
 
-// api calls the API on this origin, by a path relative to the page,
-// retrying a busy server's 503 (retryDelay, in scenario.js), never a plan
-// stopped at the server's plan budget. A signal aborts the request, and the
-// server stops pricing it.
-async function api(method, path, body, signal) {
-  for (let attempt = 0; ; attempt++) {
-    const opt = {method, headers: {}, signal};
-    if (body !== undefined) {
-      opt.headers["Content-Type"] = "application/json";
-      opt.body = JSON.stringify(body);
-    }
-    const resp = await fetch(path, opt);
-    // The server's own stages, where it names them (Server-Timing): the
-    // tied traffic boxes say where a re-price spent its time.
-    state.serverTiming = resp.headers.get("Server-Timing") || "";
-    let doc = null;
-    // A body not JSON reads as none; one cut off by the signal is the abort.
-    try { doc = await resp.json(); } catch (e) {
-      if (e.name === "AbortError") throw e;
-      doc = null;
-    }
-    const wait = retryDelay(resp.status, resp.headers.get("Retry-After"), attempt);
-    if (wait >= 0) {
-      // The wait before a retry ends at the abort, not after it.
-      await new Promise((resolve, reject) => {
-        const aborted = () => { clearTimeout(t); reject(new DOMException("aborted", "AbortError")); };
-        const t = setTimeout(resolve, wait);
-        if (signal && signal.aborted) aborted();
-        else if (signal) signal.addEventListener("abort", aborted, {once: true});
-      });
-      continue;
-    }
-    if (!resp.ok) {
-      let msg = (doc && doc.error) || resp.statusText;
-      if (resp.status === 401) msg += ". This server checks a bearer token: open the page through a proxy that adds it.";
-      throw new Error(resp.status + ": " + msg);
-    }
-    return doc;
-  }
-}
-
 // ---- The source ----
 
 async function start() {
@@ -364,7 +321,7 @@ async function start() {
   }
   // A server in replay mode (replay.js) plays its recording back: the page
   // follows its cursor, and loads no other source.
-  if (typeof replayStart === "function" && await replayStart()) return;
+  if (typeof replayStart === "function" && await replayStart(replayPage())) return;
   // The page opens on a Prometheus window, the last hour ending now; a
   // server with recordings alone opens on its first.
   let kind = s.prometheus ? "prometheus" : s.recordings.length ? "recording" : "";
@@ -395,6 +352,30 @@ async function start() {
   }
   state.link = {seq: null, restore: null};
   loadInputs();
+}
+
+// replayPage is this page's part of replay mode (replay.js, REPLAY_PAGE):
+// the form says the recording, a snapshot loads as a reopen, and the Live
+// tab reads and draws the window.
+function replayPage() {
+  return {
+    take() {
+      el("kprom").checked = false;
+      el("krec").checked = true;
+      showKind();
+      el("source").open = false;
+    },
+    async load(asked) {
+      if (asked && asked.source) {
+        el("rec").value = asked.source.name;
+        el("cycle").value = asked.source.cycle;
+      }
+      await loadInputs(asked);
+      return state.inputs && state.inputs.source ? state.inputs.source.cycle : null;
+    },
+    live: runLive,
+    redraw() { if (panel.day) renderLive(); },
+  };
 }
 
 // localInput is t as a datetime-local input's value.
@@ -1296,7 +1277,7 @@ async function plan() {
     clearTimeout(slow);
     if (stale()) return;
     panel.lastMs = performance.now() - t0;
-    panel.lastHeader = state.serverTiming;
+    panel.lastHeader = apiLast.serverTiming;
     state.plan = out;
     state.priceFailed = false;
     if (state.k.rate == null || state.k.concurrency != null) state.k.rate = out.limits.chosen.rate;

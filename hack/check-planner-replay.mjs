@@ -7,14 +7,14 @@
 // readouts are the latest at or before it; and the Live check prices on the
 // figures' own snapshot. Called by hack/check-planner-scenarios.sh.
 //
-// Usage: node hack/check-planner-replay.mjs [scenario.js dayplan.js panel.js replay.js day.json backtest.json]
+// Usage: node hack/check-planner-replay.mjs [scenario.js dayplan.js panelcore.js replay.js day.json backtest.json]
 import fs from "node:fs";
 import vm from "node:vm";
 
 const [scen, day, pan, rep, dayGolden, btGolden] = [
   process.argv[2] || "internal/whatifapi/page/scenario.js",
   process.argv[3] || "internal/whatifapi/page/dayplan.js",
-  process.argv[4] || "internal/whatifapi/page/panel.js",
+  process.argv[4] || "internal/whatifapi/page/panelcore.js",
   process.argv[5] || "internal/whatifapi/page/replay.js",
   process.argv[6] || "cmd/capacity-planner/testdata/day-plan-ols-sweep-json.golden",
   process.argv[7] || "cmd/capacity-planner/testdata/backtest-q32-split-json.golden",

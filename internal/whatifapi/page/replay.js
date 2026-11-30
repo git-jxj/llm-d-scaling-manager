@@ -3,7 +3,10 @@
 // it, shows the badge and the controls, loads the snapshot whose figures
 // stand at the cursor (a reopen, a lookup), and draws the Live tab's window
 // ending at the cursor. Every view prices on that snapshot, the Live check
-// among them. Loaded after panel.js, before planner.js.
+// among them. Two pages load it, after panelcore.js: the planner's page and
+// the capacity panel at /panel. Each hands replayStart its own part
+// (REPLAY_PAGE): how it takes the source over, loads a snapshot, reads the
+// Live window and draws it again.
 
 // REPLAY_SPEEDS are the speed buttons: recorded seconds a wall second.
 const REPLAY_SPEEDS = [1, 10, 60];
@@ -15,7 +18,13 @@ const REPLAY_POLL_MS = 1000;
 // st the cursor last read; loaded the snapshot cycle loaded; seeking while
 // the slider is held; intent the play or pause last asked, which the
 // controls show until the server's cursor agrees with it.
-const replay = {on: false, st: null, loaded: 0, loading: false, seeking: false, timer: 0, intent: null};
+const replay = {on: false, st: null, loaded: 0, loading: false, seeking: false, timer: 0, intent: null, page: null};
+
+// REPLAY_PAGE names what a page hands replayStart: take() takes the source
+// over (the form says the recording); load(asked) loads the snapshot's
+// inputs and returns the cycle it loaded, or null; live() reads the Live
+// window on it; redraw() draws the window again at the cursor.
+const REPLAY_PAGE = ["take", "load", "live", "redraw"];
 
 // replayActive reports whether the page plays a recording back.
 function replayActive() { return replay.on; }
@@ -121,8 +130,9 @@ function replayFitNote(st) {
 }
 
 // replayStart asks the server whether it plays back; on yes it shows the
-// bar, takes the source over and starts polling, and reports true.
-async function replayStart() {
+// bar, takes the source over and starts polling, and reports true. page is
+// the page's own part (REPLAY_PAGE).
+async function replayStart(page) {
   let st;
   try {
     st = await api("GET", "v1/replay");
@@ -131,11 +141,9 @@ async function replayStart() {
   }
   replay.on = true;
   replay.st = st;
+  replay.page = page;
   el("replaybar").hidden = false;
-  el("kprom").checked = false;
-  el("krec").checked = true;
-  showKind();
-  el("source").open = false;
+  page.take();
   wireReplay();
   renderReplay();
   await replayTick();
@@ -161,7 +169,7 @@ async function replayTick() {
     replayLoad(st);
     return;
   }
-  if (panel.day && !replay.loading) renderLive();
+  if (!replay.loading) replay.page.redraw();
 }
 
 // replayLoad loads the snapshot whose figures stand at the cursor, then
@@ -170,14 +178,9 @@ async function replayLoad(st) {
   replay.loading = true;
   const cycle = st.figuresCycle;
   try {
-    if (st.inputs && st.inputs.source) {
-      el("rec").value = st.inputs.source.name;
-      el("cycle").value = st.inputs.source.cycle;
-    }
-    await loadInputs(st.inputs);
-    if (state.inputs && state.inputs.source && state.inputs.source.cycle === cycle) {
+    if (await replay.page.load(st.inputs) === cycle) {
       replay.loaded = cycle;
-      await runLive();
+      await replay.page.live();
     }
   } finally {
     replay.loading = false;

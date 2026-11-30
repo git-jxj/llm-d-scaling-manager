@@ -365,8 +365,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+UploadPath, s.handleUpload)
 	mux.HandleFunc("GET /{$}", servePage)
 	mux.HandleFunc("GET /page/", servePage)
+	mux.HandleFunc("GET /panel", servePage)
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		writeError(w, http.StatusNotFound, fmt.Errorf("%s %s: no such endpoint; the server serves POST /v1/inputs, POST /v1/plan, POST /v1/size, POST /v1/report, POST /v1/dayplan, GET /v1/sources, POST /v1/recordings and the page at /",
+		writeError(w, http.StatusNotFound, fmt.Errorf("%s %s: no such endpoint; the server serves POST /v1/inputs, POST /v1/plan, POST /v1/size, POST /v1/report, POST /v1/dayplan, GET /v1/sources, POST /v1/recordings, the page at / and the capacity panel at /panel",
 			r.Method, r.URL.Path))
 	})
 	return timed(mux, time.Now)

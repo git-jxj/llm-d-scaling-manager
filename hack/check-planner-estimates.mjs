@@ -17,6 +17,8 @@ const files = [
   process.argv[2] || "internal/whatifapi/page/scenario.js",
   process.argv[3] || "internal/whatifapi/page/dayplan.js",
   process.argv[4] || "internal/whatifapi/page/backtest.js",
+  // panelcore.js, whose defaults planner.js reads, sits beside backtest.js.
+  (process.argv[4] || "internal/whatifapi/page/backtest.js").replace(/backtest.js$/, "panelcore.js"),
   process.argv[5] || "internal/whatifapi/page/planner.js",
 ];
 

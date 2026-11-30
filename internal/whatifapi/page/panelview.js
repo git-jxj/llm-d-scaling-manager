@@ -1,0 +1,1393 @@
+// The capacity panel at /panel: the Capacity Panel Mock's two tabs, fed by
+// the planner's API. Live shows the source's window, measured, beside what
+// the planner predicts and the replicas it suggests; What if prices seven
+// tied traffic sliders and the fleet on POST /v1/plan as they move. What it
+// reads from the answers, the figures' model chips and bands, the tie
+// solver and the reading of the Live window are panelcore.js's, which the
+// planner's page shares; replay mode is replay.js's. The functions above the
+// DOM part take answers and return values or markup, so
+// hack/check-planner-panelview.mjs runs them under node.
+//
+// The controller's own figures (its predicted latency, its suggested
+// replicas, its mode) are read by no endpoint of the planner: where the mock
+// shows them, the panel says so (PANEL_NOT_ON_SOURCE) and shows the
+// planner's alone. Nothing is drawn that the API did not answer.
+
+// PV_DAY_STEP is the Live window's step: the backtest's, five minutes.
+const PV_DAY_STEP = "5m";
+
+// PV_STAT_OPTIONS are the statistics the SLO bar offers: the backtest's.
+const PV_STAT_OPTIONS = PANEL_STATS;
+
+// PV_TRAFFIC are the Live charts of each mode: the quantity, and the API
+// field it is read from (lI, C and U are derived from lambda, I and h).
+const PV_TRAFFIC = {
+  requests: [
+    {key: "lambda", source: "dayplan buckets[].rate.mean"},
+    {key: "I", source: "dayplan buckets[].shape.promptTokens"},
+    {key: "h", source: "dayplan buckets[].shape.prefixHitRate"},
+    {key: "O", source: "dayplan buckets[].shape.outputTokens"},
+  ],
+  tokens: [
+    {key: "lI", source: "λ·I = C + U"},
+    {key: "C", source: "λ·I·h"},
+    {key: "U", source: "λ·I·(1−h)"},
+    {key: "G", source: "λ·O"},
+  ],
+};
+
+// PV_GROUPS are the traffic group's title and subtitle in each mode.
+const PV_GROUPS = {
+  requests: {title: "Requests", sub: "request rate and the per-request means · token rates under Tokens"},
+  tokens: {title: "Tokens", sub: "input (cached + uncached) and output token rates · request rate under Requests"},
+};
+
+// pvDef is a traffic quantity's symbol, label, unit and format: the tie's
+// (PANEL_TIE_DEFS), and lambda*I, which only the Live tab draws.
+function pvDef(key) {
+  if (key === "lI") return {sym: "λ·I", label: "Input tokens λ·I", unit: "tok/s", fmt: x => panelFixed(x, 0)};
+  return PANEL_TIE_DEFS[key];
+}
+
+// pvSLO is the SLO a source starts from: its policy's, else the page's
+// (PAGE_TTFT, PAGE_TPOT), as the planner's page sets it. from says which.
+function pvSLO(inputs) {
+  const p = (inputs && inputs.policy) || {};
+  const t = p.ttft || PAGE_TTFT, d = p.tpot || PAGE_TPOT;
+  return {ttftStat: t.statistic, ttftT: t.seconds, tpotStat: d.statistic, tpotT: d.seconds,
+    from: p.ttft && p.tpot ? "the policy" : p.ttft || p.tpot ? "the policy and the page" : "the page (the policy sets none)"};
+}
+
+// pvBase is the request every view of the panel shares: the inputs, the
+// policy's headroom and the SLO.
+function pvBase(inputs, slo) {
+  const p = (inputs && inputs.policy) || {};
+  return {inputsId: inputs.inputsId, headroom: p.headroom || 0.85,
+    slo: {ttft: {statistic: slo.ttftStat, target: slo.ttftT}, tpot: {statistic: slo.tpotStat, target: slo.tpotT}}};
+}
+
+// pvDayRequest is the Live window's day plan: the base at five-minute
+// buckets, priced with the experimental models where the inputs were
+// resolved with one, as the planner's page asks it.
+function pvDayRequest(inputs, slo) {
+  const req = Object.assign(pvBase(inputs, slo), {step: PV_DAY_STEP});
+  if ((inputs.ttftModel && inputs.ttftModel.model) || (inputs.tpotModel && inputs.tpotModel.model)) req.experimentalModels = true;
+  return req;
+}
+
+// pvBacktestRequest is the Live window's check of the planner: in replay
+// mode the planner at the snapshot, predicting each step (replay.js); else
+// the planner fitted on the first half, predicting the second.
+function pvBacktestRequest(inputsId, replayed) {
+  return replayed ? replayBacktestRequest(inputsId) : {inputsId, step: PV_DAY_STEP, split: "50%"};
+}
+
+// pvLivePoint is the live point: the latest bucket of the window that
+// served traffic and was sized, or null.
+function pvLivePoint(live) {
+  for (let i = live.traffic.length - 1; i >= 0; i--) {
+    const r = live.traffic[i];
+    if (r.lambda > 0 && r.provided) return r;
+  }
+  return null;
+}
+
+// pvClock is t as HH:MM UTC, and how long before the window's end.
+function pvClock(t, t1, step) {
+  const hhmm = new Date(t * 1000).toISOString().slice(11, 16);
+  const ago = Math.max(0, Math.round((t1 - step - t) / 60));
+  if (ago === 0) return hhmm + " (now)";
+  return hhmm + " (−" + (ago >= 60 ? Math.floor(ago / 60) + "h " : "") + (ago % 60) + "m)";
+}
+
+// pvTicks are a window's time labels: count of them, the first the
+// window's length before its end, the last "now".
+function pvTicks(t0, t1, count) {
+  const hrs = (t1 - t0) / 3600, out = [];
+  for (let i = 0; i < count; i++) {
+    const left = hrs * (1 - i / (count - 1));
+    out.push(i === count - 1 ? "now" : "−" + (Number.isInteger(+left.toFixed(1)) ? left.toFixed(0) : left.toFixed(1)) + "h");
+  }
+  return out;
+}
+
+// pvRuns are the unbroken runs of points [x, y] with a value.
+function pvRuns(pts) {
+  const runs = [];
+  let cur = [];
+  for (const p of pts) {
+    if (p[1] == null || !isFinite(p[1])) {
+      if (cur.length) runs.push(cur);
+      cur = [];
+      continue;
+    }
+    cur.push(p);
+  }
+  if (cur.length) runs.push(cur);
+  return runs;
+}
+
+// pvPath is a path through runs of points, broken between them.
+function pvPath(runs) {
+  return runs.map(r => r.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + "," + p[1].toFixed(2)).join("")).join("");
+}
+
+// pvTrafficChart is one Live traffic chart: the quantity's series over the
+// window as a line over a filled area, the y range it spans, and its value
+// at the row the crosshair is on (the latest where none).
+function pvTrafficChart(live, spec, row) {
+  const d = pvDef(spec.key);
+  const vals = live.traffic.map(r => r[spec.key]).filter(v => v != null && isFinite(v));
+  const out = {key: spec.key, label: d.label, unit: d.unit, source: spec.source, has: vals.length > 0, line: "", area: "", ymax: "", ymin: ""};
+  const at = row || pvLivePoint(live) || live.traffic[live.traffic.length - 1];
+  const v = at ? at[spec.key] : null;
+  out.value = v != null && isFinite(v) ? d.fmt(v) : "-";
+  if (!out.has) return out;
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  const pad = (hi - lo) * 0.08 || Math.max(Math.abs(hi) * 0.08, 1e-3);
+  lo -= pad;
+  hi += pad;
+  const X = t => (t - live.t0) / Math.max(live.t1 - live.t0, 1) * 1000;
+  const Y = x => 6 + (1 - (x - lo) / (hi - lo)) * 88;
+  const runs = pvRuns(live.traffic.map(r => [X(r.t), r[spec.key] != null && isFinite(r[spec.key]) ? Y(r[spec.key]) : null]));
+  out.line = pvPath(runs);
+  out.area = runs.map(r => "M" + r[0][0].toFixed(1) + ",100" + r.map(p => "L" + p[0].toFixed(1) + "," + p[1].toFixed(2)).join("") +
+    "L" + r[r.length - 1][0].toFixed(1) + ",100Z").join("");
+  out.ymax = d.fmt(hi - pad);
+  out.ymin = d.fmt(lo + pad);
+  out.yOf = x => Y(x);
+  out.aria = d.label + " over the window, " + d.fmt(vals[0]) + " to " + d.fmt(vals[vals.length - 1]) + " " + d.unit;
+  return out;
+}
+
+// pvTrafficHTML is a traffic chart's markup. The crosshair and the dot are
+// placed by the page (pvShowCross), as styles the policy allows set by
+// script.
+function pvTrafficHTML(c, ticks) {
+  const box = c.has ?
+    `<svg viewBox="0 0 1000 100" preserveAspectRatio="none" role="img" aria-label="${esc(c.aria)}">` +
+      `<line class="gl" x1="0" y1="6" x2="1000" y2="6" vector-effect="non-scaling-stroke"/>` +
+      `<line class="gl" x1="0" y1="50" x2="1000" y2="50" vector-effect="non-scaling-stroke"/>` +
+      `<line class="gl" x1="0" y1="94" x2="1000" y2="94" vector-effect="non-scaling-stroke"/>` +
+      `<path class="area" d="${c.area}"/><path class="ser" d="${c.line}" vector-effect="non-scaling-stroke"/></svg>` +
+      `<div class="ty top">${esc(c.ymax)}</div><div class="ty bot">${esc(c.ymin)}</div>` :
+    `<div class="tna">${esc(PANEL_NOT_ON_SOURCE)}</div>`;
+  return `<div class="tcell" data-key="${esc(c.key)}"><div class="thead"><div><div class="tlabel">${esc(c.label)} <span class="muted">${esc(c.unit)}</span></div>` +
+    `<div class="tsrc">${esc(c.source)}</div></div><div class="tval" data-val="${esc(c.key)}">${esc(c.value)}</div></div>` +
+    `<div class="tbox" data-tbox="${esc(c.key)}">${box}<div class="tcross"></div><div class="tdot"></div></div>` +
+    `<div class="tticks">${ticks.map(t => `<span>${esc(t)}</span>`).join("")}</div></div>`;
+}
+
+// pvReadout is the readout over the traffic charts: the time, and each of
+// the mode's quantities there.
+function pvReadout(live, mode, row, hovering) {
+  if (!row) return {at: "No bucket of the window served traffic.", items: []};
+  return {at: (hovering ? "At " : "Now ") + pvClock(row.t, live.t1, live.step) + ":",
+    items: PV_TRAFFIC[mode].map(s => { const d = pvDef(s.key); return {sym: d.sym, val: row[s.key] != null && isFinite(row[s.key]) ? d.fmt(row[s.key]) : "-", unit: d.unit}; })};
+}
+
+// pvNiceUp rounds v up to 1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6 or 8 times a power
+// of ten.
+function pvNiceUp(v) {
+  if (!(v > 0)) return 1;
+  const e = Math.pow(10, Math.floor(Math.log10(v))), ms = [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+  for (const m of ms) if (m * e >= v * (1 - 1e-12)) return m * e;
+  return 10 * e;
+}
+
+// pvFigValue is a figure's value, or its fallback estimate's, or null.
+function pvFigValue(f) {
+  if (!f) return null;
+  if (f.value != null) return f.value;
+  return f.estimate && f.estimate.value != null ? f.estimate.value : null;
+}
+
+// pvTargetText is a target as the slider's thumb writes it, in ms.
+function pvTargetText(kind, T) {
+  return kind === "ttft" ? Math.round(T * 1000) + " ms" : (Math.round(T * 10000) / 10) + " ms";
+}
+
+// pvRoundTarget snaps a dragged target: 10 ms for TTFT, 1 ms for TPOT.
+function pvRoundTarget(kind, v) {
+  return kind === "ttft" ? Math.max(0.01, Math.round(v * 100) / 100) : Math.max(0.001, Math.round(v * 1000) / 1000);
+}
+
+// pvThumb is the target slider beside a chart's y axis: the dashed target
+// line, the track and the thumb, on the chart's y scale (py1 is 0, py0 is
+// yMax), so the thumb sits on the line. Every part carries data-drag, which
+// the page wires (pvWireDrag).
+function pvThumb(kind, stat, T, yMax, py0, py1, x0, x1, trackX) {
+  const y = py1 - Math.min(T, yMax) / yMax * (py1 - py0);
+  const text = pvTargetText(kind, T);
+  return `<line class="track" x1="${trackX}" y1="${py0}" x2="${trackX}" y2="${py1}"/>` +
+    `<rect class="trackhit" data-drag="${kind}" x="${trackX - 18}" y="${py0 - 4}" width="36" height="${py1 - py0 + 8}"/>` +
+    `<line class="thumbline" x1="-10" y1="${y.toFixed(2)}" x2="${x0}" y2="${y.toFixed(2)}"/>` +
+    `<line class="tgt" x1="${x0}" y1="${y.toFixed(2)}" x2="${x1}" y2="${y.toFixed(2)}"/>` +
+    `<line class="tgthit" data-drag="${kind}" x1="${x0}" y1="${y.toFixed(2)}" x2="${x1}" y2="${y.toFixed(2)}"/>` +
+    `<g class="thumb" data-drag="${kind}" role="slider" tabindex="0" aria-orientation="vertical" aria-label="${esc(kind.toUpperCase() + " " + stat + " target, ms")}" ` +
+    `aria-valuemin="0" aria-valuemax="${kind === "ttft" ? Math.round(yMax * 1000) : Math.round(yMax * 10000) / 10}" aria-valuenow="${kind === "ttft" ? Math.round(T * 1000) : Math.round(T * 10000) / 10}" aria-valuetext="${esc(text)}">` +
+    `<rect x="${trackX - 28}" y="${(y - 9).toFixed(2)}" width="56" height="18" rx="4"/>` +
+    `<text x="${trackX}" y="${(y + 3.5).toFixed(2)}" text-anchor="middle">${esc(text)}</text></g>`;
+}
+
+// pvOverloaded is the steps of the window where the planner gave no
+// figure of a kind because it calls the fleet overloaded there.
+function pvOverloaded(live, kind) {
+  const out = [];
+  for (const r of live.latency) {
+    if (r.excluded) continue;
+    const any = Object.values(r[kind]).some(p => p.predicted && p.predicted.refused && p.predicted.refused.reason === "Saturated");
+    if (any) out.push(r.t);
+  }
+  return out;
+}
+
+// PV_LAT is the Live latency chart's frame: the viewBox and the plot.
+const PV_LAT = {vb: "-68 0 708 220", vbX: -68, vbW: 708, vbH: 220, x0: 40, x1: 630, py0: 20, py1: 170, track: -38};
+
+// pvLatChart is one Live latency chart at the SLO's statistic: measured
+// (solid) against the planner's prediction (dashed) over the backtest's
+// steps, the target as a line with its slider, and the steps the planner
+// calls overloaded marked along the top. The y scale holds the target
+// (1.25x it) unless a drag froze it (yFrozen). It returns the markup and
+// what the chart says now: the verdict, the latest measured and predicted.
+function pvLatChart(live, kind, slo, ctx, yFrozen) {
+  const stat = kind === "ttft" ? slo.ttftStat : slo.tpotStat, T = kind === "ttft" ? slo.ttftT : slo.tpotT;
+  const s = PANEL_STATS.includes(stat) ? stat : "p90";
+  const name = kind.toUpperCase();
+  const pts = live.latency.map(r => {
+    const p = r[kind][s];
+    return {t: r.t, m: p ? p.measured : null, p: p ? pvFigValue(p.predicted) : null};
+  });
+  const ys = [];
+  for (const q of pts) for (const v of [q.m, q.p]) if (v != null && isFinite(v)) ys.push(v);
+  const top = ys.length ? Math.max(...ys) : 0;
+  const yMax = yFrozen && T <= yFrozen ? yFrozen : pvNiceUp(Math.max(T * 1.25, top * 1.1));
+  const F = PV_LAT;
+  const X = t => F.x0 + (t - live.t0) / Math.max(live.t1 - live.t0, 1) * (F.x1 - F.x0);
+  const Y = v => F.py1 - Math.min(v, yMax) / yMax * (F.py1 - F.py0);
+  const fTick = v => kind === "ttft" ? String(Math.round(v * 100) / 100) + " s" : String(Math.round(v * 10000) / 10) + " ms";
+  let g = "";
+  for (const f of [1 / 3, 2 / 3, 1]) {
+    const y = F.py1 - f * (F.py1 - F.py0);
+    g += `<line class="gl" x1="${F.x0}" y1="${y.toFixed(1)}" x2="${F.x1}" y2="${y.toFixed(1)}"/>` +
+      `<text class="ax" x="${F.x0 - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end">${esc(fTick(yMax * f))}</text>`;
+  }
+  g += `<line class="gl0" x1="${F.x0}" y1="${F.py1}" x2="${F.x1}" y2="${F.py1}"/><text class="ax" x="${F.x0 - 6}" y="${F.py1 + 3}" text-anchor="end">0</text>`;
+  const ticks = pvTicks(live.t0, live.t1, 3);
+  g += `<text class="ax" x="${F.x0}" y="190">${esc(ticks[0])}</text><text class="ax" x="${(F.x0 + F.x1) / 2}" y="190" text-anchor="middle">${esc(ticks[1])}</text>` +
+    `<text class="ax" x="${F.x1}" y="190" text-anchor="end">${esc(ticks[2])}</text>`;
+  const over = pvOverloaded(live, kind);
+  for (const t of over) {
+    const x = X(t), w = Math.max(2, X(t + live.step) - x);
+    g += `<rect class="ovl" data-overloaded="${kind}" x="${x.toFixed(1)}" y="${F.py0 - 10}" width="${w.toFixed(1)}" height="5"><title>no figure: the planner calls the fleet overloaded here</title></rect>`;
+  }
+  g += pvThumb(kind, s, T, yMax, F.py0, F.py1, F.x0, F.x1, F.track);
+  const meas = pvRuns(pts.map(q => [X(q.t), q.m != null && isFinite(q.m) ? Y(q.m) : null]));
+  const pred = pvRuns(pts.map(q => [X(q.t), q.p != null && isFinite(q.p) ? Y(q.p) : null]));
+  g += `<path class="ser" data-series="${kind}-${s}-measured" d="${pvPath(meas)}"/>`;
+  g += `<path class="pred" data-series="${kind}-${s}-predicted" d="${pvPath(pred)}"/>`;
+  g += `<line class="xcross pcross" x1="0" x2="0" y1="${F.py0}" y2="${F.py1}" visibility="hidden"/>`;
+  const now = panelLatencyNow(live, kind, s, ctx);
+  const judged = pts.filter(q => q.m != null && isFinite(q.m));
+  const overT = judged.filter(q => q.m > T).length;
+  let verdict = "the check of the planner has not judged a step", tone = "";
+  if (now && now.measured != null) {
+    const ok = now.measured <= T;
+    tone = ok ? "good" : "bad";
+    verdict = (ok ? "meets" : "misses") + " the target now (" + panelSec(now.measured) + (ok ? " ≤ " : " > ") + panelSec(T) + ") · over it " +
+      Math.round(overT / Math.max(1, judged.length) * 100) + " % of the window";
+  }
+  const aria = name + " " + s + " measured and predicted over the window; target " + panelSec(T);
+  const markup = `<svg class="chart" viewBox="${F.vb}" data-chart="lat" data-kind="${kind}" data-ymax="${yMax}" role="img" aria-label="${esc(aria)}"><title>${esc(aria)}</title>${g}</svg>`;
+  return {markup, verdict, tone, now, stat: s, overloaded: over.length, yMax};
+}
+
+// pvRepChart is one role's replicas over the window: provided (solid) and
+// suggested by the planner at the SLO (dashed), with the line under it.
+function pvRepChart(live, role) {
+  const prov = live.traffic.map(r => [r.t, panelCounts(r.provided, role)]);
+  const sug = live.traffic.map(r => [r.t, panelCounts(r.suggested, role)]);
+  const all = prov.concat(sug).map(p => p[1]).filter(v => v != null);
+  const rMax = Math.max(6, all.length ? Math.max(...all) + 1 : 0);
+  const X = t => 40 + (t - live.t0) / Math.max(live.t1 - live.t0, 1) * 590;
+  const Y = v => 170 - v / rMax * 150;
+  const rStep = rMax > 24 ? 8 : rMax > 12 ? 4 : 2;
+  let g = "";
+  for (let t = 0; t <= rMax; t += rStep) {
+    g += `<line class="gl" x1="40" y1="${Y(t).toFixed(1)}" x2="630" y2="${Y(t).toFixed(1)}"/><text class="ax" x="30" y="${(Y(t) + 3).toFixed(1)}" text-anchor="end">${t}</text>`;
+  }
+  const ticks = pvTicks(live.t0, live.t1, 3);
+  g += `<text class="ax" x="40" y="190">${esc(ticks[0])}</text><text class="ax" x="335" y="190" text-anchor="middle">${esc(ticks[1])}</text><text class="ax" x="630" y="190" text-anchor="end">${esc(ticks[2])}</text>`;
+  const path = pts => pvPath(pvRuns(pts.map(p => [X(p[0]), p[1] != null ? Y(p[1]) : null])));
+  g += `<path class="ser" data-series="${role}-provided" d="${path(prov)}"/><path class="pred" data-series="${role}-suggested" d="${path(sug)}"/>`;
+  g += `<line class="xcross pcross" x1="0" x2="0" y1="20" y2="170" visibility="hidden"/>`;
+  const name = role[0].toUpperCase() + role.slice(1);
+  const aria = name + " replicas, provided and suggested by the planner at the SLO, over the window";
+  return {markup: `<svg class="chart" viewBox="0 0 640 220" data-chart="rep" role="img" aria-label="${esc(aria)}">${g}</svg>`, note: panelWhy(live, role)};
+}
+
+// pvKpis are the Live tab's cards: the rate, each latency measured now
+// with the planner's prediction and its chip, each role provided and
+// suggested, and the headroom of the fleet provided at the SLO, read off
+// the provided fleet's plan in the candidate grid.
+function pvKpis(live, slo, ctx, grid, hasPrefill) {
+  const at = pvLivePoint(live);
+  const cards = [];
+  cards.push({label: "Request rate", value: at ? panelNum(at.lambda, "r/s") : "-", unit: "r/s", note: "measured · dayplan rate.mean"});
+  for (const kind of ["ttft", "tpot"]) {
+    const stat = kind === "ttft" ? slo.ttftStat : slo.tpotStat, T = kind === "ttft" ? slo.ttftT : slo.tpotT;
+    const s = PANEL_STATS.includes(stat) ? stat : "p90";
+    const now = panelLatencyNow(live, kind, s, ctx);
+    if (!now || now.measured == null) {
+      cards.push({label: kind.toUpperCase() + " " + s, value: "-", unit: "", note: "measured: the check of the planner has not judged a step"});
+      continue;
+    }
+    const ok = now.measured <= T;
+    const sec = panelSec(now.measured).split(" ");
+    cards.push({label: kind.toUpperCase() + " " + s, value: sec[0], unit: sec[1] || "", tone: ok ? "good" : "bad",
+      noteHTML: `${ok ? "meets" : "misses"} · predicted ${panelFigureHTML(now.prov)} · target ${esc(panelSec(T))}`});
+  }
+  for (const role of hasPrefill ? ["prefill", "decode"] : ["decode"]) {
+    const has = at ? panelCounts(at.provided, role) : null, wants = at ? panelCounts(at.suggested, role) : null;
+    cards.push({label: role[0].toUpperCase() + role.slice(1) + " replicas", value: has == null ? "-" : String(has),
+      after: "→ " + (wants == null ? "none" : (at.suggested.atLeast ? "≥ " : "") + wants), note: "provided → suggested by the planner"});
+  }
+  const prow = grid && grid.rows ? grid.rows.find(r => r.cand.labels.includes("provided") && r.plan) : null;
+  if (prow && at) {
+    const lim = prow.plan.limits.fleet;
+    if (lim.value != null) {
+      const head = (lim.value / at.lambda - 1) * 100;
+      cards.push({label: "Headroom", value: (head >= 0 ? "+" : "") + head.toFixed(0), unit: "%", tone: head >= 0 ? "" : "bad",
+        note: "max " + panelNum(lim.value, "r/s") + " r/s at SLO · bound by " + ((lim.binding || []).join(", ") || "-")});
+    } else {
+      cards.push({label: "Headroom", value: "-", unit: "", note: "not priced: " + (lim.refused ? lim.refused.reason : "no limit")});
+    }
+  } else {
+    cards.push({label: "Headroom", value: "-", unit: "", note: grid ? "the provided fleet was not priced" : "pricing the provided fleet"});
+  }
+  return cards;
+}
+
+// pvKpiHTML is a card's markup.
+function pvKpiHTML(c) {
+  const note = c.noteHTML != null ? c.noteHTML : esc(c.note || "");
+  return `<div class="kpi"><div class="kl">${esc(c.label)}</div><div class="kv${c.tone ? " " + c.tone : ""}">${esc(c.value)}` +
+    (c.unit ? ` <span class="ku">${esc(c.unit)}</span>` : "") + (c.after ? ` <span class="ku amber">${esc(c.after)}</span>` : "") +
+    `</div><div class="kn">${note}</div></div>`;
+}
+
+// pvCapacity is the per-replica table: each role's limit at the SLO over
+// its replicas, from the provided fleet's plan (limits.prefill and
+// limits.decode), how busy the rate keeps it, and the prefix hit priced.
+function pvCapacity(grid, at, slo, inputs) {
+  const rows = [];
+  const prow = grid && grid.rows ? grid.rows.find(r => r.cand.labels.includes("provided") && r.plan) : null;
+  const roles = inputs.fleet.prefill ? ["prefill", "decode"] : ["decode"];
+  for (const role of roles) {
+    const what = role === "prefill" ? `Prefill, at TTFT ${slo.ttftStat} ≤ ${panelSec(slo.ttftT)}` : `Decode, at TPOT ${slo.tpotStat} ≤ ${panelSec(slo.tpotT)}`;
+    const lim = prow ? prow.plan.limits[role] : null;
+    const n = prow ? prow.cand.fleet[role] : null;
+    if (!lim || lim.value == null || !(n > 0)) {
+      rows.push({what, per: lim && lim.refused ? "not priced: " + lim.refused.reason : "-", busy: "-"});
+      continue;
+    }
+    rows.push({what, per: panelNum(lim.value / n, "r/s") + " r/s", busy: at ? Math.round(at.lambda / lim.value * 100) + " %" : "-",
+      title: "the role's limit at the SLO, " + panelNum(lim.value, "r/s") + " r/s, over its " + n + " replicas"});
+  }
+  const ph = inputs.observed && inputs.observed.prefixHitRate;
+  rows.push({what: "Prefix hit (priced)", per: ph && ph.value != null ? ph.value.toFixed(2) : PANEL_NOT_ON_SOURCE, busy: "external tier: " + PANEL_NOT_ON_SOURCE});
+  return rows;
+}
+
+// pvGridRows are the candidate fleets' rows, each figure with its chip and
+// band (panelFigureHTML) and its notes as footnotes, coloured against the
+// target and the verdict as the mock colours them.
+function pvGridRows(grid, slo, foot) {
+  const out = [];
+  for (const r of grid.rows) {
+    const fleet = `${r.cand.fleet.prefill} / ${r.cand.fleet.decode}` + (r.cand.labels.length ? " · " + r.cand.labels.join(" · ") : "");
+    if (r.error) {
+      out.push({fleet, error: "could not price: " + r.error});
+      continue;
+    }
+    const tone = (p, T) => p && p.value != null && p.value > T ? "bad" : "";
+    const spare = r.meets && r.max > grid.rate * 1.25;
+    out.push({fleet, ttft: panelFigureHTML(r.ttft, foot), ttftTone: tone(r.ttft, slo.ttftT),
+      tpot: r.tpot ? panelFigureHTML(r.tpot, foot) : "no TPOT asked", tpotTone: tone(r.tpot, slo.tpotT),
+      max: r.max != null ? panelNum(r.max, "r/s") : "-", verdict: !r.meets ? (r.max == null ? r.verdict : "misses") : spare ? "meets, spare" : "meets",
+      verdictTone: !r.meets ? "bad" : spare ? "amber" : "good", title: r.verdict});
+  }
+  return out;
+}
+
+// pvModels is the models line: each latency's model chip, read from what
+// the inputs say of them (panelProvenance on an empty figure says only the
+// model the class chose, else the experimental model fitted).
+function pvModels(inputs) {
+  const ctx = panelCtx(null, inputs);
+  const name = kind => {
+    const sel = ctx.models ? ctx.models[kind] : null;
+    const info = kind === "ttft" ? ctx.ttftModel : ctx.tpotModel;
+    const m = (sel && sel.model) || (info && info.model);
+    return m ? panelModelName(m) + (sel && sel.provisional ? " · provisional" : "") : "classic";
+  };
+  return "TTFT " + name("ttft") + " · TPOT " + name("tpot");
+}
+
+// pvWhy is the "why suggested is not provided" card: per role the planner's
+// reason, then what only the controller knows.
+function pvWhy(live, inputs) {
+  const rows = [];
+  if (inputs.fleet.prefill) rows.push({k: "Prefill", v: panelWhy(live, "prefill")});
+  rows.push({k: "Decode", v: panelWhy(live, "decode")});
+  rows.push({k: "Mode", v: "the controller's: " + PANEL_NOT_ON_SOURCE, tone: "muted"});
+  rows.push({k: "Models", v: pvModels(inputs)});
+  rows.push({k: "Planner vs controller", v: PANEL_NOT_ON_SOURCE, tone: "muted"});
+  return rows;
+}
+
+// ---- What if ----
+
+// pvWiStart is the What-if tab's start: the live point's rate at the
+// source's own shape (what a plan prices with no shape stated), the fleet
+// provided there, the default locks, and the sliders' limits around it.
+function pvWiStart(live, inputs) {
+  const at = pvLivePoint(live);
+  const w = panelWin(inputs);
+  const fleet = {prefill: inputs.fleet.prefill ? Math.max(1, inputs.fleet.prefill.replicas) : 0, decode: Math.max(1, inputs.fleet.decode.replicas)};
+  if (at && at.provided) {
+    if (inputs.fleet.prefill && at.provided.prefill > 0) fleet.prefill = at.provided.prefill;
+    if (at.provided.decode > 0) fleet.decode = at.provided.decode;
+  }
+  const v = {lambda: at && at.lambda > 0 ? at.lambda : 1, I: w.I > 0 ? w.I : 1000, h: w.h != null ? Math.min(w.h, 0.99) : 0, O: w.O > 0 ? w.O : 200};
+  const live0 = Object.assign({}, v);
+  return {v, live: live0, liveFleet: Object.assign({}, fleet), fleet, locks: {lambda: false, I: false, h: false, O: true}, touched: {},
+    last: null, anchor: null, anchorKey: null, limits: panelTieLimits(v), ttftAxis: "U", tpotAxis: "G",
+    note: w.h == null ? "h: the source states no prefix hit; 0 is assumed until moved" : "", moved: false};
+}
+
+// pvWiMix is the plan's mix from the sliders: the output length where it
+// moved off the source's own, the prompt and the hit where they were moved
+// (panelTieMix).
+function pvWiMix(wi, inputs) {
+  const mix = {};
+  const o = inputs.observed && inputs.observed.outputTokens ? inputs.observed.outputTokens.value : null;
+  if (o == null || Math.abs(wi.v.O - o) >= 0.5) mix.outputTokens = Math.max(1, Math.round(wi.v.O));
+  return panelTieMix(mix, wi);
+}
+
+// pvWiRequest is the plan the What-if tab asks: the base at the set fleet,
+// the slider rate and the mix.
+function pvWiRequest(base, wi, inputs) {
+  const req = Object.assign({}, base);
+  req.fleet = inputs.fleet.prefill ? {prefill: wi.fleet.prefill, decode: wi.fleet.decode} : {decode: wi.fleet.decode};
+  req.traffic = {classes: {critical: {rate: Math.round(wi.v.lambda * 1e4) / 1e4}}};
+  const mix = pvWiMix(wi, inputs);
+  if (Object.keys(mix).length) req.traffic.mix = mix;
+  return req;
+}
+
+// pvWiSizeRequest is the size of the same scenario: the fleet is the answer.
+function pvWiSizeRequest(base, wi, inputs) {
+  const req = pvWiRequest(base, wi, inputs);
+  delete req.fleet;
+  return req;
+}
+
+// pvPerReq is what one request adds to an axis: tokens per request, or 1
+// for the request rate. The curves hold I, h and O, so an axis value is the
+// rate times this.
+function pvPerReq(key, v) {
+  return {U: v.I * (1 - v.h), C: v.I * v.h, S: v.I, G: v.O, lambda: 1}[key];
+}
+
+// PV_AXES are the x axes each latency chart offers in Tokens mode: key,
+// button, axis name.
+const PV_AXES = {
+  ttft: [["U", "uncached", "uncached input"], ["C", "cached", "cached input"], ["S", "total", "total input"]],
+  tpot: [["G", "output tok/s", "output"], ["lambda", "request rate", "request rate"]],
+};
+
+// pvCurve is a plan's latency curve: [rate, value] per point, null where
+// the planner gave no figure (overloaded), from the TTFT mix line or the
+// TPOT view.
+function pvCurve(plan, kind) {
+  if (!plan) return [];
+  const pts = kind === "ttft" ? (plan.ttft && plan.ttft.line ? plan.ttft.line.curve : []) : (plan.tpot ? plan.tpot.curve : []);
+  return (pts || []).map(p => [p.rate, pvFigValue(p.figure)]).sort((a, b) => a[0] - b[0]);
+}
+
+// pvAtRate is a plan's figure of a kind at its rate (point A).
+function pvAtRate(plan, kind) {
+  if (!plan) return null;
+  return kind === "ttft" ? (plan.ttft && plan.ttft.line ? plan.ttft.line.atRate.figure : null) : (plan.tpot ? plan.tpot.atRate.figure : null);
+}
+
+// pvMaxAt is the rate at which a plan's latency of a kind reaches its
+// target (point B), or null.
+function pvMaxAt(plan, kind) {
+  if (!plan) return null;
+  const b = kind === "ttft" ? (plan.ttft && plan.ttft.line ? plan.ttft.line.atTarget : null) : (plan.tpot ? plan.tpot.atTarget : null);
+  return b && b.rate && b.rate.value != null ? b.rate.value : null;
+}
+
+// PV_WI is the What-if latency chart's frame.
+const PV_WI = {vb: "-68 0 588 224", vbX: -68, vbW: 588, vbH: 224, x0: 48, x1: 508, py0: 14, py1: 186, track: -38};
+
+// pvWiChart is one What-if latency chart, against the request rate or, in
+// Tokens mode, a token rate (the request rate times the axis's tokens per
+// request at the sliders' shape): the planner's curve at the set fleet,
+// the curve at the fleet sized for the load (faint), the target and its
+// slider, this load (the plan's point A), the live point (the provided
+// fleet's plan at the live rate, at the live shape), and the most it
+// serves under this target (point B). The x range is 0.3x to 1.6x the
+// slider rate, the curve's own points within it.
+function pvWiChart(o) {
+  const {kind, wi, slo, plan, sugPlan, livePlan, mode, sizeFleet, yFrozen} = o;
+  const isT = kind === "ttft", T = isT ? slo.ttftT : slo.tpotT, stat = isT ? slo.ttftStat : slo.tpotStat;
+  const v = wi.v, lam = v.lambda;
+  const picked = mode === "tokens" ? (isT ? wi.ttftAxis : wi.tpotAxis) : "lambda";
+  const fallback = picked !== "lambda" && !(pvPerReq(picked, v) > 1e-9);
+  const ax = fallback ? "U" : picked, isReq = ax === "lambda";
+  const k = pvPerReq(ax, v), kLive = pvPerReq(ax, wi.live);
+  const axName = PV_AXES.ttft.concat(PV_AXES.tpot).find(a => a[0] === ax)[2];
+  const x0 = 0.3 * lam, x1 = 1.6 * lam, X0 = x0 * k, X1 = x1 * k;
+  const curve = pvCurve(plan, kind).filter(p => p[0] >= x0 && p[0] <= x1);
+  const sug = pvCurve(sugPlan, kind).filter(p => p[0] >= x0 && p[0] <= x1);
+  const yNow = pvFigValue(pvAtRate(plan, kind));
+  const liveFig = pvAtRate(livePlan, kind), yLive = pvFigValue(liveFig);
+  const liveA = wi.live.lambda * kLive, nowA = lam * k;
+  const liveIn = yLive != null && liveA >= X0 && liveA <= X1;
+  const mx = pvMaxAt(plan, kind), mxIn = mx != null && mx > x0 && mx < x1;
+  const ys = curve.concat(sug).map(p => p[1]).concat([yNow, liveIn ? yLive : null]).filter(y => y != null && isFinite(y));
+  const top = ys.length ? Math.max(...ys) : 0;
+  const yMax = yFrozen && T <= yFrozen ? yFrozen : pvNiceUp(Math.max(T * 1.6, Math.min(top * 1.15, T * 6)));
+  const F = PV_WI;
+  const pxA = a => F.x0 + (a - X0) / Math.max(X1 - X0, 1e-12) * (F.x1 - F.x0);
+  const px = x => pxA(x * k);
+  const py = y => F.py1 - Math.min(y, yMax) / yMax * (F.py1 - F.py0);
+  const fy = y => y == null ? "no figure" : panelSec(y);
+  const fx = x => x >= 20 ? x.toFixed(0) : x.toFixed(1);
+  const fTok = a => a >= 100 ? panelFixed(a, 0) : a.toFixed(1);
+  const fA = isReq ? a => fx(a) + " r/s" : a => fTok(a) + " tok/s";
+  const fAt = isReq ? fx : a => a >= 10000 ? (a / 1000).toFixed(0) + "k" : a >= 1000 ? (a / 1000).toFixed(1) + "k" : fx(a);
+  let g = "";
+  for (const f of [0.5, 1]) {
+    const y = F.py1 - f * (F.py1 - F.py0);
+    g += `<line class="gl" x1="${F.x0}" y1="${y.toFixed(1)}" x2="${F.x1}" y2="${y.toFixed(1)}"/><text class="ax" x="${F.x0 - 6}" y="${(y + 3).toFixed(1)}" text-anchor="end">${esc(panelSec(yMax * f))}</text>`;
+  }
+  g += `<line class="gl0" x1="${F.x0}" y1="${F.py1}" x2="${F.x1}" y2="${F.py1}"/><text class="ax" x="${F.x0 - 6}" y="${F.py1 + 3}" text-anchor="end">0</text>`;
+  for (let i = 0; i <= 4; i++) {
+    const a = X0 + (X1 - X0) * i / 4;
+    g += `<text class="ax" x="${pxA(a).toFixed(1)}" y="201" text-anchor="middle">${esc(fAt(a))}</text>`;
+  }
+  const xLabel = isReq ? "request rate (req/s)" : axName + " (tok/s)" + (fallback ? ": no cached tokens at hit 0%" : "");
+  g += `<text class="ax" x="278" y="219" text-anchor="middle">${esc(xLabel)}</text>`;
+  g += pvThumb(kind, stat, T, yMax, F.py0, F.py1, F.x0, F.x1, F.track);
+  const ty = py(T);
+  g += `<text class="tgtl" x="${F.x0 + 4}" y="${(ty - 5).toFixed(1)}">${esc("target " + panelSec(T))}</text>`;
+  const line = pts => pvPath(pvRuns(pts.map(p => [px(p[0]), p[1] != null && isFinite(p[1]) ? py(p[1]) : null])));
+  if (sug.length) g += `<path class="sug" data-series="${kind}-suggested" d="${line(sug)}"/>`;
+  if (curve.length) g += `<path class="cur" data-series="${kind}-set" d="${line(curve)}"/>`;
+  const maxX = pxA(Math.min(X1, Math.max(X0, mx != null ? mx * k : X0)));
+  const both = mx == null ? "" : isReq ? mx.toFixed(1) + " r/s" : fTok(mx * k) + " tok/s (" + mx.toFixed(1) + " r/s)";
+  if (mxIn) {
+    const end = maxX > F.x1 - (isReq ? 90 : 170);
+    g += `<line class="maxl" x1="${maxX.toFixed(2)}" y1="${ty.toFixed(2)}" x2="${maxX.toFixed(2)}" y2="${F.py1}"/>` +
+      `<circle class="maxd" cx="${maxX.toFixed(2)}" cy="${ty.toFixed(2)}" r="5"/>` +
+      `<text class="maxt" x="${(end ? maxX - 5 : maxX + 5).toFixed(1)}" y="181" text-anchor="${end ? "end" : "start"}">${esc("max " + both)}</text>`;
+  }
+  if (liveIn) {
+    const lx = pxA(liveA), ly = py(yLive);
+    g += `<polygon class="live" points="${[[lx, ly - 6], [lx + 6, ly], [lx, ly + 6], [lx - 6, ly]].map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ")}"/>`;
+  }
+  if (yNow != null) g += `<circle class="now" cx="${px(lam).toFixed(2)}" cy="${py(yNow).toFixed(2)}" r="5"/>`;
+  const maxText = mx == null ? "the target is met at no rate the planner priced" : mxIn ? "max at SLO " + both :
+    mx >= x1 ? "max at SLO " + both + ", right of this range" : "max at SLO " + both + ", left of this range";
+  const role = isT ? "prefill" : "decode", setN = isT ? wi.fleet.prefill : wi.fleet.decode;
+  const sugN = sizeFleet ? sizeFleet[role] : null;
+  const name = kind.toUpperCase();
+  const aria = name + " " + stat + " against " + (isReq ? "request rate" : axName + " tok/s") + "; target " + panelSec(T) + "; " + maxText;
+  const axes = mode === "tokens" ? PV_AXES[kind].map(a => `<button type="button" data-axis="${kind}" data-key="${a[0]}" aria-pressed="${picked === a[0]}">${esc(a[1])}</button>`).join("") : "";
+  return {
+    title: name + " " + stat + " against " + (isReq ? "request rate" : axName + " tok/s"),
+    sub: isT ? wi.fleet.prefill + " prefill · input " + panelFixed(v.I, 0) + " tok · hit " + (v.h * 100).toFixed(1) + "%" :
+      wi.fleet.decode + " decode · output " + panelFixed(v.O, 1) + " tok/req",
+    markup: `<svg class="chart" viewBox="${F.vb}" data-chart="wi" data-kind="${kind}" data-ymax="${yMax}" role="img" aria-label="${esc(aria)}"><title>${esc(aria)}</title>${g}</svg>`,
+    axes,
+    setText: "set: " + setN + " " + role + (curve.length ? "" : " (no curve in this range)"),
+    sugText: sugN != null ? "sized: " + sugN + " " + role + (sugN === setN ? " (same curve)" : "") : "sized: " + (o.sizeNote || "sizing"),
+    nowText: "this load " + fA(nowA) + " · " + fy(yNow),
+    liveText: livePlan ? "live " + fA(liveA) + " · " + fy(yLive) + (liveIn ? "" : ", off this range") : "live: the provided fleet is not priced yet",
+    maxText, yMax, num: {x0, x1, X0, X1, k, mx, yNow, yLive, liveIn, mxIn, axis: ax, points: curve.length},
+  };
+}
+
+// pvWiKpis are the What-if tab's cards: each latency at the slider load
+// with its chip and band, the most the set fleet serves at the SLO and what
+// binds it, and the headroom over the slider rate. ctx is what the inputs
+// say of the models (panelCtx), as the candidate grid reads them.
+function pvWiKpis(plan, slo, wi, size, ctx) {
+  if (!plan) return [];
+  const ttft = panelProvenance(pvAtRate(plan, "ttft"), "ttft", ctx, plan.ttft && plan.ttft.statistic);
+  const tpot = plan.tpot ? panelProvenance(pvAtRate(plan, "tpot"), "tpot", ctx, plan.tpot.statistic) : null;
+  const lim = plan.limits.fleet;
+  const cards = [];
+  // The value is the card's; the note carries the band, the chip (why that
+  // model as its hover) and, where the model refused or gave a bound, why.
+  const lat = (label, p, T) => {
+    if (!p) return {label, value: "-", note: "no objective asked"};
+    const t = panelFigureText(p);
+    const ok = p.value != null && p.value <= T;
+    return {label, value: t.value, tone: p.value == null ? "" : ok ? "good" : "bad",
+      noteHTML: `target ${esc(panelSec(T))}` + (t.band ? ` · <span class="pband">${esc(t.band)}</span>` : "") +
+        ` <span class="psrc"${t.why ? ` title="${esc(t.why)}"` : ""}>${esc(t.chip)}</span>` + (t.note ? `<span class="pwhy">${esc(t.note)}</span>` : "")};
+  };
+  cards.push(lat("Predicted TTFT " + slo.ttftStat, ttft, slo.ttftT));
+  cards.push(lat("Predicted TPOT " + slo.tpotStat, tpot, slo.tpotT));
+  cards.push({label: "Max requests at SLO", value: lim.value != null ? panelNum(lim.value, "r/s") + " r/s" : "-",
+    note: lim.value != null ? "bound by " + ((lim.binding || []).join(", ") || "-") : "not priced: " + (lim.refused ? lim.refused.reason : "no limit")});
+  if (lim.value != null) {
+    const head = (lim.value / wi.v.lambda - 1) * 100;
+    const fl = size && size.answer ? size.answer.fleet : null;
+    const over = fl && ((wi.fleet.prefill > fl.prefill && fl.prefill > 0) || wi.fleet.decode > fl.decode);
+    cards.push({label: "Headroom", value: (head >= 0 ? "+" : "") + head.toFixed(0) + " %", tone: head >= 0 ? "good" : "bad",
+      note: head < 0 ? "under-provisioned: SLO at risk" : over ? "over-provisioned: replicas to spare" : fl ? "matches" : "sizing the load"});
+  } else {
+    cards.push({label: "Headroom", value: "-", note: "the fleet's limit was not priced"});
+  }
+  return cards;
+}
+
+// pvNeed is the "replicas needed at this load" card: the fleet the planner
+// sizes for the slider load (POST /v1/size) against the set one, each role's
+// limit at the SLO over its replicas, and the uncached tokens a request.
+function pvNeed(plan, size, wi, hasPrefill, sizeNote) {
+  const rows = [];
+  const fl = size && size.answer ? size.answer.fleet : null;
+  const spare = (set, need) => set > need ? (set - need) + " spare" : set < need ? (need - set) + " short" : "exact";
+  for (const role of hasPrefill ? ["prefill", "decode"] : ["decode"]) {
+    const set = wi.fleet[role];
+    rows.push({k: role[0].toUpperCase() + role.slice(1), v: fl ? `${fl[role]} needed · ${set} set · ${spare(set, fl[role])}` :
+      `${sizeNote || "sizing"} · ${set} set`});
+  }
+  for (const role of hasPrefill ? ["prefill", "decode"] : ["decode"]) {
+    const lim = plan ? plan.limits[role] : null, n = wi.fleet[role];
+    const label = role === "prefill" ? "Prefill per replica, at TTFT target" : "Decode per replica, at TPOT target";
+    rows.push({k: label, v: lim && lim.value != null && n > 0 ? panelNum(lim.value / n, "r/s") + " r/s" : lim && lim.refused ? "not priced: " + lim.refused.reason : "-"});
+  }
+  rows.push({k: "Uncached tokens / request", v: panelFixed(wi.v.I * (1 - wi.v.h), 1) + " tokens"});
+  return rows;
+}
+
+// pvAssume is the assumptions and what was sent, in words.
+function pvAssume(wi, req) {
+  const moved = !!(wi.touched.I || wi.touched.h || (req.traffic.mix && req.traffic.mix.outputTokens != null));
+  const mix = req.traffic.mix || {};
+  const a = (moved ? "lengths stated (input " + (mix.promptTokens != null ? panelFixed(mix.promptTokens, 0) : "as measured") +
+    ", output " + (mix.outputTokens != null ? panelFixed(mix.outputTokens, 0) : "as measured") + " tok/req)" : "lengths as measured") +
+    "; spreads as measured (prompt length distribution, per-request hit, output length): only the means move" +
+    (wi.touched.h ? "; hit " + mix.prefixHitRate + " stated (traffic.mix.prefixHitRate), sent with the prompt it nets" : "") + ".";
+  const sent = "rate " + req.traffic.classes.critical.rate + " r/s, fleet " + JSON.stringify(req.fleet) + ", mix " +
+    (Object.keys(mix).length ? JSON.stringify(mix) : "\"observed\"") + ", SLO " + req.slo.ttft.statistic + " " + panelSec(req.slo.ttft.target) +
+    " / " + req.slo.tpot.statistic + " " + panelSec(req.slo.tpot.target);
+  return {assume: a, sent};
+}
+
+// pvSliderView is one tied slider's view: its value, the live value, the
+// limits, whether it was moved, moved by link or stopped at its limit, its
+// note, and its lock where it is a request quantity.
+function pvSliderView(wi, k) {
+  const d = PANEL_TIE_DEFS[k], t = panelTied(wi.v), L = wi.last && wi.last.key ? wi.last : null;
+  const lim = wi.limits[k];
+  const locked = !!wi.locks[k], lockable = PANEL_TIE_REQUEST.includes(k);
+  const isMoved = L && L.key === k && !L.blocked, isLinked = L && !L.blocked && L.linked.includes(k);
+  const isHeld = L && !L.blocked && L.held.includes(k), isClamp = L && L.clamp === k && L.key !== k;
+  const blocks = L && L.blocked && L.blocked.includes(k);
+  const note = isClamp ? "at its limit: the slider you moved stopped here" : isLinked ? "moved by link · " + panelTieWhy(k, L.fixed) :
+    isMoved ? (L.clamp === k ? "you moved this: it stopped at its limit" : "you moved this") : isHeld ? "held" + (locked ? " (locked)" : "") : blocks ? "locked: blocks the move" : "";
+  const tone = isClamp || (isMoved && L.clamp === k) ? "clamp" : isLinked ? "linked" : "";
+  const span = lim[1] - lim[0];
+  const step = k === "h" ? 0.001 : k === "lambda" ? Math.max(0.01, +(span / 1000).toPrecision(1)) : Math.max(1, +(span / 1000).toPrecision(1));
+  return {k, id: "pvs-" + k, label: d.label, unit: d.unit, text: d.fmt(t[k]), liveText: d.fmt(panelTied(wi.live)[k]), value: t[k],
+    min: lim[0], max: lim[1], step, lockable, locked, note, tone, flash: !!(isLinked || isClamp)};
+}
+
+// pvLockIcon is a lock's icon, shut or open.
+function pvLockIcon(locked) {
+  return `<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="7" width="10" height="7" rx="1.5"></rect>` +
+    `<path d="${locked ? "M5.5 7V5a2.5 2.5 0 0 1 5 0v2" : "M5.5 7V5a2.5 2.5 0 0 1 4.9-.7"}"></path></svg>`;
+}
+
+// pvSliderHTML is a tied slider's markup.
+function pvSliderHTML(s) {
+  const D = PANEL_TIE_DEFS[s.k];
+  const lock = s.lockable ? `<button type="button" class="lock" data-lock="${s.k}" aria-pressed="${s.locked}" ` +
+    `aria-label="${esc((s.locked ? "Unlock " : "Lock ") + D.sym + (s.locked ? "" : ": hold it when a token slider moves"))}" ` +
+    `title="${esc((s.locked ? "Unlock " : "Lock ") + D.sym)}">${pvLockIcon(s.locked)}</button>` : "";
+  return `<div class="srow${s.flash ? " flash" : ""}" data-row="${s.k}"><div class="srowhead"><label for="${s.id}">${esc(s.label)} <span class="muted">live ${esc(s.liveText)}</span></label>` +
+    `<div class="srowval"><span class="sval${s.tone ? " " + s.tone : ""}">${esc(s.text)}</span><span class="muted tiny">${esc(s.unit)}</span>${lock}</div></div>` +
+    `<input id="${s.id}" data-tie="${s.k}" type="range" min="${s.min}" max="${s.max}" step="${s.step}" value="${s.value}">` +
+    `<div class="snote${s.tone ? " " + s.tone : ""}">${esc(s.note || " ")}</div></div>`;
+}
+
+// pvCheckText says how closely the identities hold, relative.
+function pvCheckText(v) {
+  const t = panelTied(v);
+  const err = Math.max(Math.abs(t.C + t.U - t.lambda * t.I) / Math.max(1, t.lI), Math.abs(t.G - t.lambda * t.O) / Math.max(1, t.G));
+  return "Identities hold to " + (err < 1e-15 ? "1e-15" : err.toExponential(1)) + " (relative).";
+}
+
+// ---- The DOM ----
+
+const el = id => document.getElementById(id);
+
+// pv is the page's state: the sources and the inputs loaded, the SLO, the
+// traffic mode and tab, the Live answers (day plan, check, grid) and the
+// crosshair, and the What-if sliders with their last answers.
+const pv = {sources: null, inputs: null, slo: null, sloSet: false, mode: "requests", tab: "live", seq: 0, liveSeq: 0,
+  day: null, bt: null, grid: null, btErr: null, live: null, hover: null, running: false, drag: null,
+  wi: null, plan: null, size: null, sizeNote: "", planMs: 0, planHeader: "", inFlight: false, dirty: false, timer: 0, sizeTimer: 0, sizeAbort: null};
+
+// pvStatus writes the status line.
+function pvStatus(text, error) {
+  el("pvstatus").textContent = text;
+  el("pvstatus").classList.toggle("error", !!error);
+}
+
+// pvTheme follows ?theme=dark or light where the address asks for one, else
+// the system's.
+function pvTheme() {
+  const m = /[?&#]theme=(dark|light)\b/.exec(location.search + location.hash);
+  if (!m) return;
+  el("pm").dataset.theme = m[1];
+  document.body.classList.add(m[1]);
+}
+
+// pvStart lists the sources, follows replay mode where the server plays one
+// back, else loads the first source it reads.
+async function pvStart() {
+  pvTheme();
+  pvWire();
+  pvRenderSLO();
+  try {
+    pv.sources = await api("GET", "v1/sources");
+  } catch (e) {
+    pvStatus("Could not list the sources: " + e.message, true);
+    return;
+  }
+  const s = pv.sources;
+  el("pvns").innerHTML = s.namespaces.map(n => `<option${n === s.namespace ? " selected" : ""}>${esc(n)}</option>`).join("");
+  if (await replayStart(pvReplayPage())) return;
+  const asked = pvAsked();
+  if (!asked) {
+    pvStatus("This server reads no source: start it with --prometheus or --recordings.", true);
+    return;
+  }
+  await pvLoad(asked);
+  await pvReadLive();
+}
+
+// pvAsked is the source the panel opens on: the namespace picked on
+// Prometheus, the last hour; else the first recording.
+function pvAsked() {
+  const s = pv.sources;
+  if (s.prometheus) return {source: {kind: "prometheus", namespace: el("pvns").value || s.namespace}};
+  if (s.recordings.length) return {source: {kind: "recording", name: s.recordings[0], cycle: 0}};
+  return null;
+}
+
+// pvReplayPage is the panel's part of replay mode (replay.js, REPLAY_PAGE).
+function pvReplayPage() {
+  return {
+    take() { el("pvns").disabled = true; },
+    load: pvLoad,
+    live: pvReadLive,
+    redraw() { if (pv.day && !pv.drag) pvRenderLive(); },
+  };
+}
+
+// pvLoad resolves a source (POST v1/inputs) and returns the cycle it
+// loaded, or null where a later load overtook it.
+async function pvLoad(asked) {
+  const seq = ++pv.seq;
+  pvStatus(asked.source.kind === "prometheus" ? "Reading the Prometheus window..." : "Reading the recording...");
+  let inputs;
+  try {
+    inputs = await api("POST", "v1/inputs", asked);
+  } catch (e) {
+    if (seq === pv.seq) pvStatus("Could not load the inputs: " + e.message, true);
+    return null;
+  }
+  if (seq !== pv.seq) return null;
+  pvSetInputs(inputs);
+  return inputs.source ? inputs.source.cycle : null;
+}
+
+// pvSetInputs takes new inputs: the header, the SLO where none was set
+// here, and the answers of the inputs before dropped.
+function pvSetInputs(inputs) {
+  pv.inputs = inputs;
+  if (!pv.sloSet) pv.slo = pvSLO(inputs);
+  pv.day = pv.bt = pv.grid = pv.live = pv.btErr = null;
+  pv.plan = pv.size = null;
+  el("pvtitle").textContent = "Capacity · " + (inputs.model || "-");
+  el("pvmodel").innerHTML = `<option>${esc(inputs.model || "-")}</option>`;
+  const f = inputs.fleet;
+  el("pvvar").innerHTML = `<option>all variants (model)</option>` + (f.prefill && f.prefill.variant ? `<option disabled>prefill · ${esc(f.prefill.variant)}</option>` : "") +
+    (f.decode && f.decode.variant ? `<option disabled>decode · ${esc(f.decode.variant)}</option>` : "");
+  if (inputs.namespace && ![...el("pvns").options].some(o => o.value === inputs.namespace)) {
+    el("pvns").insertAdjacentHTML("afterbegin", `<option>${esc(inputs.namespace)}</option>`);
+  }
+  if (inputs.namespace) el("pvns").value = inputs.namespace;
+  pvRenderSLO();
+  pvRenderHead();
+}
+
+// pvRenderHead writes the chip under the title and the window's length.
+function pvRenderHead() {
+  const i = pv.inputs;
+  if (!i) return;
+  const src = i.source || {};
+  const replayed = typeof replayActive === "function" && replayActive();
+  const what = replayed ? "replay of " + src.name + (replay.st && replay.st.figuresAt ? ", the planner as of " + replayClock(replay.st.figuresAt) + " UTC" : "") :
+    src.kind === "prometheus" ? "Prometheus, the last hour" : "recording " + (src.name || "");
+  el("pvchip").textContent = (pv.tab === "live" ? "namespace " + (i.namespace || "-") + " · " + (i.fleet.prefill ? "P/D" : "decode only") + " · " : "starts from the live point · ") + what;
+  el("pvbadge").textContent = replayed ? "REPLAY" : "MEASURED";
+  const win = pv.live ? (pv.live.t1 - pv.live.t0) / 3600 : null;
+  el("pvwindow").textContent = win ? "Last " + (Number.isInteger(+win.toFixed(1)) ? win.toFixed(0) : win.toFixed(1)) + " h" : "";
+}
+
+// pvRenderSLO writes the SLO bar from pv.slo.
+function pvRenderSLO() {
+  const s = pv.slo;
+  for (const [id, cur] of [["pvttftstat", s && s.ttftStat], ["pvtpotstat", s && s.tpotStat]]) {
+    const opts = PV_STAT_OPTIONS.includes(cur) || !cur ? PV_STAT_OPTIONS : PV_STAT_OPTIONS.concat([cur]);
+    el(id).innerHTML = opts.map(o => `<option value="${esc(o)}"${o === cur ? " selected" : ""}>${esc(o)}</option>`).join("");
+  }
+  if (!s) return;
+  if (document.activeElement !== el("pvttft")) el("pvttft").value = String(Math.round(s.ttftT * 1000));
+  if (document.activeElement !== el("pvtpot")) el("pvtpot").value = String(Math.round(s.tpotT * 10000) / 10);
+  el("pvslonote").textContent = "same on Live and What if · also set on each latency chart · " + (pv.sloSet ? "set here" : "from " + s.from);
+}
+
+// pvSetSLO is the only writer of the SLO: the bar, the charts' statistic
+// buttons and their target sliders. The charts follow at once; the answers
+// priced at the SLO are asked again (pvSLOChanged).
+function pvSetSLO(patch, settle) {
+  if (!pv.slo) return;
+  Object.assign(pv.slo, patch);
+  pv.sloSet = true;
+  pvRenderSLO();
+  pvRender();
+  if (settle !== false) pvSLOChanged();
+}
+
+// pvSLOChanged asks again what the SLO prices: the Live window (its
+// suggested replicas and its grid) after a pause, and the What-if plan now.
+let pvSLOTimer = 0;
+function pvSLOChanged() {
+  clearTimeout(pvSLOTimer);
+  pvSLOTimer = setTimeout(() => { if (pv.inputs) pvReadLive(); }, 900);
+  pvSchedule(0);
+}
+
+// pvReadLive reads the Live window (panelReadLive), drawing each answer as
+// it lands, then starts the What-if tab from its live point.
+async function pvReadLive() {
+  if (!pv.inputs) return;
+  const inputs = pv.inputs, seq = ++pv.liveSeq, t0 = performance.now();
+  const replayed = typeof replayActive === "function" && replayActive();
+  pv.running = true;
+  el("pvlive").classList.add("stale");
+  pvStatus("Reading the live window: the day plan, then the check of the planner, then the candidate fleets...");
+  try {
+    const read = await panelReadLive({
+      ask: api, dayReq: pvDayRequest(inputs, pv.slo), btReq: pvBacktestRequest(inputs.inputsId, replayed), planBase: pvBase(inputs, pv.slo),
+      hasPrefill: !!inputs.fleet.prefill, win: panelWin(inputs), ctx: panelCtx(null, inputs),
+      clip: replayed ? live => replayClip(live, replayWindow(replay.st)) : null,
+      current: () => pv.inputs === inputs && seq === pv.liveSeq,
+      day: d => { pv.day = d; pvRenderLive(); },
+      bt: (b, err) => { pv.bt = b; pv.btErr = err; pvRenderLive(); },
+      grid: g => { pv.grid = g; pvRenderLive(); },
+    });
+    if (!read) return;
+    pvStatus(`Read the live window in ${((performance.now() - t0) / 1000).toFixed(1)} s.` + (pv.btErr ? " The check of the planner could not run: " + pv.btErr.message : ""));
+    if (!pv.wi || !pv.wi.moved) {
+      pv.wi = pvWiStart(pv.live, inputs);
+      pvRenderWhatIf();
+    }
+    pvSchedule(0);
+  } catch (e) {
+    if (seq === pv.liveSeq) pvStatus("Could not read the live window: " + e.message, true);
+  } finally {
+    if (seq === pv.liveSeq) {
+      pv.running = false;
+      el("pvlive").classList.remove("stale");
+    }
+  }
+}
+
+// pvLiveNow is the Live window from the answers held, cut at the replay
+// cursor in replay mode.
+function pvLiveNow() {
+  let live = panelLive(pv.day, pv.bt, panelWin(pv.inputs));
+  if (typeof replayActive === "function" && replayActive()) live = replayClip(live, replayWindow(replay.st));
+  return live;
+}
+
+// pvRender draws the tab on screen.
+function pvRender() {
+  if (pv.tab === "live") pvRenderLive();
+  else pvRenderWhatIf();
+}
+
+// pvRenderLive draws the Live tab from the answers held.
+function pvRenderLive() {
+  if (!pv.day || !pv.inputs) return;
+  const live = pv.live = pvLiveNow();
+  pvRenderHead();
+  if (pv.tab !== "live") return;
+  const inputs = pv.inputs, ctx = panelCtx(pv.bt, inputs), hasPrefill = !!inputs.fleet.prefill;
+  el("pvkpis").innerHTML = pvKpis(live, pv.slo, ctx, pv.grid, hasPrefill).map(pvKpiHTML).join("");
+  for (const m of ["requests", "tokens"]) el("pvmode-" + m).setAttribute("aria-pressed", String(pv.mode === m));
+  el("pvgrouptitle").textContent = PV_GROUPS[pv.mode].title;
+  el("pvgroupsub").textContent = PV_GROUPS[pv.mode].sub;
+  const ticks = pvTicks(live.t0, live.t1, 4);
+  const row = pv.hover != null ? panelNearest(live.traffic, pv.hover) : null;
+  pv.charts = PV_TRAFFIC[pv.mode].map(s => pvTrafficChart(live, s, row));
+  el("pvtraffic").innerHTML = pv.charts.map(c => pvTrafficHTML(c, ticks)).join("");
+  for (const kind of ["ttft", "tpot"]) {
+    const box = el("pvlat-" + kind);
+    if (!pv.bt) {
+      box.innerHTML = `<div class="lathead"><h2>${kind.toUpperCase()}: measured vs predicted</h2></div><p class="chartnote">` +
+        esc(pv.btErr ? "the check of the planner could not run: " + pv.btErr.message : "reading the check of the planner...") + `</p>`;
+      continue;
+    }
+    const c = pvLatChart(live, kind, pv.slo, ctx, pv.drag && pv.drag.kind === kind && pv.drag.chart === "lat" ? pv.drag.yMax : null);
+    const buttons = PANEL_STATS.map(x => `<button type="button" data-stat="${kind}" data-value="${x}" aria-pressed="${x === c.stat}">${x}</button>`).join("");
+    const nowFig = c.now ? `predicted now ${panelFigureHTML(c.now.prov)}` : "";
+    box.innerHTML = `<div class="lathead"><h2>${kind.toUpperCase()} ${esc(c.stat)}: measured vs predicted</h2>` +
+      `<div class="stats" role="group" aria-label="${kind.toUpperCase()} statistic">${buttons}</div></div>` +
+      `<div class="legend"><span><span class="sw ser"></span> measured</span><span><span class="sw pred"></span> predicted (planner)</span>` +
+      `<span><span class="sw tgt"></span> target: drag the line or the slider</span>` + (c.overloaded ? `<span><span class="sw ovl"></span> no figure: overloaded (${c.overloaded} steps)</span>` : "") + `</div>` +
+      c.markup + `<div class="verdict ${c.tone}">${esc(c.verdict)}</div>` + (nowFig ? `<div class="chartnote">${nowFig}</div>` : "") +
+      `<div class="chartnote">Controller: ${esc(PANEL_CONTROLLER_NOTE)}</div>`;
+  }
+  for (const role of ["prefill", "decode"]) {
+    const box = el("pvrep-" + role);
+    box.hidden = role === "prefill" && !hasPrefill;
+    if (box.hidden) continue;
+    const r = pvRepChart(live, role);
+    box.innerHTML = `<div class="lathead"><h2>${role[0].toUpperCase() + role.slice(1)} replicas: provided vs suggested</h2>` +
+      `<div class="legend"><span><span class="sw ser"></span> provided</span><span><span class="sw pred"></span> suggested by the planner at this SLO</span></div></div>` +
+      r.markup + `<div class="verdict">${esc(r.note)}</div>`;
+  }
+  const at = pvLivePoint(live);
+  el("pvcap").innerHTML = `<table class="ptab"><thead><tr><th>Role</th><th>Per replica</th><th>Busy now</th></tr></thead><tbody>` +
+    pvCapacity(pv.grid, at, pv.slo, inputs).map(r => `<tr${r.title ? ` title="${esc(r.title)}"` : ""}><td>${esc(r.what)}</td><td>${esc(r.per)}</td><td>${esc(r.busy)}</td></tr>`).join("") +
+    `</tbody></table>`;
+  pvRenderGrid();
+  el("pvwhy").innerHTML = pvWhy(live, inputs).map(r => `<div><span>${esc(r.k)}</span><span${r.tone ? ` class="${r.tone}"` : ""}>${esc(r.v)}</span></div>`).join("");
+  el("pvfoot").textContent = "Traffic graphs: the planner's day plan of the source (POST /v1/dayplan), one bucket each " + PV_DAY_STEP + "; C and U are λ·I·h and λ·I·(1−h) of " +
+    "each bucket's own λ, I and h. Measured against predicted: the check of the planner (POST /v1/backtest). Suggested replicas: the day plan's at the SLO. " +
+    "The grid: POST /v1/plan at each fleet. The controller's own series (llmsm_slo_predicted_*, llmsm_replicas_*) are " + PANEL_NOT_ON_SOURCE +
+    ". The SLO bar, the charts' statistic buttons and their target sliders set one SLO, shared by both tabs.";
+  pvShowCross(pv.hover);
+}
+
+// pvRenderGrid draws the candidate fleets.
+function pvRenderGrid() {
+  const g = pv.grid, box = el("pvgrid");
+  if (!g) { box.innerHTML = `<p class="chartnote">pricing the candidate fleets after the check...</p>`; return; }
+  if (g.rate == null) { box.innerHTML = `<p class="chartnote">No bucket of the window served traffic: nothing to price the fleets at.</p>`; return; }
+  const foot = panelFoot();
+  const rows = pvGridRows(g, pv.slo, foot);
+  box.innerHTML = `<table class="ptab small"><caption class="chartnote">each fleet at ${esc(panelNum(g.rate, "r/s"))} r/s, the latest bucket's rate · ` +
+    `priced by the planner (POST /v1/plan); the controller's own grid is ${esc(PANEL_NOT_ON_SOURCE)}</caption>` +
+    `<thead><tr><th>Replicas P / D</th><th>TTFT ${esc(pv.slo.ttftStat)}</th><th>TPOT ${esc(pv.slo.tpotStat)}</th><th>Max r/s at SLO</th><th>Verdict</th></tr></thead><tbody>` +
+    rows.map(r => r.error ? `<tr><td>${esc(r.fleet)}</td><td colspan="4">${esc(r.error)}</td></tr>` :
+      `<tr><td>${esc(r.fleet)}</td><td class="${r.ttftTone}">${r.ttft}</td><td class="${r.tpotTone}">${r.tpot}</td><td>${esc(r.max)}</td>` +
+      `<td class="${r.verdictTone}" title="${esc(r.title)}">${esc(r.verdict)}</td></tr>`).join("") + `</tbody></table>` + foot.html();
+}
+
+// pvShowCross puts the crosshair at t on every Live chart (null hides it),
+// with the dot on each traffic line, and writes the readout and the values.
+function pvShowCross(t) {
+  const live = pv.live;
+  if (!live) return;
+  const row = t == null ? null : panelNearest(live.traffic, t);
+  const shown = row || pvLivePoint(live);
+  const ro = pvReadout(live, pv.mode, shown, row != null);
+  el("pvreadout").innerHTML = `<b>${esc(ro.at)}</b>` + ro.items.map(i => `<span>${esc(i.sym)} <b>${esc(i.val)}</b> ${esc(i.unit)}</span>`).join("");
+  const f = row ? (row.t - live.t0) / Math.max(live.t1 - live.t0, 1) : null;
+  for (const c of pv.charts || []) {
+    const box = document.querySelector(`[data-tbox="${c.key}"]`);
+    if (!box) continue;
+    const cross = box.querySelector(".tcross"), dot = box.querySelector(".tdot");
+    const v = row ? row[c.key] : null;
+    cross.style.display = row ? "block" : "none";
+    if (row) cross.style.left = (f * 100).toFixed(3) + "%";
+    dot.style.display = row && c.has && v != null && isFinite(v) ? "block" : "none";
+    if (row && c.has && v != null && isFinite(v)) {
+      dot.style.left = (f * 100).toFixed(3) + "%";
+      dot.style.top = c.yOf(v).toFixed(2) + "%";
+    }
+    const d = pvDef(c.key);
+    const val = document.querySelector(`[data-val="${c.key}"]`);
+    if (val) val.textContent = shown && shown[c.key] != null && isFinite(shown[c.key]) ? d.fmt(shown[c.key]) : "-";
+  }
+  for (const svg of document.querySelectorAll("#pvcharts svg.chart")) {
+    const line = svg.querySelector(".pcross");
+    if (!line) continue;
+    if (!row) { line.setAttribute("visibility", "hidden"); continue; }
+    const x = (40 + f * 590).toFixed(1);
+    line.setAttribute("x1", x);
+    line.setAttribute("x2", x);
+    line.setAttribute("visibility", "visible");
+  }
+}
+
+// pvHoverT is the time under the pointer on a Live chart, or null.
+function pvHoverT(e) {
+  const live = pv.live;
+  if (!live) return null;
+  const tbox = e.target.closest("[data-tbox]");
+  if (tbox) {
+    const r = tbox.getBoundingClientRect();
+    return live.t0 + Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (live.t1 - live.t0);
+  }
+  const svg = e.target.closest("#pvcharts svg.chart");
+  if (!svg) return null;
+  const r = svg.getBoundingClientRect();
+  const F = svg.dataset.chart === "lat" ? PV_LAT : {vbX: 0, vbW: 640};
+  const x = F.vbX + (e.clientX - r.left) / r.width * F.vbW;
+  if (x < 40 || x > 630) return null;
+  return live.t0 + (x - 40) / 590 * (live.t1 - live.t0);
+}
+
+// pvDragValue is the target under the pointer on a chart's y scale.
+function pvDragValue(e, svg, kind) {
+  const F = svg.dataset.chart === "lat" ? PV_LAT : PV_WI;
+  const r = svg.getBoundingClientRect();
+  const y = (e.clientY - r.top) / r.height * F.vbH;
+  const yc = Math.max(F.py0, Math.min(F.py1, y));
+  return pvRoundTarget(kind, (F.py1 - yc) / (F.py1 - F.py0) * +svg.dataset.ymax);
+}
+
+// pvWireDrag wires the target sliders of the charts under root: press or
+// drag the thumb, the track or the line, or the arrow keys on the thumb. A
+// drag holds the chart's y scale (pv.drag.yMax) while it lasts; the
+// window follows the pointer, since the chart is drawn again under it.
+function pvWireDrag(root) {
+  root.addEventListener("pointerdown", e => {
+    const part = e.target.closest("[data-drag]");
+    if (!part) return;
+    const svg = part.ownerSVGElement || part.closest("svg");
+    const kind = part.dataset.drag;
+    pv.drag = {kind, chart: svg.dataset.chart, yMax: +svg.dataset.ymax};
+    e.preventDefault();
+    pvSetSLO({[kind === "ttft" ? "ttftT" : "tpotT"]: pvDragValue(e, svg, kind)}, false);
+  });
+  root.addEventListener("keydown", e => {
+    const part = e.target.closest(".thumb[data-drag]");
+    if (!part) return;
+    const m = {ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 10, PageDown: -10}[e.key];
+    if (!m) return;
+    e.preventDefault();
+    const kind = part.dataset.drag, key = kind === "ttft" ? "ttftT" : "tpotT";
+    pvSetSLO({[key]: pvRoundTarget(kind, pv.slo[key] + m * (kind === "ttft" ? 0.05 : 0.001))});
+    const again = document.querySelector(`#${pv.tab === "live" ? "pvcharts" : "pvwcharts"} .thumb[data-drag="${kind}"]`);
+    if (again) again.focus();
+  });
+}
+
+// pvShowTab shows a tab.
+function pvShowTab(tab) {
+  pv.tab = tab;
+  el("pvlive").hidden = tab !== "live";
+  el("pvwhatif").hidden = tab !== "whatif";
+  for (const t of ["live", "whatif"]) {
+    el("pvtab-" + t).setAttribute("aria-selected", String(t === tab));
+    el("pvtab-" + t).tabIndex = t === tab ? 0 : -1;
+  }
+  el("pvwindow").hidden = tab !== "live";
+  el("pvexample").hidden = el("pvreset").hidden = tab !== "whatif";
+  pvRenderHead();
+  pvRender();
+}
+
+// ---- What if: the DOM ----
+
+// pvRenderWhatIf draws the What-if tab from the sliders and the answers.
+function pvRenderWhatIf() {
+  const wi = pv.wi;
+  if (pv.tab !== "whatif") return;
+  if (!wi || !pv.inputs) {
+    el("pvcaption").textContent = "The What-if tab starts from the live point once the live window is read.";
+    return;
+  }
+  const inputs = pv.inputs, hasPrefill = !!inputs.fleet.prefill;
+  el("pvrp").closest(".field").hidden = !hasPrefill;
+  el("pvrp").max = String(Math.max(10, 2 * wi.liveFleet.prefill));
+  el("pvrd").max = String(Math.max(20, 2 * wi.liveFleet.decode));
+  el("pvrp").value = String(wi.fleet.prefill);
+  el("pvrd").value = String(wi.fleet.decode);
+  el("pvrpv").textContent = String(wi.fleet.prefill);
+  el("pvrdv").textContent = String(wi.fleet.decode);
+  const cap = panelTieCaption(wi.last, wi.v, wi.locks);
+  el("pvcaption").textContent = cap.text + (wi.note ? " " + wi.note + "." : "");
+  el("pvcaption").className = "caption " + cap.tone;
+  pvRenderSliders(wi);
+  el("pvcheck").textContent = pvCheckText(wi.v);
+  const plan = pv.plan;
+  el("pvwkpis").innerHTML = pvWiKpis(plan, pv.slo, wi, pv.size, panelCtx(null, inputs)).map(pvKpiHTML).join("");
+  const prow = pv.grid && pv.grid.rows ? pv.grid.rows.find(r => r.cand.labels.includes("provided") && r.plan) : null;
+  const sizeFleet = pv.size && pv.size.answer ? pv.size.answer.fleet : null;
+  const charts = plan ? ["ttft", "tpot"].map(kind => pvWiChart({kind, wi, slo: pv.slo, plan, sugPlan: pv.size && pv.size.answer ? pv.size.answer.plan : null,
+    livePlan: prow ? prow.plan : null, mode: pv.mode, sizeFleet, sizeNote: pv.sizeNote,
+    yFrozen: pv.drag && pv.drag.chart === "wi" && pv.drag.kind === kind ? pv.drag.yMax : null})) : [];
+  el("pvwlattitle").textContent = pv.mode === "requests" ? "Latency against request rate" : "Latency against token rate";
+  el("pvwlatrange").textContent = pv.mode === "requests" ?
+    `x: ${panelFixed(0.3 * wi.v.lambda, 1)} to ${panelFixed(1.6 * wi.v.lambda, 1)} r/s (0.3x to 1.6x the slider rate) · at ${hasPrefill ? wi.fleet.prefill + " prefill, " : ""}${wi.fleet.decode} decode` :
+    `x: 0.3x to 1.6x the slider load, at its shape · at ${hasPrefill ? wi.fleet.prefill + " prefill, " : ""}${wi.fleet.decode} decode`;
+  el("pvwcharts").innerHTML = !plan ? `<p class="chartnote">pricing the sliders...</p>` : charts.map((c, i) => {
+    const kind = i ? "tpot" : "ttft";
+    const stat = kind === "ttft" ? pv.slo.ttftStat : pv.slo.tpotStat;
+    const buttons = PANEL_STATS.map(x => `<button type="button" data-stat="${kind}" data-value="${x}" aria-pressed="${x === stat}">${x}</button>`).join("");
+    return `<div class="wchart"><div class="lathead"><div><h2>${esc(c.title)}</h2><div class="sub">${esc(c.sub)}</div></div>` +
+      `<div class="stats" role="group" aria-label="${kind.toUpperCase()} statistic">${buttons}</div></div>` +
+      (c.axes ? `<div class="axes" role="group" aria-label="${kind.toUpperCase()} x axis"><span class="muted tiny">x axis</span>${c.axes}</div>` : "") + c.markup +
+      `<div class="legend"><span><span class="sw ser"></span>${esc(c.setText)}</span><span><span class="sw sug"></span>${esc(c.sugText)}</span>` +
+      `<span><span class="sw dot"></span>${esc(c.nowText)}</span><span><span class="sw dia"></span>${esc(c.liveText)}</span>` +
+      `<span><span class="sw ring"></span>${esc(c.maxText)}</span></div></div>`;
+  }).join("");
+  el("pvwsweep").hidden = pv.mode !== "tokens";
+  el("pvwsweep").textContent = `Sweeping load at the current shape: input ${panelFixed(wi.v.I, 0)} tok/req, hit ${(wi.v.h * 100).toFixed(1)}%, output ${panelFixed(wi.v.O, 1)} tok/req. ` +
+    "A token rate here is the request rate times tokens per request, so these are the request-rate curves relabelled.";
+  el("pvneed").innerHTML = pvNeed(plan, pv.size, wi, hasPrefill, pv.sizeNote).map(r => `<div><span>${esc(r.k)}</span><span>${esc(r.v)}</span></div>`).join("");
+  const req = pvWiRequest(pvBase(inputs, pv.slo), wi, inputs);
+  const a = pvAssume(wi, req);
+  el("pvassume").innerHTML = `<div><b>Assumptions:</b> ${esc(a.assume)}</div><div><b>Sent to the planner:</b> POST /v1/plan ${esc(a.sent)}` +
+    (pv.planMs ? ` · ${esc(panelTiming(pv.planMs, pv.planHeader))}` : "") + `</div>` +
+    `<div>The tab prices the sliders on the planner (POST /v1/plan at the set fleet, POST /v1/size for the fleet the load needs), the same pricing code as the controller. ` +
+    `The page keeps the seven values consistent; the API takes the request form only. The controller's own figures are ${esc(PANEL_NOT_ON_SOURCE)}.</div>`;
+}
+
+// pvRenderSliders draws the seven sliders: built once for a start and a
+// mode, then updated in place, so that the slider held is never replaced
+// under the pointer. A row the link moved flashes, then fades.
+function pvRenderSliders(wi) {
+  const box = el("pvsliders");
+  const shape = pv.mode + "|" + wi.limits.lambda.join(",") + "|" + wi.limits.I.join(",") + "|" + wi.limits.O.join(",");
+  if (box.dataset.shape !== shape || !box.querySelector("[data-row]")) {
+    const groups = [{title: "REQUESTS", sub: "lock = hold when a token slider moves", keys: PANEL_TIE_REQUEST}, {title: "TOKENS", sub: "tokens per second", keys: ["C", "U", "G"]}];
+    if (pv.mode === "tokens") groups.reverse();
+    box.innerHTML = groups.map(g => `<div class="sgroup"><div class="sgrouphead"><div>${g.title}</div><div class="muted tiny">${esc(g.sub)}</div></div>` +
+      g.keys.map(k => pvSliderHTML(pvSliderView(wi, k))).join("") + `</div>`).join("");
+    box.dataset.shape = shape;
+  }
+  const flashed = [];
+  for (const k of PANEL_TIE_KEYS) {
+    const s = pvSliderView(wi, k), row = box.querySelector(`[data-row="${k}"]`);
+    if (!row) continue;
+    const val = row.querySelector(".sval"), note = row.querySelector(".snote"), input = row.querySelector("input");
+    val.textContent = s.text;
+    val.className = "sval" + (s.tone ? " " + s.tone : "");
+    note.textContent = s.note || " ";
+    note.className = "snote" + (s.tone ? " " + s.tone : "");
+    if (document.activeElement !== input || wi.anchorKey !== k) input.value = String(s.value);
+    const lock = row.querySelector("button[data-lock]");
+    if (lock) {
+      lock.setAttribute("aria-pressed", String(s.locked));
+      lock.setAttribute("aria-label", (s.locked ? "Unlock " : "Lock ") + PANEL_TIE_DEFS[k].sym + (s.locked ? "" : ": hold it when a token slider moves"));
+      lock.innerHTML = pvLockIcon(s.locked);
+    }
+    if (s.flash) flashed.push(row);
+  }
+  for (const r of flashed) r.classList.add("flash");
+  clearTimeout(pv.flashTimer);
+  pv.flashTimer = setTimeout(() => { for (const r of flashed) r.classList.remove("flash"); }, 60);
+}
+
+// pvSchedule asks the What-if plan after ms: one request at a time; a move
+// meanwhile is priced when it returns, so the last move always lands.
+function pvSchedule(ms) {
+  clearTimeout(pv.timer);
+  pv.timer = setTimeout(pvPrice, ms);
+}
+
+// pvPrice prices the sliders (POST /v1/plan), then sizes the load (POST
+// /v1/size) after a pause.
+async function pvPrice() {
+  if (!pv.inputs || !pv.wi) return;
+  if (pv.inFlight) { pv.dirty = true; return; }
+  pv.inFlight = true;
+  const inputs = pv.inputs, t0 = performance.now();
+  try {
+    const req = pvWiRequest(pvBase(inputs, pv.slo), pv.wi, inputs);
+    const p = await api("POST", "v1/plan", req);
+    if (inputs !== pv.inputs) return;
+    pv.plan = p;
+    pv.planMs = performance.now() - t0;
+    pv.planHeader = apiLast.serverTiming;
+    pvRenderWhatIf();
+    clearTimeout(pv.sizeTimer);
+    pv.sizeTimer = setTimeout(pvSize, 400);
+  } catch (e) {
+    pvStatus("Could not price the sliders: " + e.message, true);
+  } finally {
+    pv.inFlight = false;
+    if (pv.dirty) {
+      pv.dirty = false;
+      pvSchedule(0);
+    }
+  }
+}
+
+// pvSize sizes the slider load: the fleet it needs and the plan there (the
+// faint curve). A newer one cancels it.
+async function pvSize() {
+  if (!pv.inputs || !pv.wi) return;
+  if (pv.sizeAbort) pv.sizeAbort.abort();
+  const ctl = pv.sizeAbort = new AbortController(), inputs = pv.inputs;
+  pv.sizeNote = "sizing";
+  try {
+    const s = await api("POST", "v1/size", pvWiSizeRequest(pvBase(inputs, pv.slo), pv.wi, inputs), ctl.signal);
+    if (ctl !== pv.sizeAbort || inputs !== pv.inputs) return;
+    pv.size = s;
+    pv.sizeNote = s.answer ? "" : "no fleet within the bound" + (s.unmet && s.unmet.refused ? " (" + s.unmet.refused.reason + ")" : "");
+  } catch (e) {
+    if (e.name === "AbortError") return;
+    pv.size = null;
+    pv.sizeNote = "could not size: " + e.message;
+  }
+  pvRenderWhatIf();
+}
+
+// pvMove moves one tied slider to x (panelTieMove): a drag is solved from
+// the state it started in, so the result does not depend on how many input
+// events it produced.
+function pvMove(key, x) {
+  const wi = pv.wi;
+  if (!wi) return;
+  const base = wi.anchorKey === key && wi.anchor ? wi.anchor : Object.assign({}, wi.v);
+  const m = panelTieMove(base, key, x, wi.locks, wi.limits);
+  wi.anchor = base;
+  wi.anchorKey = key;
+  wi.last = Object.assign({key}, m);
+  if (m.v) {
+    for (const q of ["I", "h"]) if (Math.abs(m.v[q] - wi.live[q]) > 1e-9) wi.touched[q] = true;
+    wi.v = m.v;
+    wi.moved = true;
+    pvSchedule(120);
+  }
+  pvRenderWhatIf();
+}
+
+// pvExample is the sticky note's move from the live point: U to 1.5 times
+// its live value, with the default locks.
+function pvExample() {
+  if (!pv.wi) return;
+  const wi = pv.wi;
+  wi.v = Object.assign({}, wi.live);
+  wi.fleet = Object.assign({}, wi.liveFleet);
+  wi.locks = {lambda: false, I: false, h: false, O: true};
+  wi.anchor = wi.anchorKey = null;
+  wi.touched = {};
+  pvMove("U", 1.5 * panelTied(wi.live).U);
+}
+
+// pvWire wires the page's controls.
+function pvWire() {
+  el("pvtab-live").onclick = () => pvShowTab("live");
+  el("pvtab-whatif").onclick = () => pvShowTab("whatif");
+  for (const m of ["requests", "tokens"]) {
+    el("pvmode-" + m).onclick = () => {
+      pv.mode = m;
+      for (const x of ["requests", "tokens"]) el("pvmode-" + x).setAttribute("aria-pressed", String(pv.mode === x));
+      pvRender();
+    };
+  }
+  el("pvttft").onchange = () => { const v = +el("pvttft").value; if (v > 0) pvSetSLO({ttftT: v / 1000}); };
+  el("pvtpot").onchange = () => { const v = +el("pvtpot").value; if (v > 0) pvSetSLO({tpotT: v / 1000}); };
+  el("pvttftstat").onchange = () => pvSetSLO({ttftStat: el("pvttftstat").value});
+  el("pvtpotstat").onchange = () => pvSetSLO({tpotStat: el("pvtpotstat").value});
+  el("pvns").onchange = async () => {
+    if (typeof replayActive === "function" && replayActive()) return;
+    pv.wi = null;
+    await pvLoad(pvAsked());
+    await pvReadLive();
+  };
+  window.addEventListener("pointermove", e => {
+    const d = pv.drag;
+    if (!d) return;
+    const svg = document.querySelector(`svg[data-chart="${d.chart}"][data-kind="${d.kind}"]`);
+    if (!svg) return;
+    svg.dataset.ymax = String(d.yMax);
+    pvSetSLO({[d.kind === "ttft" ? "ttftT" : "tpotT"]: pvDragValue(e, svg, d.kind)}, false);
+  });
+  const dragEnd = () => {
+    if (!pv.drag) return;
+    pv.drag = null;
+    pvRender();
+    pvSLOChanged();
+  };
+  window.addEventListener("pointerup", dragEnd);
+  window.addEventListener("pointercancel", dragEnd);
+  for (const root of [el("pvcharts"), el("pvwcharts")]) {
+    pvWireDrag(root);
+    root.addEventListener("click", e => {
+      const b = e.target.closest("button[data-stat]");
+      if (b) pvSetSLO({[b.dataset.stat === "ttft" ? "ttftStat" : "tpotStat"]: b.dataset.value});
+      const a = e.target.closest("button[data-axis]");
+      if (a && pv.wi) {
+        pv.wi[a.dataset.axis === "ttft" ? "ttftAxis" : "tpotAxis"] = a.dataset.key;
+        pvRenderWhatIf();
+      }
+    });
+  }
+  const view = el("pvlive");
+  view.addEventListener("pointermove", e => {
+    if (pv.drag) return;
+    const t = pvHoverT(e);
+    if (t == null && !e.target.closest("[data-tbox], #pvcharts svg.chart")) return;
+    pv.hover = t;
+    pvShowCross(t);
+  });
+  view.addEventListener("pointerleave", () => { pv.hover = null; pvShowCross(null); });
+  el("pvsliders").addEventListener("input", e => {
+    const k = e.target.dataset.tie;
+    if (k) pvMove(k, +e.target.value);
+  });
+  el("pvsliders").addEventListener("click", e => {
+    const b = e.target.closest("button[data-lock]");
+    if (!b || !pv.wi) return;
+    const k = b.dataset.lock, wi = pv.wi;
+    wi.locks[k] = !wi.locks[k];
+    wi.anchor = wi.anchorKey = null;
+    wi.last = {lock: k, on: wi.locks[k]};
+    pvRenderWhatIf();
+  });
+  const fleet = (id, role) => {
+    el(id).oninput = () => {
+      if (!pv.wi) return;
+      pv.wi.fleet[role] = Math.max(1, Math.round(+el(id).value));
+      pv.wi.moved = true;
+      pvRenderWhatIf();
+      pvSchedule(120);
+    };
+  };
+  fleet("pvrp", "prefill");
+  fleet("pvrd", "decode");
+  el("pvexample").onclick = pvExample;
+  el("pvreset").onclick = () => {
+    if (!pv.live || !pv.inputs) return;
+    pv.wi = pvWiStart(pv.live, pv.inputs);
+    pvRenderWhatIf();
+    pvSchedule(0);
+  };
+}
+
+if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("DOMContentLoaded", pvStart);
