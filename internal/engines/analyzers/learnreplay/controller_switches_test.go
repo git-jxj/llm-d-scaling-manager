@@ -30,7 +30,7 @@ func TestControllerAnalyzerSwitches_EveryNameHasARow(t *testing.T) {
 // constructor turns on.
 func TestControllerAnalyzerSwitches_ThePlannerRecipeIsAccepted(t *testing.T) {
 	want := map[string]map[string]bool{}
-	var entries []string
+	entries := make([]string, 0, len(PlannerSwitches()[PackageSaturation])+len(PlannerSwitches()[PackageSLO]))
 	off := 0
 	for _, pkg := range []string{PackageSaturation, PackageSLO} {
 		for name, set := range PlannerSwitches()[pkg] {

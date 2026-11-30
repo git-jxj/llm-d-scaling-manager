@@ -198,8 +198,9 @@ func TestApplyAnalyzerSwitches_ASplitValueRefusesTheList(t *testing.T) {
 
 // Every accepted name can also be listed off at once through the real hooks.
 func TestNewEngine_EveryAcceptedSwitchCanBeListedOff(t *testing.T) {
-	var entries, want []string
-	for _, name := range AnalyzerSwitchNames() {
+	names := AnalyzerSwitchNames()
+	entries, want := make([]string, 0, len(names)), make([]string, 0, len(names))
+	for _, name := range names {
 		entries = append(entries, name+"=false")
 		want = append(want, name+"=false")
 	}
