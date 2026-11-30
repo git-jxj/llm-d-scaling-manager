@@ -55,6 +55,19 @@ type Options struct {
 	// at least twice the cap, so one recording can be kept while the next
 	// is written, and no larger than the volume under Dir.
 	DirBytes int64
+	// Timings adds the per-request timing histograms to every row
+	// (SchemaTimings): three more queries per namespace a cycle. Off by
+	// default; off, a recording is written as before.
+	Timings bool
+}
+
+// SchemaFor is the schema a recording made with o is written under: 0, so
+// the start line names none and reads as SchemaBase, without Timings.
+func (o Options) SchemaFor() int {
+	if o.Timings {
+		return SchemaTimings
+	}
+	return 0
 }
 
 // withDefaults is opts with the defaults filled in.

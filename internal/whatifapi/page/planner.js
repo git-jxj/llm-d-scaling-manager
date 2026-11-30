@@ -27,6 +27,7 @@ const FLAG_WORDS = {
   RankMixturePerRequestSlope: ["The experimental TTFT model moved each request's non-queue part with its own prompt at the slope its fit window's steps show within them, not at the slope between steps, which sets only the level, so the step's mean is unchanged (--rank-mixture-per-request-slope). Not validated.", "a scored check of the per-request slope"],
   RankMixtureSlowestPod: ["The experimental TTFT model read its p90 and p95 at the slowest pod, by how far its fit window measured that pod's TTFT above the pool, not over the pooled pods; the mean is unchanged (--rank-mixture-slowest-pod). Not validated.", "a scored check of the slowest-pod read"],
   RankMixtureKVWaitMean: ["The experimental TTFT model fitted its KV-deferral wait to the engines' measured mean queue time and the share waiting over 0.3 s, in place of the 0.3 s and 1 s edges alone (--rank-mixture-kv-wait-mean). Not validated.", "a scored check of the KV-wait mean"],
+  AggregatedAtCompletions: ["The aggregated model priced this step at what the pods completed, because the step read no router arrival rate: a load past the knee reads there as one at about the knee, and is not refused.", "a recording with the router's arrival rate"],
   RemainderRestPastFit: ["Most of the router's remainder is a part no series measures, and this rate is past the fit window's top: that part is a line read over the fit window's loads only.", "a fit window that covers this load"],
   TPOTDistribution: ["Priced with the experimental per-request TPOT distribution (--experimental-tpot=v2): lognormal around the planner's mean TPOT, spread by the decode replicas' differences and by how few speculative steps a short request takes. Not validated, so every figure reads outside the validated region.", "a validated run of the model"],
   TPOTDistributionShortFit: ["The experimental TPOT distribution was fitted on fewer than 24 five-minute steps, because the minimum was lowered (--tpot-dist-min-fit-steps): its renewal coefficient and self-check folds read fewer steps than the default asks.", "a fit window of two hours or more"],
@@ -1900,9 +1901,10 @@ function renderTTFT() {
   // The caption quotes the score at the chart's own statistic: the page's
   // check where it ran, else the held-out mean, saying where the rest is.
   const scored = state.bt ? btVerdictCard(state.bt, t.statistic, state.k.tpotStat)[0] : null;
-  el("ttftcap").textContent = buckets.length ? BUCKET_NOTE : !t.model ? "" :
+  el("ttftcap").textContent = buckets.length ? BUCKET_NOTE : !t.model ? modelsReason("ttft") :
     scored && scored.chip.startsWith(`TTFT ${t.statistic} `) ? `${t.model.label}: held-out ${scored.chip} (Check the planner).` :
     ttftModelNote(Object.assign({}, t.model, {rightEnd: "", measuredUpTo: null})) + (t.statistic !== "mean" ? " " + (state.bt ? `The check in Check the planner gave no TTFT ${t.statistic} score.` : fullCheckNotRun(t.statistic)) : "");
+  if (!buckets.length && t.model) el("ttftcap").textContent += provisionalNote("ttft");
   chart(el("ttftchart"), {W: 640, H: 340, xmax, ymax, series, target: t.line.target, belowFloor, floor: belowFloor ? floor : null,
     rate, dots, markers, knee, kneeLB: pkLB && knee === ps.value, onset, pinTarget, clip: "clip-ttft", ytitle: `TTFT ${t.statistic}`});
   el("ttftlegend").innerHTML = legend(series, onset != null);
@@ -1913,12 +1915,29 @@ function renderTTFT() {
     `<div>Floor: ${figText(t.line.floor, fmtSec)}</div>`;
 }
 
+// modelsReason is which model priced one latency ("ttft" or "tpot") and
+// why, as the inputs say it (inputs.models: asked, earned by the fleet's
+// class, or classic), "" where they do not.
+function modelsReason(key) {
+  const m = state.inputs && state.inputs.models && state.inputs.models[key];
+  return m && m.reason ? `Model: ${m.reason}.` : "";
+}
+
+// provisionalNote is the inputs' reason for one latency ("ttft" or "tpot")
+// where a provisional entry of the class table chose its model, " " before
+// it; "" otherwise. The caption that names the model then says what the
+// entry rests on.
+function provisionalNote(key) {
+  const m = state.inputs && state.inputs.models && state.inputs.models[key];
+  return m && m.provisional ? " " + modelsReason(key) : "";
+}
+
 // TPOT_CAP is the TPOT figure's caption, as the page is served.
 const TPOT_CAP = "Time per output token on the decode replicas, for the mix.";
 
 function renderTPOT() {
   const p = state.plan, t = p.tpot;
-  el("tpotcap").textContent = TPOT_CAP + (t && t.model ? " " + tpotModelNote(t.model) : "");
+  el("tpotcap").textContent = TPOT_CAP + (t && t.model ? " " + tpotModelNote(t.model) + provisionalNote("tpot") : modelsReason("tpot") ? " " + modelsReason("tpot") : "");
   if (!t) {
     el("tpottitle").textContent = "TPOT";
     el("tpotchart").innerHTML = "";

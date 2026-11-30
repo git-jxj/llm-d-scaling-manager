@@ -51,11 +51,22 @@ type RankMixtureCheck struct {
 	TailIndex        float64 `json:"tailIndex,omitempty"`
 	ServiceTailIndex float64 `json:"serviceTailIndex,omitempty"`
 	HeavyTraffic     bool    `json:"heavyTraffic,omitempty"`
-	// Refused is why the model did not price the step, "" where it did.
-	// Abstained says the model abstained on the whole backtest
-	// (RankMixtureReport.Abstained).
+	// Refused is why the model did not price the step, "" where it did;
+	// Saturated says it refused the step's rate as past the knee
+	// (whatif.Saturated). Abstained says the model abstained on the whole
+	// backtest (RankMixtureReport.Abstained).
 	Refused   string `json:"refused,omitempty"`
+	Saturated bool   `json:"saturated,omitempty"`
 	Abstained bool   `json:"abstained,omitempty"`
+	// Arrival is the router's arrival rate the aggregated model priced the
+	// step at, requests a second; absent on another model or where not read.
+	Arrival float64 `json:"arrival,omitempty"`
+	// QueuePrefill and MeasuredQueuePrefill are the engine's mean queue and
+	// prefill time, seconds, as the aggregated model priced it and as the
+	// pods measured it: the engine side, scored apart from the router's
+	// remainder. Absent on another model.
+	QueuePrefill         float64 `json:"queuePrefill,omitempty"`
+	MeasuredQueuePrefill float64 `json:"measuredQueuePrefill,omitempty"`
 }
 
 // rankMixtureQ is a backtest's fitted rank mixture.
@@ -122,6 +133,12 @@ func (rq *rankMixtureQ) rateScale(testPrefill int) float64 {
 		return 1
 	}
 	return float64(rq.fitPrefill) / float64(testPrefill)
+}
+
+// arrivalOf is the router's mean arrival rate over the cycles of e at idx
+// in (from, to] (whatif.ArrivalIn).
+func arrivalOf(e *inputsEntry, idx []int, from, to time.Time) (float64, bool) {
+	return whatif.ArrivalIn(fitCycles(e, idx), from, to)
 }
 
 // mixtureWindow is the cycles of e at idx whose time is in (from, to].
@@ -220,6 +237,11 @@ type rankMixtureSwitches struct {
 	// SlowestPod): BacktestRequest RankMixturePerRequestSlope and
 	// RankMixtureSlowestPod.
 	perRequestSlope, slowestPod bool
+	// agg fits the aggregated model whatif.QueueRankMixtureAgg
+	// (BacktestRequest.TTFTModel) on the aggregated pods' engine flags
+	// aggEngine (BacktestRequest.AggregatedEngine).
+	agg       bool
+	aggEngine whatif.AggEngine
 }
 
 // rankMixtureSwitchesOf is the switches req turns on. The server has set
@@ -237,11 +259,24 @@ func rankMixtureSwitchesOf(req BacktestRequest) rankMixtureSwitches {
 		fitP90Closure:   req.RankMixtureFitP90Closure,
 		kvWaitMean:      req.RankMixtureKVWaitMean,
 		perRequestSlope: req.RankMixturePerRequestSlope,
-		slowestPod:      req.RankMixtureSlowestPod}
+		slowestPod:      req.RankMixtureSlowestPod,
+		agg:             req.TTFTModel == string(whatif.QueueRankMixtureAgg),
+		aggEngine:       aggEngineOf(req.AggregatedEngine)}
+}
+
+// aggEngineOf is the aggregated engine flags e states, none read where nil.
+func aggEngineOf(e *whatif.AggEngine) whatif.AggEngine {
+	if e == nil {
+		return whatif.AggEngine{}
+	}
+	return *e
 }
 
 // model is the model sw fits.
 func (sw rankMixtureSwitches) model() whatif.QueueModel {
+	if sw.agg {
+		return whatif.QueueRankMixtureAgg
+	}
 	if sw.nlLine {
 		return whatif.QueueRankMixtureNLLine
 	}
@@ -262,7 +297,8 @@ func (sw rankMixtureSwitches) options(slots int) whatif.RankMixtureOptions {
 func (sw rankMixtureSwitches) shared() whatif.RankMixtureSwitches {
 	return whatif.RankMixtureSwitches{FitSteps: sw.fitSteps, Stratified: sw.stratified, NLLine: sw.nlLine,
 		KVHold: sw.kvHold, RemainderSpread: sw.remainderSpread, RemainderServer: sw.remainderServer, MinFitWindow: sw.minFitWindow,
-		HeldOutFoldSpread: whatif.DefaultRankMixtureHeldOutFoldSpread, MeasuredShape: sw.measuredShape, FitP90Closure: sw.fitP90Closure,
+		Agg: sw.agg, Engine: sw.aggEngine, HeldOutFoldSpread: whatif.DefaultRankMixtureHeldOutFoldSpread,
+		MeasuredShape: sw.measuredShape, FitP90Closure: sw.fitP90Closure,
 		KVWaitMean: sw.kvWaitMean, PerRequestSlope: sw.perRequestSlope, SlowestPod: sw.slowestPod}
 }
 
@@ -286,7 +322,16 @@ func fitRankMixtureSteps(fit *inputsEntry, fitIdx []int, step time.Duration, slo
 	if err != nil {
 		return nil, nil, InputError{Err: err}
 	}
-	return &rankMixtureQ{m: f.M, report: f.Report, fitPrefill: actualOf(seriesAt(fit.series, fitIdx)).Prefill}, steps, nil
+	return &rankMixtureQ{m: f.M, report: f.Report, fitPrefill: podsOf(f.M, actualOf(seriesAt(fit.series, fitIdx)))}, steps, nil
+}
+
+// podsOf is the pods the rank mixture's shares split a rate over: the
+// prefill pods, or an aggregated model's (decode-role) pods.
+func podsOf(m whatif.RankMixture, c FleetCounts) int {
+	if m.Step != nil {
+		return c.Decode
+	}
+	return c.Prefill
 }
 
 // abstainedMixture is the model abstaining for why.
@@ -350,26 +395,46 @@ func (rq *rankMixtureQ) assumedLines() []string {
 // cycles of its window, over a step of stepSeconds, on testPrefill prefill
 // pods (rateScale). ok is false where the model refused.
 func (rq *rankMixtureQ) price(cycles []whatif.MixtureCycle, at time.Time, stepSeconds float64, testPrefill int) ([]Figure, RankMixtureCheck, bool) {
-	st := whatif.MixtureStepOf(cycles, at)
-	d, u := rq.m.Draws(st.Rate*rq.rateScale(testPrefill), rq.computedAt(st, testPrefill), st.Prompt, whatif.DefaultMixtureDraws)
+	return rq.priceStep(whatif.MixtureStepOf(cycles, at), stepSeconds, testPrefill)
+}
+
+// priceStep is price on a step already pooled. The aggregated model prices
+// it at its own load (whatif.RankMixture.AtStep) and at the router's
+// arrivals where the step read them (MixtureStep.PriceRate), flagged
+// whatif.AggregatedAtCompletions where it did not.
+func (rq *rankMixtureQ) priceStep(st whatif.MixtureStep, stepSeconds float64, testPrefill int) ([]Figure, RankMixtureCheck, bool) {
+	m, rate := rq.m, st.Rate
+	var extra []whatif.Flag
+	if m.Step != nil {
+		m = m.AtStep(st)
+		var known bool
+		if rate, known = st.PriceRate(); !known {
+			extra = append(extra, whatif.AggregatedAtCompletions)
+		}
+	}
+	d, u := m.Draws(rate*rq.rateScale(testPrefill), rq.computedAt(st, testPrefill), st.Prompt, whatif.DefaultMixtureDraws)
 	if u != nil {
-		return nil, RankMixtureCheck{Refused: u.Error()}, false
+		return nil, RankMixtureCheck{Refused: u.Error(), Saturated: u.Reason == whatif.Saturated}, false
 	}
 	c := d.Checks
 	chk := RankMixtureCheck{RelaxationSeconds: c.Relaxation, KVOutside: c.KVOutside, AdmissionShare: c.AdmissionShare,
 		BusiestRhoK: c.BusiestRhoK, AdmissionWait: c.AdmissionWait, TailIndex: c.TailIndex, ServiceTailIndex: c.ServiceTailIndex,
 		HeavyTraffic: c.HeavyTraffic}
+	if m.Step != nil {
+		chk.QueuePrefill = d.QueuePrefillMean()
+		chk.MeasuredQueuePrefill, _ = whatif.MeasuredQueuePrefill(st)
+	}
 	if len(c.Rho) > 0 {
 		chk.BusiestRho = slices.Max(c.Rho)
 	}
-	flags := append(append([]whatif.Flag{whatif.RankMixtureTTFT}, rq.report.ShortFlags()...), c.Flags(stepSeconds)...)
+	flags := append(append(append([]whatif.Flag{whatif.RankMixtureTTFT}, rq.report.ShortFlags()...), c.Flags(stepSeconds)...), extra...)
 	qs := []float64{}
 	for _, q := range backtestStats {
 		if q != 0 {
 			qs = append(qs, q)
 		}
 	}
-	mean, quant := rq.m.DrawStats(d, qs...)
+	mean, quant := m.DrawStats(d, qs...)
 	out := make([]Figure, len(backtestStats))
 	j := 0
 	for i, q := range backtestStats {
@@ -403,9 +468,21 @@ func (q *backtestQuestion) priceMixture(pred *prediction, out *BacktestStep, st 
 	var figs []Figure
 	var chk RankMixtureCheck
 	ok := false
-	if why := backlogged(q.test, st.window, st.windowStart, at); why != "" {
+	switch why := backlogged(q.test, st.window, st.windowStart, at); {
+	case q.mixture.m.Step != nil:
+		// The aggregated model is priced at the step's arrivals first: a
+		// step past the knee is refused as saturated, which a backlog is
+		// the sign of, and only a step it prices is then read for one.
+		ms := whatif.MixtureStepOf(mixtureWindow(q.test, st.window, st.windowStart, at), at)
+		ms.Arrival, ms.ArrivalKnown = arrivalOf(q.test, st.window, st.windowStart, at)
+		figs, chk, ok = q.mixture.priceStep(ms, st.windowSeconds, podsOf(q.mixture.m, actualOf(seriesAt(q.test.series, st.window))))
+		chk.Arrival = ms.Arrival
+		if ok && why != "" {
+			figs, chk.Refused, ok = nil, why, false
+		}
+	case why != "":
 		chk.Refused = why
-	} else {
+	default:
 		testPrefill := actualOf(seriesAt(q.test.series, st.window)).Prefill
 		figs, chk, ok = q.mixture.price(mixtureWindow(q.test, st.window, st.windowStart, at), at, st.windowSeconds, testPrefill)
 	}

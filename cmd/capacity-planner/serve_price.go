@@ -193,6 +193,7 @@ func (s *servedSources) experimentalSeries(data *recordingSource, set *learnrepl
 			return err
 		}
 		res.Engine.PrefillSlots = prefillSlotsOf(res)
+		res.Engine.Aggregated = aggEngineOf(res)
 	}
 	if s.tpotDistribution || tpotModel {
 		if err := decodeSeriesOf(set, data.open, res); err != nil {
@@ -436,6 +437,8 @@ func (s *servedSources) resolved(ctx context.Context, f *answerFlags, st *learnr
 		Latency: latency,
 	}
 	res.Config = runConfigOf(st, variants[0].state.Variant, prefill)
+	class := classSignalsOf(st, variants[0].state.Variant, ps)
+	res.Inputs.ClassSignals = &class
 	if f.selfCheckOn() {
 		res.Folds, res.PlannerVersion = f.foldFits(variants[0].state.Variant, f.prefillVariant), selfCheckVersion()
 		res.Content += "\x00self-check"

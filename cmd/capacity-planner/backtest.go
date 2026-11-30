@@ -80,6 +80,12 @@ type backtestFlags struct {
 	// mixture's variant with Z measured part by part
 	// (whatif.QueueRankMixtureNLLine).
 	rankMixtureNLLine bool
+	// rankMixtureAgg is --experimental-ttft=v2agg: the rank mixture's
+	// aggregated model (whatif.QueueRankMixtureAgg).
+	rankMixtureAgg bool
+	// ttftFallback is the TTFT model fitted where the one the class table
+	// chose abstains (whatif.ClassModels.TTFTFallback), "" none.
+	ttftFallback string
 	// rankMixtureKVHold and rankMixtureRemainderSpread are
 	// --rank-mixture-kv-hold and --rank-mixture-remainder-spread, the
 	// variant's modes (whatifapi.BacktestRequest RankMixtureKVHold and
@@ -120,8 +126,8 @@ func (f *backtestFlags) registerAssume(fs *flag.FlagSet) {
 	fs.BoolVar(&f.vpServiceLine, vpServiceLineFlag, false, vpServiceLineUsage)
 	fs.BoolVar(&f.fLoadCurve, fLoadCurveFlag, false, fLoadCurveUsage)
 	fs.BoolVar(&f.decodeLoopGain, decodeLoopGainFlag, false, decodeLoopGainUsage)
-	fs.Var(experimentalTTFTValue{switches: &f.experimentalTTFT, v2: &f.rankMixtureTTFT, nlLine: &f.rankMixtureNLLine}, experimentalTTFTFlag,
-		experimentalTTFTV2Usage+"; "+experimentalTTFTNLLineUsage)
+	fs.Var(experimentalTTFTValue{switches: &f.experimentalTTFT, v2: &f.rankMixtureTTFT, nlLine: &f.rankMixtureNLLine, agg: &f.rankMixtureAgg}, experimentalTTFTFlag,
+		experimentalTTFTV2Usage+"; "+experimentalTTFTNLLineUsage+"; "+experimentalTTFTAggUsage)
 	fs.Var(optionalBool{&f.rankMixtureStratified, whatif.DefaultRankMixtureStratified}, rankMixtureStratifiedFlag, rankMixtureStratifiedUsage)
 }
 
@@ -211,6 +217,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		return err
 	}
 	var bt *whatifapi.BacktestResponse
+	var sel whatifapi.ModelSelections
 	byLoad := f.fitBelow != "" || f.testAbove != ""
 	switch {
 	case f.recording != "" && (f.fit != "" || f.test != ""):
@@ -240,6 +247,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		if err != nil {
 			return err
 		}
+		sel = f.byClass(fit, test, testPath == fitPath)
 		if err := f.rankMixture(&req, testPath, test, fitPath, fit); err != nil {
 			return err
 		}
@@ -263,6 +271,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		if err != nil {
 			return err
 		}
+		sel = f.byClass(fit, whole, true)
 		if err := f.rankMixture(&req, f.recording, whole, f.recording, fit); err != nil {
 			return err
 		}
@@ -285,6 +294,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		if err != nil {
 			return err
 		}
+		sel = f.byClass(fit, test, f.fit == f.test)
 		if err := f.rankMixture(&req, f.test, test, f.fit, fit); err != nil {
 			return err
 		}
@@ -298,6 +308,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 	default:
 		return usagef("give --recording (split one recording) or --fit and --test (two)")
 	}
+	bt.Models = sel.Shown(sel.PricedBacktest(bt))
 	if f.output == outputJSON {
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
@@ -321,7 +332,10 @@ func (f *backtestFlags) rankMixture(req *whatifapi.BacktestRequest, testPath str
 	if !f.rankMixtureTTFT {
 		return nil
 	}
-	req.TTFTModel, req.PrefillSlots = rankMixtureModel(f.rankMixtureNLLine), prefillSlotsOf(fit)
+	req.TTFTModel, req.PrefillSlots = rankMixtureModel(f.rankMixtureNLLine, f.rankMixtureAgg), prefillSlotsOf(fit)
+	if f.rankMixtureAgg {
+		req.AggregatedEngine = aggEngineOf(fit)
+	}
 	req.RankMixtureFitSteps = f.rankMixtureFitSteps
 	req.RankMixtureStratified = f.rankMixtureStratified
 	req.RankMixtureKVHold, req.RankMixtureRemainderSpread = f.rankMixtureKVHold, f.rankMixtureRemainderSpread
@@ -330,6 +344,7 @@ func (f *backtestFlags) rankMixture(req *whatifapi.BacktestRequest, testPath str
 	req.RankMixtureMeasuredShape, req.RankMixtureFitP90Closure = f.rankMixtureTail.measuredShape, f.rankMixtureTail.fitP90Closure
 	req.RankMixtureKVWaitMean = f.rankMixtureTail.kvWaitMean
 	req.RankMixturePerRequestSlope, req.RankMixtureSlowestPod = f.rankMixtureTail.perRequestSlope, f.rankMixtureTail.slowestPod
+	req.TTFTFallback = f.ttftFallback
 	if err := withRankMixture(testPath, test, nil); err != nil {
 		return err
 	}

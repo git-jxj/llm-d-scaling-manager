@@ -400,6 +400,11 @@ type BacktestRequest struct {
 	// PrefillSlots is the prefill engine's max-num-seqs, read by
 	// TTFTModel's limited-PS check; 0 not known.
 	PrefillSlots int `json:"prefillSlots,omitempty"`
+	// AggregatedEngine is the aggregated pods' engine flags as read, for
+	// TTFTModel whatif.QueueRankMixtureAgg: K, chunked prefill, the step
+	// budget and data/expert parallelism; absent, none read (K and the
+	// budget are then fitted).
+	AggregatedEngine *whatif.AggEngine `json:"aggregatedEngine,omitempty"`
 	// TPOTModel prices the TPOT percentiles with an experimental
 	// per-request distribution in place of the planner's ratio: "" is the
 	// planner's, and whatif.TPOTRenewalLognormal the only other
@@ -417,6 +422,11 @@ type BacktestRequest struct {
 	// is flagged TPOTDistributionShortFit. At least MinTPOTDistFitStepsFloor;
 	// only with a TPOTModel.
 	TPOTDistMinFitSteps int `json:"tpotDistMinFitSteps,omitempty"`
+	// TTFTFallback is the TTFT model fitted, without the variant's modes,
+	// where TTFTModel abstains on the fit: the class table's chain
+	// (whatif.ClassModels.TTFTFallback), set by the table, never by a
+	// request.
+	TTFTFallback string `json:"-"`
 	// Estimates puts an estimate beside every TTFT and TPOT figure
 	// (Figure.Estimate, slo.SwitchLatencyEstimates): absent, the server's
 	// default (Config.Estimates). No figure or score moves.
@@ -467,6 +477,10 @@ type BacktestResponse struct {
 	// score at the histogram's resolution, where the request asked for it
 	// (BacktestRequest.TPOTModel).
 	TPOTDistribution *TPOTDistReport `json:"tpotDistribution,omitempty"`
+	// Models is which TTFT and TPOT models priced the test, and why: asked,
+	// earned by the test fleet's class (whatif.ModelByClass), or classic
+	// (SelectModelsFor).
+	Models *ModelSelections `json:"models,omitempty"`
 }
 
 // BacktestWindow is one side of a backtest: its inputs, and the time it
@@ -800,6 +814,10 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 		on := s.stratified()
 		req.RankMixtureStratified = &on
 	}
+	// "off" asks for the classic model over the class table: the table
+	// reads it, and the backtest prices with no model.
+	askedTTFT, askedTPOT := req.TTFTModel, req.TPOTModel
+	req.TTFTModel, req.TPOTModel = pricedModel(req.TTFTModel), pricedModel(req.TPOTModel)
 	s.rankMixtureDefaults(&req)
 	if req.Estimates == nil {
 		on := s.estimates
@@ -841,7 +859,7 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 		if cycle, cutoff, split, err = splitOf(test, req.Split, req.FitUntil); err != nil {
 			return nil, err
 		}
-		in, err := refitRequest(test, cycle, cutoff)
+		in, err := refitRequest(test, cycle, cutoff, req)
 		if err != nil {
 			return nil, err
 		}
@@ -849,10 +867,35 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 			return nil, err
 		}
 	}
+	// A model neither the request nor the server asked for is the one the
+	// test fleet's class earns (whatif.ModelByClass), the TTFT model with
+	// both its modes; its series are the inputs', read with it where the
+	// inputs were resolved by the same table.
+	sel := SelectModelsFor(ClassOfBacktest(&fit.doc, &test.doc, req.TestInputsID == ""), askedTTFT, askedTPOT)
+	if !sel.TTFT.Asked && sel.TTFT.Model != "" {
+		req.TTFTModel, req.TTFTFallback = sel.TTFT.Model, sel.TTFT.Fallback
+		if sel.TTFT.Model == string(whatif.QueueRankMixtureNLLine) && !sel.TTFT.NoModes {
+			req.RankMixtureKVHold, req.RankMixtureRemainderSpread = true, true
+		}
+	}
+	if !sel.TPOT.Asked && sel.TPOT.Model != "" {
+		req.TPOTModel = sel.TPOT.Model
+	}
+	// The server's switches reach a model the table chose as they reach one
+	// asked: they are read again now that the table has chosen (each fills
+	// only what is unset). A variant the table prices without its modes
+	// takes none of the server's.
+	s.rankMixtureDefaults(&req)
+	if !sel.TTFT.Asked && sel.TTFT.NoModes {
+		req.RankMixtureKVHold, req.RankMixtureRemainderSpread, req.RankMixtureRemainderServer = false, false, false
+	}
 	// The engines' flags the models read are the fit's, as the source gives
 	// them, where the request does not state them.
 	if req.TTFTModel != "" && req.PrefillSlots == 0 {
 		req.PrefillSlots = fit.engine.PrefillSlots
+	}
+	if req.TTFTModel == string(whatif.QueueRankMixtureAgg) && req.AggregatedEngine == nil {
+		req.AggregatedEngine = fit.engine.Aggregated
 	}
 	if req.TPOTModel != "" {
 		if req.DecodeSlots == 0 {
@@ -880,6 +923,7 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 		return nil, err
 	}
 	out.SchemaVersion, out.WhatifSchema = SchemaVersion, s.whatifSchema
+	out.Models = sel.Shown(sel.PricedBacktest(out))
 	return out, nil
 }
 
@@ -896,6 +940,14 @@ func (s *Server) refit(ctx context.Context, in InputsRequest) (*inputsEntry, err
 	doc := res.Inputs
 	doc.SchemaVersion, doc.WhatifSchema = SchemaVersion, s.whatifSchema
 	doc.InputsID = contentID("inputs", res.Content)
+	if in.TTFTModel != "" || in.TPOTModel != "" {
+		// A fit read with the models' series is another entry than one read
+		// without them: its id names the models, as an inputs id does.
+		doc.InputsID = contentID("inputs", struct {
+			Content              any
+			TTFTModel, TPOTModel string
+		}{res.Content, in.TTFTModel, in.TPOTModel})
+	}
 	fit := &inputsEntry{id: doc.InputsID, doc: doc, pricer: res.Pricer, series: res.Series, latency: res.Latency,
 		config: res.Config, bytes: res.Bytes, mixture: res.Mixture, decode: res.Decode, engine: res.Engine}
 	return s.inputs.add(doc.InputsID, withTrendsCache(fit)), nil
@@ -911,7 +963,7 @@ func (s *Server) loadFit(ctx context.Context, e *inputsEntry, req BacktestReques
 	if err != nil {
 		return nil, nil, err
 	}
-	in, err := refitRequest(e, 0, time.Time{})
+	in, err := refitRequest(e, 0, time.Time{}, req)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1001,13 +1053,25 @@ func splitOf(e *inputsEntry, split, fitUntil string) (int, time.Time, string, er
 // refitRequest is the inputs request that reads e's source at cycle, the
 // fit of a split: a recording at that cycle, a Prometheus window cut at the
 // cycle's time.
-func refitRequest(e *inputsEntry, cycle int, cutoff time.Time) (InputsRequest, error) {
+func refitRequest(e *inputsEntry, cycle int, cutoff time.Time, req BacktestRequest) (InputsRequest, error) {
 	d := e.doc
 	in := InputsRequest{Model: d.Model, DecodeVariant: d.Fleet.Decode.Variant, PrefillVPPlateau: d.PrefillVPPlateau, PrefillHitAtCount: d.PrefillHitAtCount,
 		PrefillVPServiceLine: d.PrefillVPServiceLine, PrefillFLoadCurve: d.PrefillFLoadCurve, ExperimentalTTFT: d.ExperimentalTTFT,
 		DecodeLoopGain: d.DecodeLoopGain}
 	if d.Fleet.Prefill != nil {
 		in.PrefillVariant = d.Fleet.Prefill.Variant
+	}
+	// The fit reads the series of each model the backtest may price, which
+	// the resolver reads only for a model asked: the request's (req, the
+	// server's default applied), else the one the source was priced with,
+	// where the class table chose it. The models do not change the content
+	// id.
+	in.TTFTModel, in.TPOTModel = req.TTFTModel, req.TPOTModel
+	if in.TTFTModel == "" && d.TTFTModel != nil {
+		in.TTFTModel = d.TTFTModel.Model
+	}
+	if in.TPOTModel == "" && d.TPOTModel != nil {
+		in.TPOTModel = d.TPOTModel.Model
 	}
 	switch d.Source.Kind {
 	case SourceRecording:
@@ -1243,7 +1307,7 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 		if req.RankMixtureFitSteps {
 			return nil, InputErrorf("rankMixtureFitSteps changes the fit of ttftModel %q: give it with that model", whatif.QueueRankMixture)
 		}
-	case string(whatif.QueueRankMixture), string(whatif.QueueRankMixtureNLLine):
+	case string(whatif.QueueRankMixture), string(whatif.QueueRankMixtureNLLine), string(whatif.QueueRankMixtureAgg):
 		// The model prices only where its identifiability checks pass;
 		// otherwise it abstains, and every TTFT is the planner's own.
 		sw := rankMixtureSwitchesOf(req)
@@ -1259,9 +1323,23 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 			}
 		}
 		q.mixture.report.Model = string(sw.model())
+		if f := req.TTFTFallback; q.mixture.report.Abstained != "" && f != "" && f != req.TTFTModel && len(test.mixture) == len(test.series) {
+			// The table's chain: the fallback, without the variant's modes,
+			// in the place of the model that abstained.
+			fw := sw
+			fw.nlLine, fw.agg, fw.kvHold, fw.remainderSpread, fw.remainderServer = f == string(whatif.QueueRankMixtureNLLine), f == string(whatif.QueueRankMixtureAgg), false, false, false
+			from, why := q.mixture.report.Model, q.mixture.report.Abstained
+			if fitted, ferr := fitRankMixture(fit, fitIdx, q.step, req.PrefillSlots, fw); ferr != nil {
+				q.mixture = abstainedMixture(ferr.Error())
+			} else {
+				q.mixture = fitted.identified().withHitAtCount(fit, fitIdx)
+			}
+			q.mixture.report.Model, q.mixture.report.FellFrom, q.mixture.report.FellWhy = string(fw.model()), from, why
+		}
 		q.assumed = append(q.assumed, q.mixture.assumedLines()...)
 	default:
-		return nil, InputErrorf("ttftModel %q, want %q, %q or none", req.TTFTModel, whatif.QueueRankMixture, whatif.QueueRankMixtureNLLine)
+		return nil, InputErrorf("ttftModel %q, want %q, %q, %q or none", req.TTFTModel, whatif.QueueRankMixture, whatif.QueueRankMixtureNLLine,
+			whatif.QueueRankMixtureAgg)
 	}
 	switch req.TPOTModel {
 	case "":

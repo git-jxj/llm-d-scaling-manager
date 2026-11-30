@@ -81,6 +81,21 @@ const (
 	// per-request figure understates what the replica does.
 	VLLMRequestPrefillTimeSeconds = "vllm:request_prefill_time_seconds"
 
+	// VLLMRequestDecodeTimeSeconds is the time a request spent in the DECODE
+	// phase, from its first token to its last (vLLM v0.34
+	// vllm/v1/metrics/loggers.py). Its histogram is recorded per pod behind
+	// the recording's timing option (registration.QueryDecodeTimeBuckets,
+	// ReplicaMetrics.DecodeTimeBuckets); nothing reads it yet.
+	VLLMRequestDecodeTimeSeconds = "vllm:request_decode_time_seconds"
+
+	// VLLMNIXLXferTimeSeconds is the duration of one NIXL KV transfer, one
+	// observation per transfer handle (vLLM v0.34
+	// vllm/distributed/kv_transfer/kv_connector/v1/nixl/stats.py). Its mean
+	// is collected (registration.QueryAvgKVTransferTime) and its histogram
+	// recorded behind the recording's timing option
+	// (registration.QueryKVTransferTimeBuckets).
+	VLLMNIXLXferTimeSeconds = "vllm:nixl_xfer_time_seconds"
+
 	// VLLMTimePerOutputTokenSecondsSum tracks the sum of time per output token across all requests.
 	// Used with VLLMTimePerOutputTokenSecondsCount to calculate ITL (Inter-Token Latency).
 	VLLMTimePerOutputTokenSecondsSum = "vllm:time_per_output_token_seconds_sum"

@@ -239,7 +239,15 @@ type RankMixture struct {
 	// under that. The mean stays the pooled one. Only v2 sets it.
 	SlowestPodOn     bool
 	SlowestPodExcess float64
+	// Step is an aggregated pod's step cost (QueueRankMixtureAgg,
+	// rank_mixture_agg.go): set, each rank's prompt is served inside the
+	// decode steps it shares, and a rate whose step-time equation has no
+	// root is refused as saturated; nil is a prefill rank's line.
+	Step *StepCost
 }
+
+// noKVDeferral is the assumed line's words for a KV-deferral wait not fitted.
+const noKVDeferral = "no KV-deferral wait (not fitted)"
 
 // MaxRelaxationShare is the largest relaxation time, as a share of the step
 // priced, at which the pointwise-stationary approximation is taken to hold.
@@ -448,12 +456,22 @@ func (m RankMixture) Draws(rate float64, computed, prompt map[float64]float64, n
 	if n <= 0 {
 		n = DefaultMixtureDraws
 	}
+	var load aggLoad
+	if m.Step != nil {
+		var why string
+		if load, why = m.Step.loadOf(computed, prompt); why != "" {
+			u := refuse(NoPrefillCapacity, why)
+			return RankMixtureDraws{}, &u
+		}
+	}
 	shares := m.sharesAt(rate)
 	per := max(n/len(shares), 50)
 	pooledES, pooledCS2 := 0.0, 0.0
 	if m.Stratified {
 		per = stratifiedPer(per, len(shares))
-		pooledES, pooledCS2 = m.serviceMoments(hx)
+		if m.Step == nil {
+			pooledES, pooledCS2 = m.serviceMoments(hx)
+		}
 	}
 	rng := rand.New(rand.NewPCG(mixtureSeed, uint64(len(shares))))
 	out := RankMixtureDraws{Per: per, QP: make([]float64, 0, per*len(shares)), L: make([]float64, 0, per*len(shares)),
@@ -462,13 +480,27 @@ func (m RankMixture) Draws(rate float64, computed, prompt map[float64]float64, n
 	var rhoSum float64
 	for i, p := range shares {
 		lam := rate * p
+		// An aggregated rank's step: its time tStep and the decode part td of
+		// it, the step a prompt rides in (rank_mixture_agg.go).
+		var tStep, td float64
+		if m.Step != nil {
+			var why string
+			if tStep, td, why = m.Step.solve(lam, load); why != "" {
+				u := refuse(Saturated, fmt.Sprintf("rank %d of %d at %.4g r/s: %s", i+1, len(shares), rate, why))
+				return RankMixtureDraws{}, &u
+			}
+		}
 		var es, es2 float64
 		for j := range s {
 			u := rng.Float64()
 			if m.Stratified {
 				u = (float64(j) + u) / float64(per)
 			}
-			s[j] = m.S0 + hx.ppf(u)/m.V
+			if m.Step != nil {
+				s[j] = m.Step.service(hx.ppf(u), td, m.V)
+			} else {
+				s[j] = m.S0 + hx.ppf(u)/m.V
+			}
 			es += s[j]
 			es2 += s[j] * s[j]
 		}
@@ -481,7 +513,11 @@ func (m RankMixture) Draws(rate float64, computed, prompt map[float64]float64, n
 		out.Checks.Rho = append(out.Checks.Rho, rho)
 		rhoSum += rho
 		if !(rho < 1) {
-			u := refuse(Saturated, fmt.Sprintf("rank %d of %d is saturated at %.4g r/s (utilization %.3g)", i+1, len(shares), rate, rho))
+			why := fmt.Sprintf("rank %d of %d is saturated at %.4g r/s (utilization %.3g)", i+1, len(shares), rate, rho)
+			if m.Step != nil {
+				why += ": its prompts' service fills the pod's steps, the aggregated knee"
+			}
+			u := refuse(Saturated, why)
 			return RankMixtureDraws{}, &u
 		}
 		pK, wait := 0.0, 0.0
@@ -527,6 +563,11 @@ func (m RankMixture) Draws(rate float64, computed, prompt map[float64]float64, n
 			}
 			if m.KV.Known && rng.Float64() < pd {
 				t += rng.ExpFloat64() * md
+			}
+			if m.Step != nil {
+				// An aggregated request arrives during a step in progress
+				// and waits out its residual, uniform on the step.
+				t += rng.Float64() * tStep
 			}
 			out.QP = append(out.QP, t)
 			out.L = append(out.L, hl.ppf(rng.Float64()))
@@ -723,6 +764,9 @@ func (m RankMixture) DrawStats(d RankMixtureDraws, qs ...float64) (mean float64,
 
 // Assumed is the model's parameters in words, for an answer's assumed line.
 func (m RankMixture) Assumed() string {
+	if m.Step != nil {
+		return m.assumedAgg()
+	}
 	if m.Parts != nil {
 		return m.assumedNL()
 	}
@@ -730,7 +774,7 @@ func (m RankMixture) Assumed() string {
 	if len(m.Shares) > 0 {
 		busiest = m.Shares[0] * float64(len(m.Shares))
 	}
-	kv := "no KV-deferral wait (not fitted)"
+	kv := noKVDeferral
 	if m.KV.Known {
 		kv = fmt.Sprintf("KV-deferral wait p_d = %.3g + %.3g rho, m_d = %.3g + %.3g rho s (fitted over rho %.3g-%.3g)",
 			m.KV.P0, m.KV.P1, m.KV.M0, m.KV.M1, m.KV.RhoLo, m.KV.RhoHi)

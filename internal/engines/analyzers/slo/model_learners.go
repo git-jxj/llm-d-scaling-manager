@@ -490,8 +490,19 @@ func ownedRouter(r *domain.RouterLatency, processing bool) *domain.RouterLatency
 // the buckets in its place (whatif.MixtureCyclesIn), one cycle's map at a
 // time as it pools a step, so no refit holds the maps of the whole window.
 // The cycle priced this cycle keeps its map.
+//
+// Nor does the window keep an aggregated rank's decode side
+// (whatif.MixtureCycle.RankDecodes): only the aggregated model reads it,
+// and that model has no slo switch (it is off here, and carrying it to the
+// controller is tracked under #169). The cycle still says it is aggregated
+// (whatif.MixtureCycle.Aggregated), so v2 refuses the window as before.
+// And it keeps the computed-token, prompt and queue-time histograms as
+// exact-sized buckets, not maps (whatif.MixtureCycle.Compact), which
+// MixtureStepOf pools to the same step.
 func windowCycle(c whatif.FitCycle) whatif.FitCycle {
 	c.Mixture.RouterProcessingHist = nil
+	c.Mixture.RankDecodes = nil
+	c.Mixture = c.Mixture.Compact()
 	return c
 }
 
@@ -569,7 +580,10 @@ const (
 // modelMixtureSwitches is the TTFT learner's fit switches with every slo
 // switch off: v2 with the stratified service moments, as the capacity
 // planner fits v2. The learner's switches (mixtureSwitches) set the rest;
-// a shorter fit window has no slo switch.
+// a shorter fit window has no slo switch. The aggregated model (Agg) is
+// planner-only and off here: v2 refuses a window of aggregated pods
+// (TestModelLearners_TheAggregatedModelIsOff), and carrying the model to
+// the controller is tracked under #169.
 var modelMixtureSwitches = whatif.RankMixtureSwitches{Stratified: whatif.DefaultRankMixtureStratified}
 
 // mixtureSwitches is the TTFT learner's fit switches: modelMixtureSwitches
