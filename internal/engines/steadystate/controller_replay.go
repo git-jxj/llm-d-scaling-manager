@@ -88,9 +88,9 @@ type ControllerReplayCycle struct {
 	// analyzers built no request (no rows, or a model they skipped), and
 	// Roles is then empty.
 	Decided bool
-	// WarmUp says the replay started with no learned state and the
-	// saturation analyzer has not yet priced every variant of the model
-	// from a key it learned: the cycle's figures are a cold start's.
+	// WarmUp says the replay started with no learned state and is learning
+	// the ITL line now: a variant offers readings and has no line to price
+	// them by yet, so the cycle's figures are a cold start's.
 	WarmUp bool
 }
 
@@ -285,28 +285,35 @@ func addRole(a, b ControllerReplayRole) ControllerReplayRole {
 }
 
 // warmUp says the cycle just replayed is a cold start's: no seed, and the
-// saturation analyzer has no ITL line report for the model yet, or one with
-// no key that priced it and no reading in its window. Once every line report
-// has one or the other, the warm-up is over for good.
+// saturation analyzer's ITL line is being learned. That is a variant whose
+// ITL report has readings offered this cycle and no line to price them by
+// yet: a controller that had learned the line would hold one. A cycle whose
+// variants offer nothing (no traffic, or a KV fill below the ITL band) has
+// nothing to learn and is no warm-up, and neither is a model with no ITL
+// report at all. Once every variant's line prices it, the warm-up is over
+// for good: it ends on the cycle the line is usable.
 func (r *ControllerReplay) warmUp(namespace, modelID string) bool {
 	if r.seeded || r.warm {
 		return false
 	}
-	lines := 0
+	lines, learning, unpriced := 0, false, false
 	for _, rep := range r.sat.LearnerReports()[namespace+"|"+modelID] {
 		if rep.Learner != learn.ITL {
 			continue
 		}
 		lines++
-		if rep.PricingKey == "" && rep.Samples == 0 {
-			return true
+		if rep.PricingKey != "" {
+			continue
+		}
+		unpriced = true
+		if rep.Writes > 0 {
+			learning = true
 		}
 	}
-	if lines == 0 {
-		return true
+	if lines > 0 && !unpriced {
+		r.warm = true
 	}
-	r.warm = true
-	return false
+	return learning
 }
 
 // emptySource is the replay's metrics source: it holds nothing, so every

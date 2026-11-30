@@ -696,7 +696,7 @@ recording that sends `controllerReplay` gets it back:
 | Key | What it is |
 | --- | --- |
 | `buckets[].controllerReplayed` | What the replayed controller ordered over the bucket's cycles, as `buckets[].controller`: `needed` (X), `planned` (Y), `short`. No `ttft` or `tpot`. Absent where the replay has not reached the bucket. |
-| `buckets[].controllerReplayedWarmUp` | True where some of those cycles are a warm-up: the replay starts with nothing learned. |
+| `buckets[].controllerReplayedWarmUp` | True where some of those cycles are a warm-up: the replay starts with nothing learned, and is learning the ITL line, from its first reading until the line is usable. |
 | `controllerReplay` | `label` (`controller (replayed, no quota/inventory)`), `set` and `setLabel`, `status` (`replaying`, `done`, `failed` or `unavailable`; `detail` says why for the last two), `cycles` replayed, `through` (the last one's time) and `warmUpCycles`. |
 
 The replay is not the controller in your cluster. It has no quota, no node

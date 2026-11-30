@@ -468,9 +468,12 @@ in the browser. It works the same where the browser cannot store it.
 
 The replay is not the controller in your cluster. It has no quota, no node
 inventory, no scale targets and no router source, and it uses the default
-variant cost. It starts with nothing learned, so its first cycles are a
-warm-up: grey-shaded on the replica charts and named in the tooltip. A
-bucket the replay has not reached yet has no Needed or Planned.
+variant cost. It starts with nothing learned. The cycles in which it is
+learning the ITL line, from the first reading until the line is usable,
+are a warm-up: grey-shaded on the replica charts and named in the tooltip.
+Idle cycles before the first reading are not: there is nothing to learn
+from them. A bucket the replay has not reached yet has no Needed or
+Planned.
 
 The two sets often draw the same line. On days bound by the KV cache, the
 switches the sets differ in rarely move X or Y.

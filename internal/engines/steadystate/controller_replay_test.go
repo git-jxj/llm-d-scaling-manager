@@ -11,6 +11,7 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/learnreplay"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/saturation"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/learn"
 )
 
 // crQueued is a crafted cycle of the closed-loop harness's variant: n Ready
@@ -111,18 +112,57 @@ func noITL(int) domain.AnalyzerInput {
 	return in
 }
 
-// A replay with no seed marks its cycles a warm-up while the ITL line has
-// learned nothing, and not once it has; one restored before its first cycle
+// itlPriced says the replay's ITL line prices every variant of the
+// harness's model that reports one, and whether any reports one.
+func itlPriced(r *ControllerReplay) (priced, reported bool) {
+	priced = true
+	for _, rep := range r.sat.LearnerReports()[clNS+"|"+clModel] {
+		if rep.Learner == learn.ITL {
+			reported = true
+			priced = priced && rep.PricingKey != ""
+		}
+	}
+	return priced, reported
+}
+
+// A replay with no seed marks a cycle a warm-up while it learns the ITL
+// line: readings offered, no line yet. It stops on the cycle the line
+// prices the variant, for good. A fleet that offers no ITL reading has
+// nothing to learn and is no warm-up; one restored before its first cycle
 // marks none.
 func TestControllerReplay_WarmUpWithoutASeedOnly(t *testing.T) {
-	_, cold := crRun(t, nil, 3, noITL)
-	if !cold[2].WarmUp {
-		t.Fatal("an unseeded replay whose line learned nothing is not marked warm-up")
+	_, idle := crRun(t, nil, 3, noITL)
+	for c, got := range idle {
+		if got.WarmUp {
+			t.Fatalf("cycle %d: an unseeded replay with no ITL reading to learn from is marked warm-up", c)
+		}
 	}
-	_, read := crRun(t, nil, 3, func(int) domain.AnalyzerInput { return crQueued(4, 0.5, 0) })
-	if read[2].WarmUp {
-		t.Fatal("an unseeded replay whose line holds readings is still marked warm-up")
+	start := time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)
+	cold, err := NewControllerReplay(ControllerReplayOptions{Interval: clCycle, Start: start})
+	if err != nil {
+		t.Fatal(err)
 	}
+	usable := -1
+	for c := range 40 {
+		got, err := cold.Step(context.Background(), start.Add(time.Duration(c)*clCycle), crQueued(4, 0.5, 0))
+		if err != nil {
+			t.Fatal(err)
+		}
+		priced, reported := itlPriced(cold)
+		if !reported {
+			t.Fatalf("premise: cycle %d has no ITL report", c)
+		}
+		if priced && usable < 0 {
+			usable = c
+		}
+		if want := usable < 0; got.WarmUp != want {
+			t.Fatalf("cycle %d: warm-up %v, want %v (the line is usable from cycle %d, -1 not yet)", c, got.WarmUp, want, usable)
+		}
+	}
+	if usable <= 0 {
+		t.Fatalf("premise: the line is usable from cycle %d of 40; the test needs some warm-up cycles and an end", usable)
+	}
+	t.Logf("warm-up on cycles 0..%d, the line usable from cycle %d", usable-1, usable)
 	r, err := NewControllerReplay(ControllerReplayOptions{Interval: clCycle, Start: time.Date(2026, 11, 2, 9, 0, 0, 0, time.UTC)})
 	if err != nil {
 		t.Fatal(err)
