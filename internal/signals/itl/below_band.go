@@ -107,9 +107,10 @@ func BelowBandPoint(readings []Observation) (Observation, bool) {
 // every count. byCount is the zero Model with fewer than two groups holding
 // a floor, or where the fit fails.
 //
-// The capacity planner's replay builds the floor by count with it
-// (learnreplay); no analyzer calls it yet, so the controller's decode
-// leaves whatif.Decode.BelowBand unset.
+// The capacity planner's replay and the slo analyzer's TPOT mean (under
+// slo.SwitchTPOTBelowBand) build the floor by count with it, each through
+// the Evidence a BelowBandKeeper keeps; the controller's TTFT decode leaves
+// whatif.Decode.BelowBand unset.
 func BelowBandByCount(readings []Observation, sequences []float64) (least float64, byCount Model) {
 	if _, ok := BelowBandPoint(readings); !ok || len(sequences) != len(readings) {
 		return 0, Model{}

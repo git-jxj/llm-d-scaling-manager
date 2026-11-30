@@ -261,7 +261,13 @@ figures, does not run, so a window would cost a slot for nothing.
    TTFT mean, p90 and p95 beside its objective's percentile, the v2 TTFT,
    the default TPOT (its ITL line at the current fill, times R_q for the
    percentiles), the v2 TPOT p90 and p95 around the same mean, and the
-   learners' reports.
+   learners' reports. With `slo-tpot-below-band` (off from the constructor,
+   on in the planner's replay) the mean is read as the planner reads its
+   own (`whatif.Decode.MeanTPOT`, #169 item 3): the line held up by the
+   floor below the band, the floor kept by sequence count included, read
+   from the readings below the band each observed cycle keeps by the
+   planner's admission (`itl.BelowBandKeeper`). The readings live in the
+   model's window and start again with it.
 9. When the decisions are applied, the engine adds the v2 prefill ask of a
    passive or shadow model to `llmsm_replicas_suggested` under
    `learner="ttft-mixture"`: the higher of the analyzers' own and the ask.
