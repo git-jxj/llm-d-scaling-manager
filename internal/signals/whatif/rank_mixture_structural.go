@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"strings"
 	"time"
 )
 
@@ -347,13 +348,13 @@ func FitStructural(steps []MixtureStep, held *StructuralCosts) (StructuralTTFT, 
 	}
 	f.FixedFrom = len(resid)
 	if len(resid) == 0 {
-		why := "no fit step reads the router's mean with the structural TTFT's inputs and known costs"
+		why := []string{"no fit step reads the router's mean with the structural TTFT's inputs and known costs"}
 		for j, off := range s.Off {
 			if off != "" {
-				why += fmt.Sprintf("; the %s tokens' cost is not known (%s)", tierNames[j], off)
+				why = append(why, fmt.Sprintf("the %s tokens' cost is not known (%s)", tierNames[j], off))
 			}
 		}
-		return s, f, errors.New(why)
+		return s, f, errors.New(strings.Join(why, "; "))
 	}
 	s.Fixed = medianOf(resid)
 	return s, f, nil
@@ -559,22 +560,20 @@ func RankMixtureStructuralHeldOut(steps []MixtureStep, o RankMixtureOptions, tol
 // assumedStructural is Assumed for the structural TTFT.
 func (m RankMixture) assumedStructural() string {
 	s := m.Structural
-	var costs string
+	costs := make([]string, 0, len(tierNames))
 	for j := range tierNames {
-		if j > 0 {
-			costs += ", "
-		}
 		switch {
 		case !s.Costs.Known[j]:
-			costs += tierNames[j] + " not known (" + s.Off[j] + ")"
+			costs = append(costs, tierNames[j]+" not known ("+s.Off[j]+")")
 		case s.Held[j]:
-			costs += fmt.Sprintf("%s %.3g us (held)", tierNames[j], 1e6*s.Costs.Cost[j])
+			costs = append(costs, fmt.Sprintf("%s %.3g us (held)", tierNames[j], 1e6*s.Costs.Cost[j]))
 		default:
-			costs += fmt.Sprintf("%s %.3g us", tierNames[j], 1e6*s.Costs.Cost[j])
+			costs = append(costs, fmt.Sprintf("%s %.3g us", tierNames[j], 1e6*s.Costs.Cost[j]))
 		}
 	}
 	return fmt.Sprintf("experimental TTFT model %s with the structural TTFT (OUTSIDE VALIDATED REGION): TTFT = %.3g s fixed + the "+
 		"router's hop (the step's, else %.3g s) + the step's measured engine queue + each tier's cost a token times the step's "+
 		"measured tokens a request, the costs fitted across the prefill pods within each step (%s), each request's uncached tokens "+
-		"drawn from the step's histogram on %d ranks%s", QueueRankMixture, s.Fixed, s.Hop, costs, len(m.Shares), m.fitStepsAssumed())
+		"drawn from the step's histogram on %d ranks%s", QueueRankMixture, s.Fixed, s.Hop, strings.Join(costs, ", "), len(m.Shares),
+		m.fitStepsAssumed())
 }

@@ -584,10 +584,10 @@ func tailLines(r whatif.RankMixtureReport) []string {
 // structuralLine is the structural TTFT's assumed line: what it prices, and
 // each cost's n_eff, fitted, held or not known.
 func structuralLine(s whatif.RankMixtureStructuralReport) string {
-	line := fmt.Sprintf("v2's a0, prompt slope, KV-deferral wait and prefill queue are replaced by the structural TTFT "+
+	parts := []string{fmt.Sprintf("v2's a0, prompt slope, KV-deferral wait and prefill queue are replaced by the structural TTFT "+
 		"(--rank-mixture-structural): %.3g s fixed, the router's hop (%.3g s where the step records none), the step's measured "+
 		"engine queue and each token tier's cost, fitted across the prefill pods within each step (%d pod readings on %d steps)",
-		s.Fixed, s.Hop, s.Rows, s.Steps)
+		s.Fixed, s.Hop, s.Rows, s.Steps)}
 	held := false
 	for _, c := range []struct {
 		name string
@@ -595,16 +595,16 @@ func structuralLine(s whatif.RankMixtureStructuralReport) string {
 	}{{"uncached", s.Uncached}, {"device-cached", s.DeviceCached}, {"host-cached", s.HostCached}} {
 		switch {
 		case c.t.Fitted:
-			line += fmt.Sprintf("; %s %.3g us a token (n_eff %.0f)", c.name, 1e6*c.t.Cost, c.t.NEff)
+			parts = append(parts, fmt.Sprintf("%s %.3g us a token (n_eff %.0f)", c.name, 1e6*c.t.Cost, c.t.NEff))
 		case c.t.Held:
 			held = true
-			line += fmt.Sprintf("; %s %.3g us a token, held at its previous value (n_eff %.0f, under %g)", c.name, 1e6*c.t.Cost,
-				c.t.NEff, whatif.MinStructuralNEff)
+			parts = append(parts, fmt.Sprintf("%s %.3g us a token, held at its previous value (n_eff %.0f, under %g)", c.name,
+				1e6*c.t.Cost, c.t.NEff, whatif.MinStructuralNEff))
 		default:
-			line += fmt.Sprintf("; %s not known (%s): a step with such tokens is refused", c.name, c.t.Off)
+			parts = append(parts, fmt.Sprintf("%s not known (%s): a step with such tokens is refused", c.name, c.t.Off))
 		}
 	}
-	line += ": every TTFT is also flagged " + string(whatif.RankMixtureStructural)
+	line := strings.Join(parts, "; ") + ": every TTFT is also flagged " + string(whatif.RankMixtureStructural)
 	if held {
 		line += " and " + string(whatif.RankMixtureStructuralHeld)
 	}

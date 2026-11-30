@@ -18,13 +18,15 @@ var structuralTruth = struct {
 	fixed float64
 }{cost: [structuralTiers]float64{40e-6, 4e-6, 12e-6}, fixed: 0.35}
 
-// structuralSteps is n five-minute steps of pods pods read over three
+// structuralSteps is structuralStepCount five-minute steps, each of the
+// given count of prefill pods read over three
 // cycles each. Each pod row's engine TTFT less queue is its step's own
 // intercept (which moves with the step, as a load or an hour would) plus
 // each tier's cost times its tokens. A pod's tokens spread about the
 // step's mean by spread[j] (a share of it, uniform); the router's mean is
 // the truth's at the step's measured means, its hop and its queue.
-func structuralSteps(t *testing.T, n, pods int, spread [structuralTiers]float64) []MixtureStep {
+func structuralSteps(t *testing.T, pods int, spread [structuralTiers]float64) []MixtureStep {
+	n := structuralStepCount
 	t.Helper()
 	rng := rand.New(rand.NewPCG(7, 11))
 	t0 := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
@@ -73,6 +75,9 @@ func structuralSteps(t *testing.T, n, pods int, spread [structuralTiers]float64)
 	return steps
 }
 
+// structuralStepCount is the steps structuralSteps makes.
+const structuralStepCount = 48
+
 // wideSpread spreads every tier's tokens between pods by 0.9 of their mean.
 var wideSpread = [structuralTiers]float64{0.9, 0.9, 0.9}
 
@@ -82,7 +87,7 @@ var wideSpread = [structuralTiers]float64{0.9, 0.9, 0.9}
 // fixed latency is then the router's mean less the rest, and each step's
 // priced mean is its router mean.
 func TestStructural_ReadsTheWithinStepCosts(t *testing.T) {
-	steps := structuralSteps(t, 48, 20, wideSpread)
+	steps := structuralSteps(t, 20, wideSpread)
 	m, d, err := FitRankMixture(steps, RankMixtureOptions{Structural: true})
 	require.NoError(t, err)
 	require.NotNil(t, m.Structural)
@@ -118,12 +123,12 @@ func TestStructural_ReadsTheWithinStepCosts(t *testing.T) {
 // the cost. With a previous value the cost is held at it, and the report
 // flags every figure.
 func TestStructural_GatesEachCostOnItsNEff(t *testing.T) {
-	all := structuralSteps(t, 48, 20, [structuralTiers]float64{0.9, 0.9, 0.01})
+	all := structuralSteps(t, 20, [structuralTiers]float64{0.9, 0.9, 0.01})
 	_, _, err := FitRankMixture(all, RankMixtureOptions{Structural: true})
 	require.Error(t, err, "every step has host tokens and no host cost is known")
 	assert.Contains(t, err.Error(), "host-cached")
 	// Every other step serves no host-cached token.
-	steps := structuralSteps(t, 48, 20, [structuralTiers]float64{0.9, 0.9, 0.01})
+	steps := structuralSteps(t, 20, [structuralTiers]float64{0.9, 0.9, 0.01})
 	for k := 0; k < len(steps); k += 2 {
 		var host float64
 		for i := range steps[k].TokenRows {
@@ -174,7 +179,7 @@ func TestStructural_GatesEachCostOnItsNEff(t *testing.T) {
 // do, identify no cost: n_eff is 0 and no cost is fitted, however well a
 // between-step line would fit the steps' means.
 func TestStructural_ABetweenStepEffectIdentifiesNoCost(t *testing.T) {
-	steps := structuralSteps(t, 48, 20, [structuralTiers]float64{})
+	steps := structuralSteps(t, 20, [structuralTiers]float64{})
 	_, f, err := FitStructural(steps, nil)
 	require.Error(t, err, "no cost known and every step has tokens: no step prices the fixed latency")
 	for j := range tierNames {
@@ -187,7 +192,7 @@ func TestStructural_ABetweenStepEffectIdentifiesNoCost(t *testing.T) {
 // own rate only; the shape's scale moves no mean and scales the spread about
 // it; the slowest pod moves the quantiles, not the mean.
 func TestStructural_ComposesWithTheClosureAndTheSlowestPod(t *testing.T) {
-	steps := structuralSteps(t, 48, 20, wideSpread)
+	steps := structuralSteps(t, 20, wideSpread)
 	m, _, err := FitRankMixture(steps, RankMixtureOptions{Structural: true, StratifiedMoments: true})
 	require.NoError(t, err)
 	st := steps[3]
