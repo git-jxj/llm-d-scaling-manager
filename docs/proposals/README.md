@@ -105,6 +105,10 @@ Read the review first; the implementation design says what was built.
   model. Holds the live count when our trigger is alone; stays inert beside
   KEDA's own triggers so KEDA scales and we observe. Records the audit of what
   compares against the controller's own previous output.
+- **[Passive mode without KEDA](passive-without-keda.md)** — proposed. When
+  the KEDA CRD is absent the controller registers labelled Deployments and
+  LeaderWorkerSets itself, every model is passive, and active is refused with
+  a status; the one manifest applies without the `keda.sh` kinds.
 - **[Scaling a DisaggregatedSet](disaggregatedset.md)** — built. How the LWS
   project's prefill/decode object scales (independent roles, one `/scale` per
   role through `DisaggregatedSetRoleScaler`), what that means for us, the role
