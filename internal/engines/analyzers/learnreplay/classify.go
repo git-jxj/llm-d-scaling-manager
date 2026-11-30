@@ -213,9 +213,12 @@ var valueRules = map[string]rule{
 	"Objective": {class: classVocab}, "Statistic": {class: classVocab}, "LearnedFrom": {class: classVocab},
 	"VPSource": {class: classVocab}, "Refused": {class: classVocab}, "Flags": {class: classVocab},
 	// The learner a predicted figure is published under (metrics.SLOPrediction).
-	"Learner":         {class: classVocab},
-	"FlowControl":     {class: classVocab},
-	"FreshnessStatus": {class: classVocab}, "Quantity": {class: classVocab}, "Engine": {class: classVocab},
+	"Learner": {class: classVocab},
+	// What a predicted figure's band was calibrated on
+	// (metrics.SLOPredictionBand, whatif.EstimateBandRow.Calibration).
+	"Band.Calibration": {class: classVocab},
+	"FlowControl":      {class: classVocab},
+	"FreshnessStatus":  {class: classVocab}, "Quantity": {class: classVocab}, "Engine": {class: classVocab},
 	"Scope": {class: classVocab}, "Type": {class: classVocab}, "AnalyzerName": {class: classAnalyzer},
 	"Analyzers.Name": {class: classAnalyzer}, "Analyzers.Type": {class: classAnalyzer},
 	"DefaultPolicy": {class: classVocab}, "Operator": {class: classVocab},

@@ -106,7 +106,7 @@ func (a *Analyzer) modelPredictions(input domain.AnalyzerInput, lines map[string
 	means := a.tpotMeansLocked(w, input.ReplicaMetrics, lines)
 	banded, prefillPods := a.latencyEstimates, w.lastPrefillPods
 	a.mu.Unlock()
-	pd := prefillVariant != ""
+	pd := hasPrefillRole(input.VariantStates)
 
 	var out []metrics.SLOPrediction
 	// The mean, p90, p95 and the objective's percentile where it is another
@@ -127,8 +127,15 @@ func (a *Analyzer) modelPredictions(input domain.AnalyzerInput, lines map[string
 		}
 		tpot := func(statistic, learner string, v float64) {
 			if v > 0 && !math.IsInf(v, 0) && !math.IsNaN(v) {
-				out = append(out, metrics.SLOPrediction{Objective: constants.SLOObjectiveTPOT, Variant: vs.VariantName,
-					Statistic: statistic, Learner: learner, Seconds: v, Band: predictionBand(banded, whatif.EstimateTPOT, statistic, v, pd, prefillPods)})
+				p := metrics.SLOPrediction{Objective: constants.SLOObjectiveTPOT, Variant: vs.VariantName,
+					Statistic: statistic, Learner: learner, Seconds: v}
+				// Only the planner's own TPOT is banded: the mean and that
+				// mean times R_q (learn.SLO). The v2 distribution's
+				// percentiles are not the figure the band was calibrated on.
+				if learner == learn.SLO {
+					p.Band = predictionBand(banded, whatif.EstimateTPOT, statistic, v, pd, prefillPods)
+				}
+				out = append(out, p)
 			}
 		}
 		tpot(constants.SLOStatisticMean, learn.SLO, mean)
@@ -142,6 +149,17 @@ func (a *Analyzer) modelPredictions(input domain.AnalyzerInput, lines map[string
 	return out
 }
 
+// hasPrefillRole says the model serves a prefill role (a P/D model), however
+// many variants serve it: the class a band reads (whatif.AxisRole).
+func hasPrefillRole(states []domain.VariantReplicaState) bool {
+	for _, vs := range states {
+		if domain.CanonicalRole(vs.Role) == domain.RolePrefill {
+			return true
+		}
+	}
+	return false
+}
+
 // predictionBand is the band of a figure v of family (whatif.EstimateTTFT,
 // EstimateTPOT) at statistic its model priced, under SwitchLatencyEstimates
 // (on): the capacity planner's band for a figure its model priced, the
@@ -149,8 +167,12 @@ func (a *Analyzer) modelPredictions(input domain.AnalyzerInput, lines map[string
 // source whatif.EstimateModel) for its class (whatif.EstimateClass: P/D or
 // aggregated, V_P learned for a TTFT, and the serving prefill pods). Nil
 // with the switch off, or where no cell is calibrated for it. The v2 TTFT
-// is the rank mixture's, which the planner never reads as near its knee, so
-// no near-knee band applies.
+// is the rank mixture's, the planner's default TTFT, which it never reads
+// as near its knee, so no near-knee band applies; the mixture prices no
+// V_P, so none rests on a lower bound of it. statistic is the published
+// one (constants.SLOPredictedStatistics, as whatif.StatisticName names
+// them); the objective's own percentile reads the cell pooled over every
+// statistic.
 func predictionBand(on bool, family, statistic string, v float64, pd bool, prefillPods int) *metrics.SLOPredictionBand {
 	if !on {
 		return nil

@@ -9,8 +9,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/constants"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/metrics"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/itl"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/learn"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
@@ -19,7 +21,7 @@ import (
 // constructor) no figure has one; on, each is the default envelope's cell
 // for its class (a P/D model, one prefill pod), the values pinned from
 // envelope.json so a class or a calibration read wrongly fails here. No
-// figure moves.
+// figure moves. Only the planner's own TPOT (learner slo) is banded.
 func TestLatencyEstimates_TheV2FiguresCarryThePlannersBand(t *testing.T) {
 	a := New(nil, nil)
 	t.Cleanup(func() { waitNoRefit(t, a) })
@@ -61,6 +63,10 @@ func TestLatencyEstimates_TheV2FiguresCarryThePlannersBand(t *testing.T) {
 	}
 	for i, p := range on {
 		assert.Equal(t, off[i].Seconds, p.Seconds, "the figure does not move")
+		if p.Learner == learn.TPOTDistribution {
+			assert.Nil(t, p.Band, "the v2 distribution's %s is not the planner's TPOT: no band", p.Statistic)
+			continue
+		}
 		w, ok := want[p.Objective+"/"+p.Statistic]
 		require.True(t, ok, p.Objective+"/"+p.Statistic)
 		require.NotNil(t, p.Band, "%s %s %s", p.Objective, p.Statistic, p.Learner)
@@ -79,4 +85,17 @@ func TestPredictionBand_ReadsTheClassAndAbstainsWithNoCell(t *testing.T) {
 	assert.InDelta(t, 0.02*math.Exp(-0.4783), agg.Lower, 1e-12)
 	assert.Equal(t, whatif.EstimateCalibratedPooled, agg.Calibration, "no aggregated cell: the pool")
 	assert.Nil(t, predictionBand(true, "itl", constants.SLOStatisticMean, 0.02, true, 2), "no cell for the family")
+}
+
+// A model with a prefill role is P/D for its band however many variants
+// serve the role, so a TPOT of a model with two prefill variants (no v2
+// TTFT published) still reads the P/D class.
+func TestHasPrefillRole_ReadsTheRoleNotThePair(t *testing.T) {
+	two := []domain.VariantReplicaState{{VariantName: "p1", Role: domain.RolePrefill},
+		{VariantName: "p2", Role: domain.RolePrefill}, {VariantName: "d1", Role: domain.RoleDecode}}
+	assert.True(t, hasPrefillRole(two))
+	assert.False(t, hasPrefillRole([]domain.VariantReplicaState{{VariantName: "a", Role: domain.RoleBoth}}))
+	pd := predictionBand(true, whatif.EstimateTPOT, constants.SLOStatisticMean, 0.02, hasPrefillRole(two), 0)
+	require.NotNil(t, pd)
+	assert.Equal(t, whatif.EstimateCalibratedClass, pd.Calibration, "the P/D cell at its statistic")
 }

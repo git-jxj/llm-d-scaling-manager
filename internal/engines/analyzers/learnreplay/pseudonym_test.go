@@ -148,7 +148,8 @@ func TestExport_EveryRecordedStringIsClassified(t *testing.T) {
 	// sizes: its Architectures, redacted, and its DType and QuantMethod,
 	// vocabulary (capacity.ModelConfigWords). 172 with the router's
 	// predicted-cached-tokens histogram per producer: its plugin and role.
-	assert.Len(t, values, 172, "string value sites")
+	// 173 with a predicted figure's band: its calibration, vocabulary.
+	assert.Len(t, values, 173, "string value sites")
 	// 51 since learner PR 5c: LearnedState.StartSamples and StartAdmittedAt,
 	// keyed like StartSeconds, and AnalyzerResult.RoleStartSeeded, by role.
 	// 52 since 5d: LearnedState.StartCounted. 53 since ev-shindin/llm-scaling-manager#495's

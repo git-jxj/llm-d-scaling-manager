@@ -119,13 +119,13 @@ func RecordSLOModelInputs(namespace, modelID, objective, reason string, missing 
 }
 
 // DeleteSLOModelInputs removes every v2 model series of a model, the
-// predicted TPOT included.
+// predicted TPOT and the predicted figures' bands included.
 func DeleteSLOModelInputs(namespace, modelID string) {
 	if sloModelCoverage == nil {
 		return
 	}
 	match := prometheus.Labels{constants.LabelNamespace: namespace, constants.LabelModelName: modelID}
-	for _, g := range []*prometheus.GaugeVec{sloPredictedTPOT, sloModelCoverage, sloModelInputMissing} {
+	for _, g := range []*prometheus.GaugeVec{sloPredictedTPOT, sloPredictedBand, sloModelCoverage, sloModelInputMissing} {
 		g.DeletePartialMatch(match)
 	}
 	prefix := namespace + "\x00" + modelID + "\x00"
