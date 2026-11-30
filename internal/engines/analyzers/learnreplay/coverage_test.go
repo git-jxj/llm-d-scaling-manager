@@ -322,10 +322,14 @@ func TestSwitchHooks_AcceptTheEmptySetAndRefuseUnknownNames(t *testing.T) {
 }
 
 // No production path calls a switch hook, or ReplaySwitchNames: only this
-// package, and tests, may.
+// package, and tests, may, and the steady-state engine's controller replay
+// (controllerReplayFile), which sets the switches of the controller it
+// builds for the capacity planner. That replay is in turn built only by the
+// capacity planner (NewControllerReplay), never by the controller.
 func TestSwitchHooks_NoProductionPathCallsThem(t *testing.T) {
 	root := moduleRoot(t)
-	var callers []string
+	const controllerReplayFile = "internal/engines/steadystate/controller_replay.go"
+	var callers, replayBuilders []string
 	files, defined, namesDefined := 0, 0, 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -342,7 +346,8 @@ func TestSwitchHooks_NoProductionPathCallsThem(t *testing.T) {
 			return nil
 		}
 		rel, _ := filepath.Rel(root, path)
-		if strings.HasPrefix(filepath.ToSlash(rel), "internal/engines/analyzers/learnreplay/") {
+		rel = filepath.ToSlash(rel)
+		if strings.HasPrefix(rel, "internal/engines/analyzers/learnreplay/") {
 			return nil
 		}
 		files++
@@ -361,17 +366,21 @@ func TestSwitchHooks_NoProductionPathCallsThem(t *testing.T) {
 			}
 		}
 		seam := func(name string) bool { return name == "SetSwitchesForReplay" || name == "ReplaySwitchNames" }
+		builder := strings.HasPrefix(rel, "cmd/capacity-planner/") || rel == controllerReplayFile
 		ast.Inspect(f, func(n ast.Node) bool {
 			if call, ok := n.(*ast.CallExpr); ok {
+				name := ""
 				switch fn := call.Fun.(type) {
 				case *ast.SelectorExpr:
-					if seam(fn.Sel.Name) {
-						callers = append(callers, rel)
-					}
+					name = fn.Sel.Name
 				case *ast.Ident:
-					if seam(fn.Name) {
-						callers = append(callers, rel)
-					}
+					name = fn.Name
+				}
+				if seam(name) && rel != controllerReplayFile {
+					callers = append(callers, rel)
+				}
+				if name == "NewControllerReplay" && !builder {
+					replayBuilders = append(replayBuilders, rel)
 				}
 			}
 			return true
@@ -386,6 +395,7 @@ func TestSwitchHooks_NoProductionPathCallsThem(t *testing.T) {
 	// ReplaySwitchNames: saturation's, slo's, throughput's and settle's.
 	require.Equal(t, 4, namesDefined, "the walk found %d ReplaySwitchNames definitions", namesDefined)
 	assert.Empty(t, callers, "a production path calls a replay switch hook")
+	assert.Empty(t, replayBuilders, "a path other than the capacity planner builds the controller replay")
 }
 
 func moduleRoot(t *testing.T) string {

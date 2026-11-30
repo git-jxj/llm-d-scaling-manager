@@ -304,6 +304,10 @@ var keyRules = map[string]rule{
 	"Inputs": {class: classVocab},
 	// The default TTFT model's figures, keyed by statistic (issue #440).
 	"Statistics": {class: classVocab},
+	// The controller's figures a capture records on a variant state
+	// (domain.ControllerReading): the replicas short, keyed by reason, and
+	// the predicted latency, keyed by statistic.
+	"Short": {class: classVocab}, "TTFTSeconds": {class: classVocab}, "TPOTSeconds": {class: classVocab},
 	// The composite's per-role maps, keyed by role.
 	"Holds": {class: classVocab}, "HoldReasons": {class: classVocab}, "ReleaseBound": {class: classVocab},
 	"OtherFrames": {class: classVocab}, "RoleCapacities": {class: classVocab}, "RoleSpare": {class: classVocab},
@@ -348,6 +352,9 @@ var vocabulary = withWords(capacity.ModelConfigWords(), withWords(cacheTierWords
 	string(capacity.AttentionHybrid),
 	// The tier's slo.flowControl.
 	string(config.SLOFlowControlEnabled), string(config.SLOFlowControlDisabled),
+	// Why the controller held a variant below X (llmsm_replicas_short).
+	constants.ReplicasShortReasonQuota, constants.ReplicasShortReasonGPU, constants.ReplicasShortReasonNodeFit,
+	constants.ReplicasShortReasonMaxReplicas, constants.ReplicasShortReasonShareLent,
 	// The redaction marker.
 	"redacted",
 ))))))
