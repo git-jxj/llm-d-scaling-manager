@@ -210,7 +210,10 @@ var valueRules = map[string]rule{
 	"Objective": {class: classVocab}, "Statistic": {class: classVocab}, "LearnedFrom": {class: classVocab},
 	"VPSource": {class: classVocab}, "Refused": {class: classVocab}, "Flags": {class: classVocab},
 	// The learner a predicted figure is published under (metrics.SLOPrediction).
-	"Learner":         {class: classVocab},
+	"Learner": {class: classVocab},
+	// The model that priced it, as the class table chose it: a whatif model
+	// name, not the served model (ModelID).
+	"Predicted.Model": {class: classVocab},
 	"FlowControl":     {class: classVocab},
 	"FreshnessStatus": {class: classVocab}, "Quantity": {class: classVocab}, "Engine": {class: classVocab},
 	"Scope": {class: classVocab}, "Type": {class: classVocab}, "AnalyzerName": {class: classAnalyzer},

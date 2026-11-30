@@ -146,8 +146,9 @@ func TestExport_EveryRecordedStringIsClassified(t *testing.T) {
 	// 167 with EngineParams.ModelConfig (issues #501, #503): its Source and
 	// Error, redacted, and its Attention, vocabulary. 170 with the config's
 	// sizes: its Architectures, redacted, and its DType and QuantMethod,
-	// vocabulary (capacity.ModelConfigWords).
-	assert.Len(t, values, 170, "string value sites")
+	// vocabulary (capacity.ModelConfigWords). 173 with the class table
+	// (issue #169): a predicted figure's Model, Source and Reason, vocabulary.
+	assert.Len(t, values, 173, "string value sites")
 	// 51 since learner PR 5c: LearnedState.StartSamples and StartAdmittedAt,
 	// keyed like StartSeconds, and AnalyzerResult.RoleStartSeeded, by role.
 	// 52 since 5d: LearnedState.StartCounted. 53 since ev-shindin/llm-scaling-manager#495's
