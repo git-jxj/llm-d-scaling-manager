@@ -195,6 +195,9 @@ type answerFlags struct {
 	// (whatif.QueueRankMixtureNLLine) in place of v2, rankMixtureTTFT set
 	// too.
 	rankMixtureTTFT, rankMixtureNLLine bool
+	// ttftFallback is the TTFT model fitted where the one the class table
+	// chose abstains (whatif.ClassModels.TTFTFallback), "" none.
+	ttftFallback string
 	// rankMixtureStratified is --rank-mixture-stratified, read with
 	// rankMixtureTTFT (whatifapi.ApplyTTFTModel): nil is the default
 	// (whatif.DefaultRankMixtureStratified).

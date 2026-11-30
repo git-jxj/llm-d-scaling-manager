@@ -56,6 +56,11 @@ type TTFTModelInfo struct {
 	MeasuredUpTo *float64 `json:"measuredUpTo,omitempty"`
 	// Fit is the model's fit, as a backtest's answer carries it.
 	Fit *RankMixtureReport `json:"fit,omitempty"`
+	// FellFrom is the model the class table chose, which abstained on the
+	// fit for FellWhy, before this one was fitted in its place without the
+	// variant's modes (TTFTModelOptions.Fallback); both absent otherwise.
+	FellFrom string `json:"fellFrom,omitempty"`
+	FellWhy  string `json:"fellWhy,omitempty"`
 }
 
 // HeldOutScore is the experimental model scored on the source's held-out
@@ -182,14 +187,15 @@ func (mm *mainMixture) computedAt(n int) (map[float64]float64, whatif.Flag, stri
 const TTFTModelNLLineLabel = TTFTModelLabel + " v2nl-line"
 
 // ttftModelOf is the model a source is resolved with: the request's, else
-// the server's. An unknown model is the caller's error.
+// the server's; whatif.ModelOff asks for the classic model over the class
+// table (SelectModelsFor). An unknown model is the caller's error.
 func ttftModelOf(req, server string) (string, error) {
 	m := req
 	if m == "" {
 		m = server
 	}
-	if m != "" && m != string(whatif.QueueRankMixture) && m != string(whatif.QueueRankMixtureNLLine) {
-		return "", InputErrorf("ttftModel %q, want %q, %q or none", m, whatif.QueueRankMixture, whatif.QueueRankMixtureNLLine)
+	if m != "" && m != whatif.ModelOff && m != string(whatif.QueueRankMixture) && m != string(whatif.QueueRankMixtureNLLine) {
+		return "", InputErrorf("ttftModel %q, want %q, %q, %q (the classic model) or none", m, whatif.QueueRankMixture, whatif.QueueRankMixtureNLLine, whatif.ModelOff)
 	}
 	return m, nil
 }
@@ -212,6 +218,10 @@ type TTFTModelOptions struct {
 	// (BacktestRequest.RankMixtureRemainderServer), on top of
 	// RemainderSpread.
 	RemainderServer bool
+	// Fallback is the model fitted, without the variant's modes, where
+	// Model abstains: the class table's chain (whatif.ClassModels
+	// TTFTFallback), "" none.
+	Fallback string
 }
 
 // switches is the backtest's switches the options turn on.
@@ -234,6 +244,23 @@ func (o TTFTModelOptions) Check() error {
 			whatif.QueueRankMixtureNLLine)
 	}
 	return checkRemainderServer(o.RemainderServer, o.RemainderSpread, o.Model)
+}
+
+// fitMainMixtureOf fits o's model on e (fitMainMixture), and, where it
+// abstains and o names a fallback, the fallback without the variant's
+// modes in its place: the class table's chain. Where the fallback abstains
+// too, its answer stands, naming the model it fell from, and the classic
+// figure and its band price.
+func fitMainMixtureOf(e *inputsEntry, o TTFTModelOptions) *mainMixture {
+	mm := fitMainMixture(e, o.switches())
+	if mm.info.Abstained == "" || o.Fallback == "" || o.Fallback == o.Model {
+		return mm
+	}
+	f := o
+	f.Model, f.KVHold, f.RemainderSpread, f.RemainderServer, f.Fallback = o.Fallback, false, false, false, ""
+	fm := fitMainMixture(e, f.switches())
+	fm.info.FellFrom, fm.info.FellWhy = mm.info.Model, mm.info.Abstained
+	return fm
 }
 
 // fitMainMixture fits the model sw names on e's cycles up to the cycle
@@ -646,7 +673,7 @@ func (mm *mainMixture) applyToReport(out *ReportResponse, q ReportQuery) {
 // fitted as o says (o.Stratified its --rank-mixture-stratified). It
 // returns the model as fitted, abstained or not.
 func ApplyTTFTModel(res *Resolved, out *ReportResponse, q ReportQuery, o TTFTModelOptions) *TTFTModelInfo {
-	mm := fitMainMixture(&inputsEntry{doc: res.Inputs, series: res.Series, latency: res.Latency, mixture: res.Mixture, engine: res.Engine}, o.switches())
+	mm := fitMainMixtureOf(&inputsEntry{doc: res.Inputs, series: res.Series, latency: res.Latency, mixture: res.Mixture, engine: res.Engine}, o)
 	mm.applyToReport(out, q)
 	info := mm.info
 	return &info

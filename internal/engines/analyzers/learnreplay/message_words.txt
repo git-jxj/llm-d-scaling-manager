@@ -61,6 +61,7 @@
 0.34
 0.95
 1
+1.06
 1/
 1/muChoice.maxRatio
 100ms
@@ -70,6 +71,7 @@
 1h
 1m
 2
+20
 20060102T150405.000000000Z
 24
 24h
@@ -78,6 +80,7 @@
 3
 30
 30s
+317
 394
 3s
 4
@@ -86,9 +89,11 @@
 50
 5m
 7
+72
 72dd1cf1.llm-d.ai
 8
 90s
+93
 95
 99
 :8081
@@ -96,6 +101,7 @@
 A
 A-Za-z0-9_.-
 A100
+A4.1
 AMD
 API
 API-server
@@ -162,6 +168,7 @@ DCGM_FI_PROF_PIPE_TENSOR_ACTIVE
 DCGM_FI_PROF_SM_ACTIVE
 DCGM_FI_PROF_SM_UTIL_RATIO
 DCGM_FI_PROF_TENSOR_UTIL_RATIO
+DEV
 DP
 DSET_ROLE_WRITER
 Data
@@ -201,6 +208,7 @@ ExperimentalTTFT
 External
 ExtrapolatedBelowFloor
 ExtrapolatedFill
+F
 FMA
 Failed
 FailedCreate
@@ -528,6 +536,7 @@ TooManySlots
 TransferHeld
 TransferOmitted
 TriggeredScaleUp
+U
 UP
 URL
 Unable
@@ -559,6 +568,7 @@ VPShapeMoved
 V_P
 Variant
 Variants
+W
 WARNING
 WATCH_NAMESPACE
 WATCH_NAMESPACES_LIVE
@@ -573,6 +583,7 @@ Webhook
 With
 Workload
 Workloads
+X
 Z
 _
 __name__
@@ -613,6 +624,8 @@ aboveBand
 aboveBandHeld
 absent
 absolute
+abstained
+abstains
 accType
 accelerator
 accelerator-specific
@@ -653,6 +666,7 @@ against
 age
 ageSeconds
 aged
+agg
 aggregated
 ago
 agree
@@ -910,6 +924,8 @@ case-sensitive
 cases
 cause
 ceiling
+cell
+certain
 certificate
 chain
 chainK2
@@ -928,11 +944,13 @@ choose
 chunked
 chunked_attention
 chunked_prefill_size
+cited
 claimed
 claiming
 clamping
 class
 classes
+classic
 clearAfter
 clearing
 client
@@ -1049,6 +1067,7 @@ created
 creation
 crept
 critical
+cross-day
 crossed
 cuda_graph_max_bs
 cuda_graph_sizes
@@ -1326,6 +1345,7 @@ everything
 evict
 evicted
 eviction
+evidence
 exactly
 example
 exceed
@@ -1484,6 +1504,7 @@ full_attention
 future
 g
 gain
+gainst
 gap
 gaps
 gate
@@ -1695,6 +1716,7 @@ it
 items
 iteration
 iterations
+ithin
 itl
 itl-adaptive-band-floor
 itl-aggregated-lift
@@ -1937,6 +1959,8 @@ layer_types
 layers
 layers_block_type
 layout
+lb-never
+lb-queued
 le
 leader-elect
 leader-election-lease-duration
@@ -2228,6 +2252,7 @@ minutes
 misconfigured
 mismatch
 mismatched
+misses
 missing
 missing-duplicated
 missing_kv_capacity
@@ -2254,9 +2279,12 @@ modelled
 modelopt
 models
 modelsProcessed
+modes
 moe-dp-busiest-rank
+moe-ep
 moe-expert-parallel
 moe-tensor-parallel
+moe-tp
 moe_a2a_backend
 moe_intermediate_size
 monotonicity
@@ -2311,6 +2339,7 @@ muLogged
 muShortWindow
 muSource
 muWindows
+multi
 multi-Pod
 multiple
 must
@@ -2400,6 +2429,7 @@ no-replicas
 no-seqs
 no-series
 no-shape
+no-spread
 no-tpot-target
 no-waiting
 noDemandFor
@@ -2792,6 +2822,7 @@ property
 provided
 provider
 providersSkipped
+provisional
 published
 publishedSeconds
 publishes
@@ -3173,6 +3204,7 @@ scheduling-gated
 scope
 scope/quotas/namespaceQuotas/exclude/kueue
 score
+scored
 scorer
 scrape
 scrapeError
@@ -3551,6 +3583,7 @@ there
 these
 theta
 they
+thin
 thinker_config
 this
 thisControllerGPUs
@@ -3765,6 +3798,8 @@ utilizations
 v
 v100
 v2
+v2-mix
+v2nl-line
 vLLM
 v_head_dim
 va

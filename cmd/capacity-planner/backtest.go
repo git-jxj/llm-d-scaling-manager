@@ -80,6 +80,9 @@ type backtestFlags struct {
 	// mixture's variant with Z measured part by part
 	// (whatif.QueueRankMixtureNLLine).
 	rankMixtureNLLine bool
+	// ttftFallback is the TTFT model fitted where the one the class table
+	// chose abstains (whatif.ClassModels.TTFTFallback), "" none.
+	ttftFallback string
 	// rankMixtureKVHold and rankMixtureRemainderSpread are
 	// --rank-mixture-kv-hold and --rank-mixture-remainder-spread, the
 	// variant's modes (whatifapi.BacktestRequest RankMixtureKVHold and
@@ -203,6 +206,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		return err
 	}
 	var bt *whatifapi.BacktestResponse
+	var sel whatifapi.ModelSelections
 	byLoad := f.fitBelow != "" || f.testAbove != ""
 	switch {
 	case f.recording != "" && (f.fit != "" || f.test != ""):
@@ -232,6 +236,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		if err != nil {
 			return err
 		}
+		sel = f.byClass(fit, test, testPath == fitPath)
 		if err := f.rankMixture(&req, testPath, test, fitPath, fit); err != nil {
 			return err
 		}
@@ -255,6 +260,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		if err != nil {
 			return err
 		}
+		sel = f.byClass(fit, whole, true)
 		if err := f.rankMixture(&req, f.recording, whole, f.recording, fit); err != nil {
 			return err
 		}
@@ -277,6 +283,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		if err != nil {
 			return err
 		}
+		sel = f.byClass(fit, test, f.fit == f.test)
 		if err := f.rankMixture(&req, f.test, test, f.fit, fit); err != nil {
 			return err
 		}
@@ -290,6 +297,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 	default:
 		return usagef("give --recording (split one recording) or --fit and --test (two)")
 	}
+	bt.Models = sel.Shown(sel.PricedBacktest(bt))
 	if f.output == outputJSON {
 		enc := json.NewEncoder(out)
 		enc.SetIndent("", "  ")
@@ -319,6 +327,7 @@ func (f *backtestFlags) rankMixture(req *whatifapi.BacktestRequest, testPath str
 	req.RankMixtureKVHold, req.RankMixtureRemainderSpread = f.rankMixtureKVHold, f.rankMixtureRemainderSpread
 	req.RankMixtureRemainderServer = f.rankMixtureRemainderServer
 	req.RankMixtureMinFitWindow = f.fitWindow.windowField()
+	req.TTFTFallback = f.ttftFallback
 	if err := withRankMixture(testPath, test, nil); err != nil {
 		return err
 	}

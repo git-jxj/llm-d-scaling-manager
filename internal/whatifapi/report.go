@@ -228,6 +228,9 @@ type ReportResponse struct {
 	// is priced with, as fitted on the source; absent unless asked
 	// (InputsRequest.TPOTModel, at-replicas --experimental-tpot=v2).
 	TPOTModel *TPOTModelInfo `json:"tpotModel,omitempty"`
+	// Models is which TTFT and TPOT models the tables price with, and why
+	// (SelectModelsFor).
+	Models *ModelSelections `json:"models,omitempty"`
 }
 
 // ReportShape is the fleet's answer at one request shape.
@@ -721,6 +724,10 @@ func (s *Server) report(ctx context.Context, req ReportRequest) (*ReportResponse
 		e.tpotModel.applyToReport(out, q)
 		info := e.tpotModel.info
 		out.TPOTModel = &info
+	}
+	if e.doc.Models != nil {
+		m := e.doc.Models.PricedBy(out.TTFTModel, out.TPOTModel)
+		out.Models = &m
 	}
 	// The source's self-check was read before this report stated anything.
 	out.SelfCheck = e.doc.SelfCheck.RanWithout(&Stated{Assume: q.Assume, ArrivalCV2: q.ArrivalCV2})
