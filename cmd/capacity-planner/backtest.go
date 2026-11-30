@@ -95,6 +95,10 @@ type backtestFlags struct {
 	// variant's remainder server on top of the spread
 	// (whatifapi.BacktestRequest.RankMixtureRemainderServer).
 	rankMixtureRemainderServer bool
+	// rankMixtureIdentSpread is --rank-mixture-ident-spread, v2's
+	// identifiability rule for its spread
+	// (whatifapi.BacktestRequest.RankMixtureIdentSpread).
+	rankMixtureIdentSpread bool
 	// fitWindow is --rank-mixture-min-fit-window and tpotFit
 	// --tpot-dist-min-fit-steps (rank_mixture_fit.go).
 	fitWindow rankMixtureFit
@@ -170,6 +174,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		"the router's remainder from the router's measured request-processing time where the fit window recorded it "+
 		"(its line where not, as off); off by default")
 	fs.BoolVar(&f.rankMixtureRemainderServer, rankMixtureRemainderServerFlag, false, rankMixtureRemainderServerUsage)
+	fs.BoolVar(&f.rankMixtureIdentSpread, rankMixtureIdentSpreadFlag, false, rankMixtureIdentSpreadUsage)
 	f.fitWindow.registerWindow(fs)
 	f.tpotFit.register(fs)
 	fs.StringVar(&f.experimentalTPOT, experimentalTPOTFlag, "", experimentalTPOTUsage)
@@ -193,6 +198,9 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		return err
 	}
 	if err := f.fitWindow.check(f.rankMixtureTTFT, f.rankMixtureNLLine); err != nil {
+		return err
+	}
+	if err := f.checkIdentSpread(); err != nil {
 		return err
 	}
 	tpotModel, err := experimentalTPOTOf(f.experimentalTPOT)
@@ -317,6 +325,22 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 	return nil
 }
 
+// checkIdentSpread refuses --rank-mixture-ident-spread, as a usage error,
+// without the model whose spread it rules (v2, not its variant or the
+// aggregated model), and with
+// --rank-mixture-min-fit-window, whose minimum the rule replaces.
+func (f *backtestFlags) checkIdentSpread() error {
+	switch {
+	case !f.rankMixtureIdentSpread:
+	case !f.rankMixtureTTFT || f.rankMixtureNLLine || f.rankMixtureAgg:
+		return usagef("--%s is a rule of the rank mixture's spread: give it with --experimental-ttft=v2", rankMixtureIdentSpreadFlag)
+	case f.fitWindow.window() > 0:
+		return usagef("--%s fits the spread on a fit window of any length, in place of the minimum --%s sets: give one",
+			rankMixtureIdentSpreadFlag, rankMixtureMinFitWindowFlag)
+	}
+	return nil
+}
+
 // rankMixture asks req for the rank mixture where --experimental-ttft=v2 is
 // given, and reads each side's cycles for it: test from testPath, fit from
 // fitPath.
@@ -324,6 +348,16 @@ func (f *backtestFlags) rankMixture(req *whatifapi.BacktestRequest, testPath str
 	if !f.rankMixtureTTFT {
 		return nil
 	}
+	f.rankMixtureRequest(req, fit)
+	if err := withRankMixture(testPath, test, nil); err != nil {
+		return err
+	}
+	return withRankMixture(fitPath, fit, req.FitCycles)
+}
+
+// rankMixtureRequest sets req's rank-mixture fields from f's flags and the
+// fit's engine.
+func (f *backtestFlags) rankMixtureRequest(req *whatifapi.BacktestRequest, fit *whatifapi.Resolved) {
 	req.TTFTModel, req.PrefillSlots = rankMixtureModel(f.rankMixtureNLLine, f.rankMixtureAgg), prefillSlotsOf(fit)
 	if f.rankMixtureAgg {
 		req.AggregatedEngine = aggEngineOf(fit)
@@ -333,11 +367,8 @@ func (f *backtestFlags) rankMixture(req *whatifapi.BacktestRequest, testPath str
 	req.RankMixtureKVHold, req.RankMixtureRemainderSpread = f.rankMixtureKVHold, f.rankMixtureRemainderSpread
 	req.RankMixtureRemainderServer = f.rankMixtureRemainderServer
 	req.RankMixtureMinFitWindow = f.fitWindow.windowField()
+	req.RankMixtureIdentSpread = f.rankMixtureIdentSpread
 	req.TTFTFallback = f.ttftFallback
-	if err := withRankMixture(testPath, test, nil); err != nil {
-		return err
-	}
-	return withRankMixture(fitPath, fit, req.FitCycles)
 }
 
 // backtestError is err as the CLI exits with it: a request the inputs

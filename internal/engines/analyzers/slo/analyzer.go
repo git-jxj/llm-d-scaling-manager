@@ -268,6 +268,10 @@ type Analyzer struct {
 	// off from the constructor; the v2 windows are kept as cycles and lost
 	// on a restart until the default is flipped on evidence.
 	v2WindowEvidence bool
+	// tpotBelowBand is SwitchTPOTBelowBand (tpot_mean.go): off from the
+	// constructor; the planner's replay turns it on
+	// (learnreplay.PlannerSwitches).
+	tpotBelowBand bool
 	// kvOutputDispersion is SwitchKVPerRequestOutputDispersion (issue ev-shindin/llm-scaling-manager#276,
 	// output_dispersion.go): on from the constructor; a replay turns it off
 	// (SetSwitchesForReplay).
@@ -501,16 +505,16 @@ func (a *Analyzer) analyze(ctx context.Context, input domain.AnalyzerInput) (*do
 	// A model the v2 models run for publishes the predicted latency of both
 	// models (model_published.go): its generating variants' lines are kept
 	// for the TPOT figures.
-	var lines map[string]itl.Model
+	var lines map[string]whatif.Decode
 	if a.modelObserved(input.Namespace, input.ModelID) {
-		lines = map[string]itl.Model{}
+		lines = map[string]whatif.Decode{}
 	}
 	var decodeLines []ttftDecodeLine
 	for _, vs := range fleet.variants {
 		key := a.variantKey(input.Namespace, input.ModelID, vs)
 		vc, reading, d := a.priceVariant(input, vs, key, fleet, tpotTarget, scaleUp, now)
 		if lines != nil && d.line.Tier != "" {
-			lines[vs.VariantName] = d.line.Model
+			lines[vs.VariantName] = a.decodeOf(input, fleet, vs.VariantName, d)
 		}
 		a.noteLineLearner(logger, input.Namespace, input.ModelID, vs, key, d, now)
 		if domain.CanonicalRole(vs.Role) == domain.RoleDecode {

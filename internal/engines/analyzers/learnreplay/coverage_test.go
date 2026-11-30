@@ -121,10 +121,12 @@ var reviewed = map[reflect.Type]buckets{
 		// RestoreModelWindows (slo.SwitchV2WindowEvidence) carry the v2
 		// learners' window across a restart, and are not recorded either, for the same reason: no
 		// decision reads the window, so a replay across a restart starts it
-		// again, as a controller without the switch does.
+		// again, as a controller without the switch does. TPOTBelowBand reads
+		// the floor below the band the observed cycles kept for the TPOT mean,
+		// for TPOTBelowBandAt alone.
 		readers: []string{"Name", "StateTimeout", "SlopeHoldFor", "Judging", "PathCounts", "TakeLearnerReports",
 			"ReadsModelInputs", "ReadsRouterProcessing", "ObserveModelInputs", "ModelPrefillAsk", "RefitModel", "KeepsModelWindows",
-			"ExportModelWindows", "RestoreModelWindows"},
+			"ExportModelWindows", "RestoreModelWindows", "TPOTBelowBand"},
 		// WithSettleView hands the slo line the engine's settle tracker; the
 		// replay hands it its own, as it does k2's (settle.go).
 		// WithPrefillEstimates hands it the saturation analyzer's prefill

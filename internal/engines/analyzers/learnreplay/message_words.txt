@@ -446,7 +446,9 @@ REST_CLIENT_TIMEOUT
 ROLE
 R_q
 RankMixtureAbstained
+RankMixtureLoadExtrapolated
 RankMixtureShortFitWindow
+RankMixtureSpreadUnidentified
 RankMixtureTTFT
 Read
 Ready
@@ -3393,6 +3395,7 @@ slo-kv-per-request-output-dispersion
 slo-latency-estimates
 slo-model
 slo-tpot
+slo-tpot-below-band
 slo-transient
 slo-ttft
 slo-ttft-cached-token-cost
