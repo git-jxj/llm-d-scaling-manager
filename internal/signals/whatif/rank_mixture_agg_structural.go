@@ -36,7 +36,7 @@ import (
 // identified: either abstains the model, with the reason.
 //
 // AggStructuralLoad adds a cost that grows with the tokens the pod's CPU is
-// asked for, c_l lambda L L (L = u + c, lambda the pod's rate), fitted in the
+// asked for, c_l lambda L^2 (L = u + c, lambda the pod's rate), fitted in the
 // same regression, and F becomes a line in the pods' mean rate a pod, its
 // slope the fit window's least-squares slope of the residuals, held at 0
 // where it is negative.
@@ -82,7 +82,7 @@ const MinAggStructuralNEff = 500.0
 // within-step regression.
 const minAggStructuralPods = 6
 
-// aggLoadScale puts the CPU-load regressor lambda L L near the other two's
+// aggLoadScale puts the CPU-load regressor lambda L^2 near the other two's
 // magnitude, so the normal equations stay well conditioned.
 const aggLoadScale = 1e-6
 
@@ -90,7 +90,7 @@ const aggLoadScale = 1e-6
 type AggStructural struct {
 	Mode AggStructuralMode `json:"mode"`
 	// CU, CC and CL are the costs: seconds an uncached token, a cached
-	// token, and (AggStructuralLoad) a unit of aggLoadScale lambda L L.
+	// token, and (AggStructuralLoad) a unit of aggLoadScale lambda L^2.
 	CU float64 `json:"cu"`
 	CC float64 `json:"cc"`
 	CL float64 `json:"cl,omitempty"`

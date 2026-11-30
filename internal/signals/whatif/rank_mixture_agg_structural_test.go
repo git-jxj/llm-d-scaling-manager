@@ -16,7 +16,7 @@ import (
 func structuralSteps(n, pods int, cu, cc, cl, f0, f1 float64, spread bool) []MixtureStep {
 	rng := rand.New(rand.NewPCG(7, 11))
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	var steps []MixtureStep
+	steps := make([]MixtureStep, 0, n)
 	for s := range n {
 		level := 40e3 + 30e3*float64(s%7)/6
 		lamPod := 0.6 + 0.6*float64(s%5)/4
@@ -78,12 +78,12 @@ func TestFitAggStructural_CostsFromWithinStepSpreadOnly(t *testing.T) {
 }
 
 func TestFitAggStructural_LoadModeRecoversTheLoadTerms(t *testing.T) {
-	steps := structuralSteps(200, 30, 2.5e-5, 2e-6, 8e-6, 0.03, 0.05, true)
+	steps := structuralSteps(200, 30, 3e-5, 2e-6, 8e-6, 0.03, 0.05, true)
 	a, err := FitAggStructural(steps, AggStructuralLoad)
 	if err != nil || a.Unidentified != "" {
 		t.Fatalf("err %v unidentified %q", err, a.Unidentified)
 	}
-	structNear(t, "cu", a.CU, 2.5e-5, 0.02)
+	structNear(t, "cu", a.CU, 3e-5, 0.02)
 	structNear(t, "cc", a.CC, 2e-6, 0.02)
 	structNear(t, "cl", a.CL, 8e-6, 0.02)
 	structNear(t, "F1", a.F1, 0.05, 0.02)
