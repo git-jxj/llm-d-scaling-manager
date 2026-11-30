@@ -142,8 +142,9 @@ func TestWorkloadSource_ForgetsOutOfScope(t *testing.T) {
 	scan = []string{"lab", "ops"}
 	managed["ops"] = false
 	s.Pass(context.Background())
-	var names []string
-	for _, e := range reg.Snapshot() {
+	snap := reg.Snapshot()
+	names := make([]string, 0, len(snap))
+	for _, e := range snap {
 		names = append(names, e.Namespace+"/"+e.Name)
 	}
 	if want := []string{"lab/a", "team/so-from-keda"}; !slices.Equal(names, want) {
