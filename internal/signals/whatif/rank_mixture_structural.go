@@ -560,7 +560,7 @@ func RankMixtureStructuralHeldOut(steps []MixtureStep, o RankMixtureOptions, tol
 func (m RankMixture) assumedStructural() string {
 	s := m.Structural
 	var costs string
-	for j := range structuralTiers {
+	for j := range tierNames {
 		if j > 0 {
 			costs += ", "
 		}

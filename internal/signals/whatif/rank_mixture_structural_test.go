@@ -88,7 +88,7 @@ func TestStructural_ReadsTheWithinStepCosts(t *testing.T) {
 	require.NotNil(t, m.Structural)
 	require.NotNil(t, d.Structural)
 	s, f := *m.Structural, *d.Structural
-	for j := range structuralTiers {
+	for j := range tierNames {
 		assert.True(t, f.Fitted[j], "%s fitted", tierNames[j])
 		assert.GreaterOrEqual(t, f.NEff[j], MinStructuralNEff, tierNames[j])
 		assert.InEpsilon(t, structuralTruth.cost[j], s.Costs.Cost[j], 1e-6, tierNames[j])
@@ -177,7 +177,7 @@ func TestStructural_ABetweenStepEffectIdentifiesNoCost(t *testing.T) {
 	steps := structuralSteps(t, 48, 20, [structuralTiers]float64{})
 	_, f, err := FitStructural(steps, nil)
 	require.Error(t, err, "no cost known and every step has tokens: no step prices the fixed latency")
-	for j := range structuralTiers {
+	for j := range tierNames {
 		assert.Less(t, f.NEff[j], 1e-9, tierNames[j])
 		assert.False(t, f.Fitted[j], tierNames[j])
 	}
