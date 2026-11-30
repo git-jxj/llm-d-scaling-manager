@@ -273,36 +273,35 @@ func dayPlanParity() map[string]struct {
 func TestDayPlanAPIParity(t *testing.T) {
 	for golden, c := range dayPlanParity() {
 		t.Run(golden, func(t *testing.T) {
+			// The models the command line was asked for, read before it
+			// resolves: it sets the flags of the models the class table
+			// chose, which the API's inputs choose by the same table.
+			askTTFT, askTPOT := c.flags.rankMixtureTTFT, c.flags.tpotDistribution
 			res, err := resolveDay(context.Background(), &c.flags, io.Discard)
 			require.NoError(t, err)
 			h := whatifapi.New(whatifapi.Config{Resolver: stubResolver{res}, WhatifSchema: "schema-v" + strconv.Itoa(schemaVersion)}).Handler()
 			// Inputs resolved for the models the command line fitted.
 			var ask whatifapi.InputsRequest
-			if c.flags.rankMixtureTTFT {
+			if askTTFT {
 				ask.TTFTModel = string(whatif.QueueRankMixture)
 			}
-			if c.flags.tpotDistribution {
+			if askTPOT {
 				ask.TPOTModel = whatif.TPOTRenewalLognormal
 			}
 			code, body := apiPost(t, h, "/v1/inputs", ask)
 			require.Equal(t, 200, code, "%s", body)
 			var in whatifapi.InputsResponse
 			require.NoError(t, json.Unmarshal(body, &in))
-			b, err := os.ReadFile(filepath.Join("testdata", golden+".golden"))
-			require.NoError(t, err)
-			var cli whatifapi.DayPlanResponse
-			require.NoError(t, jsonStrict(b, &cli))
 			req := c.req
 			req.InputsID = in.InputsID
-			if cli.Models != nil && !cli.Models.TTFT.Asked && !cli.Models.TPOT.Asked {
-				// The command line prices a day plan with the models the
-				// class table chose; the API, where the plan asks for them.
-				req.ExperimentalModels = true
-			}
 			code, body = apiPost(t, h, "/v1/dayplan", req)
 			require.Equal(t, 200, code, "%s", body)
 			var api whatifapi.DayPlanResponse
 			require.NoError(t, jsonStrict(body, &api))
+			b, err := os.ReadFile(filepath.Join("testdata", golden+".golden"))
+			require.NoError(t, err)
+			var cli whatifapi.DayPlanResponse
+			require.NoError(t, jsonStrict(b, &cli))
 			assert.NotEmpty(t, cli.WhatifSchema, "the CLI names the schema its figures follow")
 			api.DayPlanID, cli.DayPlanID, api.InputsID, cli.InputsID = "", "", "", ""
 			assert.Equal(t, cli, api)

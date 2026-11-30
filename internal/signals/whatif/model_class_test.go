@@ -124,7 +124,7 @@ func TestClassAxes_AreTheClassifiers(t *testing.T) {
 		"T": {"tier", "none"},
 		"N": {"multi", "single", "unknown"},
 		"X": {"transfer", "same", "unknown"},
-		"L": {"long", "short"},
+		"L": {"long", "short", "unknown"},
 	}, ClassAxisValues)
 	assert.Equal(t, []string{"V", "G", "W"}, OutcomeClassAxes)
 	c := ClassOf(pdSignals())

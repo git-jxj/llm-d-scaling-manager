@@ -73,7 +73,8 @@ const (
 	// one source is split, "unknown" elsewhere (ClassOfBacktest).
 	ClassAxisTransfer = "X"
 	// ClassAxisFitWindow is L: "long" for a fit window of ClassLongFitWindow
-	// or more, "short" under it.
+	// or more, "short" under it, "unknown" where the window was not read
+	// (either end zero): no entry keyed on L holds such a fleet.
 	ClassAxisFitWindow = "L"
 )
 
@@ -99,7 +100,7 @@ var ClassAxisValues = map[string][]string{
 	ClassAxisTier:       {"tier", "none"},
 	ClassAxisPods:       {"multi", "single", ClassUnknown},
 	ClassAxisTransfer:   {"transfer", "same", ClassUnknown},
-	ClassAxisFitWindow:  {"long", "short"},
+	ClassAxisFitWindow:  {"long", "short", ClassUnknown},
 }
 
 // OutcomeClassAxes are the axes read from what a model priced, not from
@@ -286,6 +287,9 @@ func floorOf(s ClassSignals) string {
 
 // fitWindowOf is L of the window from to to.
 func fitWindowOf(from, to time.Time) string {
+	if from.IsZero() || to.IsZero() {
+		return ClassUnknown
+	}
 	if to.Sub(from) >= ClassLongFitWindow {
 		return "long"
 	}
