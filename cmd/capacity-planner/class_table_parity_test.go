@@ -40,12 +40,6 @@ import (
 // float64 figures are compared exactly: the planner's pass through JSON and
 // back, and Go writes the shortest form that reads back to the same bits.
 
-// classTableCase is one recording both sides read, and what the table
-// picks there.
-type classTableCase struct {
-	name, recording string
-}
-
 // classTableRecipe is the planner's slo switches, the class table on: what
 // the controller runs with in each case.
 func classTableRecipe(t *testing.T) map[string]bool {
@@ -167,13 +161,12 @@ func assertClassTableParity(t *testing.T, recording string, m modelRef, in whati
 	if in.TTFTModel != nil {
 		require.NotNil(t, got.TTFT.Fitted)
 		assert.Equal(t, in.TTFTModel.Abstained, got.TTFT.Abstained())
-		switch {
-		case in.TTFTModel.Fit == nil:
+		if in.TTFTModel.Fit == nil {
 			// The planner abstained before fitting (a source with no
 			// per-rank series): the abstention is the figure compared.
 			require.NotEmpty(t, in.TTFTModel.Abstained)
 			t.Logf("TTFT abstained before a fit: %s", in.TTFTModel.Abstained)
-		default:
+		} else {
 			assert.Equal(t, jsonOf(t, in.TTFTModel.Fit), jsonOf(t, got.TTFT.Fitted.Report), "the TTFT fit")
 		}
 		if in.TTFTModel.Abstained == "" {

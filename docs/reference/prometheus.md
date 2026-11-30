@@ -1650,12 +1650,17 @@ models by the fleet's class, from the planner's own table and in the
 planner's own words, so that for the same fleet and window the controller and
 the planner price with the same model and give the same figure. The class is
 read from the window: prefill/decode or not, the median serving pods, and
-whether the window spans 12 hours. A prefill/decode fleet on a long window
+whether the window spans 12 hours. The controller reads these over its own
+13-hour window, so after a restart it reads a short window until 12 hours
+have passed, and on a fleet whose pod count changed more than 13 hours ago
+it can read other median pods than the planner, which reads the whole
+recording. A prefill/decode fleet on a long window
 fits the rank mixture as shipped and, where it abstains, its NL-line variant
 without its modes; on a short window the variant without its modes; and the
 TPOT distribution on a long window only. Every other class fits no v2 model:
 its figures are the default model's alone, and a fit in use is dropped, not
-held. Each v2 figure then names the model that priced it in `model`
+held. A model the table chose that abstains holds the fit in use, under the
+model that priced it, for up to an hour, as without the switch. Each v2 figure then names the model that priced it in `model`
 (`rank-mixture`, `rank-mixture-nl-line`, `renewal-lognormal`), its source in
 `source` (`model`: the controller never prices a trend), and
 `provisional="true"` where the table's entry rests on development evidence,
