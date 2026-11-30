@@ -884,6 +884,11 @@ function pvSetSLO(patch, settle) {
   if (settle !== false) pvSLOChanged();
 }
 
+// pvSLOKey names an SLO: the statistics and targets that price a figure.
+function pvSLOKey(s) {
+  return s ? [s.ttftStat, s.ttftT, s.tpotStat, s.tpotT].join("|") : "";
+}
+
 // pvSLOChanged asks again what the SLO prices: the Live window (its
 // suggested replicas and its grid) after a pause, and the What-if plan now.
 let pvSLOTimer = 0;
@@ -904,6 +909,7 @@ async function pvReadLive(sloOnly) {
   // replicas and the candidate fleets) in place: the measured series and the
   // check of the planner stay drawn and are not dimmed.
   const keep = sloOnly && (pv.bt || pv.btErr) ? {bt: pv.bt, err: pv.btErr} : null;
+  const sloKey = pvSLOKey(pv.slo);
   pv.running = true;
   if (!keep) el("pvlive").classList.add("stale");
   pvStatus(keep ? "Re-pricing the suggested replicas and the candidate fleets at the new SLO..."
@@ -921,7 +927,7 @@ async function pvReadLive(sloOnly) {
         pvRenderLive();
       },
       bt: (b, err) => { pv.bt = b; pv.btErr = err; pvRenderLive(); },
-      grid: g => { pv.grid = g; pvRenderLive(); },
+      grid: g => { g.sloKey = sloKey; pv.grid = g; pvRenderLive(); if (pv.tab !== "live") pvRender(); },
     });
     if (!read) return;
     pvStatus(`Read the live window in ${((performance.now() - t0) / 1000).toFixed(1)} s.` + (pv.btErr ? " The check of the planner could not run: " + pv.btErr.message : ""));
@@ -1154,7 +1160,11 @@ function pvRenderWhatIf() {
   el("pvcheck").textContent = pvCheckText(wi.v);
   const plan = pv.plan;
   el("pvwkpis").innerHTML = pvWiKpis(plan, pv.slo, wi, pv.size, panelCtx(null, inputs)).map(pvKpiHTML).join("");
-  const prow = pv.grid && pv.grid.rows ? pv.grid.rows.find(r => r.cand.labels.includes("provided") && r.plan) : null;
+  // The live point is the provided fleet's plan from the grid, which is
+  // re-priced after an SLO change: until the grid of this SLO lands it is not
+  // drawn, so it never sits off the curve at an old statistic or target.
+  const gridNow = pv.grid && pv.grid.sloKey === pvSLOKey(pv.slo);
+  const prow = gridNow && pv.grid.rows ? pv.grid.rows.find(r => r.cand.labels.includes("provided") && r.plan) : null;
   const sizeFleet = pv.size && pv.size.answer ? pv.size.answer.fleet : null;
   const charts = plan ? ["ttft", "tpot"].map(kind => pvWiChart({kind, wi, slo: pv.slo, plan, sugPlan: pv.size && pv.size.answer ? pv.size.answer.plan : null,
     livePlan: prow ? prow.plan : null, mode: pv.mode, sizeFleet, sizeNote: pv.sizeNote,
