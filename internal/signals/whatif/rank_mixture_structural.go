@@ -220,8 +220,27 @@ func (s StructuralTTFT) inputsOf(st MixtureStep) (in structuralInputs, why strin
 }
 
 // levelOf is the mean TTFT at in, and why it is not priced: a tier whose
-// cost is not known, with tokens of that tier in the step.
+// cost is not known, with tokens of that tier in the step, or a mean at or
+// below 0.
 func (s StructuralTTFT) levelOf(in structuralInputs) (float64, string) {
+	level, why := s.sumOf(in)
+	if why != "" {
+		return 0, why
+	}
+	if !(level > 0) || !Finite(level) {
+		// The fixed latency is a median residual and the costs carry no
+		// sign constraint, so their sum can fall to 0 or below: that is no
+		// TTFT, and no ratio to move a quantile by.
+		return 0, fmt.Sprintf("its mean at the step's inputs is %.4g s, not a TTFT", level)
+	}
+	return level, ""
+}
+
+// sumOf is the fixed latency, the hop, the queue and each known cost times
+// its tokens at in, of any sign, and why it is not read: a tier whose cost
+// is not known, with tokens of that tier in the step. The fit reads it with
+// the fixed latency still 0, to take each step's residual.
+func (s StructuralTTFT) sumOf(in structuralInputs) (float64, string) {
 	level := s.Fixed + in.hop + in.queue
 	for j, x := range in.tokens {
 		if !s.Costs.Known[j] {
@@ -231,12 +250,6 @@ func (s StructuralTTFT) levelOf(in structuralInputs) (float64, string) {
 			continue
 		}
 		level += s.Costs.Cost[j] * x
-	}
-	if !(level > 0) || !Finite(level) {
-		// The fixed latency is a median residual and the costs carry no
-		// sign constraint, so their sum can fall to 0 or below: that is no
-		// TTFT, and no ratio to move a quantile by.
-		return 0, fmt.Sprintf("its mean at the step's inputs is %.4g s, not a TTFT", level)
 	}
 	return level, ""
 }
@@ -361,7 +374,7 @@ func FitStructural(steps []MixtureStep, held *StructuralCosts) (StructuralTTFT, 
 		if why != "" {
 			continue
 		}
-		lv, why := s.levelOf(in)
+		lv, why := s.sumOf(in)
 		if why != "" {
 			continue
 		}

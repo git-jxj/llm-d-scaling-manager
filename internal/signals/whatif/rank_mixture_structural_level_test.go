@@ -147,3 +147,33 @@ func TestStructuralLevel_AtScaledStepDrawsV2AtTheScaledRate(t *testing.T) {
 	own.StructuralLevel = nil
 	assert.Equal(t, v2, own, "v2's own fit is untouched")
 }
+
+// The fit takes each step's residual on the sum before the fixed latency,
+// of any sign: a sum at or below 0 is a residual the fixed latency's median
+// must read, not a step to leave out, as pricing leaves out a level at or
+// below 0.
+func TestStructural_FitReadsASumOfAnySign(t *testing.T) {
+	neg := StructuralCosts{Cost: [structuralTiers]float64{-1e-4, 0, 0}, Known: [structuralTiers]bool{true, true, true}}
+	in := structuralInputs{queue: 0.01, hop: 0.01, tokens: [structuralTiers]float64{1000, 0, 0}}
+	sum, why := StructuralTTFT{Costs: neg}.sumOf(in)
+	assert.Empty(t, why, "the sum is read at any sign")
+	assert.InDelta(t, -0.08, sum, 1e-12)
+	_, why = StructuralTTFT{Costs: neg}.levelOf(in)
+	assert.Contains(t, why, "not a TTFT", "pricing refuses it")
+	l, why := StructuralTTFT{Costs: neg, Fixed: 0.5}.levelOf(in)
+	assert.Empty(t, why)
+	assert.InDelta(t, 0.42, l, 1e-12, "with the fixed latency the level is the sum plus it")
+
+	steps := structuralSteps(t, wideSpread)
+	s, f, err := FitStructural(steps, nil)
+	require.NoError(t, err)
+	n := 0
+	for _, st := range steps {
+		if in, why := s.inputsOf(st); why == "" && st.RouterMean > 0 {
+			if _, why := s.sumOf(in); why == "" {
+				n++
+			}
+		}
+	}
+	assert.Equal(t, n, f.FixedFrom, "every step whose inputs and costs are read gives a residual")
+}
