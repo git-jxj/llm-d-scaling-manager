@@ -14,6 +14,20 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
+// classTableTTFTModels is each TTFT model the planner's class table can name
+// (whatif.ModelByClass), its fallbacks too, once each.
+func classTableTTFTModels() []string {
+	var models []string
+	for _, e := range whatif.ModelByClass {
+		for _, m := range []string{e.TTFT, e.TTFTFallback} {
+			if m != "" && !slices.Contains(models, m) {
+				models = append(models, m)
+			}
+		}
+	}
+	return models
+}
+
 // The controller fits no aggregated model (whatif.QueueRankMixtureAgg, the
 // planner's --experimental-ttft=v2agg): no slo switch turns it on, and a
 // window of aggregated pods (the both role) gives the TTFT learner no fit,
@@ -31,14 +45,7 @@ func TestModelLearners_TheAggregatedModelIsOff(t *testing.T) {
 		every[name] = true
 	}
 	require.True(t, every[SwitchClassTable])
-	var tableModels []string
-	for _, e := range whatif.ModelByClass {
-		for _, m := range []string{e.TTFT, e.TTFTFallback} {
-			if m != "" && !slices.Contains(tableModels, m) {
-				tableModels = append(tableModels, m)
-			}
-		}
-	}
+	tableModels := classTableTTFTModels()
 	require.NotEmpty(t, tableModels)
 	type run struct {
 		sws   map[string]bool
