@@ -226,8 +226,8 @@ function pvThumb(kind, stat, T, yMax, py0, py1, x0, x1, trackX) {
     `<line class="tgthit" data-drag="${kind}" x1="${x0}" y1="${y.toFixed(2)}" x2="${x1}" y2="${y.toFixed(2)}"/>` +
     `<g class="thumb" data-drag="${kind}" role="slider" tabindex="0" aria-orientation="vertical" aria-label="${esc(kind.toUpperCase() + " " + stat + " target, ms")}" ` +
     `aria-valuemin="0" aria-valuemax="${kind === "ttft" ? Math.round(yMax * 1000) : Math.round(yMax * 10000) / 10}" aria-valuenow="${kind === "ttft" ? Math.round(T * 1000) : Math.round(T * 10000) / 10}" aria-valuetext="${esc(text)}">` +
-    `<rect x="${trackX - 28}" y="${(y - 9).toFixed(2)}" width="56" height="18" rx="4"/>` +
-    `<text x="${trackX}" y="${(y + 3.5).toFixed(2)}" text-anchor="middle">${esc(text)}</text></g>`;
+    `<rect x="${trackX - 30}" y="${(y - 14).toFixed(2)}" width="100" height="28" rx="5"/>` +
+    `<text x="${trackX + 20}" y="${(y + 6).toFixed(2)}" text-anchor="middle">${esc(text)}</text></g>`;
 }
 
 // pvOverloaded is the steps of the window where the planner gave no
@@ -889,7 +889,8 @@ function pvSetSLO(patch, settle) {
 let pvSLOTimer = 0;
 function pvSLOChanged() {
   clearTimeout(pvSLOTimer);
-  pvSLOTimer = setTimeout(() => { if (pv.inputs) pvReadLive(true); }, 900);
+  for (const id of ["pvrep-prefill", "pvrep-decode"]) { const b = document.getElementById(id); if (b) b.classList.add("repricing"); }
+  pvSLOTimer = setTimeout(() => { if (pv.inputs) pvReadLive(true); }, 250);
   pvSchedule(0);
 }
 
@@ -914,7 +915,11 @@ async function pvReadLive(sloOnly) {
       hasPrefill: !!inputs.fleet.prefill, win: panelWin(inputs), ctx: panelCtx(null, inputs),
       clip: replayed ? live => replayClip(live, replayWindow(replay.st)) : null,
       current: () => pv.inputs === inputs && seq === pv.liveSeq,
-      day: d => { pv.day = d; pvRenderLive(); },
+      day: d => {
+        pv.day = d;
+        for (const id of ["pvrep-prefill", "pvrep-decode"]) { const b = document.getElementById(id); if (b) b.classList.remove("repricing"); }
+        pvRenderLive();
+      },
       bt: (b, err) => { pv.bt = b; pv.btErr = err; pvRenderLive(); },
       grid: g => { pv.grid = g; pvRenderLive(); },
     });
@@ -977,7 +982,7 @@ function pvRenderLive() {
     box.innerHTML = `<div class="lathead"><h2>${kind.toUpperCase()} ${esc(c.stat)}: measured vs predicted</h2>` +
       `<div class="stats" role="group" aria-label="${kind.toUpperCase()} statistic">${buttons}</div></div>` +
       `<div class="legend"><span><span class="sw ser"></span> measured</span><span><span class="sw pred"></span> predicted (planner)</span>` +
-      `<span><span class="sw tgt"></span> target: drag the line or the slider</span>` + (c.overloaded ? `<span><span class="sw ovl"></span> no figure: overloaded (${c.overloaded} steps)</span>` : "") + `</div>` +
+      `<span><span class="sw tgt"></span> target <b class="tgtval">${esc(pvTargetText(kind, kind === "ttft" ? pv.slo.ttftT : pv.slo.tpotT))}</b>: drag the line or the slider</span>` + (c.overloaded ? `<span><span class="sw ovl"></span> no figure: overloaded (${c.overloaded} steps)</span>` : "") + `</div>` +
       c.markup + `<div class="verdict ${c.tone}">${esc(c.verdict)}</div>` + (nowFig ? `<div class="chartnote">${nowFig}</div>` : "") +
       `<div class="chartnote">Controller: ${esc(PANEL_CONTROLLER_NOTE)}</div>`;
   }
