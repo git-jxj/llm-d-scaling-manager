@@ -122,7 +122,7 @@ func TestPerRequestSlope_KeepsV2sSlopeWhereTheStepsCarryIt(t *testing.T) {
 	f := *d.PerRequestSlope
 	assert.Empty(t, f.Off)
 	assert.InEpsilon(t, f.Between, f.Slope, 0.15, "v2's slope read back")
-	var dw []float64
+	dw := make([]float64, 0, len(steps))
 	for _, st := range steps {
 		dw = append(dw, widthOf(t, m, st)-widthOf(t, base, st))
 	}
@@ -233,7 +233,7 @@ func TestSlowestPod_LeavesAnEvenFleetPooled(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, d.SlowestPod)
 	assert.InDelta(t, 0, m.SlowestPodExcess, 1e-9, "no pod is slower than the pool")
-	var ratios []float64
+	ratios := make([]float64, 0, len(steps))
 	for _, st := range steps {
 		dd, u := m.Draws(st.Rate, st.Computed, st.Prompt, DefaultMixtureDraws)
 		require.Nil(t, u)

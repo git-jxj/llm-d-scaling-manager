@@ -142,7 +142,7 @@ func TestBacktest_RankMixtureTailSwitches(t *testing.T) {
 				if c.on(got.RankMixture) && (c.flag != string(whatif.RankMixtureSlowestPod) || got.RankMixture.SlowestPod) {
 					assert.Contains(t, p.Predicted.Flags, c.flag)
 				}
-				if p.Statistic == "mean" {
+				if p.Statistic == statisticMean {
 					ov := off.Steps[i].TTFT[j].Predicted.Value
 					require.NotNil(t, ov)
 					assert.InEpsilon(t, *ov, *p.Predicted.Value, 1e-6, "%s step %d: the mean is v2's", c.flag, i)
