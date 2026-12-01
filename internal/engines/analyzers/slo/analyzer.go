@@ -283,6 +283,14 @@ type Analyzer struct {
 	v2NLLine          bool
 	v2KVHold          bool
 	v2RemainderSpread bool
+	// classTable is SwitchClassTable (model_class_table.go): the v2
+	// learners choose their models by the planner's class table. Off from
+	// the constructor; the planner's replay turns it on
+	// (learnreplay.PlannerSwitches). classModels is the table they choose
+	// by, nil for whatif.ModelByClass: a test's seam.
+	classTable  bool
+	classModels []whatif.ClassModels
+
 	// v2WindowEvidence is SwitchV2WindowEvidence (model_window_evidence.go):
 	// off from the constructor; the v2 windows are kept as cycles and lost
 	// on a restart until the default is flipped on evidence.
