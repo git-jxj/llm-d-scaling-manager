@@ -231,8 +231,11 @@ func batchCapKey(namespace, modelID, variant string) string {
 
 // observeBatchCap judges one row of a variant as a sample of its batch cap,
 // and raises the variant's learned cap when it is one. A no-op unless the
-// switch is on and the policy enables learning.
-func (a *SaturationAnalyzer) observeBatchCap(namespace, modelID, role string, rm domain.ReplicaMetrics,
+// switch is on and the policy enables learning. ranks is the engine ranks
+// the row is priced at (replicaRouting.pricedRanks), so the cap learned per
+// rank is the one the pricing multiplies back: a row with no rank count was
+// divided by one rank and priced at its data-parallel size times that.
+func (a *SaturationAnalyzer) observeBatchCap(namespace, modelID, role string, rm domain.ReplicaMetrics, ranks int,
 	adm admission, k1 int64, params *capacity.EngineParams, enabled bool, logger logr.Logger) {
 	// P3 never prices prefill, so a prefill cap would price nothing.
 	if !a.batchCapLearned || !enabled || domain.CanonicalRole(role) == domain.RolePrefill {
@@ -251,7 +254,7 @@ func (a *SaturationAnalyzer) observeBatchCap(namespace, modelID, role string, rm
 		k1:                 k1,
 		preemptKnown:       rm.PreemptionRateKnown,
 		preempt:            rm.PreemptionRate,
-		ranks:              rm.Ranks(),
+		ranks:              ranks,
 		meanKv:             rm.KvCacheUsage,
 		busiestKv:          rm.MaxRankKvCacheUsage,
 	}
@@ -265,7 +268,6 @@ func (a *SaturationAnalyzer) observeBatchCap(namespace, modelID, role string, rm
 			return
 		}
 	}
-	ranks := rm.Ranks()
 	p := a.batchCapPlateaus[podKey]
 	if p != nil && p.running == o.running && p.ranks == ranks && now.Sub(p.at) <= K2SettleMaxGap {
 		p.cycles++

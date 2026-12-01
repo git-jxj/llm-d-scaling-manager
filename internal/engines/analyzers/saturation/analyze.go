@@ -192,7 +192,11 @@ type cycle struct {
 	logger logr.Logger
 
 	// newCycle: variant-level identity, and whether decode is saturated.
-	gpusByVariant  map[string]int
+	gpusByVariant map[string]int
+	// podsByVariant is how many pods one replica of each variant runs
+	// (len(VariantReplicaState.PodGPUs)): above 1 for a LeaderWorkerSet
+	// group, 0 where no pod requests a GPU (engineRanks).
+	podsByVariant  map[string]int
 	rolesByVariant map[string]string
 	accelByVariant map[string]string
 	// startSeedByVariant is each seeded variant's replicaStartSeconds
@@ -314,11 +318,13 @@ func (a *SaturationAnalyzer) newCycle(
 	// a per-instance measurement, so it is read from the variant state rather than
 	// repeated on every ReplicaMetrics record.
 	c.gpusByVariant = make(map[string]int, len(input.VariantStates))
+	c.podsByVariant = make(map[string]int, len(input.VariantStates))
 	c.rolesByVariant = make(map[string]string, len(input.VariantStates))
 	c.accelByVariant = make(map[string]string, len(input.VariantStates))
 	c.fpByVariant = make(map[string]string, len(input.VariantStates))
 	for _, vs := range input.VariantStates {
 		c.gpusByVariant[vs.VariantName] = vs.GPUsPerReplica
+		c.podsByVariant[vs.VariantName] = len(vs.PodGPUs)
 		c.rolesByVariant[vs.VariantName] = vs.Role
 		c.accelByVariant[vs.VariantName] = vs.AcceleratorName
 		if vs.StartSeedSet {
@@ -849,7 +855,7 @@ func (c *cycle) priceReplicas(ctx context.Context) ([]capacity.ReplicaCapacity, 
 				// own (capAtMeasured).
 				price = c.priceAggregated(ac, rm, itlModel, engineParams, batchCap.perRank, fleetShape, muShape, kPrice)
 			} else {
-				price.derived = whatif.DeriveMuAtCap(itlModel, engineParams, batchCap.perRank, rm.Ranks(), rm.TotalKvCapacityTokens,
+				price.derived = whatif.DeriveMuAtCap(itlModel, engineParams, batchCap.perRank, c.engineRanks(rm, role, engineParams), rm.TotalKvCapacityTokens,
 					muShape, kPrice, c.muDivisor)
 			}
 			if !price.derived.OK {
@@ -878,6 +884,7 @@ func (c *cycle) priceReplicas(ctx context.Context) ([]capacity.ReplicaCapacity, 
 			c.prefillThroughputHitRate, priced, served[rm.VariantName], downstreamSaturated, mixed[rm.VariantName],
 			replicaRouting{
 				kvFromInstant: c.tune.kvFromInstant(raw, c.busyNowRoles[domain.CanonicalRole(role)]),
+				ranks:         c.engineRanks(rm, role, engineParams),
 			}, c.shapeChanging, c.k2ITLBound(rm.VariantName), c.logger)
 		if rc != nil {
 			// A derived figure inherits the borrowed-ness of the line it came
@@ -1040,7 +1047,7 @@ func (c *cycle) logDerivedMu(l derivedMuLog) {
 		"replicaKvTokens", rm.TotalKvCapacityTokens,
 		// Per engine rank; the replica admits engineRanks times the
 		// lower of the two (0 when the active cap is unset).
-		"maxNumSeqs", maxSeqs, "maxNumActiveSeqs", activeSeqs, "engineRanks", rm.Ranks(),
+		"maxNumSeqs", maxSeqs, "maxNumActiveSeqs", activeSeqs, "engineRanks", c.engineRanks(rm, c.rolesByVariant[rm.VariantName], engineParams),
 		// The cap per rank the sequences were capped at, and where it
 		// came from (pricingBatchCap).
 		"batchCap", batchCap.perRank, "batchCapSource", batchCap.source,
