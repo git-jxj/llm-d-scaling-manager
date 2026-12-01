@@ -3177,6 +3177,7 @@ saturated
 saturated-throughput-low-confirmed
 saturated-throughput-not-priced
 saturated-throughput-refused
+saturated-throughput-yields-to-served
 saturated-throughput-yields-to-siblings
 saturatedReplicas
 saturatedThroughput
@@ -3290,6 +3291,7 @@ served
 served-peak
 served-siblings
 servedBound
+servedRate
 server
 servers
 serves

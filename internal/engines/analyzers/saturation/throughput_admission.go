@@ -693,6 +693,30 @@ func (a *SaturationAnalyzer) measuredYieldsToDerived(key string, reading through
 	return a.measuredYield(key, reading, derived, served, t, now) != muYieldNone
 }
 
+// servedOverMeasured is measuredYield's served rule for a key with no
+// derived figure to give way to: the rate a measured mu yields to, and
+// whether it does. It yields to served -- the variant's highest served rate
+// this cycle (servedBounds), a lower bound on its mu -- while that is more
+// than MuChoice.MaxRatio times the measurement.
+//
+// measuredYield runs only where an ITL-derived mu exists, and prefill never
+// has one, so prefill's measured mu had no guard at all: a window that read
+// a quarter of what its pods complete (fleetComputedHitRate says how) priced
+// the fleet at four times the replicas while every pod served past it. The
+// admission refuses new samples in that state (throughputRefusal,
+// refusedUnderServed), so the low window is never displaced by one; only
+// this yield prices what the pods serve. A key with a derived figure keeps
+// measuredYield, which yields to the derived rate instead.
+func servedOverMeasured(derived whatif.DerivedMu, reading throughputReading, served float64, t tuning) (float64, bool) {
+	if derived.OK && derived.Rate > 0 {
+		return 0, false
+	}
+	if !(reading.rate > 0) || math.IsInf(served, 1) || !(served > t.MuChoice.MaxRatio*reading.rate) {
+		return 0, false
+	}
+	return served, true
+}
+
 // muYield is which way a measured mu gave way to the derived figure, if it
 // did (measuredYield).
 type muYield int

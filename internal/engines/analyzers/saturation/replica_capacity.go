@@ -460,6 +460,18 @@ func (a *SaturationAnalyzer) computeReplicaCapacity(
 		// Not the stale measured count, which describes a different figure
 		// entirely and only ever reached a log line as a confusing number.
 		throughputSamples = MinDerivedThroughputSamples
+	} else if rate, ok := servedOverMeasured(derived, reading, served.max, tune); ok {
+		// No derived figure to give way to -- prefill never has one -- and
+		// a Ready replica serves past the ratio over the measurement: the
+		// measurement is no mu this variant runs at (servedOverMeasured).
+		a.paths.add(pathYieldServed, 1)
+		a.noteMuCount(namespace, modelID, rm.VariantName, muReasonYieldServed)
+		logger.V(logging.DEFAULT).Info("saturated-throughput-yields-to-served",
+			"modelID", modelID, "namespace", namespace, "variant", rm.VariantName,
+			"pod", rm.PodName, "role", role, "measuredRate", reading.rate, "servedRate", rate,
+			"maxRatio", tune.MuChoice.MaxRatio)
+		saturatedThroughput = rate
+		throughputBucket = servedBucket
 	} else if rate, ok := a.siblingYield(throughputKey, reading, served, tune); ok {
 		a.paths.add(pathYieldSibling, 1)
 		a.noteMuCount(namespace, modelID, rm.VariantName, muReasonYieldSiblings)
