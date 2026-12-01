@@ -1373,6 +1373,12 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// listed off in the planner, so no learner golden moves. Its unit
 	// tests hold it (heldBy).
 	saturation.SwitchITLLineRowWeighted: nil,
+	// tpot-mean-prereg's model change: a learned B above the floor below
+	// the band is dropped, a full fit above it not taken. Off from the
+	// constructor and on in the planner, so no learner golden moves, and
+	// it reads only the floor SwitchITLBaselineFromFloor keeps. Its unit
+	// tests hold it (heldBy).
+	saturation.SwitchITLFloorCapsLearnedB: nil,
 	// The planner's V_P on a fleet that never queued (served peak as a
 	// lower bound). Planner-only, off; the controller's replays never run
 	// it, so no learner golden moves. Its unit tests hold it.
@@ -2085,6 +2091,11 @@ var heldBy = map[string][]heldTest{
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
 		{"../../../signals/prefill", "TestMedianOverhead_TheTypicalMinuteNotTheLeast"},
 		{"../saturation", "TestPrefillAMedianOverhead_ThroughAnalyze"},
+	},
+	saturation.SwitchITLFloorCapsLearnedB: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../../../signals/itl", "TestTracker_TheFloorCapsALearnedB"},
+		{"../../../signals/itl", "TestTracker_TheFloorRefusesAFullFitAboveIt"},
 	},
 	saturation.SwitchITLLineRowWeighted: {
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
