@@ -2,6 +2,7 @@ package learnreplay
 
 import (
 	"maps"
+	"time"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 )
@@ -107,4 +108,13 @@ func (c *controllerCount) sample() *ControllerSample {
 		s.PrefillProvided, s.DecodeProvided = 0, 0
 	}
 	return &s
+}
+
+// ControllerSampleOf is the ControllerSample of a cycle's input whose
+// variant states carry the controller's readings (VariantState.Controller),
+// counted over the variants v names as Series counts the recorded ones:
+// the same roles, and X and Y read only where every counted variant
+// carried them. The controller replay reads its own decisions so.
+func ControllerSampleOf(in domain.AnalyzerInput, v SeriesVariants) *ControllerSample {
+	return sampleOf(in, time.Time{}, v).Controller
 }

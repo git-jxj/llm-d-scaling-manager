@@ -138,7 +138,7 @@ func TestDayPlanCarriesTheControllersFigures(t *testing.T) {
 
 	assert.Equal(t, &DayController{Planned: &FleetCounts{}}, controllerOf([]SeriesSample{{Controller: &SeriesController{ProvidedRead: true}}}),
 		"a published 0 is a reading, and an unread X is no Needed")
-	assert.Equal(t, &DayController{}, controllerOf([]SeriesSample{{Controller: &SeriesController{PrefillProvided: 4, DecodeProvided: 4}}}),
+	assert.Nil(t, controllerOf([]SeriesSample{{Controller: &SeriesController{PrefillProvided: 4, DecodeProvided: 4}}}),
 		"an unread figure says nothing")
 	assert.Nil(t, controllerOf([]SeriesSample{{}}))
 }

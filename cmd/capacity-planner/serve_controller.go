@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"maps"
+	"slices"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/learnreplay"
@@ -82,41 +82,31 @@ func (c *controllerStepper) Next(ctx context.Context) (whatifapi.ReplayedCycle, 
 		// nothing this cycle, and the next cycle goes on.
 		return whatifapi.ReplayedCycle{Cycle: in.Cycle, At: in.At, Failed: err.Error()}, true, nil
 	}
-	return whatifapi.ReplayedCycle{Cycle: in.Cycle, At: in.At, WarmUp: got.WarmUp, Controller: replayedSample(got, c.v)}, true, nil
+	return whatifapi.ReplayedCycle{Cycle: in.Cycle, At: in.At, WarmUp: got.WarmUp, Controller: replayedSample(got, in.Input, c.v)}, true, nil
 }
 
 // replayedSample is a replayed cycle's X and Y over the variants v counts,
-// read where the optimizer decided the model.
-func replayedSample(got steadystate.ControllerReplayCycle, v learnreplay.SeriesVariants) whatifapi.SeriesController {
-	var out whatifapi.SeriesController
+// counted as the recorded figures are (learnreplay.ControllerSampleOf): a
+// figure is read only where the optimizer decided every counted variant,
+// since a sum over the decided ones would read low.
+func replayedSample(got steadystate.ControllerReplayCycle, in domain.AnalyzerInput, v learnreplay.SeriesVariants) whatifapi.SeriesController {
 	if !got.Decided {
-		return out
+		return whatifapi.SeriesController{}
 	}
-	out.SuggestedRead, out.ProvidedRead = true, true
-	for name, x := range got.Variants {
-		prefill := x.Role == domain.RolePrefill
-		if prefill && v.Prefill != "" && name != v.Prefill || !prefill && v.Decode != "" && name != v.Decode {
-			continue
-		}
-		short := &out.DecodeShort
-		if prefill {
-			out.PrefillSuggested += x.Suggested
-			out.PrefillProvided += x.Provided
-			short = &out.PrefillShort
-		} else {
-			out.DecodeSuggested += x.Suggested
-			out.DecodeProvided += x.Provided
-		}
-		if len(x.Short) > 0 {
-			if *short == nil {
-				*short = map[string]int{}
-			}
-			for k, n := range maps.All(x.Short) {
-				(*short)[k] += n
-			}
+	in.VariantStates = slices.Clone(in.VariantStates)
+	for i := range in.VariantStates {
+		vs := &in.VariantStates[i]
+		vs.Controller = nil
+		if x, ok := got.Variants[vs.VariantName]; ok {
+			vs.Controller = &domain.ControllerReading{Suggested: x.Suggested, SuggestedSet: true,
+				Provided: x.Provided, ProvidedSet: true, Short: x.Short}
 		}
 	}
-	return out
+	s := seriesControllerOf(learnreplay.ControllerSampleOf(in, v))
+	if s == nil {
+		return whatifapi.SeriesController{}
+	}
+	return *s
 }
 
 // Close ends the pass and lets the recording go.

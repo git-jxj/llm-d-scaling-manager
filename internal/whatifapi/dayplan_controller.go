@@ -49,7 +49,9 @@ type DayController struct {
 }
 
 // controllerOf is what the controller published over samples, nil when no
-// sample carried any of it.
+// sample carried any of it: a sample with a controller that carries no
+// figure (a replayed cycle that decided nothing, a reading of a zero short
+// alone) is no reading.
 func controllerOf(samples []SeriesSample) *DayController {
 	var sp, sd, pp, pd []int
 	short := map[string]map[string]bool{}
@@ -60,7 +62,6 @@ func controllerOf(samples []SeriesSample) *DayController {
 		if c == nil {
 			continue
 		}
-		read = true
 		if c.SuggestedRead {
 			sp, sd = append(sp, c.PrefillSuggested), append(sd, c.DecodeSuggested)
 		}
@@ -84,6 +85,7 @@ func controllerOf(samples []SeriesSample) *DayController {
 			tpot[k] = append(tpot[k], v)
 		}
 	}
+	read = len(sp) > 0 || len(pp) > 0 || len(short) > 0 || len(ttft) > 0 || len(tpot) > 0
 	if !read {
 		return nil
 	}

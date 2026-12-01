@@ -207,3 +207,19 @@ func TestControllerReplay_GoesOnPastAFailedCycle(t *testing.T) {
 	require.Len(t, said, 2, "logged once per switch set: %v", logs)
 	assert.Contains(t, said[0], "decided nothing at cycle 7")
 }
+
+// A bucket whose samples carry a controller with no figure in it (replayed
+// cycles that decided nothing, a zero short alone) has no controller
+// reading: nil, never an empty one the page would draw as a source.
+func TestControllerOf_AnEmptyReadingIsNone(t *testing.T) {
+	at := playT0
+	assert.Nil(t, controllerOf([]SeriesSample{{At: at, Controller: &SeriesController{}}}), "a cycle that decided nothing")
+	assert.Nil(t, controllerOf([]SeriesSample{{At: at, Controller: &SeriesController{DecodeShort: map[string]int{"quota": 0}}}}),
+		"a zero short alone")
+	got := controllerOf([]SeriesSample{{At: at, Controller: &SeriesController{}},
+		{At: at.Add(15 * time.Second), Controller: &SeriesController{DecodeSuggested: 3, SuggestedRead: true}}})
+	require.NotNil(t, got, "one decided cycle is a reading")
+	require.NotNil(t, got.Needed)
+	assert.Equal(t, 3, got.Needed.Decode)
+	assert.Nil(t, got.Planned)
+}
