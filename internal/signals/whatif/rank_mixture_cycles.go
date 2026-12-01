@@ -351,40 +351,105 @@ type RankMixtureFitted struct {
 func FitRankMixtureCycles(cycles []FitCycle, step time.Duration, slots int, sw RankMixtureSwitches) (*RankMixtureFitted, []MixtureStep, error) {
 	cycles = sortedByTime(cycles)
 	order, anchors := stepAnchors(cycles, step)
-	var steps []MixtureStep
-	even, noRouter, noRanks, backlog, mismatch := 0, 0, 0, 0, 0
+	var t mixtureStepTally
 	for _, k := range order {
-		a := anchors[k]
-		if !cycles[a].Latency {
-			continue
-		}
-		at := cycles[a].At
-		from := at.Add(-time.Duration(RouterWindowOf(cycles[a].Router) * float64(time.Second)))
-		window := MixtureCyclesIn(cycles, from, at)
-		if len(window) == 0 {
-			continue
-		}
-		if MixtureBacklogged(cycles, from, at) != "" {
-			backlog++
-			continue
-		}
-		st := MixtureStepOf(window, at)
-		st.Arrival, st.ArrivalKnown = ArrivalIn(cycles, from, at)
-		mean, p90, ok := RouterTTFTOf(cycles[a].Router)
-		switch {
-		case !ok:
-			noRouter++
-			continue
-		case !(st.Rate > 0):
-			noRanks++
-			continue
-		case st.Aggregated != sw.Agg:
+		st, skip, even := mixtureStepAt(cycles, anchors[k])
+		t.add(st, skip, even)
+	}
+	return fitRankMixtureSteps(t, len(order), slots, sw)
+}
+
+// MixtureSkip says why a step of a fit window is not fitted on by the rank
+// mixture, MixtureStepFitted where it is.
+type MixtureSkip uint8
+
+// The steps the rank mixture leaves out, and why.
+const (
+	// MixtureStepFitted is a step fitted on.
+	MixtureStepFitted MixtureSkip = iota
+	// MixtureStepUnread is a step whose anchor carries no latency reading,
+	// or whose window holds no cycle: left out, and not counted.
+	MixtureStepUnread
+	// MixtureStepBacklogged is a step that is not stationary
+	// (MixtureBacklogged).
+	MixtureStepBacklogged
+	// MixtureStepNoRouter is a step whose anchor reads no router TTFT
+	// (RouterTTFTOf).
+	MixtureStepNoRouter
+	// MixtureStepNoRanks is a step with no prefill rank's rate.
+	MixtureStepNoRanks
+)
+
+// mixtureStepAt is the step anchored at cycles[a], cycles in time order, as
+// the rank mixture fits it: its inputs pooled over the anchor's measurement
+// window (RouterWindowOf), its mean and p90 the router's at the anchor; why
+// it is left out where it is; and the ranks recorded with no rate of their
+// own at the window's last cycle.
+func mixtureStepAt(cycles []FitCycle, a int) (MixtureStep, MixtureSkip, int) {
+	if !cycles[a].Latency {
+		return MixtureStep{}, MixtureStepUnread, 0
+	}
+	at := cycles[a].At
+	from := at.Add(-time.Duration(RouterWindowOf(cycles[a].Router) * float64(time.Second)))
+	window := MixtureCyclesIn(cycles, from, at)
+	if len(window) == 0 {
+		return MixtureStep{}, MixtureStepUnread, 0
+	}
+	if MixtureBacklogged(cycles, from, at) != "" {
+		return MixtureStep{}, MixtureStepBacklogged, 0
+	}
+	st := MixtureStepOf(window, at)
+	st.Arrival, st.ArrivalKnown = ArrivalIn(cycles, from, at)
+	mean, p90, ok := RouterTTFTOf(cycles[a].Router)
+	switch {
+	case !ok:
+		return MixtureStep{}, MixtureStepNoRouter, 0
+	case !(st.Rate > 0):
+		return MixtureStep{}, MixtureStepNoRanks, 0
+	}
+	st.RouterMean, st.RouterP90 = mean, p90
+	return st, MixtureStepFitted, window[len(window)-1].EvenWithinRows
+}
+
+// mixtureStepTally is the steps a window's fit is taken on, in time order,
+// each with the ranks of its window's last cycle recorded with no rate of
+// their own (evens), and the count of each reason the others were left out
+// for. Whether a step's pods are the model's (MixtureStep.Aggregated against
+// RankMixtureSwitches.Agg) is the fit's to judge (fitRankMixtureSteps).
+type mixtureStepTally struct {
+	steps                      []MixtureStep
+	evens                      []int
+	noRouter, noRanks, backlog int
+}
+
+// add files one step of the window, fitted on or left out by skip.
+func (t *mixtureStepTally) add(st MixtureStep, skip MixtureSkip, even int) {
+	switch skip {
+	case MixtureStepFitted:
+		t.steps = append(t.steps, st)
+		t.evens = append(t.evens, even)
+	case MixtureStepBacklogged:
+		t.backlog++
+	case MixtureStepNoRouter:
+		t.noRouter++
+	case MixtureStepNoRanks:
+		t.noRanks++
+	}
+}
+
+// fitRankMixtureSteps is FitRankMixtureCycles on the steps t tallied, of a
+// window cut into buckets steps.
+func fitRankMixtureSteps(t mixtureStepTally, buckets, slots int, sw RankMixtureSwitches) (*RankMixtureFitted, []MixtureStep, error) {
+	noRouter, noRanks, backlog := t.noRouter, t.noRanks, t.backlog
+	steps := make([]MixtureStep, 0, len(t.steps))
+	even, mismatch := 0, 0
+	for i, st := range t.steps {
+		if st.Aggregated != sw.Agg {
 			mismatch++
 			continue
 		}
-		st.RouterMean, st.RouterP90 = mean, p90
 		steps = append(steps, st)
-		even = max(even, window[len(window)-1].EvenWithinRows)
+		even = max(even, t.evens[i])
 	}
 	if len(steps) == 0 && mismatch > 0 {
 		if sw.Agg {
@@ -397,7 +462,7 @@ func FitRankMixtureCycles(cycles []FitCycle, step time.Duration, slots int, sw R
 	if len(steps) == 0 {
 		return nil, nil, fmt.Errorf("the experimental TTFT model %s fits against the router's measured TTFT mean and p90 and the prefill "+
 			"ranks' own rates on stationary steps: of the fit window's %d steps, %d read no router TTFT, %d no prefill rank's rate "+
-			"and %d were not stationary", sw.Model(), len(order), noRouter, noRanks, backlog)
+			"and %d were not stationary", sw.Model(), buckets, noRouter, noRanks, backlog)
 	}
 	fitter := FitRankMixture
 	switch {
@@ -582,6 +647,18 @@ func (w MixtureWindowFit) Abstained() string {
 // identifiability check, abstains.
 func FitMixtureWindow(cycles []FitCycle, step time.Duration, slots int, tolerance float64, sw RankMixtureSwitches) MixtureWindowFit {
 	rq, steps, err := FitRankMixtureCycles(cycles, step, slots, sw)
+	return mixtureWindowOf(rq, steps, err, func() MixtureStep {
+		sorted := sortedByTime(cycles)
+		first, last := sorted[0].At, sorted[len(sorted)-1].At
+		return MixtureStepOf(MixtureCyclesIn(cycles, first.Add(-time.Nanosecond), last), last)
+	}, sw, tolerance)
+}
+
+// mixtureWindowOf is the window fit of the fit rq on steps (err why it did
+// not fit), its every rate priced at the window pooled (pooled, read only
+// where the fit prices).
+func mixtureWindowOf(rq *RankMixtureFitted, steps []MixtureStep, err error, pooled func() MixtureStep, sw RankMixtureSwitches,
+	tolerance float64) MixtureWindowFit {
 	if err != nil {
 		return MixtureWindowFit{Fitted: AbstainedRankMixture(err.Error()), FitErr: err}
 	}
@@ -592,9 +669,7 @@ func FitMixtureWindow(cycles []FitCycle, step time.Duration, slots int, toleranc
 	for _, st := range steps {
 		w.Top = max(w.Top, st.Rate)
 	}
-	sorted := sortedByTime(cycles)
-	first, last := sorted[0].At, sorted[len(sorted)-1].At
-	w.Pooled = MixtureStepOf(MixtureCyclesIn(cycles, first.Add(-time.Nanosecond), last), last)
+	w.Pooled = pooled()
 	w.HeldOut = mixtureHeldOut(steps, rq, sw, tolerance)
 	return w
 }

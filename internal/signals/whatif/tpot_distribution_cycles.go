@@ -202,15 +202,7 @@ func WithEngineTPOT(st TPOTDistStep, bs []domain.LatencyBucket) TPOTDistStep {
 // (TPOTRenewalLognormal, or TPOTPerLengthMixture; "" the former). minSteps is
 // the fewest steps it fits on, 0 MinTPOTDistFitSteps.
 func FitTPOTDistCycles(cycles []FitCycle, step time.Duration, slots, spec int, model string, minSteps int) *TPOTDistFitted {
-	if model == "" {
-		model = TPOTRenewalLognormal
-	}
-	q := &TPOTDistFitted{Report: TPOTDistReport{Model: model, Experimental: true, FoldC: []float64{},
-		Fold: []TPOTDistScore{}, SpecTokens: spec, DecodeSlots: slots}, PerLength: model == TPOTPerLengthMixture}
-	least := MinTPOTDistFitSteps
-	if minSteps > 0 && minSteps != MinTPOTDistFitSteps {
-		least, q.Report.MinFitSteps = minSteps, minSteps
-	}
+	q, least := newTPOTDistFitted(slots, spec, model, minSteps)
 	cycles = sortedByTime(cycles)
 	order, anchors := stepAnchors(cycles, step)
 	rates := map[time.Time][2]float64{}
@@ -236,17 +228,49 @@ func FitTPOTDistCycles(cycles []FitCycle, step time.Duration, slots, spec int, m
 		}
 		c := cycles[a].Decode
 		busiest = max(busiest, c.MeanRunning)
-		var w, s float64
-		for _, g := range c.Groups {
-			if g.AcceptedKnown {
-				w += g.Rate
-				s += g.Rate * g.Accepted
-			}
-		}
-		if w > 0 {
-			accepted = append(accepted, s/w)
+		if v, ok := acceptedOf(c.Groups); ok {
+			accepted = append(accepted, v)
 		}
 	}
+	return q.fitSteps(steps, accepted, busiest, least, slots, spec)
+}
+
+// newTPOTDistFitted is the fit FitTPOTDistCycles fills, before any step,
+// and the fewest steps it fits on.
+func newTPOTDistFitted(slots, spec int, model string, minSteps int) (*TPOTDistFitted, int) {
+	if model == "" {
+		model = TPOTRenewalLognormal
+	}
+	q := &TPOTDistFitted{Report: TPOTDistReport{Model: model, Experimental: true, FoldC: []float64{},
+		Fold: []TPOTDistScore{}, SpecTokens: spec, DecodeSlots: slots}, PerLength: model == TPOTPerLengthMixture}
+	least := MinTPOTDistFitSteps
+	if minSteps > 0 && minSteps != MinTPOTDistFitSteps {
+		least, q.Report.MinFitSteps = minSteps, minSteps
+	}
+	return q, least
+}
+
+// acceptedOf is the accepted drafts per step of an anchor's decode groups,
+// weighted by their rates; false where no group read them.
+func acceptedOf(groups []DecodeGroup) (float64, bool) {
+	var w, s float64
+	for _, g := range groups {
+		if g.AcceptedKnown {
+			w += g.Rate
+			s += g.Rate * g.Accepted
+		}
+	}
+	if w > 0 {
+		return s / w, true
+	}
+	return 0, false
+}
+
+// fitSteps fits q on steps, in time order: accepted is the anchors'
+// accepted drafts per step, busiest their most mean running sequences, and
+// least the fewest steps it fits on. q.StepRates is set already.
+func (q *TPOTDistFitted) fitSteps(steps []TPOTDistStep, accepted []float64, busiest float64, least, slots, spec int) *TPOTDistFitted {
+	model := q.Report.Model
 	q.Report.FitSteps = len(steps)
 	if len(accepted) > 0 {
 		slices.Sort(accepted)
@@ -448,22 +472,33 @@ type TPOTWindowFit struct {
 // E[1/(L-1)].
 func FitTPOTWindow(cycles []FitCycle, step time.Duration, slots, spec int, model string, minSteps int) TPOTWindowFit {
 	tq := FitTPOTDistCycles(cycles, step, slots, spec, model, minSteps)
+	return tpotWindowOf(tq, func() (float64, float64, []LengthGroup, bool) {
+		sorted := sortedByTime(cycles)
+		first, last := sorted[0].At, sorted[len(sorted)-1].At
+		window := DecodeCyclesIn(cycles, first.Add(-time.Nanosecond), last)
+		inv, g2, ok := DecodeWindow(window)
+		var law []LengthGroup
+		if ok && tq.PerLength {
+			law, _ = DecodeWindowLaw(window)
+		}
+		return inv, g2, law, ok
+	})
+}
+
+// tpotWindowOf is the window fit of tq, its every rate priced at the
+// window's pooled output lengths (pooled: E[1/(L-1)], the groups' mean CV^2,
+// the per-length mixture's lengths, and false where no output length was
+// read), read only where tq prices.
+func tpotWindowOf(tq *TPOTDistFitted, pooled func() (inv, g2 float64, law []LengthGroup, ok bool)) TPOTWindowFit {
 	w := TPOTWindowFit{Fitted: tq}
 	if tq.Report.Abstained != "" {
 		w.Abstained = tq.Report.Abstained
 		return w
 	}
-	sorted := sortedByTime(cycles)
-	first, last := sorted[0].At, sorted[len(sorted)-1].At
-	window := DecodeCyclesIn(cycles, first.Add(-time.Nanosecond), last)
-	inv, g2, ok := DecodeWindow(window)
+	inv, g2, law, ok := pooled()
 	if !ok {
 		w.Abstained = "the source's decode pods read no output-length histogram"
 		return w
-	}
-	var law []LengthGroup
-	if tq.PerLength {
-		law, _ = DecodeWindowLaw(window)
 	}
 	w.Inv, w.Dist = inv, tq.DistAt(g2, tq.C, law)
 	for _, rate := range tq.StepRates {
