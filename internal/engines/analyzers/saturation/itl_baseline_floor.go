@@ -62,8 +62,14 @@ const SwitchITLFloorBaselineHeld = "saturation-itl-floor-baseline-held"
 // learned B. On, a learned B above the floor read this cycle is dropped, a
 // full fit above it is not taken, and the line is pinned through the floor
 // intercept (SwitchITLBaselineFromFloor's rule). Nothing without that switch.
-// A model change (tpot-mean-prereg): off from the constructor; the capacity
-// planner's replay turns it on (learnreplay.PlannerSwitches).
+// A model change, off from the constructor and off in the capacity planner
+// (learnreplay.PlannerSwitches does not list it). Scored once with the floor
+// B and the held floor B on in the planner, on recorded folds under a
+// pre-registration: it priced every fold of a recording that had none and cut
+// the cross-recording over-read from 1.20x to 1.08x, but it newly refused four
+// folds of another recording and one cross-recording fold, where the dropped B left the
+// floor intercept unread and the line went back to the default B. It failed
+// its rule, so it stays off on both sides.
 const SwitchITLFloorCapsLearnedB = "saturation-itl-floor-caps-learned-b"
 
 // baselineFromFloorOn reports SwitchITLBaselineFromFloor.

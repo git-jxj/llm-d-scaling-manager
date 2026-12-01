@@ -395,8 +395,8 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// (itl_baseline_floor.go). On from the constructor.
 		SwitchITLFloorBaselineHeld: &a.itlFloorBaselineHeld,
 		// A learned B above the floor below the band dropped
-		// (itl_baseline_floor.go). Off from the constructor; the capacity
-		// planner turns it on.
+		// (itl_baseline_floor.go). Off from the constructor and in the
+		// capacity planner.
 		SwitchITLFloorCapsLearnedB: &a.itlFloorCapsLearnedB,
 		// Issue ev-shindin/llm-scaling-manager#467: the ITL line priced one-sided at the sequence cap
 		// while B is unlearned (itl_one_sided.go).

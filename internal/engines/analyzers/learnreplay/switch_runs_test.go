@@ -1375,7 +1375,7 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	saturation.SwitchITLLineRowWeighted: nil,
 	// tpot-mean-prereg's model change: a learned B above the floor below
 	// the band is dropped, a full fit above it not taken. Off from the
-	// constructor and on in the planner, so no learner golden moves, and
+	// constructor and in the planner, so no learner golden moves, and
 	// it reads only the floor SwitchITLBaselineFromFloor keeps. Its unit
 	// tests hold it (heldBy).
 	saturation.SwitchITLFloorCapsLearnedB: nil,
