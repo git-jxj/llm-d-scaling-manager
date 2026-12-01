@@ -418,6 +418,15 @@ try {
   const bl = panelLive(both, bt, {});
   check("own figures win over the replay, and say recorded", !bl.replayed && bl.traffic.every(r => r.ctlFrom !== "replayed") && !bl.traffic.some(r => r.warmUp) &&
     panelControllerSource(bl, "recording") === "controller (recorded)", panelControllerSource(bl, "recording"));
+  // Own figures on part of the window only: the other buckets draw no
+  // controller figure, never the replayed one under the controller's name.
+  const part = JSON.parse(JSON.stringify(repDay));
+  let ownOn = 0;
+  part.buckets.forEach((b, i) => { if (b.controllerReplayed && i % 2 === 0) { b.controller = {planned: b.actual, needed: b.actual}; ownOn++; } });
+  const pl = panelLive(part, bt, {});
+  check("own figures on part of the window: no bucket falls back to the replay", ownOn > 0 && !pl.replayed &&
+    pl.traffic.every(r => r.ctlFrom !== "replayed") && pl.traffic.filter(r => r.ctlFrom === "own").length === ownOn,
+    JSON.stringify(pl.traffic.map(r => r.ctlFrom)));
 
   // The existing rules hold on the replay: Needed only where it is above
   // Planned on act, the prediction at Running on in every preset.

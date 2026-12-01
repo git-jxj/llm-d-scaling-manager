@@ -224,6 +224,11 @@ function panelCtx(answer, inputs) {
 function panelLive(day, bt, win) {
   win = win || {};
   const traffic = [];
+  // One source of the controller's figures for the whole window: its own
+  // where any bucket carries them, and then no bucket falls back to the
+  // replayed controller's, which ran with no quota or inventory and would
+  // be drawn under the controller's own name.
+  const anyOwn = ((day && day.buckets) || []).some(b => b.controller);
   for (const b of (day && day.buckets) || []) {
     const sh = b.shape || {};
     const lam = b.rate ? b.rate.mean : null;
@@ -233,7 +238,7 @@ function panelLive(day, bt, win) {
     // The controller's own figures where the bucket carries them, else
     // what the controller replayed over the recording ordered there
     // (controllerReplayed), which has no predicted latency of its own.
-    const own = b.controller || null, rep = own ? null : b.controllerReplayed || null;
+    const own = b.controller || null, rep = anyOwn ? null : b.controllerReplayed || null;
     const c = own || rep || {}, l = own || {};
     const row = {t: dayTime(b.start), lambda: lam, I, h, O, shape: sh.source || "", status: b.status || "",
       provided: b.actual || null, controller: c.planned || null, ctlNeeded: c.needed || null, short: c.short || null,
