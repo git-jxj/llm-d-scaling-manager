@@ -380,6 +380,12 @@ type BacktestRequest struct {
 	// "load" or "spread"; empty or "off" is off, the default. Only with TTFTModel
 	// rank-mixture-agg; a step is priced at its own rate only.
 	RankMixtureAggStructural string `json:"rankMixtureAggStructural,omitempty"`
+	// AggTPOTLine prices an aggregated fleet's mean TPOT, where the
+	// planner refuses it, from the experimental aggregated TPOT line
+	// (whatif.AggTPOTLine): "fill", "seq" or "select"; empty or "off" is
+	// off, the default. Only with TTFTModel rank-mixture-agg, whose fit
+	// steps and classes it reads (backtest_agg_tpot.go).
+	AggTPOTLine string `json:"aggTPOTLine,omitempty"`
 	// PrefillSlots is the prefill engine's max-num-seqs, read by
 	// TTFTModel's limited-PS check; 0 not known.
 	PrefillSlots int `json:"prefillSlots,omitempty"`
@@ -456,6 +462,9 @@ type BacktestResponse struct {
 	// RankMixture is the experimental TTFT model's fit, where the request
 	// asked for it (BacktestRequest.TTFTModel).
 	RankMixture *RankMixtureReport `json:"rankMixture,omitempty"`
+	// AggTPOTLine is the experimental aggregated TPOT line's fit, where the
+	// request asked for it (BacktestRequest.AggTPOTLine).
+	AggTPOTLine *whatif.AggTPOTLine `json:"aggTPOTLine,omitempty"`
 	// TPOTDistribution is the experimental TPOT distribution's fit and its
 	// score at the histogram's resolution, where the request asked for it
 	// (BacktestRequest.TPOTModel).
@@ -537,6 +546,9 @@ type BacktestStep struct {
 	// TPOTDist is the experimental TPOT distribution at the step, where
 	// the request asked for it.
 	TPOTDist *TPOTDistCheck `json:"tpotDistribution,omitempty"`
+	// AggTPOT is the experimental aggregated TPOT line at the step, where
+	// the request asked for it (BacktestRequest.AggTPOTLine).
+	AggTPOT *AggTPOTCheck `json:"aggTPOT,omitempty"`
 	// TTFTBurst says the step's window is a burst (burstIn) against a
 	// prefill knee priced from a lower bound of V_P, and not against
 	// decode's knee: the true prefill knee may be far higher, so the step is
@@ -1109,6 +1121,9 @@ type backtestQuestion struct {
 	// tpotDist is the experimental TPOT distribution fitted on the fit
 	// window, nil unless the request asked for it.
 	tpotDist *tpotDistQ
+	// aggTPOT is the experimental aggregated TPOT line fitted on the fit
+	// window, nil unless the request asked for it.
+	aggTPOT *aggTPOTQ
 	// load is the split by load, nil unless the request asked one.
 	load *loadSplit
 	// fitIndices is the fit's cycles the backtest fitted on, and estimates
@@ -1287,6 +1302,13 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 	} else if mode != whatif.AggStructuralOff && req.TTFTModel != string(whatif.QueueRankMixtureAgg) {
 		return nil, InputErrorf("rankMixtureAggStructural is a level of ttftModel %q: give it with that model", whatif.QueueRankMixtureAgg)
 	}
+	aggTPOTAxis, err := whatif.ParseAggTPOTAxis(req.AggTPOTLine)
+	switch {
+	case err != nil:
+		return nil, InputErrorf("aggTPOTLine: %v", err)
+	case aggTPOTAxis != whatif.AggTPOTOff && req.TTFTModel != string(whatif.QueueRankMixtureAgg):
+		return nil, InputErrorf("aggTPOTLine reads the fit steps and classes of ttftModel %q: give it with that model", whatif.QueueRankMixtureAgg)
+	}
 	if req.RankMixtureIdentSpread && req.RankMixtureMinFitWindow != "" {
 		return nil, InputErrorf("rankMixtureIdentSpread fits the spread on a fit window of any length, in place of the minimum " +
 			"rankMixtureMinFitWindow sets: give one")
@@ -1304,12 +1326,21 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 		case len(test.mixture) != len(test.series):
 			q.mixture = abstainedMixture("the test source did not give the per-rank series")
 		default:
-			fitted, ferr := fitRankMixture(fit, fitIdx, q.step, req.PrefillSlots, sw)
+			fitted, fitSteps, ferr := fitRankMixtureSteps(fit, fitIdx, q.step, req.PrefillSlots, sw)
+			if aggTPOTAxis != whatif.AggTPOTOff {
+				q.aggTPOT = fitAggTPOT(aggTPOTAxis, fitted, fitSteps, ferr)
+			}
 			if ferr != nil {
 				q.mixture = abstainedMixture(ferr.Error())
 			} else {
 				q.mixture = fitted.identified().withHitAtCount(fit, fitIdx)
 			}
+		}
+		if aggTPOTAxis != whatif.AggTPOTOff {
+			if q.aggTPOT == nil {
+				q.aggTPOT = &aggTPOTQ{line: whatif.AggTPOTLine{Asked: aggTPOTAxis, Unidentified: q.mixture.report.Abstained}}
+			}
+			q.assumed = append(q.assumed, q.aggTPOT.assumedLine())
 		}
 		q.mixture.report.Model = string(sw.model())
 		if f := req.TTFTFallback; q.mixture.report.Abstained != "" && f != "" && f != req.TTFTModel && len(test.mixture) == len(test.series) {
@@ -1641,6 +1672,10 @@ func (q *backtestQuestion) finish(out *BacktestResponse) {
 		out.TPOTDistribution = &r
 		out.Notes = append(out.Notes, q.tpotDist.note())
 	}
+	if q.aggTPOT != nil {
+		l := q.aggTPOT.line
+		out.AggTPOTLine = &l
+	}
 	out.BacktestID = contentID("backtest", struct {
 		Fit, Test    string
 		Cutoff       time.Time
@@ -1660,6 +1695,12 @@ func (q *backtestQuestion) finish(out *BacktestResponse) {
 	if q.tpotDist != nil {
 		out.BacktestID = contentID("backtest", struct{ ID, TPOTModel, Assumed, Abstained string }{out.BacktestID, q.tpotDist.report.Model,
 			q.tpotDist.report.Assumed, q.tpotDist.report.Abstained})
+	}
+	if q.aggTPOT != nil {
+		out.BacktestID = contentID("backtest", struct {
+			ID   string
+			Line whatif.AggTPOTLine
+		}{out.BacktestID, q.aggTPOT.line})
 	}
 	if q.load != nil {
 		out.BacktestID = contentID("backtest", struct {
@@ -1803,6 +1844,9 @@ func (q *backtestQuestion) stepOf(p *predictor, st stepOf, changes []time.Time, 
 	}
 	if q.mixture != nil {
 		q.priceMixture(&pred, &out, st)
+	}
+	if q.aggTPOT != nil && p.aggregated {
+		q.priceAggTPOT(&pred, &out, st)
 	}
 	if q.tpotDist != nil {
 		q.priceTPOTDist(&pred, &out, st)

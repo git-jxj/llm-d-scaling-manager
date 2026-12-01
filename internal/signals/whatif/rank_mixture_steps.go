@@ -134,6 +134,7 @@ func MixtureStepOf(cycles []MixtureCycle, at time.Time) MixtureStep {
 		fe, wfe, ren, rr float64
 		// An aggregated rank's decode side, each weighted by rate where read.
 		itl, witl, kv, wkv, gen, spec, wspec, ol, wol float64
+		run, wrun                                     float64
 	}
 	byKey := map[string]*acc{}
 	var keys []string
@@ -197,6 +198,10 @@ func MixtureStepOf(cycles []MixtureCycle, at time.Time) MixtureStep {
 				a.ol += w * d.Output
 				a.wol += w
 			}
+			if d.Running >= 0 && Finite(d.Running) && d.ITL > 0 {
+				a.run += w * d.Running
+				a.wrun += w
+			}
 			if Finite(d.GenRate) {
 				a.gen += max(d.GenRate, 0)
 			}
@@ -246,7 +251,10 @@ func MixtureStepOf(cycles []MixtureCycle, at time.Time) MixtureStep {
 			Computed: div(a.x, a.wx), Prompt: div(a.l, a.wl), Frontend: div(a.fe, a.wfe), Render: div(a.ren, a.rr),
 			RenderRate: a.rr / n}
 		if out.Aggregated {
-			d := RankDecode{ITL: div(a.itl, a.witl), GenRate: a.gen / n, Output: div(a.ol, a.wol), KVFill: -1, SpecPerStep: -1}
+			d := RankDecode{ITL: div(a.itl, a.witl), GenRate: a.gen / n, Output: div(a.ol, a.wol), KVFill: -1, SpecPerStep: -1, Running: -1}
+			if a.wrun > 0 {
+				d.Running = a.run / a.wrun
+			}
 			if a.wkv > 0 {
 				d.KVFill = a.kv / a.wkv
 			}

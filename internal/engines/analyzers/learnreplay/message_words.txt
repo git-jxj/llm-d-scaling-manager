@@ -106,12 +106,14 @@ AMD
 API
 API-server
 AUncertain
+A_n
 AboveDecodeOnset
 AboveFlowControlOnset
 AcceleratorNotResolved
 Active
 AggregatedAtCompletions
 AggregatedServiceTimeIncludesDecode
+AggregatedTPOTLine
 An
 Analyze
 Analyzer
@@ -139,6 +141,7 @@ CA
 CONFIG_MAP_NAME
 CPU-load
 CRD
+CV
 Ca
 Cannot
 Check
@@ -1082,6 +1085,7 @@ counting
 counts
 coverage
 covers
+cpu
 crash-loop
 crash-looping
 create
@@ -3169,6 +3173,7 @@ run
 running
 running-request
 running-requests
+running-sequence
 running-unknown
 runs
 rwkv

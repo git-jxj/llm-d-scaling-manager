@@ -36,12 +36,15 @@ type MixtureRank struct {
 // seconds; KVFill its KV-cache fill, a share in [0, 1], -1 not read;
 // GenRate its generation tokens a second; SpecPerStep the draft tokens
 // accepted per step, -1 not read (no speculative decoding recorded); and
-// Output its mean output, tokens. It is held beside the ranks
+// Output its mean output, tokens; Running its running sequences (the
+// running-requests gauge), -1 not read, read only by the aggregated TPOT
+// line's running axis (AggTPOTLine). It is held beside the ranks
 // (MixtureCycle.RankDecodes, MixtureStep.RankDecodes), not in MixtureRank,
 // so that a prefill rank, and a window that does not fit the aggregated
 // model, carries nothing for it.
 type RankDecode struct {
 	ITL, KVFill, GenRate, SpecPerStep, Output float64
+	Running                                   float64
 }
 
 // rankDecode is decodes[i]: every figure 0 where decodes holds none for

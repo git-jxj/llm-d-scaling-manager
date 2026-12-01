@@ -143,6 +143,10 @@ type StepCost struct {
 	SelectScore          float64
 	Class                AggClass
 	RemainderSigmaFitted bool
+	// PerSeq says A is a cost a running sequence, not a KV fill: k is then
+	// the running sequences, lambda t m_d by Little's law, and no KV cap
+	// binds it (AggTPOTLine's running axis); false on v2agg's own.
+	PerSeq bool
 	// Structural is the structural level fitted beside the step cost
 	// (RankMixtureOptions.AggStructural); nil where it is off.
 	Structural *AggStructural
@@ -299,6 +303,9 @@ func (sc *StepCost) loadOf(computed, prompt map[float64]float64) (aggLoad, strin
 // is not "" where the rate has none (the aggregated knee).
 func (sc *StepCost) solve(lam float64, ld aggLoad) (t, td float64, why string) {
 	a := sc.A * lam * ld.md * ld.kvq * sc.InvKV
+	if sc.PerSeq {
+		a = sc.A * lam * ld.md
+	}
 	den := 1 - a - sc.C*lam*ld.xc
 	switch {
 	case den > 0 && (sc.Budget <= 0 || lam*ld.xc*sc.B/den <= sc.Budget):
@@ -312,7 +319,10 @@ func (sc *StepCost) solve(lam float64, ld aggLoad) (t, td float64, why string) {
 		return 0, 0, "the step-time equation t = B + A k(t) + c x(t) has no root at this rate: the aggregated knee"
 	}
 	k := lam * t * ld.md * ld.kvq * sc.InvKV
-	if sc.InvKV > 0 && k >= 1 {
+	if sc.PerSeq {
+		k = lam * t * ld.md
+	}
+	if sc.InvKV > 0 && k >= 1 && !sc.PerSeq {
 		return 0, 0, fmt.Sprintf("the KV cache fills (fill %.3g) at this rate: the aggregated knee", k)
 	}
 	return t, sc.B + sc.A*k, ""
@@ -391,7 +401,7 @@ func (st MixtureStep) PriceRate() (rate float64, arrivalKnown bool) {
 
 // aggRow is one usable aggregated rank-step of the step-cost fit.
 type aggRow struct {
-	itl, k, x, w, rate, xc, l, ol, spec, s float64
+	itl, k, x, w, rate, xc, l, ol, spec, s, n float64
 }
 
 // aggRows is the usable aggregated ranks of steps.
@@ -408,7 +418,7 @@ func aggRows(steps []MixtureStep) []aggRow {
 				w = r.Rate * d.Output
 			}
 			out = append(out, aggRow{itl: d.ITL, k: d.KVFill, x: r.Rate * r.Computed * d.ITL, w: w, rate: r.Rate, xc: r.Computed,
-				l: r.Prompt, ol: d.Output, spec: d.SpecPerStep, s: r.PrefillTime / (1 + r.Rate*r.PrefillTime)})
+				l: r.Prompt, ol: d.Output, spec: d.SpecPerStep, s: r.PrefillTime / (1 + r.Rate*r.PrefillTime), n: d.Running})
 		}
 	}
 	return out

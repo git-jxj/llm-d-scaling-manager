@@ -103,6 +103,9 @@ type backtestFlags struct {
 	// aggregated model's structural level
 	// (whatifapi.BacktestRequest.RankMixtureAggStructural).
 	rankMixtureAggStructural string
+	// aggTPOTLine is --agg-tpot-line, the experimental aggregated TPOT
+	// line (whatifapi.BacktestRequest.AggTPOTLine).
+	aggTPOTLine string
 	// fitWindow is --rank-mixture-min-fit-window and tpotFit
 	// --tpot-dist-min-fit-steps (rank_mixture_fit.go).
 	fitWindow rankMixtureFit
@@ -180,6 +183,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 	fs.BoolVar(&f.rankMixtureRemainderServer, rankMixtureRemainderServerFlag, false, rankMixtureRemainderServerUsage)
 	fs.BoolVar(&f.rankMixtureIdentSpread, rankMixtureIdentSpreadFlag, false, rankMixtureIdentSpreadUsage)
 	fs.StringVar(&f.rankMixtureAggStructural, rankMixtureAggStructuralFlag, "", rankMixtureAggStructuralUsage)
+	fs.StringVar(&f.aggTPOTLine, aggTPOTLineFlag, "", aggTPOTLineUsage)
 	f.fitWindow.registerWindow(fs)
 	f.tpotFit.register(fs)
 	fs.StringVar(&f.experimentalTPOT, experimentalTPOTFlag, "", experimentalTPOTUsage)
@@ -377,6 +381,7 @@ func (f *backtestFlags) rankMixtureRequest(req *whatifapi.BacktestRequest, fit *
 	req.RankMixtureMinFitWindow = f.fitWindow.windowField()
 	req.RankMixtureIdentSpread = f.rankMixtureIdentSpread
 	req.RankMixtureAggStructural = f.rankMixtureAggStructural
+	req.AggTPOTLine = f.aggTPOTLine
 	req.TTFTFallback = f.ttftFallback
 }
 
@@ -876,6 +881,12 @@ func (f *backtestFlags) checkAggStructural() error {
 		return usagef("--%s: %v", rankMixtureAggStructuralFlag, err)
 	case mode != whatif.AggStructuralOff && !f.rankMixtureAgg:
 		return usagef("--%s is a level of the aggregated model: give it with --experimental-ttft=v2agg", rankMixtureAggStructuralFlag)
+	}
+	switch axis, err := whatif.ParseAggTPOTAxis(f.aggTPOTLine); {
+	case err != nil:
+		return usagef("--%s: %v", aggTPOTLineFlag, err)
+	case axis != whatif.AggTPOTOff && !f.rankMixtureAgg:
+		return usagef("--%s reads the aggregated model's fit: give it with --experimental-ttft=v2agg", aggTPOTLineFlag)
 	}
 	return nil
 }
