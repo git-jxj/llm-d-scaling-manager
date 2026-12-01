@@ -1,0 +1,105 @@
+package saturation
+
+import (
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/inferenceengine"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/capacity"
+)
+
+// A P/D fleet whose prefill pods take most of their prefix from a tier the
+// GPU hit rate does not count (an offload tier or a KV connector): each pod
+// completes muRequests req/s of muPrompt-token prompts, the GPU cache reads
+// muGPUHit, and the engines compute muComputed tokens a request, a quarter
+// of what the GPU hit rate leaves (muPrompt x (1 - muGPUHit) = 6000).
+const (
+	muRequests = 3.2
+	muPrompt   = 50_000.0
+	muGPUHit   = 0.88
+	muComputed = 1_500.0
+)
+
+// muComputedHitRows is one cycle's rows: a decode pod and two prefill pods,
+// each full and queued past the threshold, so its rate is a saturated
+// reading.
+func muComputedHitRows() []domain.ReplicaMetrics {
+	rows := []domain.ReplicaMetrics{makeReplicaMetrics("decode-0", "decode", 5000, 16000, 0, 4000, 500)}
+	for _, pod := range []string{"prefill-0", "prefill-1"} {
+		pre := makeReplicaMetrics(pod, "prefill", 140_000, 160_000, 8, muPrompt, 1)
+		pre.Ready = true
+		pre.AvgInputTokensRecent = muPrompt
+		pre.PrefixCacheHitRate = muGPUHit
+		pre.RequestRate, pre.RequestRateKnown = muRequests, true
+		pre.PrefillComputedTokenRate, pre.PrefillComputedTokenRateKnown = muRequests*muComputed, true
+		rows = append(rows, pre)
+	}
+	return rows
+}
+
+var muComputedHitRoles = map[string]string{"decode": domain.RoleDecode, "prefill": domain.RolePrefill}
+
+// The role's computed hit counts every tier, the GPU's alone does not, and
+// decode's rows are not read.
+func TestFleetComputedHitRate_CountsEveryTier(t *testing.T) {
+	rows := muComputedHitRows()
+	got, ok := fleetComputedHitRate(rows, muComputedHitRoles)
+	require.True(t, ok)
+	assert.InDelta(t, 1-muComputed/muPrompt, got, 1e-9)
+	assert.InDelta(t, muGPUHit, fleetPrefixHitRate(rows, muComputedHitRoles), 1e-9)
+
+	for i := range rows {
+		rows[i].PrefillComputedTokenRateKnown = false
+	}
+	_, ok = fleetComputedHitRate(rows, muComputedHitRoles)
+	assert.False(t, ok, "no prefill row reads the computed tokens: the caller keeps the GPU hit rate")
+}
+
+// What a prefill pod served, in the requests/s its mu is measured in, is
+// the rate it completes at the computed hit; at the GPU hit it reads a
+// quarter of it, a mu no pod could be serving under.
+func TestPrefillMuComputedHit_ServedIsWhatAPodCompletes(t *testing.T) {
+	rows := muComputedHitRows()
+	tune := defaultTuning
+	served := func(hit float64) float64 {
+		return tune.servedBounds(rows, muComputedHitRoles, 5, 0.8, 1, muPrompt, 1, hit)["prefill"].max
+	}
+	hit, ok := fleetComputedHitRate(rows, muComputedHitRoles)
+	require.True(t, ok)
+	assert.InEpsilon(t, muRequests, served(hit), 1e-6)
+	assert.InEpsilon(t, muRequests*muComputed/(muPrompt*(1-muGPUHit)), served(fleetPrefixHitRate(rows, muComputedHitRoles)), 1e-6)
+}
+
+// Through Analyze: the prefill pods, full and queued, are read saturated
+// every cycle, and mu is the 3.2 req/s each completes. Keyed at the GPU hit
+// rate, as the controller shipped before, it read a quarter of that, which
+// the throughput floor divided the arrival rate by.
+func TestPrefillMuComputedHit_ThroughAnalyze(t *testing.T) {
+	h := newObserveHarness(t, &capacity.EngineParams{Engine: inferenceengine.EngineVLLM})
+	states := []domain.VariantReplicaState{
+		{VariantName: "decode", Role: domain.RoleDecode, AcceleratorName: "H100", CurrentReplicas: 1, GPUsPerReplica: 1},
+		{VariantName: "prefill", Role: domain.RolePrefill, AcceleratorName: "H100", CurrentReplicas: 2, GPUsPerReplica: 1},
+	}
+	var res *domain.AnalyzerResult
+	for range 20 {
+		var err error
+		res, err = h.a.Analyze(h.ctx, makeAnalyzerInput(muComputedHitRows(), states))
+		require.NoError(t, err)
+		h.clock = h.clock.Add(15 * time.Second)
+	}
+	var mu float64
+	for _, vc := range res.VariantCapacities {
+		if vc.VariantName == "prefill" {
+			require.NotNil(t, vc.ServiceRate, "premise: prefill reports a service rate")
+			mu = vc.ServiceRate.Rate
+		}
+	}
+	require.Positive(t, mu, "premise: no prefill variant in the result")
+	t.Logf("prefill mu: %.3f req/s; each pod completes %.1f; at the GPU hit it read %.3f",
+		mu, muRequests, muRequests*muComputed/(muPrompt*(1-muGPUHit)))
+	assert.InEpsilon(t, muRequests, mu, 1e-6, "mu is what a saturated pod completes")
+}
