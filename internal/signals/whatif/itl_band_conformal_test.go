@@ -6,6 +6,9 @@ import (
 	"testing"
 )
 
+// statMean is the mean, as the bands name the statistic.
+const statMean = "mean"
+
 // itlRows is an envelope of ITL band rows: the production P/D cell at the
 // mean, pooled at the mean, and pooled over every statistic; and a cell of
 // too few clusters, which no figure reads.
@@ -15,7 +18,7 @@ func itlRows() Envelope {
 			Coverage: EstimateCoverage, Clusters: clusters, Figures: 100}
 	}
 	return Envelope{EstimateBands: []EstimateBandRow{
-		row("R=pd,L=long", "mean", 0.2, 6), row("", "mean", 0.1, 9), row("", "", 0.3, 9), row("R=agg", "mean", 0.9, 4),
+		row("R=pd,L=long", statMean, 0.2, 6), row("", statMean, 0.1, 9), row("", "", 0.3, 9), row("R=agg", statMean, 0.9, 4),
 	}}
 }
 
@@ -26,12 +29,12 @@ var (
 
 func TestCalibrateITLBand_WidensEachEdgeByTheClassRow(t *testing.T) {
 	a := Answer{Value: 0.020, Band: &Interval{Lo: 0.019, Hi: 0.022, Blocks: 6}, Flags: []Flag{AssumedShape}}
-	got := itlRows().CalibrateITLBand(a, "mean", pdLong)
+	got := itlRows().CalibrateITLBand(a, statMean, pdLong)
 	if got.Value != a.Value || len(got.Flags) != 1 || got.Flags[0] != AssumedShape {
 		t.Fatalf("the value or its flags moved: %+v", got)
 	}
 	b := got.Band
-	if b == nil || b.Calibration == nil || b.Calibration.Cell != "R=pd,L=long" || b.Calibration.Statistic != "mean" {
+	if b == nil || b.Calibration == nil || b.Calibration.Cell != "R=pd,L=long" || b.Calibration.Statistic != statMean {
 		t.Fatalf("band %+v: want the R=pd,L=long mean row named", b)
 	}
 	if !nearITL(b.Lo, 0.019*math.Exp(-0.2)) || !nearITL(b.Hi, 0.022*math.Exp(0.2)) || b.Blocks != 6 {
@@ -52,9 +55,9 @@ func TestCalibrateITLBand_FallsBackToPooled(t *testing.T) {
 		q     float64
 		cell  string
 	}{
-		{"agg cell under 5 clusters", aggShort, "mean", 0.1, ""},
+		{"agg cell under 5 clusters", aggShort, statMean, 0.1, ""},
 		{"no p90 row of the cell", pdLong, "p90", 0.3, ""},
-		{"no class read", nil, "mean", 0.1, ""},
+		{"no class read", nil, statMean, 0.1, ""},
 	} {
 		got := itlRows().CalibrateITLBand(Answer{Value: 0.02}, c.stat, c.class).Band
 		if got == nil || got.Calibration == nil || got.Calibration.Cell != c.cell || got.Calibration.Q != c.q {
@@ -71,7 +74,7 @@ func TestCalibrateITLBand_FallsBackToPooled(t *testing.T) {
 // The band holds its figure, wherever the bootstrap's sat.
 func TestCalibrateITLBand_HoldsItsFigure(t *testing.T) {
 	a := Answer{Value: 0.02, Band: &Interval{Lo: 0.021, Hi: 0.024}}
-	got := itlRows().CalibrateITLBand(a, "mean", pdLong).Band
+	got := itlRows().CalibrateITLBand(a, statMean, pdLong).Band
 	if !(got.Lo <= 0.02 && 0.02 <= got.Hi) || !nearITL(got.Lo, 0.02*math.Exp(-0.2)) {
 		t.Errorf("band [%g, %g] about 0.02: want it to hold the figure, its low edge from the figure", got.Lo, got.Hi)
 	}
@@ -79,16 +82,16 @@ func TestCalibrateITLBand_HoldsItsFigure(t *testing.T) {
 
 func TestCalibrateITLBand_LeavesWhatItCannotBand(t *testing.T) {
 	for _, v := range []float64{0, -1, math.NaN(), math.Inf(1)} {
-		if got := itlRows().CalibrateITLBand(Answer{Value: v}, "mean", pdLong); got.Band != nil {
+		if got := itlRows().CalibrateITLBand(Answer{Value: v}, statMean, pdLong); got.Band != nil {
 			t.Errorf("value %v: banded %+v", v, *got.Band)
 		}
 	}
-	if got := (Envelope{}).CalibrateITLBand(Answer{Value: 0.02}, "mean", pdLong); got.Band != nil {
+	if got := (Envelope{}).CalibrateITLBand(Answer{Value: 0.02}, statMean, pdLong); got.Band != nil {
 		t.Errorf("no rows: banded %+v", *got.Band)
 	}
 	// Another source's rows are not an ITL band's.
 	e := Envelope{EstimateBands: []EstimateBandRow{{Source: EstimateModel, Family: EstimateTPOT, Q: 0.5, Coverage: 0.8, Clusters: 9, Figures: 9}}}
-	if got := e.CalibrateITLBand(Answer{Value: 0.02}, "mean", pdLong); got.Band != nil {
+	if got := e.CalibrateITLBand(Answer{Value: 0.02}, statMean, pdLong); got.Band != nil {
 		t.Errorf("a model row banded an ITL band: %+v", *got.Band)
 	}
 }
@@ -101,13 +104,13 @@ func TestEstimateBand_CellRowsBesideAxisRows(t *testing.T) {
 		{Source: EstimateModel, Family: EstimateTPOT, Cell: "R=pd,L=long", Q: 0.7, Coverage: 0.8, Clusters: 6, Figures: 9},
 		{Source: EstimateModel, Family: EstimateTPOT, Q: 0.1, Coverage: 0.8, Clusters: 9, Figures: 9},
 	}}
-	if r, _ := e.EstimateBand(EstimateModel, "", EstimateTPOT, "mean", map[string]string{AxisRole: "pd", ClassAxisFitWindow: "long"}); r.Q != 0.7 {
+	if r, _ := e.EstimateBand(EstimateModel, "", EstimateTPOT, statMean, map[string]string{AxisRole: "pd", ClassAxisFitWindow: "long"}); r.Q != 0.7 {
 		t.Errorf("pd long: q %g, want the widest of its axis and its cell rows, 0.7", r.Q)
 	}
-	if r, _ := e.EstimateBand(EstimateModel, "", EstimateTPOT, "mean", map[string]string{AxisRole: "pd"}); r.Q != 0.4 {
+	if r, _ := e.EstimateBand(EstimateModel, "", EstimateTPOT, statMean, map[string]string{AxisRole: "pd"}); r.Q != 0.4 {
 		t.Errorf("pd: q %g, want its axis row, 0.4", r.Q)
 	}
-	if r, _ := e.EstimateBand(EstimateModel, "", EstimateTPOT, "mean", map[string]string{AxisRole: "agg"}); r.Q != 0.1 {
+	if r, _ := e.EstimateBand(EstimateModel, "", EstimateTPOT, statMean, map[string]string{AxisRole: "agg"}); r.Q != 0.1 {
 		t.Errorf("agg: q %g, want the pooled row, 0.1", r.Q)
 	}
 }
@@ -145,9 +148,9 @@ func TestDefaultEnvelope_ITLBandRows(t *testing.T) {
 		cell  string
 		q     float64
 	}{
-		{ModelClass{ClassAxisRoles: "pd", ClassAxisFitWindow: "short"}, "mean", "R=pd,L=short", 0.4129},
+		{ModelClass{ClassAxisRoles: "pd", ClassAxisFitWindow: "short"}, statMean, "R=pd,L=short", 0.4129},
 		{ModelClass{ClassAxisRoles: "pd", ClassAxisFitWindow: "short"}, "p90", "R=pd,L=short", 0.4129},
-		{ModelClass{ClassAxisRoles: "pd", ClassAxisFitWindow: "long"}, "mean", "", 0.2843},
+		{ModelClass{ClassAxisRoles: "pd", ClassAxisFitWindow: "long"}, statMean, "", 0.2843},
 		{ModelClass{ClassAxisRoles: "agg", ClassAxisFitWindow: "long"}, "p95", "", 0.2843},
 	} {
 		r, ok := e.ITLBandCalibration(c.stat, c.class)
