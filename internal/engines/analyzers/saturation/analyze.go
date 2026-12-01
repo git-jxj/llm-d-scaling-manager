@@ -589,7 +589,7 @@ func (c *cycle) fitLines() {
 			TierHysteresis: c.a.tierHysteresisOn(), BaselineFromFloor: c.a.baselineFromFloorOn(),
 			HoldsFloorBaseline: c.a.floorBaselineHeldOn(), FloorCapsLearnedB: c.a.floorCapsLearnedBOn(),
 			HoldsSteadySlope: c.a.itlHoldSteadySlope,
-			RowWeighted: c.a.itlLineRowWeighted}
+			RowWeighted:      c.a.itlLineRowWeighted}
 		// When each replica's settle began: the engine's settle tracker
 		// (itl_settle.go).
 		c.a.itlSettleAdmission(&adm, c.input.Namespace, c.input.ModelID)
