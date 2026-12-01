@@ -1346,6 +1346,11 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// planner's bands, not the replay's learners, so no learner golden
 	// moves. Its unit tests hold it.
 	saturation.SwitchITLBandConformal: nil,
+	// llm-d-incubation/llm-d-scaling-manager#565: a held ITL line banded at
+	// the tier it holds. Planner-only, off; read by the planner's bands, not
+	// the replay's learners, so no learner golden moves. Its unit tests hold
+	// it.
+	saturation.SwitchITLBandHeldTier: nil,
 	// llm-d-incubation/llm-d-scaling-manager#279: R_q by interval-censored
 	// maximum likelihood. Planner-only, off; read by the planner's answer,
 	// not the replay, so no learner golden moves. Its unit tests hold it.
@@ -2140,6 +2145,11 @@ var heldBy = map[string][]heldTest{
 		{"../../../signals/whatif", "TestCalibrateITLBand_FallsBackToPooled"},
 		{"../../../signals/whatif", "TestDefaultEnvelope_ITLBandRows"},
 		{"../../../../cmd/capacity-planner", "TestBandConformalSwitch"},
+	},
+	saturation.SwitchITLBandHeldTier: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{".", "TestHeldBandFor_CarriesOnlyTheHeldLine"},
+		{"../../../../cmd/capacity-planner", "TestBandHeldTierSwitch"},
 	},
 	saturation.SwitchTPOTRatioCensored: {
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
