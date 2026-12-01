@@ -165,15 +165,20 @@ func TestOnlineLatency_AsksOnlyOnTheFleetItsAnchorsRead(t *testing.T) {
 	got = a.observeOnline(three, readFleet(three), three.RouterLatency, slo, nil, at)
 	assert.Equal(t, 3, m.anchorFleet[tpotMeanKey], "read on three")
 	assert.Zero(t, got.tpotAsk, "a fleet changed 15 s ago asks nothing")
-	// Settled: it asks again (its own verdict at three pods, whatever it is,
-	// is reachable).
+	// Six minutes on, the fleet of three has stood long enough for an ask.
 	for i := 1; i <= 25; i++ {
-		got = a.observeOnline(three, readFleet(three), three.RouterLatency, slo, nil, at.Add(time.Duration(i)*15*time.Second))
+		a.observeOnline(three, readFleet(three), three.RouterLatency, slo, nil, at.Add(time.Duration(i)*15*time.Second))
 	}
 	f := m.fleets[constants.SLOObjectiveTPOT]
 	assert.Equal(t, 3, f.n)
 	assert.GreaterOrEqual(t, at.Add(25*15*time.Second).Sub(f.since), onlineFleetSettle)
 }
+
+// The accelerators the retag test moves between.
+const (
+	baseAccel = "accel-a"
+	newAccel  = "accel-b"
+)
 
 // tpotMeanKey is the router's TPOT mean anchor's key.
 var tpotMeanKey = constants.SLOObjectiveTPOT + "|" + constants.SLOStatisticMean
@@ -288,7 +293,7 @@ func TestOnlineLatency_ARetagInTheCycleForgetsItsRole(t *testing.T) {
 	withAccel := func(variant, accel string) domain.AnalyzerInput {
 		in := lightLoadCycle()
 		for i := range in.VariantStates {
-			in.VariantStates[i].AcceleratorName = "H100"
+			in.VariantStates[i].AcceleratorName = baseAccel
 			if in.VariantStates[i].VariantName == variant {
 				in.VariantStates[i].AcceleratorName = accel
 			}
@@ -305,7 +310,7 @@ func TestOnlineLatency_ARetagInTheCycleForgetsItsRole(t *testing.T) {
 	m := a.online[reportModel("ns", "m")]
 	seed(m, t0)
 
-	in = withAccel("d1", "H200")
+	in = withAccel("d1", newAccel)
 	a.observeOnline(in, readFleet(in), in.RouterLatency, slo, nil, t0.Add(15*time.Second))
 	_, itlOK := m.itl.Fit(t0.Add(15*time.Second), 0, 0)
 	_, workOK := m.work.Fit(t0.Add(15*time.Second), 0, 0)
@@ -314,8 +319,8 @@ func TestOnlineLatency_ARetagInTheCycleForgetsItsRole(t *testing.T) {
 	assert.True(t, workOK, "the prefill side kept")
 
 	seed(m, t0.Add(30*time.Second))
-	in = withAccel("p1", "H200")
-	in.VariantStates[1].AcceleratorName = "H200" // d1 stays as last cycle
+	in = withAccel("p1", newAccel)
+	in.VariantStates[1].AcceleratorName = newAccel // d1 stays as last cycle
 	a.observeOnline(in, readFleet(in), in.RouterLatency, slo, nil, t0.Add(45*time.Second))
 	_, itlOK = m.itl.Fit(t0.Add(45*time.Second), 0, 0)
 	_, workOK = m.work.Fit(t0.Add(45*time.Second), 0, 0)
