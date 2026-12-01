@@ -306,7 +306,9 @@ planner gave before the table, byte for byte.
 
 The page shows the reason under the TTFT and TPOT figures.
 
-The controller does not read this table.
+The controller reads this table only with its `slo-class-table` switch on,
+which is off by default, and then for its shadow v2 figures alone, which size
+nothing ([analyzer switches](../../reference/configuration-advanced.md#analyzer-switches)).
 
 ## Experimental: the rank-mixture TTFT model
 

@@ -3,9 +3,10 @@
 A well-lit path is a recipe for one scenario: what you get, what it costs,
 when not to take it, and the evidence that it works. Pick the row that names
 your problem. **The main path** is [sharing one GPU quota between
-models](utilization-share/), installed passive first. Every path except the first assumes
-[the saturation path](scale-on-saturation/) is in place, and that a new
-replica starts fast ([start-path checklist](../reference/workload-preparation.md#the-rest-of-the-start-path)).
+models](utilization-share/), installed passive first. Every path except the first and the
+last two assumes [the saturation path](scale-on-saturation/) is in place,
+and that a new replica starts fast ([start-path checklist](../reference/workload-preparation.md#the-rest-of-the-start-path)).
+The last two only read: they need neither KEDA nor an active model.
 
 | Path | What you get | Maturity | Start with |
 | --- | --- | --- | --- |
@@ -20,6 +21,8 @@ replica starts fast ([start-path checklist](../reference/workload-preparation.md
 | [Give classes of workloads different scaling behaviour](workload-classes/) | Interactive and batch tiers, without per-model config | Stable | [The path's steps](workload-classes/#start-here) |
 | [Serve one model on two accelerator variants](accelerator-variants/) | The cost-efficient variant grows first | Stable | [Register the workloads](../guides/install-in-namespace/README.md#register-the-workloads) |
 | [Scale a P/D-disaggregated model](pd-disaggregation/) | Prefill and decode scaled apart, each on its own evidence | **Experimental** | [Register the workloads](../guides/install-in-namespace/README.md#register-the-workloads) |
+| [Watch your models without KEDA](passive-without-keda/) | The controller's figures for every model, with no KEDA or beside a KEDA it must not touch; nothing moves | **Experimental** | [Try it in passive mode](../guides/try-in-passive-mode/README.md#3-register-the-models) |
+| [See the controller and the planner on one page](capacity-panel/) | Running, planned and needed replicas, and latency against the SLO, live or for a recorded day | **Experimental** | [The capacity panel](../guides/capacity-planner/page-and-commands.md#the-capacity-panel) |
 
 **Experimental** means the recipe may still change: the defaults are not
 settled, or a leg of testing is missing. Each page says which. **Stable** does
