@@ -143,6 +143,30 @@ func TestHoldPublishedScaleDown_InertWithoutCapacity(t *testing.T) {
 	_, held = hold(d, 1, true)
 	assert.False(t, held)
 }
+
+// A NaN or +Inf where the hold prices the published count is no price: the
+// fresh target stands. The NaNs and the +Inf capacity held the lower count
+// before, because a NaN utilization is under no threshold and a +Inf
+// capacity reads as utilization 0.
+func TestHoldPublishedScaleDown_InertOnANumberThatIsNone(t *testing.T) {
+	for name, edit := range map[string]func(*domain.VariantDecision){
+		"NaN demand":    func(d *domain.VariantDecision) { d.TotalDemand = math.NaN() },
+		"NaN capacity":  func(d *domain.VariantDecision) { d.PerReplicaCapacity = math.NaN() },
+		"+Inf capacity": func(d *domain.VariantDecision) { d.PerReplicaCapacity = math.Inf(1) },
+		"NaN threshold": func(d *domain.VariantDecision) { d.ScaleUpThreshold = math.NaN() },
+		"+Inf demand":   func(d *domain.VariantDecision) { d.TotalDemand = math.Inf(1) },
+	} {
+		d := decisionFor(2, 2, 20000)
+		edit(&d)
+		out, held := hold(d, 1, true)
+		assert.False(t, held, name)
+		assert.Equal(t, 2, out.TargetReplicas, name)
+	}
+	// Premise: the same decision with finite numbers is held.
+	_, held := hold(decisionFor(2, 2, 20000), 1, true)
+	require.True(t, held, "premise: a finite decision under the threshold is held")
+}
+
 func TestHoldPublishedScaleDown_RecordsItsStep(t *testing.T) {
 	d, held := hold(decisionFor(2, 2, 20676), 1, true)
 	require.True(t, held)

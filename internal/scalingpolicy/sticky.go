@@ -12,6 +12,7 @@ package scalingpolicy
 
 import (
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
@@ -148,7 +149,12 @@ func HoldPublishedScaleDown(d domain.VariantDecision, published int, publishedAt
 		// judge of a scale-up, and the optimizer's answer stands.
 		return d, false
 	}
-	if d.PerReplicaCapacity <= 0 || d.ScaleUpThreshold <= 0 || d.TotalDemand < 0 {
+	// The positive forms, so a NaN fails them: every comparison with a NaN is
+	// false, and `<= 0` let one through to a utilization that is NaN, which
+	// no threshold releases, so the lower published count was held. A +Inf
+	// capacity priced the published count at utilization 0 and held it too.
+	if !(d.PerReplicaCapacity > 0) || math.IsInf(d.PerReplicaCapacity, 1) ||
+		!(d.ScaleUpThreshold > 0) || !(d.TotalDemand >= 0) || math.IsInf(d.TotalDemand, 1) {
 		return d, false // nothing to price the published count with
 	}
 	if d.ReasonCategory() == domain.DecisionReasonUtilizationShare {
@@ -165,7 +171,7 @@ func HoldPublishedScaleDown(d domain.VariantDecision, published int, publishedAt
 		return d, false
 	}
 	utilAtPublished := d.TotalDemand / (float64(published) * d.PerReplicaCapacity)
-	if utilAtPublished >= d.ScaleUpThreshold {
+	if !(utilAtPublished < d.ScaleUpThreshold) {
 		return d, false // the published count would be saturated: let the fresh target stand
 	}
 	crept := d.TargetReplicas
