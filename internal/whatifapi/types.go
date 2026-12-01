@@ -461,8 +461,10 @@ type Figure struct {
 	// prices at its rate or a backtest prices at a step, where estimates
 	// are on (Config.Estimates, slo.SwitchLatencyEstimates): the figure's
 	// own value with a calibrated band, or, where the model refused, a
-	// value from another source and why each one above refused. It moves
-	// nothing: a refused figure stays refused, with no value of its own.
+	// value from another source and why each one above refused. A plan's
+	// limit the model refused carries one too, in r/s (limitEstimate,
+	// fleetLimitEstimate). It moves nothing: a refused figure stays
+	// refused, with no value of its own.
 	Estimate *Estimate `json:"estimate,omitempty"`
 }
 
