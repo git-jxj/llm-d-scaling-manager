@@ -1,6 +1,7 @@
 package itl
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -87,5 +88,50 @@ func TestBelowBandKeeper_ForgetsPodsLastReadBeforeTheCutoff(t *testing.T) {
 	}
 	if readings, _ := b.Evidence("dec").BelowBand(); len(readings) != 9 {
 		t.Errorf("the readings below the band stay: %d, want both pods' 4 and the kept pod's last", len(readings))
+	}
+}
+
+// The keeper keeps a speculating engine's reading per generated token, the
+// unit of the line it floors: a step of 30 ms that accepted 2 drafts emits 3
+// tokens, so the floor reads 10 ms, not the step's 30. Its sequences are
+// unchanged (RowSequences already reads them per step). A counter over the
+// drafts a step proposes is no count a step produced, and the reading is not
+// kept, as the line withholds it; a row with no counter is kept as read (one
+// token a step).
+func TestBelowBandKeeper_KeepsTheITLPerToken(t *testing.T) {
+	var b BelowBandKeeper
+	s := Steadiness{For: time.Minute, MaxKDrift: 0.05}
+	t0 := time.Unix(0, 0)
+	spec := func(pod string, accepted float64) domain.ReplicaMetrics {
+		rm := keepRow(pod, 0.04, 0.030)
+		rm.SpecAcceptedPerStep, rm.SpecAcceptedPerStepKnown = accepted, true
+		return rm
+	}
+	for i := range 14 {
+		at := t0.Add(time.Duration(i) * 15 * time.Second)
+		b.Note(spec("mtp", 2), 0.04, 3, at, s, 0.15)
+		b.Note(spec("over", 3.5), 0.04, 3, at, s, 0.15)
+		b.Note(keepRow("plain", 0.04, 0.030), 0.04, 3, at, s, 0.15)
+	}
+	readings, seqs := b.Evidence("dec").BelowBand()
+	if len(readings) != 20 {
+		t.Fatalf("kept %d readings, want mtp's 10 and plain's 10 off a ramp (over's withheld)", len(readings))
+	}
+	var mtp, plain int
+	for i, o := range readings {
+		switch {
+		case math.Abs(o.ITLSec-0.010) < 1e-12 && math.Abs(seqs[i]-1) < 1e-12:
+			mtp++
+		case o.ITLSec == 0.030 && math.Abs(seqs[i]-3) < 1e-12:
+			plain++
+		default:
+			t.Errorf("reading %d: %+v with %g sequences, want 10 ms at 1 sequence (mtp) or 30 ms at 3 (plain)", i, o, seqs[i])
+		}
+	}
+	if mtp != 10 || plain != 10 {
+		t.Errorf("mtp %d, plain %d readings, want 10 each", mtp, plain)
+	}
+	if p, ok := b.Evidence("dec").BelowBandPoint(math.Inf(1)); !ok || p.ITLSec != 0.010 {
+		t.Errorf("floor %+v (ok %v), want the per-token 10 ms", p, ok)
 	}
 }

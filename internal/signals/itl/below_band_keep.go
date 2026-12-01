@@ -40,11 +40,19 @@ type rampReading struct {
 // of the variant proposes at most; 0 for none). s is the steady gate's
 // time and drift. It reports whether the row is on a ramp, for the caller's
 // other readers of the row.
+//
+// The ITL kept is per generated token, as the line it floors is
+// (perTokenITL): on a speculating vLLM engine the mean ITL is the step's
+// time, and a step emits 1 + the drafts it accepted.
 func (b *BelowBandKeeper) Note(rm domain.ReplicaMetrics, k float64, drafts int, at time.Time, s Steadiness,
 	bottom float64) (ramp bool) {
 	ramp = b.OnRamp(rm.PodName, k, RowShape(rm).KVreq, at, s)
 	if ramp || !(k > 0) || !(k < bottom) || rm.ITLState() != domain.ITLFinite || !(rm.AvgITL > 0) || math.IsInf(rm.AvgITL, 0) {
 		return ramp
+	}
+	itlSec, ok := perTokenITL(rm, drafts)
+	if !ok {
+		return false
 	}
 	if b.below == nil {
 		b.below = map[string]*Evidence{}
@@ -54,8 +62,26 @@ func (b *BelowBandKeeper) Note(rm domain.ReplicaMetrics, k float64, drafts int, 
 		e = &Evidence{}
 		b.below[rm.VariantName] = e
 	}
-	e.KeepBelowBand(Observation{K: k, ITLSec: rm.AvgITL, Timestamp: at}, RowSequences(rm, drafts))
+	e.KeepBelowBand(Observation{K: k, ITLSec: itlSec, Timestamp: at}, RowSequences(rm, drafts))
 	return false
+}
+
+// perTokenITL is the row's mean ITL per generated token, the unit the ITL
+// line is fitted in (the saturation analyzer reads its rows through
+// domain.ReplicaMetrics.ITLPerToken before its window takes them): the mean
+// over 1 + the drafts a step accepted where the counter was read, as read
+// where it was not. ok is false for a counter over drafts, the draft tokens
+// a step proposes at most, by more than the rounding allowance
+// (domain.AcceptedOverMax): no step accepts that many, and the line
+// withholds such a reading too. A floor kept per step stood 1 + the accepted
+// drafts above the line it floors (2.8x on a P/D decode with MTP at k 3), so
+// the line was never read below the band's bottom.
+func perTokenITL(rm domain.ReplicaMetrics, drafts int) (float64, bool) {
+	read, why := rm.ITLPerToken(domain.ITLStep{MaxAccepted: drafts})
+	if why != domain.ITLKept {
+		return 0, false
+	}
+	return read.AvgITL, true
 }
 
 // Evidence is the variant's readings below the band, nil with none kept: its
