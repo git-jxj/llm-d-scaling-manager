@@ -1660,7 +1660,11 @@ above the derived figure (`measuredYieldsToDerived`, `muChoice`):
   2x it this cycle (latched down to 1.6x): that replica sustains what it
   serves (`servedBounds`,
   `TestMuChoice_ALowMeasurementAServedRateContradictsYields`). With no line
-  there is nothing to yield to, and the measurement stands.
+  there is nothing to yield to, and the measurement stands, except on
+  prefill, which never has a line: there the measurement yields to the
+  highest rate a Ready replica served, by the same 2x and 1.6x latch
+  (`servedOverMeasured`, bucket `served-max`, reason
+  `yield-served-no-derived`, `TestServedOverMeasured_LatchesAtTheReturnRatio`).
 - **Its full siblings serve more.** A measurement under
   `SiblingMuTolerance` (0.8) of the lower median rate served by the
   variant's Ready replicas with a full cache, queued ones included, yields
@@ -2007,7 +2011,14 @@ owe different halves of the same request:
 | single role | — | `inputTokens + outputTokens` |
 
 The two hit rates are not the same figure: prefill is discounted at **its own**
-role's hit rate, because prefill is where the prefix cache lives.
+role's hit rate, because prefill is where the prefix cache lives. That rate is
+the role's computed hit (`fleetComputedHitRate`: one less the computed prompt
+tokens over the whole prompt tokens, the capacity planner's
+`whatif.PromptWindow.ComputedHit`), which counts an offload tier's and a KV
+connector's hits as well as the GPU's; the GPU prefix-cache hit rate only where
+no prefill row reads the computed tokens. The throughput key, mu's conversion,
+the served bound and this charge all take it, so the floor's quotient is a
+replica count.
 
 `withExpectedOutputTokens` fills `avgOutput` for output-generating replicas
 reporting none, so a cold fleet does not price its queue at zero — `mu` divides

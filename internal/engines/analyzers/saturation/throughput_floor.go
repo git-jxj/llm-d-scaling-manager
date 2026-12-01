@@ -212,6 +212,7 @@ func (a *SaturationAnalyzer) recordSaturatedReading(key, pod string, rate float6
 		// readings is about the replica, and stands.
 		if c, ok := a.throughputMuChoice[key]; ok {
 			c.saturatedAt, c.yielded, c.sibling = time.Time{}, false, 0
+			c.servedYielded = false // the latch was the old window's (servedOverMeasured)
 			c.unread, c.unreadLast = 0, 0
 			c.weighing, c.weighChanged, c.weighRatios, c.weighProvisional = false, time.Time{}, nil, false
 			c.latchKnown = true // a new window has given way to nothing
