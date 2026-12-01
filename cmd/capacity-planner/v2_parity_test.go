@@ -150,7 +150,7 @@ func TestV2Parity_ControllerAndPlannerAgreeOnTheRecording(t *testing.T) {
 // not the planner's v2nl-line; with the variant on and either mode off
 // alone, the fit differs from the planner's, so each mode switch reaches it.
 func TestV2Parity_TheNLLineRecipeAgreesOnTheRecording(t *testing.T) {
-	recipe := learnreplay.PlannerSwitches()[learnreplay.PackageSLO]
+	recipe := nlLineSwitches()
 	for _, name := range []string{slo.SwitchV2NLLine, slo.SwitchV2KVHold, slo.SwitchV2RemainderSpread} {
 		require.True(t, recipe[name], "the planner's replay runs %s", name)
 	}
@@ -180,6 +180,15 @@ func TestV2Parity_TheNLLineRecipeAgreesOnTheRecording(t *testing.T) {
 	}
 }
 
+// nlLineSwitches is the planner's slo switches with the class table off:
+// the slo switches' recipe, v2nl-line with both its modes, whatever the
+// class (the class table's own parity is class_table_parity_test.go).
+func nlLineSwitches() map[string]bool {
+	recipe := maps.Clone(learnreplay.PlannerSwitches()[learnreplay.PackageSLO])
+	recipe[slo.SwitchClassTable] = false
+	return recipe
+}
+
 // nlLineRecipe is the planner's default TTFT, v2nl-line with the
 // KV-deferral hold and the remainder spread, as the planner's flags set it.
 var nlLineRecipe = whatifapi.TTFTModelOptions{Model: string(whatif.QueueRankMixtureNLLine),
@@ -196,7 +205,7 @@ var nlLineRecipe = whatifapi.TTFTModelOptions{Model: string(whatif.QueueRankMixt
 // than with it, on both sides.
 func TestV2Parity_TheRemainderSpreadReadsTheHistogram(t *testing.T) {
 	recording := withProcessingHistogram(t, q32Recording)
-	recipe := learnreplay.PlannerSwitches()[learnreplay.PackageSLO]
+	recipe := nlLineSwitches()
 	ttft, _ := plannerV2With(t, recording, 0, nlLineRecipe)
 	got := controllerV2With(t, recording, 0, recipe, nil)
 	require.NotNil(t, ttft.Fit)
