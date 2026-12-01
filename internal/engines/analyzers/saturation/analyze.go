@@ -221,9 +221,12 @@ type cycle struct {
 	// (servedBounds) takes it too, so a pod's served rate and its mu are one
 	// length apart from nothing.
 	prefillThroughputHitRate float64
-	stableInput              float64
-	stableOutput             float64
-	shapeChanged             bool
+	// occHits is each aggregated variant's occupancy hit this cycle
+	// (occupancyVariantHit), filled on first use.
+	occHits      map[string]variantHitReading
+	stableInput  float64
+	stableOutput float64
+	shapeChanged bool
 	// fleetDispersion is the spread of the fleet's output lengths, D =
 	// E[O^2]/E[O]^2 (fleetOutputDispersion): 1 with no reading, while a
 	// shape change is outstanding, or with SwitchKVPerRequestOutputDispersion
@@ -626,6 +629,8 @@ func (c *cycle) fitLines() {
 		if aggOn {
 			gNow = c.aggregatedShapeNow(variant, params)
 			c.a.noteAggregatedShape(variantKey, variant, gNow, itlLogger)
+			_, computed := c.occupancyVariantHit(variant)
+			c.a.noteOccupancyBasis(variantKey, computed)
 			if !c.shapeChanging {
 				c.a.noteOccupancy(c.occupancyInput(variantKey, variant, params), itlLogger)
 			}
