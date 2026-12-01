@@ -352,7 +352,8 @@ that a ScaledObject also scales has two owners of its replicas: it is not
 registered, and the controller logs it once and records a
 `SecondReplicaOwner` Warning event on the workload. The controller finds
 those from the HPAs KEDA built for them, which needs `list` on
-`horizontalpodautoscalers`. A list that fails (Forbidden, a timeout) is
+`horizontalpodautoscalers`. It lists them only in a namespace with a
+labelled workload, so a namespace with none costs no list. A list that fails (Forbidden, a timeout) is
 not read as "no ScaledObject": the namespace registers no new workload until
 the list works, and keeps those registered before for 30 minutes, as on a
 failed list of the workloads; the in-controller preflight's

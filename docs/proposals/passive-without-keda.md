@@ -69,7 +69,10 @@ since falling back to `auto` would take the KEDA path. With `absent`
   has built no HPA for is not seen: one paused or not reconciled yet,
   or one whose only trigger is this scaler, since KEDA (2.21) builds no
   HPA while every scaler of a ScaledObject refuses its metric spec, and
-  then does not scale that workload either. A failed HPA list (Forbidden,
+  then does not scale that workload either. The HPAs are listed only in a
+  namespace whose pass lists a labelled workload the controller manages,
+  once per pass; on a cluster-scoped install, one list, or none while no
+  workload is labelled. A failed HPA list (Forbidden,
   a timeout) is never read as "no ScaledObject": it is logged once, and
   that namespace's pass is a failed list, which registers nothing new and
   keeps the workloads registered before for 30 minutes;

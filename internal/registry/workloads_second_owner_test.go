@@ -150,3 +150,100 @@ func TestWorkloadSource_SecondOwnerCheckFailureIsNotAbsence(t *testing.T) {
 		t.Fatal("qwen-decode is not registered once the HPAs can be listed again")
 	}
 }
+
+// The HPAs are listed only where a labelled workload is: never for a
+// namespace that lists none, once per pass for each that lists one, and on
+// a cluster-wide pass once, or not at all while nothing is labelled
+// anywhere the controller manages. Each call is one HPA list
+// (hparepair.ScaledObjectTargets).
+func TestWorkloadSource_ListsHPAsOnlyWhereALabelledWorkloadIs(t *testing.T) {
+	ann := map[string]string{ModelIDAnnotation: "meta/llama"}
+	count := func(s *WorkloadSource) map[string]int {
+		calls := map[string]int{}
+		s.ScaledObjectTargets = func(_ context.Context, ns string) (map[string]string, error) {
+			calls[ns]++
+			return nil, nil
+		}
+		s.Pass(context.Background())
+		return calls
+	}
+
+	// Per namespace: lab has a labelled Deployment, team a labelled
+	// LeaderWorkerSet, idle only an unlabelled Deployment, and empty nothing.
+	r := &workloadReader{objs: map[string][]metav1.PartialObjectMetadata{
+		"DeploymentList": {
+			workload("lab", "llama-decode", observed, ann),
+			workload("idle", "plain", map[string]string{"app": "llm"}, ann),
+		},
+		"LeaderWorkerSetList": {workload("team", "glm", observed, ann)},
+	}}
+	calls := count(&WorkloadSource{Reader: r, Registry: New(0), LeaderWorkerSets: true,
+		Namespaces: []string{"lab", "team", "idle", "empty"}})
+	if len(calls) != 2 || calls["lab"] != 1 || calls["team"] != 1 {
+		t.Errorf("HPA lists per namespace %v; want lab and team once each, none for idle or empty", calls)
+	}
+
+	// Cluster-wide, a labelled workload somewhere: one list.
+	calls = count(&WorkloadSource{Reader: r, Registry: New(0), AllNamespaces: true})
+	if len(calls) != 1 || calls[metav1.NamespaceAll] != 1 {
+		t.Errorf("HPA lists on a cluster-wide pass %v; want one cluster-wide list", calls)
+	}
+
+	// Cluster-wide, a labelled workload only where the controller does not
+	// manage: none.
+	calls = count(&WorkloadSource{Reader: r, Registry: New(0), AllNamespaces: true, LeaderWorkerSets: true,
+		Manages: func(string) bool { return false }})
+	if len(calls) != 0 {
+		t.Errorf("HPA lists %v with no managed labelled workload; want none", calls)
+	}
+
+	// Nothing labelled anywhere: no list, cluster-wide or per namespace.
+	none := &workloadReader{objs: map[string][]metav1.PartialObjectMetadata{
+		"DeploymentList": {workload("idle", "plain", map[string]string{"app": "llm"}, ann)},
+	}}
+	if calls = count(&WorkloadSource{Reader: none, Registry: New(0), AllNamespaces: true}); len(calls) != 0 {
+		t.Errorf("HPA lists on a cluster-wide pass with no labelled workload: %v; want none", calls)
+	}
+	if calls = count(&WorkloadSource{Reader: none, Registry: New(0), Namespaces: []string{"idle", "lab"}}); len(calls) != 0 {
+		t.Errorf("HPA lists per namespace with no labelled workload: %v; want none", calls)
+	}
+}
+
+// A namespace whose last labelled workload is gone forgets its entry with no
+// HPA list; and a failed HPA list where one is labelled still keeps what was
+// registered and takes nothing new in.
+func TestWorkloadSource_NoHPAListStillForgetsAndFailedListStillKeeps(t *testing.T) {
+	ann := map[string]string{ModelIDAnnotation: "meta/llama"}
+	r := &workloadReader{objs: map[string][]metav1.PartialObjectMetadata{
+		"DeploymentList": {workload("lab", "llama-decode", observed, ann)},
+	}}
+	var checkErr error
+	asked := 0
+	reg := New(0)
+	s := &WorkloadSource{Reader: r, Registry: reg, Namespaces: []string{"lab"},
+		ScaledObjectTargets: func(context.Context, string) (map[string]string, error) {
+			asked++
+			return nil, checkErr
+		}}
+	s.Pass(context.Background())
+	if _, ok := reg.Get("lab", "llama-decode"); !ok || asked != 1 {
+		t.Fatalf("registered %v after %d HPA lists; want registered after one", ok, asked)
+	}
+
+	checkErr = apierrors.NewForbidden(schema.GroupResource{Group: "autoscaling", Resource: "horizontalpodautoscalers"}, "", nil)
+	r.objs["DeploymentList"] = append(r.objs["DeploymentList"], workload("lab", "qwen-decode", observed, ann))
+	s.Pass(context.Background())
+	if _, ok := reg.Get("lab", "llama-decode"); !ok {
+		t.Fatal("a Forbidden HPA list dropped llama-decode, registered before: want it kept as on a failed list")
+	}
+	if _, ok := reg.Get("lab", "qwen-decode"); ok {
+		t.Fatal("qwen-decode was registered while the HPAs could not be listed")
+	}
+
+	r.objs["DeploymentList"] = nil
+	asked = 0
+	s.Pass(context.Background())
+	if _, ok := reg.Get("lab", "llama-decode"); ok || asked != 0 {
+		t.Fatalf("with no labelled workload left: still registered %v, %d HPA lists; want forgotten with none", ok, asked)
+	}
+}

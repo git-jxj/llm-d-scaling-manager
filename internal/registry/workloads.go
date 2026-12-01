@@ -162,6 +162,9 @@ type WorkloadSource struct {
 	// reads HPAs, never a ScaledObject). A labelled workload among them is
 	// refused, not registered: two owners of its replicas. Set when the keda
 	// setting forces the path without KEDA on a cluster that may serve it.
+	// It is asked once per pass for each namespace that lists at least one
+	// labelled workload the controller manages, and never for one that lists
+	// none: on a cluster-wide pass, once, or not at all.
 	// An error (a Forbidden list, a timeout) is not read as "no ScaledObject":
 	// it is logged once, and that namespace's pass is a failed list, which
 	// registers nothing new and keeps what it registered before for
@@ -251,15 +254,10 @@ func (s *WorkloadSource) Pass(ctx context.Context) {
 		// listed, registered or not, by problem key; kindOf is the kind
 		// each listed name was first listed as.
 		seen, present, kindOf := map[string]bool{}, map[string]bool{}, map[string]string{}
-		owners, known := s.scaledObjectTargets(ctx, ns)
-		if !known {
-			// Cannot tell which workloads a ScaledObject scales: a failed
-			// list, never an empty one.
-			s.keepUnseen(ctx, ns, seen)
-			continue
-		}
 		listed := true
-		for _, k := range kinds {
+		byKind := make([][]metav1.PartialObjectMetadata, len(kinds))
+		labelled := false
+		for j, k := range kinds {
 			items, err := s.list(ctx, ns, k)
 			s.listFailure(ctx, ns, k, err)
 			if err != nil {
@@ -267,9 +265,27 @@ func (s *WorkloadSource) Pass(ctx context.Context) {
 				continue
 			}
 			for i := range items {
-				if s.Manages != nil && !s.Manages(items[i].Namespace) {
-					continue
+				if s.Manages == nil || s.Manages(items[i].Namespace) {
+					byKind[j] = append(byKind[j], items[i])
 				}
+			}
+			labelled = labelled || len(byKind[j]) > 0
+		}
+		// The HPAs are listed only where a labelled workload is: a
+		// namespace with none has nothing to refuse.
+		var owners map[string]string
+		if labelled {
+			var known bool
+			if owners, known = s.scaledObjectTargets(ctx, ns); !known {
+				// Cannot tell which workloads a ScaledObject scales: a
+				// failed list, never an empty one.
+				s.keepUnseen(ctx, ns, seen)
+				continue
+			}
+		}
+		for j, k := range kinds {
+			items := byKind[j]
+			for i := range items {
 				id := key(items[i].Namespace, items[i].Name)
 				if first, dup := kindOf[id]; dup {
 					// The registry is keyed namespace/name: the second kind
