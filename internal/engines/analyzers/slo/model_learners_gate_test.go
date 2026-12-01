@@ -1,6 +1,7 @@
 package slo
 
 import (
+	"maps"
 	"testing"
 	"time"
 
@@ -137,13 +138,35 @@ func TestModelLearners_TheIdentSpreadRuleIsOff(t *testing.T) {
 	require.True(t, every[SwitchClassTable])
 	tableModels := classTableTTFTModels()
 	require.NotEmpty(t, tableModels)
+	// Both fits, the window's cycles' and (SwitchV2WindowEvidence) its
+	// steps', take a.mixtureSwitches(), or with SwitchClassTable
+	// a.tableSwitches() for the model the table chose, so that holds the
+	// rule off for every switch set. The steps fit is not a's own seam, so
+	// the refit below records the cycles fit's switches, with every other
+	// switch on.
+	for _, sws := range []map[string]bool{nil, every} {
+		a := New(nil, nil)
+		require.NoError(t, a.SetSwitchesForReplay(sws))
+		sw := a.mixtureSwitches()
+		assert.False(t, sw.IdentSpread, "switches %v", sws)
+		assert.Equal(t, whatif.MinSpreadFitWindow, sw.Options(4).MinSpreadSpan, "switches %v", sws)
+		for _, m := range tableModels {
+			for _, noModes := range []bool{false, true} {
+				sw := a.tableSwitches(m, noModes)
+				assert.False(t, sw.IdentSpread, "switches %v, model %q", sws, m)
+				assert.Equal(t, whatif.MinSpreadFitWindow, sw.Options(4).MinSpreadSpan, "switches %v, model %q", sws, m)
+			}
+		}
+	}
+	asCycles := maps.Clone(every)
+	asCycles[SwitchV2WindowEvidence] = false
 	type run struct {
 		sws   map[string]bool
 		model string
 	}
 	runs := make([]run, 1, 1+len(tableModels))
 	for _, m := range tableModels {
-		runs = append(runs, run{sws: every, model: m})
+		runs = append(runs, run{sws: asCycles, model: m})
 	}
 	for _, r := range runs {
 		clk := clocktesting.NewFakePassiveClock(t0)

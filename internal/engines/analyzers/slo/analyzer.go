@@ -272,6 +272,10 @@ type Analyzer struct {
 	classTable  bool
 	classModels []whatif.ClassModels
 
+	// v2WindowEvidence is SwitchV2WindowEvidence (model_window_evidence.go):
+	// off from the constructor; the v2 windows are kept as cycles and lost
+	// on a restart until the default is flipped on evidence.
+	v2WindowEvidence bool
 	// tpotBelowBand is SwitchTPOTBelowBand (tpot_mean.go): off from the
 	// constructor; the planner's replay turns it on
 	// (learnreplay.PlannerSwitches).

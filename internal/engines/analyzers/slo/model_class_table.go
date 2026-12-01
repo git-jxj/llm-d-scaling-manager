@@ -157,16 +157,27 @@ func (a *Analyzer) keepsProcessing() bool {
 	return a.v2RemainderSpread || a.classTable && tableReadsProcessing(a.modelTable())
 }
 
-// fitByClass fits the TTFT model sel chose on cycles, and where it abstains,
+// ttftFitOf is the TTFT fit of the window with the switches given: on its
+// cycles, or with asSteps (SwitchV2WindowEvidence) on its steps.
+func (a *Analyzer) ttftFitOf(cycles []whatif.FitCycle, steps []whatif.FitStep, asSteps bool, slots int) func(whatif.RankMixtureSwitches) whatif.MixtureWindowFit {
+	return func(sw whatif.RankMixtureSwitches) whatif.MixtureWindowFit {
+		if asSteps {
+			return whatif.FitMixtureWindowSteps(steps, slots, modelHeldOutTolerance, sw)
+		}
+		return a.fitMixtureWindow(cycles, ModelStep, slots, modelHeldOutTolerance, sw)
+	}
+}
+
+// fitByClass fits the TTFT model sel chose with fit, and where it abstains,
 // sel's fallback without the variant's modes in its place, as the planner
 // fits the table's chain (whatifapi.fitMainMixtureOf); it returns the fit
 // and sel once priced: the model that fitted, or the classic one with why.
 // A sel that chose no model fits none.
-func (a *Analyzer) fitByClass(cycles []whatif.FitCycle, slots int, sel whatif.ModelSelection) (whatif.MixtureWindowFit, whatif.ModelSelection) {
+func (a *Analyzer) fitByClass(fit func(whatif.RankMixtureSwitches) whatif.MixtureWindowFit, sel whatif.ModelSelection) (whatif.MixtureWindowFit, whatif.ModelSelection) {
 	if sel.Model == "" {
 		return whatif.MixtureWindowFit{Fitted: whatif.AbstainedRankMixture(sel.Reason)}, sel
 	}
-	tt := a.fitMixtureWindow(cycles, ModelStep, slots, modelHeldOutTolerance, a.tableSwitches(sel.Model, sel.NoModes))
+	tt := fit(a.tableSwitches(sel.Model, sel.NoModes))
 	why := tt.Abstained()
 	if why == "" {
 		return tt, sel
@@ -174,6 +185,6 @@ func (a *Analyzer) fitByClass(cycles []whatif.FitCycle, slots int, sel whatif.Mo
 	if sel.Fallback == "" || sel.Fallback == sel.Model {
 		return tt, sel.Abstained(why)
 	}
-	fb := a.fitMixtureWindow(cycles, ModelStep, slots, modelHeldOutTolerance, a.tableSwitches(sel.Fallback, true))
+	fb := fit(a.tableSwitches(sel.Fallback, true))
 	return fb, sel.FellBack(why, fb.Abstained())
 }

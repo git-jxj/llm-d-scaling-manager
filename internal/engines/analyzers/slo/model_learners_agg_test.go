@@ -40,9 +40,12 @@ func classTableTTFTModels() []string {
 func TestModelLearners_TheAggregatedModelIsOff(t *testing.T) {
 	assert.False(t, modelMixtureSwitches.Agg)
 	t0 := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
+	// Every switch but the window kept as steps (SwitchV2WindowEvidence),
+	// whose refit fits the steps without the cycles' fit core the test
+	// hooks; that path is held below, on the steps of the same window.
 	every := map[string]bool{}
 	for _, name := range ReplaySwitchNames() {
-		every[name] = true
+		every[name] = name != SwitchV2WindowEvidence
 	}
 	require.True(t, every[SwitchClassTable])
 	tableModels := classTableTTFTModels()
@@ -60,6 +63,7 @@ func TestModelLearners_TheAggregatedModelIsOff(t *testing.T) {
 		a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
 		asked := emptyGateFits(a)
 		require.NoError(t, a.SetSwitchesForReplay(r.sws))
+		assert.False(t, a.mixtureSwitches().Agg, "switches %v", r.sws)
 		if r.model != "" {
 			// The gate's window reads R=agg (no serving prefill pods).
 			a.classModels = []whatif.ClassModels{{Cell: whatif.MustClassCell("R=agg"), TTFT: r.model, Evidence: "test"}}
@@ -87,11 +91,22 @@ func TestModelLearners_TheAggregatedModelIsOff(t *testing.T) {
 	}
 	require.True(t, cycles[0].Mixture.Aggregated, "the window is an aggregated fleet's")
 	// nil: SwitchClassTable is off in New, so refitModel passes no choice.
-	tt, _, _ := New(nil, nil).fitModel("ns", "m", "agg", "", cycles, nil)
+	tt, _, _ := New(nil, nil).fitModel("ns", "m", "agg", "", cycles, nil, false, nil)
 	assert.Contains(t, tt.Abstained(), "aggregated fleet", "the learner's v2 does not fit an aggregated fleet")
+	// The window kept as steps (SwitchV2WindowEvidence), and as its evidence
+	// restores it, refuses it the same.
+	steps := whatif.FitStepsOf(cycles, ModelStep)
+	for i := range steps {
+		steps[i] = whatif.KeptFitStep(steps[i])
+	}
+	tt, _, _ = New(nil, nil).fitModel("ns", "m", "agg", "", nil, steps, true, nil)
+	assert.Contains(t, tt.Abstained(), "aggregated fleet", "the learner's v2 does not fit an aggregated fleet's steps")
 	for _, m := range tableModels {
 		sel := choiceOf(whatif.ModelSelection{Model: m}, whatif.ModelSelection{})
-		tt, _, _ = New(nil, nil).fitModel("ns", "m", "agg", "", cycles, sel)
+		tt, _, _ = New(nil, nil).fitModel("ns", "m", "agg", "", cycles, nil, false, sel)
 		assert.Contains(t, tt.Abstained(), "aggregated fleet", "the table's %q does not fit an aggregated fleet", m)
+		sel = choiceOf(whatif.ModelSelection{Model: m}, whatif.ModelSelection{})
+		tt, _, _ = New(nil, nil).fitModel("ns", "m", "agg", "", nil, steps, true, sel)
+		assert.Contains(t, tt.Abstained(), "aggregated fleet", "the table's %q does not fit an aggregated fleet's steps", m)
 	}
 }
