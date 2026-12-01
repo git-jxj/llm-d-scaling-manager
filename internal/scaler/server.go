@@ -51,7 +51,8 @@ type Server struct {
 	// discovery. Nil uses registry.Default, which is what the engines read.
 	Registry *registry.Registry
 	// Elected is closed once this replica holds the leader lease
-	// (manager.Elected()). Nil means always elected. Pass nil when leader
+	// (manager.Elected(), or a channel the leader closes after it, once it
+	// has what decisions read). Nil means always elected. Pass nil when leader
 	// election is off: the manager's channel does close in that case too, but
 	// only after it has started this runnable, so the standby phase would run
 	// for the moments in between and hand off for nothing.

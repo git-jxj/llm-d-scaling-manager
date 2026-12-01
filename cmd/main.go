@@ -927,6 +927,19 @@ func main() {
 	taRegistered := cfg.ThroughputAnalyzerEnabled()
 	configMapReconciler.ThroughputRegistered = taRegistered
 
+	// The bootstrap above is as old as the process. A standby replica waits
+	// for the lease with that copy, and the ConfigMap controller starts
+	// watching only once the lease is won, so the leader reads them again
+	// first: the engines and the scaler's decisions wait for that read
+	// (electionResync).
+	resync := newElectionResync(func(ctx context.Context) error {
+		return configMapReconciler.BootstrapInitialConfigMaps(ctrl.LoggerInto(ctx, setupLog))
+	})
+	if err := mgr.Add(resync); err != nil {
+		setupLog.Error(err, "unable to add the election ConfigMap read to the manager")
+		os.Exit(1)
+	}
+
 	// Use Prometheus configuration from unified Config (already validated during Load())
 	if cfg.PrometheusBaseURL() == "" {
 		setupLog.Error(nil, "no Prometheus configuration found - this should not happen after validation")
@@ -1033,7 +1046,7 @@ func main() {
 	allocation.DefaultInFlight.ExpectRestore(time.Now())
 
 	// Register optimization engine loops with the manager. Only start when leader.
-	err = mgr.Add(optimizeLoopRunnable(func(ctx context.Context) (optimizeLooper, error) {
+	err = mgr.Add(optimizeLoopRunnable(resync.before(func(ctx context.Context) (optimizeLooper, error) {
 		sourceRegistry := source.NewSourceRegistry()
 		setupLog.Info("Initializing metrics source registry")
 
@@ -1163,7 +1176,7 @@ func main() {
 				"controller to enable it.")
 		}
 		return engine, nil
-	}))
+	})))
 
 	if err != nil {
 		setupLog.Error(err, "unable to add optimization engine loop to manager")
@@ -1171,7 +1184,7 @@ func main() {
 	}
 
 	// Register scale from zero engine loop with the manager. Only start when leader.
-	err = mgr.Add(optimizeLoopRunnable(func(ctx context.Context) (optimizeLooper, error) {
+	err = mgr.Add(optimizeLoopRunnable(resync.before(func(ctx context.Context) (optimizeLooper, error) {
 		engine, err := scalefromzero.NewEngine(mgr.GetClient(), mgr.GetEventRecorderFor("scaling-manager-scalezero-engine"), ds, cfg) //nolint:staticcheck // SA1019: core/v1 events; see the configmap reconciler
 		if err != nil {
 			return nil, err
@@ -1220,7 +1233,7 @@ func main() {
 			return allocation.NewLimiterFromConfig(cfg, mgr.GetClient())
 		})
 		return engine, nil
-	}))
+	})))
 
 	if err != nil {
 		setupLog.Error(err, "unable to add optimization engine loop to manager")
@@ -1325,8 +1338,11 @@ func main() {
 	// Without leader election this replica is the leader from the start; the
 	// manager's Elected channel says so too, but only after it has started
 	// the server, which would put it through a standby phase for nothing.
+	// With it, decisions wait for the ConfigMaps to be read on election, not
+	// only for the lease: a passive model is answered as passive from the
+	// first call.
 	if cfg.EnableLeaderElection() {
-		externalScaler.Elected = mgr.Elected()
+		externalScaler.Elected = resync.Done()
 	}
 	allowedScalerClients, err := scaler.CheckTLSFlags(scaler.TLSFlags{
 		CertPath:     *externalScalerCertPath,
