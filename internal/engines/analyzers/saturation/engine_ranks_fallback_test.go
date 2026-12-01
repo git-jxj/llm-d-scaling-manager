@@ -94,3 +94,22 @@ func TestEngineRanks_AMissingCountLearnsTheCapPerRank(t *testing.T) {
 	require.Equal(t, int64(16), learned(8), "premise: a counted pod learns its cap per rank")
 	assert.Equal(t, int64(16), learned(0), "a pod with no count learned its whole running count as one rank's cap")
 }
+
+// A pod priced at eight ranks with no count is held to the same admission
+// as a counted one: with its busiest rank's KV unread it may be loaded
+// unevenly, so it teaches no cap (the uneven-ranks rule), where at one rank
+// it learned its whole running count.
+func TestEngineRanks_AMissingCountWithNoBusiestRankLearnsNothing(t *testing.T) {
+	params := defaultedParams()
+	params.Engine, params.DataParallelSize, params.TensorParallelSize = inferenceengine.EngineVLLM, 8, 1
+	rig := batchCapRig(params, batchCapPolicy, nil)
+	rm := capRow("r0", 16, 8, 3, false)
+	rm.EngineRanks, rm.MaxRankKvCacheUsage = 0, 0
+	states := []domain.VariantReplicaState{{VariantName: "v", AcceleratorName: "H200", CurrentReplicas: 1,
+		GPUsPerReplica: 8, PodGPUs: []int{8}}}
+	for range 4 {
+		_, err := rig.analyze([]domain.ReplicaMetrics{rm}, states, 12, propCycle)
+		require.NoError(t, err)
+	}
+	assert.Zero(t, rig.learnedCap())
+}

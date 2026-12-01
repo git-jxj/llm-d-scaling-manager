@@ -1047,7 +1047,7 @@ func (c *cycle) logDerivedMu(l derivedMuLog) {
 		"replicaKvTokens", rm.TotalKvCapacityTokens,
 		// Per engine rank; the replica admits engineRanks times the
 		// lower of the two (0 when the active cap is unset).
-		"maxNumSeqs", maxSeqs, "maxNumActiveSeqs", activeSeqs, "engineRanks", rm.Ranks(),
+		"maxNumSeqs", maxSeqs, "maxNumActiveSeqs", activeSeqs, "engineRanks", c.engineRanks(rm, c.rolesByVariant[rm.VariantName], engineParams),
 		// The cap per rank the sequences were capped at, and where it
 		// came from (pricingBatchCap).
 		"batchCap", batchCap.perRank, "batchCapSource", batchCap.source,

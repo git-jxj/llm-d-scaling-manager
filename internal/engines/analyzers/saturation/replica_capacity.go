@@ -533,7 +533,7 @@ func (a *SaturationAnalyzer) computeReplicaCapacity(
 		"tokensInUse", rm.TokensInUse, "localQueueDemand", localQueueDemand, "replicaDemand", replicaDemand,
 		"queueLength", rm.QueueLength, "queueThreshold", config.QueueLengthThreshold,
 		"residentDemand", residentDemand, "kvFromInstant", routing.kvFromInstant, "kvUsageInstant", rm.KvUsageInstant,
-		"engineRanks", rm.Ranks(), "busiestRankQueue", rm.BusiestRankQueue(),
+		"engineRanks", routing.pricedRanks(rm), "rowEngineRanks", rm.Ranks(), "busiestRankQueue", rm.BusiestRankQueue(),
 		"busiestRankKvUsage", rm.BusiestRankKvUsage(),
 		"requestRate", rm.RequestRate,
 		"saturatedThroughput", saturatedThroughput, "saturatedThroughputBucket", throughputBucket)
@@ -788,7 +788,7 @@ func (a *SaturationAnalyzer) computeK2(
 	// batchCap is the batch cap the derived k2 (P3) prices one engine rank
 	// at, and its source (pricingBatchCap).
 	batchCap pricedBatchCap,
-	// ranks is the engine ranks the replica runs (domain.ReplicaMetrics.Ranks);
+	// ranks is the engine ranks the replica is priced at (replicaRouting.pricedRanks);
 	// the derived k2 (P3) prices one engine and is scaled by it.
 	ranks int,
 	k1 int64,
@@ -1435,9 +1435,11 @@ func flagRanks(role string, params *capacity.EngineParams, podsPerReplica, gpusP
 // fallback (computeReplicaCapacityFallback), which reads no ranks. A row with
 // a KV capacity and no count is a recording captured before the collector
 // read the count, replayed by the capacity planner (learnreplay), or a row
-// another source builds. The planner falls back to --data-parallel-size
-// there too. SGLang, a multi-pod replica with no local size stated, and
-// prefill read one rank, as zeroReplicaRanks says why.
+// another source builds. SGLang, a multi-pod replica with no local size
+// stated, and prefill read one rank, as zeroReplicaRanks says why. The
+// planner's own fallback (learnreplay) is the global --data-parallel-size
+// for every row, a different rule there; the slo analyzer still reads the
+// row's count. One shared rule is left for its own change.
 func (c *cycle) engineRanks(rm domain.ReplicaMetrics, role string, params *capacity.EngineParams) int {
 	if rm.EngineRanks > 0 {
 		return rm.EngineRanks
