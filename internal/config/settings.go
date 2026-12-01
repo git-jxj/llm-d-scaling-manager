@@ -143,9 +143,8 @@ var advancedBoolSettingKeys = []string{"LEARNED_STATE_SNAPSHOT", "KEDA_HPA_REPAI
 
 // AnalyzerSwitchesKey names the analyzer switches the controller sets at
 // start: a comma-separated list of entries (name, name=true or name=false),
-// empty by default. An
-// advanced key, read only at start. The engine checks each name against the
-// switches the slo and saturation analyzers know
+// empty by default. An advanced key, read only at start. The engine checks
+// each name against the switches the slo and saturation analyzers know
 // (internal/engines/steadystate/analyzer_switches.go); this package does not.
 const AnalyzerSwitchesKey = "LLMSM_ANALYZER_SWITCHES"
 

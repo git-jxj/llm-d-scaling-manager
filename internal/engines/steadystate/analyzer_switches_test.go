@@ -15,7 +15,9 @@ import (
 	promsource "github.com/llm-d-incubation/llm-d-scaling-manager/internal/collector/source/prometheus"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/config"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/constants"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/allocation"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/saturation"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/slo"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/throughput"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/metrics"
@@ -94,6 +96,41 @@ func sloOf(t *testing.T, e *Engine) *slo.Analyzer {
 	return a
 }
 
+// satOf is the saturation analyzer e runs.
+func satOf(t *testing.T, e *Engine) *saturation.SaturationAnalyzer {
+	t.Helper()
+	for _, b := range e.analyzers.builtins() {
+		if b.name == domain.SaturationAnalyzerName {
+			a, ok := b.analyzer.(*saturation.SaturationAnalyzer)
+			require.True(t, ok, "the engine's saturation analyzer is a %T", b.analyzer)
+			return a
+		}
+	}
+	t.Fatal("the engine runs no saturation analyzer")
+	return nil
+}
+
+// switchValues is every switch the key reaches, by name, as e's analyzers
+// hold it.
+func switchValues(t *testing.T, e *Engine) map[string]bool {
+	t.Helper()
+	on := satOf(t, e).SwitchValues()
+	for name, v := range sloOf(t, e).SwitchValues() {
+		on[name] = v
+	}
+	return on
+}
+
+// A switch on from its constructor, listed off, reads off in the analyzer
+// the engine runs, not only on the label; unset, it reads on.
+func TestNewEngine_AnOffEntryReachesTheAnalyzer(t *testing.T) {
+	name := saturation.SwitchITLBaselineFromFloor
+	assert.True(t, satOf(t, switchesEngine(t, nil)).SwitchValues()[name], "constructor default")
+	e := switchesEngine(t, []string{name + "=false"})
+	assert.False(t, satOf(t, e).SwitchValues()[name])
+	assert.Equal(t, []string{name + "=false"}, e.analyzerSwitchesSet)
+}
+
 // The engine applies the setting to the analyzers it runs: two slo switches
 // off from the constructor read on, and with the key unset they read off.
 func TestNewEngine_AnalyzerSwitchesReachTheAnalyzers(t *testing.T) {
@@ -161,6 +198,11 @@ func TestNewEngine_EveryAcceptedSwitchApplies(t *testing.T) {
 	e := switchesEngine(t, names)
 	assert.Zero(t, e.analyzerSwitchesRejected)
 	assert.Equal(t, names, e.analyzerSwitchesSet)
+	got := switchValues(t, e)
+	assert.Len(t, got, len(names))
+	for _, name := range names {
+		assert.True(t, got[name], name)
+	}
 }
 
 // A switch of an analyzer the key does not reach (throughput) is refused,
@@ -208,4 +250,9 @@ func TestNewEngine_EveryAcceptedSwitchCanBeListedOff(t *testing.T) {
 	e := switchesEngine(t, entries)
 	assert.Zero(t, e.analyzerSwitchesRejected)
 	assert.Equal(t, want, e.analyzerSwitchesSet)
+	got := switchValues(t, e)
+	assert.Len(t, got, len(names))
+	for _, name := range names {
+		assert.False(t, got[name], name)
+	}
 }

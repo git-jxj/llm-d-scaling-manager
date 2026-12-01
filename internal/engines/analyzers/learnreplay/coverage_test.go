@@ -94,9 +94,11 @@ var reviewed = map[reflect.Type]buckets{
 		// TakeDecodePacking does the same for what a TPOT objective made of
 		// each decode variant's k2 (k2_itl_bound.go), which the analyzer
 		// overwrites every analysis and nothing prices from.
+		// SwitchValues reads the replay switches as they are set, for the
+		// engine's tests of LLMSM_ANALYZER_SWITCHES; it changes nothing.
 		readers: []string{"Name", "Horizons", "BorrowTickGap", "PathCounts", "LearnerReports", "TakeLearnerReports",
 			"ITLReadings", "PricingBatchCap", "ITLOneSided", "ITLBandFloor", "PrefillEstimate", "TakeDecodePacking",
-			"BusiestRankFillFor"},
+			"BusiestRankFillFor", "SwitchValues"},
 		// WithSettleView hands k2 the engine's settle tracker; the replay hands
 		// it its own, observed from the settle events (settle.go).
 		builders: []string{"WithHorizons", "WithOptimizationInterval", "WithClock", "WithRecorder", "WithSettleView"},
@@ -119,9 +121,11 @@ var reviewed = map[reflect.Type]buckets{
 		// passive and shadow models only; RefitModel refits them at once, for
 		// ModelV2At alone. TPOTBelowBand reads the floor below the band the
 		// observed cycles kept for the TPOT mean, for TPOTBelowBandAt alone.
+		// SwitchValues reads the replay switches, as the saturation
+		// analyzer's does.
 		readers: []string{"Name", "StateTimeout", "SlopeHoldFor", "Judging", "PathCounts", "TakeLearnerReports",
 			"ReadsModelInputs", "ReadsRouterProcessing", "ObserveModelInputs", "ModelPrefillAsk", "RefitModel",
-			"TPOTBelowBand"},
+			"TPOTBelowBand", "SwitchValues"},
 		// WithSettleView hands the slo line the engine's settle tracker; the
 		// replay hands it its own, as it does k2's (settle.go).
 		// WithPrefillEstimates hands it the saturation analyzer's prefill
