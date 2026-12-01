@@ -125,7 +125,9 @@ func TestModelLearners_TheFoldSpreadSwitchReachesTheFit(t *testing.T) {
 // backtest --rank-mixture-ident-spread): no slo switch turns it on, so
 // every fit the learner asks for keeps the minimum fit window, and a window
 // under it abstains. Carrying the rule to the controller is tracked under
-// #169.
+// #169. With SwitchClassTable on, the table chooses the model, so each TTFT
+// model the planner's table can name is chosen in turn by a test's table
+// for the window's class, and none fits under the rule either.
 func TestModelLearners_TheIdentSpreadRuleIsOff(t *testing.T) {
 	assert.False(t, modelMixtureSwitches.IdentSpread)
 	t0 := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
@@ -133,31 +135,55 @@ func TestModelLearners_TheIdentSpreadRuleIsOff(t *testing.T) {
 	for _, name := range ReplaySwitchNames() {
 		every[name] = true
 	}
+	require.True(t, every[SwitchClassTable])
+	tableModels := classTableTTFTModels()
+	require.NotEmpty(t, tableModels)
 	// Both fits, the window's cycles' and (SwitchV2WindowEvidence) its
-	// steps', take a.mixtureSwitches(), so that holds the rule off for
-	// every switch set. The steps fit is not a's own seam, so the refit
-	// below records the cycles fit's switches, with every other switch on.
+	// steps', take a.mixtureSwitches(), or with SwitchClassTable
+	// a.tableSwitches() for the model the table chose, so that holds the
+	// rule off for every switch set. The steps fit is not a's own seam, so
+	// the refit below records the cycles fit's switches, with every other
+	// switch on.
 	for _, sws := range []map[string]bool{nil, every} {
 		a := New(nil, nil)
 		require.NoError(t, a.SetSwitchesForReplay(sws))
 		sw := a.mixtureSwitches()
 		assert.False(t, sw.IdentSpread, "switches %v", sws)
 		assert.Equal(t, whatif.MinSpreadFitWindow, sw.Options(4).MinSpreadSpan, "switches %v", sws)
+		for _, m := range tableModels {
+			for _, noModes := range []bool{false, true} {
+				sw := a.tableSwitches(m, noModes)
+				assert.False(t, sw.IdentSpread, "switches %v, model %q", sws, m)
+				assert.Equal(t, whatif.MinSpreadFitWindow, sw.Options(4).MinSpreadSpan, "switches %v, model %q", sws, m)
+			}
+		}
 	}
 	asCycles := maps.Clone(every)
 	asCycles[SwitchV2WindowEvidence] = false
-	for _, sws := range []map[string]bool{nil, asCycles} {
+	type run struct {
+		sws   map[string]bool
+		model string
+	}
+	runs := make([]run, 1, 1+len(tableModels))
+	for _, m := range tableModels {
+		runs = append(runs, run{sws: asCycles, model: m})
+	}
+	for _, r := range runs {
 		clk := clocktesting.NewFakePassiveClock(t0)
 		a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
 		asked := emptyGateFits(a)
-		require.NoError(t, a.SetSwitchesForReplay(sws))
+		require.NoError(t, a.SetSwitchesForReplay(r.sws))
+		if r.model != "" {
+			// The gate's window reads R=agg (no serving prefill pods).
+			a.classModels = []whatif.ClassModels{{Cell: whatif.MustClassCell("R=agg"), TTFT: r.model, Evidence: "test"}}
+		}
 		refitWithAFitInUse(t, a, clk, t0)
-		require.NotEmpty(t, *asked)
+		require.NotEmpty(t, *asked, "model %q", r.model)
 		for _, sw := range *asked {
-			assert.False(t, sw.IdentSpread, "switches %v", sws)
+			assert.False(t, sw.IdentSpread, "switches %v, model %q", r.sws, r.model)
 			o := sw.Options(4)
-			assert.False(t, o.IdentSpread, "switches %v", sws)
-			assert.Equal(t, whatif.MinSpreadFitWindow, o.MinSpreadSpan, "a short window abstains: switches %v", sws)
+			assert.False(t, o.IdentSpread, "switches %v, model %q", r.sws, r.model)
+			assert.Equal(t, whatif.MinSpreadFitWindow, o.MinSpreadSpan, "a short window abstains: switches %v, model %q", r.sws, r.model)
 		}
 	}
 }

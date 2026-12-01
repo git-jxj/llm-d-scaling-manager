@@ -39,7 +39,8 @@ import (
 // The rest is configuration or plumbing (router, store, now, mu, rec, settle,
 // prefillEstimates: a handle to the saturation analyzer's stash, whose
 // forget deletes the variant's entry there; fitMixtureWindow and
-// fitTPOTWindow, the v2 learners' fits). A test holds every field
+// fitTPOTWindow, the v2 learners' fits; classModels, the class table they
+// choose by). A test holds every field
 // that is not a plain value to one of the three lists
 // (TestForget_EveryFieldIsClassified).
 

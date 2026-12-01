@@ -33,6 +33,13 @@ import (
 //     default's mean, so its mean is the default's and is not published
 //     twice.
 //
+// With SwitchClassTable, the v2 figures name the model that priced them
+// (the class table's, its fallback after it abstained), the source of the
+// figure (whatif.EstimateModel: a model's figure, never a trend), whether
+// the table's entry is provisional, and its reason, the planner's words
+// (whatif.ModelSelection.Reason); a class the table holds no model for has
+// no v2 figure. Without, they name none.
+//
 // Only a model observed on the analyzer's own cycle is published, so a
 // replay, which never observes, publishes what it did before.
 
@@ -103,16 +110,26 @@ func (a *Analyzer) modelPredictions(input domain.AnalyzerInput, lines map[string
 		v2Ratio = [2]float64{w.tpot.fit.Ratio(0.9), w.tpot.fit.Ratio(0.95)}
 	}
 	defaultRatio := w.tpot.defaultRatio
+	// With the class table, each v2 figure names the model that priced it
+	// and why (named); without, none does.
+	ttftSel, tpotSel := w.ttft.sel, w.tpot.sel
+	classTable := a.classTable
 	means := a.tpotMeansLocked(w, input.ReplicaMetrics, lines)
 	a.mu.Unlock()
+	named := func(p metrics.SLOPrediction, sel whatif.ModelSelection) metrics.SLOPrediction {
+		if classTable {
+			p.Model, p.Source, p.Provisional, p.Reason = sel.Model, string(whatif.EstimateModel), sel.Provisional, sel.Reason
+		}
+		return p
+	}
 
 	var out []metrics.SLOPrediction
 	// The mean, p90, p95 and the objective's percentile where it is another
 	// (priceModel), in a fixed order.
 	for _, s := range slices.Sorted(maps.Keys(ttft)) {
 		if v := ttft[s]; whatif.Finite(v) {
-			out = append(out, metrics.SLOPrediction{Objective: constants.SLOObjectiveTTFT, Variant: prefillVariant, Statistic: s,
-				Learner: learn.TTFTMixture, Seconds: v})
+			out = append(out, named(metrics.SLOPrediction{Objective: constants.SLOObjectiveTTFT, Variant: prefillVariant, Statistic: s,
+				Learner: learn.TTFTMixture, Seconds: v}, ttftSel))
 		}
 	}
 	for _, vs := range input.VariantStates {
@@ -125,8 +142,12 @@ func (a *Analyzer) modelPredictions(input domain.AnalyzerInput, lines map[string
 		}
 		tpot := func(statistic, learner string, v float64) {
 			if v > 0 && !math.IsInf(v, 0) && !math.IsNaN(v) {
-				out = append(out, metrics.SLOPrediction{Objective: constants.SLOObjectiveTPOT, Variant: vs.VariantName,
-					Statistic: statistic, Learner: learner, Seconds: v})
+				p := metrics.SLOPrediction{Objective: constants.SLOObjectiveTPOT, Variant: vs.VariantName,
+					Statistic: statistic, Learner: learner, Seconds: v}
+				if learner == learn.TPOTDistribution {
+					p = named(p, tpotSel)
+				}
+				out = append(out, p)
 			}
 		}
 		tpot(constants.SLOStatisticMean, learn.SLO, mean)
