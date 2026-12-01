@@ -451,7 +451,7 @@ function pvKpis(live, slo, ctx, grid, hasPrefill) {
     if (L.value != null) {
       const head = (L.value / at.lambda - 1) * 100;
       cards.push({label: "Headroom", value: (L.rel ? L.rel + " " : "") + (head >= 0 ? "+" : "") + head.toFixed(0), unit: "%", tone: head >= 0 ? "" : "bad",
-        note: "max " + panelLimitWords(L) + " at SLO · bound by " + ((lim.binding || []).join(", ") || "-") + (L.fallback ? " · " + L.note : "")});
+        note: "max " + panelLimitWords(L) + " at SLO · " + panelLimitBinding(lim, L) + (L.fallback ? " · " + L.note : "")});
     } else {
       cards.push({label: "Headroom", value: "no figure", unit: "", note: L.note});
     }
@@ -768,7 +768,7 @@ function pvWiKpis(plan, slo, wi, size, ctx) {
   cards.push(lat("Predicted TTFT " + slo.ttftStat, ttft, slo.ttftT));
   cards.push(lat("Predicted TPOT " + slo.tpotStat, tpot, slo.tpotT));
   const L = panelLimit(lim);
-  const bound = "bound by " + ((lim.binding || []).join(", ") || "-");
+  const bound = panelLimitBinding(lim, L);
   cards.push({label: "Max requests at SLO", value: L.value != null ? L.text + " r/s" : L.text,
     note: L.value == null ? L.note : L.fallback ? L.band + " · " + L.source + " · " + bound + " · " + L.note : bound});
   if (L.value != null) {

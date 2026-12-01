@@ -278,6 +278,7 @@ try {
   const head = kpis.find(c => c.label === "Headroom");
   check("the Headroom card reads the fallback figure, not a dash", head && head.value === "≈ +13" && /18\.8 r\/s \(±44 %, model \(fallback\)\)/.test(head.note) &&
     /PinnedDefaultB/.test(head.note), JSON.stringify(head));
+  check("on the fallback figure the role that binds is the estimate's, not the refused one", /bound by prefill/.test(head.note) && !/bound by decode/.test(head.note), head.note);
   check("and no card on the row is a bare dash", kpis.filter(c => c.label === "Headroom" || /replicas/.test(c.label)).every(c => c.value !== "-"), JSON.stringify(kpis));
 
   // The suggested replicas: the planner's, labelled as the planner's, on a

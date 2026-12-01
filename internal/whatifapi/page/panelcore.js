@@ -181,6 +181,20 @@ function panelLimit(lim) {
     note: "the model refused: " + (e.reason || why)};
 }
 
+// panelLimitBinding is what binds the fleet's limit lim as L
+// (panelLimit) reads it: the model's binding roles where it priced the
+// limit; on the fallback figure, the role the estimate names as binding
+// (its reason's "the <role> limit binds"), since a refused limit's binding
+// is the refused role, not the one the fallback figure is set by.
+function panelLimitBinding(lim, L) {
+  lim = lim || {};
+  if (L && L.fallback) {
+    const m = /the (prefill|decode) limit binds/.exec((lim.estimate && lim.estimate.reason) || "");
+    if (m) return "bound by " + m[1];
+  }
+  return "bound by " + ((lim.binding || []).join(", ") || "-");
+}
+
 // panelLimitWords is a limit's figure in one line: its value in r/s, and
 // where it is the fallback its band and source.
 function panelLimitWords(L) {
