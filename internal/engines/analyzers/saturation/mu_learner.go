@@ -70,6 +70,9 @@ const (
 	muReasonYieldSiblings       learn.Reason = "yield-siblings"
 	// muReasonYieldServedNoDerived is a prefill measurement that gave way
 	// to what its pods serve, with no derived figure (servedOverMeasured).
+	// The source stays measured: the window is the measurement that gave
+	// way, as for yield-served beside a derived figure; only the count and
+	// the bucket (served-max) name it.
 	muReasonYieldServedNoDerived learn.Reason = "yield-served-no-derived"
 	// muReasonSwapPending is a reading not written because a swap is
 	// pending on the key's band (muSwapFrozen).

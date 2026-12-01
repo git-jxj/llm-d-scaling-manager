@@ -71,6 +71,15 @@ func TestServedOverMeasured_LatchesAtTheReturnRatio(t *testing.T) {
 	assert.False(t, yield(0.99*retR).yields, "under the return ratio the latch lets go")
 	assert.False(t, yield(mid).yields, "let go, between the ratios: the measurement prices again")
 
+	// A window restored or brought back is not the one the latch was set on:
+	// between the ratios it prices its measurement.
+	require.True(t, yield(1.01*maxR).started)
+	a.mu.Lock()
+	a.unknownLatchLocked("k")
+	a.mu.Unlock()
+	assert.False(t, yield(mid).yields, "a replaced window inherited the served yield's latch")
+
+	require.Greater(t, 0.9*maxR, retR, "premise: the hover's low cycles sit above the return ratio")
 	b := NewSaturationAnalyzer(capacity.NewStore())
 	starts, flips, last := 0, 0, false
 	for i := range 20 {

@@ -156,18 +156,19 @@ func TestPrefillMuComputedHit_SchedulerQueueChargedAtTheComputedHit(t *testing.T
 	require.NoError(t, err)
 	// The charge the floor divides by mu, as the cycle logs it.
 	var charge float64
-	found := false
+	found := 0
+	prefillCharge := regexp.MustCompile(`"prefill"=([0-9.e+-]+)`)
 	for _, l := range h.lines {
 		if !strings.Contains(l, `"scheduler-queue-demand"`) {
 			continue
 		}
-		m := regexp.MustCompile(`"prefill"=([0-9.e+-]+)`).FindStringSubmatch(l)
+		m := prefillCharge.FindStringSubmatch(l)
 		require.Len(t, m, 2, "premise: the queue line carries prefill's charge: %s", l)
 		charge, err = strconv.ParseFloat(m[1], 64)
 		require.NoError(t, err)
-		found = true
+		found++
 	}
-	require.True(t, found, "premise: the cycle logged its scheduler-queue demand")
+	require.Equal(t, 1, found, "premise: the cycle logged its scheduler-queue demand once")
 	// The queue's prompt is the model's mean (computeModelWorkloadAverages),
 	// read from the helper the charge reads, not retyped here.
 	avgInput, _, _ := computeModelWorkloadAverages(muComputedHitRows(), muComputedHitRoles)

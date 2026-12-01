@@ -487,8 +487,10 @@ func (a *SaturationAnalyzer) lowHeldOut(fresh time.Time, reading throughputReadi
 func (a *SaturationAnalyzer) unknownLatchLocked(key string) {
 	if c, ok := a.throughputMuChoice[key]; ok {
 		c.latchKnown = false
-		// The smoothed ratio was the window's that was replaced.
+		// The smoothed ratio was the window's that was replaced, and so
+		// was the served yield's latch (servedOverMeasured).
 		c.ratio, c.ratioAt = 0, time.Time{}
+		c.servedYielded = false
 	}
 }
 
@@ -742,6 +744,8 @@ func (a *SaturationAnalyzer) servedOverMeasured(key, role string, derived whatif
 		return servedYield{}
 	}
 	if c == nil {
+		// latchKnown is measuredYield's, which a prefill key never reaches:
+		// it has no derived figure to latch against.
 		c = &muChoice{}
 		a.throughputMuChoice[key] = c
 	}
