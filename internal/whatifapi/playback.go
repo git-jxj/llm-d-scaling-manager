@@ -191,7 +191,13 @@ type cursor struct {
 func (c cursor) at(now time.Time) time.Time {
 	p := c.pos
 	if c.speed > 0 && now.After(c.anchor) {
-		p = p.Add(time.Duration(float64(now.Sub(c.anchor)) * c.speed))
+		// Capped at the last cycle before the conversion: a long play at a
+		// high speed overflows a Duration, which would wrap to the first.
+		moved := float64(now.Sub(c.anchor)) * c.speed
+		if left := float64(c.last.Sub(p)); moved > left {
+			moved = max(left, 0)
+		}
+		p = p.Add(time.Duration(moved))
 	}
 	return clampTime(p, c.first, c.last)
 }
@@ -772,10 +778,12 @@ func (s *Server) openSnapshots(ctx context.Context, p *playback) (snapshotPass, 
 		case <-time.After(time.Second):
 		}
 	}
-	main, early, err := sr.ResolveCycles(ctx, prep.req, func(total int) []int {
-		return snapshotCycles(total, snapshotStep(total, p.count()))
-	})
-	<-s.inputSlots
+	main, early, err := func() (*Resolved, map[int]*Resolved, error) {
+		defer func() { <-s.inputSlots }()
+		return sr.ResolveCycles(ctx, prep.req, func(total int) []int {
+			return snapshotCycles(total, snapshotStep(total, p.count()))
+		})
+	}()
 	if err != nil {
 		return snapshotPass{}, err
 	}

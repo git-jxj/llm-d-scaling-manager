@@ -39,6 +39,18 @@ import (
 // no ceiling, Y the target after the maxReplicas ceiling and the hold. Its
 // k8s client is a fake one holding nothing, so nothing is persisted and no
 // scale target is read: the capacity store learns from the rows alone.
+//
+// What the controller's cycle does that the replay does not, since the
+// recording does not carry what it needs:
+//   - Passive mode. A recording does not say which variants were passive,
+//     so every variant is replayed active: the sticky hold applies to all,
+//     where the controller skips it for a passive variant.
+//   - The scale-to-zero enforcement, the borrow release and the decision's
+//     enrichment, which read scale targets and the cluster.
+//   - The SLO model-input learners' feed (observeModelInputs), which reads
+//     the live collector and the router.
+// The hold is keyed by variant, the controller's by scale target: the same
+// while one variant has one target.
 
 // Controller replay switch packages: the keys of ControllerReplayOptions.Switches,
 // the same names learnreplay's replay switches are keyed by.

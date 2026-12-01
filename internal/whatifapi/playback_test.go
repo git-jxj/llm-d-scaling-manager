@@ -330,3 +330,12 @@ func TestPlaybackWarmsUntilTheRecordingIsRead(t *testing.T) {
 	assert.Equal(t, PlaybackFailed, st.Status)
 	assert.Contains(t, st.Detail, "the recording broke")
 }
+
+// A cursor that plays for long at a high speed stops at the last cycle: the
+// distance it moved overflows a Duration, which once wrapped it to the first.
+func TestCursorAtALongPlayStopsAtTheLast(t *testing.T) {
+	first := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	c := cursor{pos: first, anchor: first, speed: 600, first: first, last: first.Add(24 * time.Hour)}
+	assert.Equal(t, first.Add(time.Hour), c.at(first.Add(6*time.Second)), "600x: 6 s is an hour")
+	assert.Equal(t, c.last, c.at(first.Add(200*24*time.Hour)), "200 days at 600x is past the last cycle")
+}
