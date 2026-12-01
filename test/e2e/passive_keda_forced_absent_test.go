@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	kedav1alpha1 "github.com/kedacore/keda/v2/apis/keda/v1alpha1"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
@@ -16,6 +17,7 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/constants"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/controllerstatus"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/registry"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/test/e2e/fixtures"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/test/utils"
 )
 
@@ -27,16 +29,28 @@ import (
 //
 // Two models. The first is only labelled: it is registered from its label,
 // passive, with active refused. The second is labelled AND has a ScaledObject
-// with this scaler's trigger: two owners of its replicas, so it is refused
-// with a SecondReplicaOwner event, and KEDA's calls about its ScaledObject
-// are refused too. The controller never restarts itself onto the KEDA path.
+// with this scaler's trigger beside a foreign one: two owners of its
+// replicas, so it is refused with a SecondReplicaOwner event, and KEDA's calls
+// about its ScaledObject are refused too. The foreign trigger is what makes
+// KEDA build the HPA the refusal is found through: KEDA 2.21 builds none for a
+// ScaledObject whose every scaler refuses its metric spec ("no metric specs
+// returned from scalers"). The controller never restarts itself onto the KEDA
+// path: its container's restart count does not move.
 var _ = Describe("Passive mode with keda=absent on a cluster with KEDA", Serial, Label("passive", "keda-forced-absent"), Ordered, func() {
 	solo := newPassiveModel("kfa-solo")
 	owned := newPassiveModel("kfa-owned")
 	var (
-		pc    *utils.PrometheusClient
-		since time.Time
+		pc       *utils.PrometheusClient
+		since    time.Time
+		restarts map[string]int32
 	)
+	// foreign counts pods no one creates: KEDA wires its metric into the HPA,
+	// and it asks for no more than minReplicaCount.
+	foreign := kedav1alpha1.ScaleTriggers{
+		Type:     "kubernetes-workload",
+		Name:     "none",
+		Metadata: map[string]string{"podSelector": "scaling-manager-e2e/kfa-none=true", "value": "1"},
+	}
 	sel := func(m passiveModel) string {
 		return fmt.Sprintf(`exported_namespace=%q,variant_name=%q`, cfg.LLMDNamespace, m.deployment())
 	}
@@ -55,6 +69,8 @@ var _ = Describe("Passive mode with keda=absent on a cluster with KEDA", Serial,
 		By("Restarting the controller with " + config.KEDAModeKey + "=absent")
 		since = time.Now()
 		setControllerEnv(config.KEDAModeKey, string(config.KEDAModeAbsent))
+		restarts = controllerRestarts()
+		GinkgoWriter.Printf("KEDA-FORCED-EVIDENCE controller restarts after the rollout: %v\n", restarts)
 
 		By("Standing up a model that is only labelled, set active and wanting one more replica")
 		solo.policy(wouldScaleUp, ptr.To(false))
@@ -65,7 +81,7 @@ var _ = Describe("Passive mode with keda=absent on a cluster with KEDA", Serial,
 		By("Standing up a labelled model that a ScaledObject also scales")
 		owned.policy(wouldScaleUp, ptr.To(true))
 		owned.create(1, false)
-		owned.register(1, 4)
+		owned.register(1, 4, fixtures.WithForeignTrigger(foreign))
 		labelDeployment(owned.deployment(), map[string]string{registry.ObserveLabel: "true"}, map[string]string{
 			registry.ModelIDAnnotation: owned.modelID()})
 		Eventually(func(g Gomega) {
@@ -124,8 +140,30 @@ var _ = Describe("Passive mode with keda=absent on a cluster with KEDA", Serial,
 			"KEDA is installed now", int64(time.Since(since).Seconds())+1)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(logs).NotTo(ContainSubstring("KEDA is installed now"), "the KEDA probe ran with keda=absent")
+		// A probe that fired would end the process, and the new container's
+		// log would not hold the line above: the restart count does.
+		Expect(controllerRestarts()).To(Equal(restarts), "a controller container restarted with keda=absent while KEDA is served")
 	})
 })
+
+// controllerRestarts is each controller pod's manager container restart
+// count, by pod name.
+func controllerRestarts() map[string]int32 {
+	GinkgoHelper()
+	pods, err := utils.ControllerPods(ctx, k8sClient, cfg.LLMSMNamespace, utils.ControllerDeploymentName)
+	Expect(err).NotTo(HaveOccurred())
+	Expect(pods).NotTo(BeEmpty(), "no controller pod")
+	out := map[string]int32{}
+	for _, p := range pods {
+		for _, cs := range p.Status.ContainerStatuses {
+			if cs.Name == utils.ControllerContainerName {
+				out[p.Name] = cs.RestartCount
+			}
+		}
+	}
+	Expect(out).To(HaveLen(len(pods)), "a controller pod has no %s container status", utils.ControllerContainerName)
+	return out
+}
 
 // setControllerEnv sets environment variable name on the controller
 // container, waits for the rollout, and restores the variable as it was on

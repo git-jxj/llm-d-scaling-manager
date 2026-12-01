@@ -11,6 +11,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -161,8 +162,10 @@ type WorkloadSource struct {
 	// reads HPAs, never a ScaledObject). A labelled workload among them is
 	// refused, not registered: two owners of its replicas. Set when the keda
 	// setting forces the path without KEDA on a cluster that may serve it.
-	// An error is logged once and the pass registers as without it: it
-	// cannot tell, and the source moves no replica either way.
+	// An error (a Forbidden list, a timeout) is not read as "no ScaledObject":
+	// it is logged once, and that namespace's pass is a failed list, which
+	// registers nothing new and keeps what it registered before for
+	// WorkloadKeepOnListFailure.
 	ScaledObjectTargets func(ctx context.Context, namespace string) (map[string]string, error)
 	// Recorder, when set, records a Warning event (SecondReplicaOwner) on a
 	// workload refused for a second owner.
@@ -248,7 +251,13 @@ func (s *WorkloadSource) Pass(ctx context.Context) {
 		// listed, registered or not, by problem key; kindOf is the kind
 		// each listed name was first listed as.
 		seen, present, kindOf := map[string]bool{}, map[string]bool{}, map[string]string{}
-		owners := s.scaledObjectTargets(ctx, ns)
+		owners, known := s.scaledObjectTargets(ctx, ns)
+		if !known {
+			// Cannot tell which workloads a ScaledObject scales: a failed
+			// list, never an empty one.
+			s.keepUnseen(ctx, ns, seen)
+			continue
+		}
 		listed := true
 		for _, k := range kinds {
 			items, err := s.list(ctx, ns, k)
@@ -422,11 +431,12 @@ func (s *WorkloadSource) forgetUnseen(ns string, seen, present map[string]bool) 
 	}
 }
 
-// scaledObjectTargets returns ScaledObjectTargets for ns, nil when it is
-// unset or fails; a failure is logged once per namespace and reason.
-func (s *WorkloadSource) scaledObjectTargets(ctx context.Context, ns string) map[string]string {
+// scaledObjectTargets returns ScaledObjectTargets for ns, and whether it is
+// known: true with nil when the check is unset, false when it fails. A
+// failure is logged once per namespace and reason.
+func (s *WorkloadSource) scaledObjectTargets(ctx context.Context, ns string) (map[string]string, bool) {
 	if s.ScaledObjectTargets == nil {
-		return nil
+		return nil, true
 	}
 	owners, err := s.ScaledObjectTargets(ctx, ns)
 	id := ns + "/" + secondOwnerCheck
@@ -438,16 +448,21 @@ func (s *WorkloadSource) scaledObjectTargets(ctx context.Context, ns string) map
 	if err == nil {
 		if _, logged := s.listFailed[id]; logged {
 			delete(s.listFailed, id)
-			log.FromContext(ctx).Info("The HPAs can be listed again: a labelled workload a ScaledObject also scales is refused", "namespace", ns)
+			log.FromContext(ctx).Info("The HPAs can be listed again: the labelled workloads no ScaledObject scales are registered", "namespace", ns)
 		}
-		return owners
+		return owners, true
 	}
 	if prev, logged := s.listFailed[id]; !logged || prev != err.Error() {
 		s.listFailed[id] = err.Error()
-		log.FromContext(ctx).Error(err, "Cannot list the HPAs, so cannot tell whether a ScaledObject also scales a labelled workload; "+
-			"they are registered without the check (it needs list on horizontalpodautoscalers)", "namespace", ns)
+		why := "a failed list"
+		if apierrors.IsForbidden(err) {
+			why = "the controller needs list on horizontalpodautoscalers there: re-apply the install's manager Role"
+		}
+		log.FromContext(ctx).Error(err, "Cannot list the HPAs, so cannot tell whether a ScaledObject also scales a labelled workload: "+
+			"no workload there is registered until it can, and those registered before are kept for "+WorkloadKeepOnListFailure.String()+
+			" ("+why+")", "namespace", ns)
 	}
-	return nil
+	return nil, false
 }
 
 // secondOwnerCheck keys the second-owner check's failure in listFailed.

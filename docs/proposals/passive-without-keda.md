@@ -65,9 +65,13 @@ value is rejected; from `LLMSM_KEDA` it stops the start. With `absent`
   (`hparepair.ScaledObjectTargets`), so it reads HPAs, never a
   ScaledObject. It logs the refusal once per change and records a
   `SecondReplicaOwner` Warning event on the workload. A ScaledObject KEDA
-  has built no HPA for is not seen. A failed HPA list is logged once and
-  the pass registers without the check: it cannot tell, and the source
-  moves no replica either way;
+  has built no HPA for is not seen: one paused or not reconciled yet,
+  or one whose only trigger is this scaler, since KEDA (2.21) builds no
+  HPA while every scaler of a ScaledObject refuses its metric spec, and
+  then does not scale that workload either. A failed HPA list (Forbidden,
+  a timeout) is never read as "no ScaledObject": it is logged once, and
+  that namespace's pass is a failed list, which registers nothing new and
+  keeps the workloads registered before for 30 minutes;
 - the start logs `KEDA path: absent, forced by the keda setting`, with
   `"how": "forced"` (`detected` or `assumed` with `auto`); `kedaAbsent`
   and the in-controller `keda.crd` (`not used: the keda setting is
@@ -218,6 +222,7 @@ to the same two roles; it is read only on that path.
   (`test/e2e/passive_keda_forced_absent_test.go`, labels `passive` and
   `keda-forced-absent`, run with the passive specs): the controller
   restarted with `LLMSM_KEDA=absent` registers a labelled model passive,
-  refuses a labelled model a ScaledObject also scales with a
+  refuses a labelled model a ScaledObject (this scaler's trigger and a
+  foreign one, so that KEDA builds its HPA) also scales with a
   `SecondReplicaOwner` event, refuses KEDA's calls, and never restarts
-  onto the KEDA path.
+  onto the KEDA path (the container's restart count does not move).

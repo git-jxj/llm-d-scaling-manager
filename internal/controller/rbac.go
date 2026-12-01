@@ -85,7 +85,8 @@ package controller
 // workload source refuses a labelled workload that a ScaledObject also scales,
 // and finds those from the HPAs KEDA built (hparepair.ScaledObjectTargets),
 // so that it never reads a ScaledObject. Read-only, uncached, and only on
-// that path; a Forbidden list registers the workloads without the check.
+// that path. A Forbidden list is not read as "no ScaledObject": the
+// namespace's pass registers nothing new until the list works.
 // +kubebuilder:rbac:groups=autoscaling,resources=horizontalpodautoscalers,verbs=list
 
 // Kueue quotas, read by the quota limiter when a quota entry sets

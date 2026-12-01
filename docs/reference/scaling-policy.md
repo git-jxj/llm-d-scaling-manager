@@ -352,8 +352,14 @@ that a ScaledObject also scales has two owners of its replicas: it is not
 registered, and the controller logs it once and records a
 `SecondReplicaOwner` Warning event on the workload. The controller finds
 those from the HPAs KEDA built for them, which needs `list` on
-`horizontalpodautoscalers`; a ScaledObject KEDA has built no HPA for
-(paused, or not reconciled yet) is not seen. Design: [passive mode without
+`horizontalpodautoscalers`. A list that fails (Forbidden, a timeout) is
+not read as "no ScaledObject": the namespace registers no new workload until
+the list works, and keeps those registered before for 30 minutes, as on a
+failed list of the workloads; the in-controller preflight's
+`rbac.controller` fails naming the missing grant. A ScaledObject KEDA has built no HPA for is
+not seen: one paused or not reconciled yet, or one whose only trigger is
+this scaler, for which KEDA builds no HPA while the scaler refuses, and so
+does not scale either. Design: [passive mode without
 KEDA](../proposals/passive-without-keda.md).
 
 **What KEDA is told.** It depends on the model's ScaledObject:

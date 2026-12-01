@@ -2416,7 +2416,10 @@ served. It restarts the controller with `LLMSM_KEDA=absent` and restores
 it after. A labelled model is registered passive with active refused; a
 labelled model that a ScaledObject also scales is refused, with a
 `SecondReplicaOwner` event; KEDA's calls are refused; and the controller
-never logs `KEDA is installed now`. Run it alone with
+never logs `KEDA is installed now`, nor restarts its container. That
+ScaledObject carries a `kubernetes-workload` trigger beside this scaler's:
+KEDA 2.21 builds no HPA for a ScaledObject whose every scaler refuses its
+metric spec, and the refusal is found through that HPA. Run it alone with
 `make test-e2e-full E2E_FULL_LABEL_FILTER=keda-forced-absent USE_SIMULATOR=true`
 on a cluster deployed with `SCALER_BACKEND=keda`. Lines starting
 `KEDA-FORCED-EVIDENCE` and `PASSIVE-` are the evidence.

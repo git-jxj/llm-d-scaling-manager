@@ -42,6 +42,11 @@ func TestControllerRBAC(t *testing.T) {
 			f.sar = deny("list", "pods", "team-b")
 		}, Fail, "list pods in team-b"},
 		{"SubjectAccessReview forbidden", func(f *fixture) { f.kubeReact = append(f.kubeReact, forbidden("create", "subjectaccessreviews")) }, Unknown, "forbidden"},
+		{"keda=absent, cannot list HPAs", func(f *fixture) {
+			f.settings["keda"] = "absent"
+			f.sar = deny("list", "horizontalpodautoscalers", "")
+		}, Fail, "list horizontalpodautoscalers.autoscaling in " + testNS},
+		{"keda=auto, cannot list HPAs", func(f *fixture) { f.sar = deny("list", "horizontalpodautoscalers", "") }, Pass, "may do the"},
 		{"no node read, no limiter", func(f *fixture) { f.sar = deny("list", "nodes", "") }, Warn, "not list nodes"},
 		{"no node read, gpu-inventory", func(f *fixture) {
 			f.sar = deny("list", "nodes", "")
