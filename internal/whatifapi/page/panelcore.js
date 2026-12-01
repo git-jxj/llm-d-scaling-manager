@@ -33,6 +33,16 @@ function panelSLOFrom(p) {
   return "TTFT " + t + ", TPOT " + d;
 }
 
+// panelSLONotConfigured says the SLO on screen is not one the controller is
+// configured for: the viewer set it (set), or an objective is not the
+// policy's (the server's --ttft-target or --tpot-target, or the page's own).
+// The planner's figure on auto is then drawn beside the controller's.
+function panelSLONotConfigured(p, set) {
+  p = p || {};
+  const policys = o => !!o && o.from !== "server";
+  return !!set || !policys(p.ttft) || !policys(p.tpot);
+}
+
 // PANEL_STATS are the statistics the Live charts offer: the backtest's.
 const PANEL_STATS = ["mean", "p50", "p90", "p95"];
 

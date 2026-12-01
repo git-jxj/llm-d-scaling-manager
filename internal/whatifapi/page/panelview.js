@@ -1091,7 +1091,7 @@ function pvLiveNow() {
   if (typeof replayActive === "function" && replayActive()) live = replayClip(live, replayWindow(replay.st));
   // The viewer's SLO, not the controller's configured one: the planner's
   // figure on auto is drawn beside the controller's (PANEL_PRESETS).
-  if (live) live.sloSet = pv.sloSet;
+  if (live) live.sloSet = panelSLONotConfigured(pv.inputs && pv.inputs.policy, pv.sloSet);
   return live;
 }
 

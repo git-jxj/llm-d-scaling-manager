@@ -555,6 +555,11 @@ try {
   const srv = pvSLO({policy: {ttft: {statistic: "p90", seconds: 8, from: "server"}, tpot: {statistic: "mean", seconds: 0.05, from: "server"}}});
   check("the server's SLO is the start where the policy sets none", srv.ttftT === 8 && srv.ttftStat === "p90" && srv.tpotT === 0.05 && srv.from === "the server", JSON.stringify(srv));
   check("the page's SLO without either", pvSLO({policy: {}}).ttftT === 1 && pvSLO({policy: {}}).from === "the page (the policy sets none)");
+  const notCfg = vm.runInContext("typeof panelSLONotConfigured === \"function\" ? panelSLONotConfigured : () => undefined", ctx);
+  check("the policy's SLO, not set by the viewer, is the controller's", notCfg({ttft: {seconds: 2}, tpot: {seconds: 0.05}}, false) === false);
+  check("a server's or the page's objective is not the controller's", notCfg({ttft: {seconds: 2}, tpot: {seconds: 0.05, from: "server"}}, false) === true &&
+    notCfg({ttft: {seconds: 2}}, false) === true && notCfg(null, false) === true);
+  check("an SLO the viewer set is not the controller's", notCfg({ttft: {seconds: 2}, tpot: {seconds: 0.05}}, true) === true);
   check("a policy's objective reads as the policy's", panelSLOFrom({ttft: {seconds: 2}, tpot: {seconds: 0.05, from: "server"}}) === "TTFT the policy, TPOT the server",
     panelSLOFrom({ttft: {seconds: 2}, tpot: {seconds: 0.05, from: "server"}}));
   // The Why card's models: a model named for its family is not prefixed twice.
