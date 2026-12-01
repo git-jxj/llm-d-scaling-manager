@@ -506,9 +506,9 @@ type ReplicaMetrics struct {
 	//
 	// They are recorded as read, for a not-Ready Pod too, and only while a
 	// learner recording is on (collector BeginRecordingCycle), but for
-	// QueueMin, AvgKVTransferTime and ComputedTokensBuckets, which are also
-	// read every cycle in a namespace with a TTFT target (collector
-	// ReadTTFTInputsIn). Otherwise each is zero and unknown, and a pod that
+	// QueueMin, AvgKVTransferTime, ComputedTokensBuckets, AvgQueueTime and
+	// AvgPrefillTime, which are also read every cycle in a namespace with a
+	// TTFT target (collector ReadTTFTInputsIn). Otherwise each is zero and unknown, and a pod that
 	// exports the series not at all reads the same: unknown, never zero.
 	// Neither guard that cleans a row's timings
 	// reaches them: the not-Ready guard (attributeInstance) drops AvgITL,

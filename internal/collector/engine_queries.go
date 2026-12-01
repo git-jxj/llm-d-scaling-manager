@@ -201,9 +201,12 @@ func TimingQueries() []string {
 // reads: the queue minimum (the prefill observation's busy minutes), the
 // computed-token histogram (the measured prompt spread), the KV transfer
 // time, and the engine's mean queue and prefill time, which the joint
-// window's queue-free minutes (prefill.JointWindow, on from the slo
-// analyzer's constructor) and P1's timings read. A cycle issues them for a
-// namespace with a TTFT target (ReadTTFTInputsIn), and while recording;
+// window (prefill.JointWindow, on from the slo analyzer's constructor) reads
+// for its queue-free minutes. The saturation analyzer's prefill busy share
+// subtracts the mean queue time wherever it is read, so in a namespace with
+// a TTFT target that bound rests on the measured queue, as on every
+// recording. A cycle issues them for a namespace with a TTFT target
+// (ReadTTFTInputsIn), and while recording;
 // elsewhere nothing reads them and nothing pays for them. The mean queue and
 // prefill time were record-only, so a controller that recorded nothing never
 // read a queue-free minute (every cycle NoQueueFreeMinutes) while a replay of
