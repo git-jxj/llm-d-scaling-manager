@@ -48,13 +48,16 @@ import (
 //     pods have no upper bound.
 //   - Sizing, only where the analyzer's own model left a variant no-data:
 //     the least pod count whose band's upper bound meets the target. A count
-//     below the running one only where every term is identified and the load
-//     per pod asked lies inside the range learned; otherwise a variant the
+//     below the running one only on the model: for a TPOT an identified ITL
+//     slope, for a TTFT the measured mean work (on the effective prompt
+//     where its slope is identified, its mean otherwise), and in both the
+//     load per pod asked inside the range learned; otherwise a variant the
 //     upper bound meets the target at its running count stays no-data, so
 //     an anchored or prior-only figure never holds or shrinks a fleet. An
-//     ask stands only on anchors last read on the fleet running now, in a
-//     window no transient excludes, and a count below it only on an
-//     operating point read within a minute;
+//     ask stands only on the anchor it reads having been read on the fleet
+//     running now, that fleet unchanged for a router window and an anchor
+//     time constant (onlineFleetSettle), in a window no transient excludes;
+//     a count below it only on an operating point read within a minute;
 //     an aggregated variant both objectives judge is held or shrunk only
 //     where both ask it (jointAsk).
 //
@@ -146,15 +149,33 @@ type onlineModel struct {
 	// an engine's mean never folds into a router's figure, nor the spread
 	// between them into the band.
 	source string
-	// anchorFleet is the running count of each objective's variant when
-	// its anchors last read: an ask stands only where that is still the
-	// running count, never on a figure measured on another fleet.
+	// anchorFleet is the running count of the objective's variant when
+	// each anchor last read, by anchor key: an ask stands only where the
+	// anchor it reads was read on the running count, never on a figure
+	// measured on another fleet.
 	anchorFleet map[string]int
-	seen        time.Time
+	// fleets is each objective's running count and since when it has
+	// stood: an ask waits a router window and an anchor time constant
+	// after any change, up or down, so the router's window no longer
+	// holds the fleet before it.
+	fleets map[string]onlineFleet
+	seen   time.Time
 }
 
+// onlineFleet is a running count and since when it has stood.
+type onlineFleet struct {
+	n     int
+	since time.Time
+}
+
+// onlineFleetSettle is how long a running count stands before an ask reads
+// it: a router window, whose readings then hold no other fleet, and the
+// anchor's time constant, by which its mean has moved to them.
+const onlineFleetSettle = onlineBandLag + onlineAnchorTau
+
 func newOnlineModel() *onlineModel {
-	m := &onlineModel{anchors: map[string]*whatif.OnlineAnchor{}, anchorFleet: map[string]int{}, source: onlineSourceRouter}
+	m := &onlineModel{anchors: map[string]*whatif.OnlineAnchor{}, anchorFleet: map[string]int{},
+		fleets: map[string]onlineFleet{}, source: onlineSourceRouter}
 	m.resetParams()
 	m.batch.Tau, m.lambda.Tau, m.prompt.Tau = onlineAnchorTau, onlineAnchorTau, onlineAnchorTau
 	return m
@@ -373,17 +394,37 @@ func (a *Analyzer) observeOnline(input domain.AnalyzerInput, fleet fleetReading,
 		a.online[key] = m
 	}
 	share := onlineCycleShare(m.seen, now)
-	m.seen = now
+	if now.After(m.seen) {
+		m.seen = now
+	}
 	m.source = out.source
+	// A role whose engines changed forgets its parameters and its operating
+	// point; the measured latencies (the anchors) stand.
 	if retag(&m.tpotTag, tpotTag) {
 		m.resetTPOTParams()
+		m.batch = whatif.OnlineAnchor{Tau: onlineAnchorTau}
 	}
 	if retag(&m.ttftTag, ttftTag) {
 		m.resetTTFTParams()
+		m.lambda, m.prompt = whatif.OnlineAnchor{Tau: onlineAnchorTau}, whatif.OnlineAnchor{Tau: onlineAnchorTau}
 	}
-	// The parameters, from every row that reads. A cycle's rows weigh share
-	// between them: the effective count is of independent minutes, not of
-	// pods times overlapping cycles.
+	for objective, variant := range map[string]string{constants.SLOObjectiveTTFT: out.ttftVariant, constants.SLOObjectiveTPOT: out.tpotVariant} {
+		if f, ok := m.fleets[objective]; variant != "" && (!ok || f.n != fleet.ready[variant]) {
+			m.fleets[objective] = onlineFleet{n: fleet.ready[variant], since: now}
+		}
+	}
+	m.observeParams(tpotRows, ttftRows, st, sglang, share, now)
+
+	// The anchors, and the figures at the running fleet.
+	return observeAnchors(m, out, fleet, rl, slo, excluded, engine, now)
+}
+
+// observeParams folds a cycle's rows into the load-invariant parameters and
+// the operating point, from every row that reads. The cycle's rows weigh
+// share between them: the effective count is of independent minutes, not of
+// pods times overlapping cycles. Locked.
+func (m *onlineModel) observeParams(tpotRows, ttftRows []domain.ReplicaMetrics, st *prefill.Settle, sglang bool,
+	share float64, now time.Time) {
 	var batchSum float64
 	type itlRow struct{ k, itl float64 }
 	var itlRows []itlRow
@@ -421,8 +462,12 @@ func (a *Analyzer) observeOnline(input domain.AnalyzerInput, fleet fleetReading,
 	if f, ok := m.itl.Fit(now, onlineMinEff, onlineMinSpread); ok && f.Identified && f.Slope > 0 {
 		m.slopePrior, m.slopePriorAt = f.Slope, now
 	}
+}
 
-	// The anchors, and the figures at the running fleet.
+// observeAnchors reads the cycle's measured figures into the anchors,
+// publishes the figures at the running fleet, and sets the asks. Locked.
+func observeAnchors(m *onlineModel, out *onlineCycle, fleet fleetReading, rl *domain.RouterLatency,
+	slo *config.SLOPolicy, excluded map[string]bool, engine map[string]float64, now time.Time) *onlineCycle {
 	for _, objective := range []string{constants.SLOObjectiveTTFT, constants.SLOObjectiveTPOT} {
 		variant := out.ttftVariant
 		if objective == constants.SLOObjectiveTPOT {
@@ -431,12 +476,12 @@ func (a *Analyzer) observeOnline(input domain.AnalyzerInput, fleet fleetReading,
 		if variant == "" {
 			continue
 		}
-		read := false
 		for _, s := range onlineStats(objective, slo) {
 			if rl == nil && s.q != 0 {
 				continue
 			}
 			an := m.anchor(objective, s.name)
+			read := false
 			if !excluded[objective] {
 				if rl != nil {
 					if v, ok := routerFigure(rl, objective, s); ok {
@@ -448,41 +493,49 @@ func (a *Analyzer) observeOnline(input domain.AnalyzerInput, fleet fleetReading,
 					read = true
 				}
 			}
+			if read {
+				m.anchorFleet[m.anchorKey(objective, s.name)] = fleet.ready[variant]
+			}
 			v, ok := an.Value()
 			if !ok || now.Sub(an.At()) > onlineAnchorMaxAge {
 				continue
 			}
 			q := an.Q(onlineBandFloor)
+			calibration := whatif.EstimateCalibratedOwnFit
+			if !an.Calibrated() {
+				calibration = whatif.EstimateCalibratedUntested
+			}
 			out.predicted = append(out.predicted, metrics.SLOPrediction{Objective: objective, Variant: variant,
 				Statistic: s.name, Learner: learn.Online, Seconds: v,
 				Band: &metrics.SLOPredictionBand{Lower: v * math.Exp(-q), Upper: v * math.Exp(q),
-					Calibration: whatif.EstimateCalibratedOwnFit, Reason: onlineReasonAnchored}})
-		}
-		if read {
-			m.anchorFleet[objective] = fleet.ready[variant]
+					Calibration: calibration, Reason: onlineReasonAnchored}})
 		}
 	}
 
-	// The asks, against each objective's target, only on anchors read on
-	// the fleet running now: a window a transient excludes, or anchors last
-	// read on another count (a scale-up just Ready, its anchors not read
-	// since), ask nothing.
-	asks := func(objective, variant string) bool {
-		return variant != "" && !excluded[objective] && m.anchorFleet[objective] == fleet.ready[variant]
+	// The asks, against each objective's target, only on the anchor the ask
+	// reads having been read on the fleet running now, a settled one
+	// (onlineFleetSettle after any change, up or down), in a window no
+	// transient excludes: a scale-up just Ready, or a shrink whose router
+	// window still holds the larger fleet, asks nothing.
+	asks := func(objective, variant string, s onlineStat) bool {
+		n := fleet.ready[variant]
+		f := m.fleets[objective]
+		return variant != "" && !excluded[objective] && m.anchorFleet[m.anchorKey(objective, s.name)] == n &&
+			f.n == n && now.Sub(f.since) >= onlineFleetSettle
 	}
 	if slo != nil && slo.TPOT != nil && out.tpotVariant != "" {
 		out.tpotTarget, out.tpotRunning = true, fleet.ready[out.tpotVariant]
-		if asks(constants.SLOObjectiveTPOT, out.tpotVariant) {
-			out.tpotAsk, out.tpotReason = m.ask(constants.SLOObjectiveTPOT, onlineStat{constants.SLOStatisticMean, 0},
-				slo.TPOT.Target.Seconds(), out.tpotRunning, now)
+		s := onlineStat{constants.SLOStatisticMean, 0}
+		if asks(constants.SLOObjectiveTPOT, out.tpotVariant, s) {
+			out.tpotAsk, out.tpotReason = m.ask(constants.SLOObjectiveTPOT, s, slo.TPOT.Target.Seconds(), out.tpotRunning, now)
 		}
 	}
 	if slo != nil && slo.TTFT != nil && out.ttftVariant != "" {
 		out.ttftTarget, out.ttftRunning = true, fleet.ready[out.ttftVariant]
-		if asks(constants.SLOObjectiveTTFT, out.ttftVariant) {
-			p := slo.TTFTPercentile()
-			out.ttftAsk, out.ttftReason = m.ask(constants.SLOObjectiveTTFT, onlineStat{"p" + strconv.Itoa(p), float64(p) / 100},
-				slo.TTFT.Target.Seconds(), out.ttftRunning, now)
+		p := slo.TTFTPercentile()
+		s := onlineStat{"p" + strconv.Itoa(p), float64(p) / 100}
+		if asks(constants.SLOObjectiveTTFT, out.ttftVariant, s) {
+			out.ttftAsk, out.ttftReason = m.ask(constants.SLOObjectiveTTFT, s, slo.TTFT.Target.Seconds(), out.ttftRunning, now)
 		}
 	}
 	return out

@@ -98,7 +98,10 @@ func TestOnlineLatency_PublishesAtLightLoadOnlyWithTheSwitch(t *testing.T) {
 		assert.InDelta(t, 0.0066, mean.Seconds, 1e-9)
 		require.NotNil(t, mean.Band)
 		assert.Equal(t, onlineReasonAnchored, mean.Band.Reason)
-		assert.Equal(t, whatif.EstimateCalibratedOwnFit, mean.Band.Calibration)
+		// Two minutes of cycles: no reading a router window old to score
+		// yet, so the band is the floor doubled, and says it is untested.
+		assert.Equal(t, whatif.EstimateCalibratedUntested, mean.Band.Calibration)
+		assert.InDelta(t, mean.Seconds*math.Exp(2*onlineBandFloor), mean.Band.Upper, 1e-12)
 		assert.Less(t, mean.Band.Lower, mean.Seconds)
 		assert.Greater(t, mean.Band.Upper, mean.Seconds)
 	}

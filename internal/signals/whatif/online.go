@@ -30,12 +30,14 @@ type OnlineAnchor struct {
 	Tau, Lag, VarTau time.Duration
 	// at is when it last observed; w the forgotten weight held and m the
 	// weighted mean of ln y; v the weighted mean of the squared residuals,
-	// wv their forgotten weight and nv their count.
+	// wv their forgotten weight and nv their count; step the interval
+	// between the last two scored readings.
 	at    time.Time
 	w, m  float64
 	v, wv float64
 	n, nv int
 	vAt   time.Time
+	step  time.Duration
 	past  []anchorAt
 }
 
@@ -97,6 +99,7 @@ func (a *OnlineAnchor) Observe(now time.Time, y float64) {
 	k := 1.0
 	if a.nv > 0 {
 		k = forget(a.vAt, now, vtau)
+		a.step = now.Sub(a.vAt)
 	}
 	wv := a.wv*k + 1
 	a.v = (a.v*a.wv*k + r*r) / wv
@@ -150,21 +153,35 @@ func (a OnlineAnchor) Readings() int { return a.n }
 func (a OnlineAnchor) At() time.Time { return a.at }
 
 // Q is the anchor's band, in log units, at EstimateCoverage: the 80 %
-// quantile of Student's t at the residuals' effective count less one
-// (onlineT80, OnlineZ80 once many are held) times the weighted residual
-// spread, and at least floor. A band read from under three effective
-// residuals, their forgotten weight (a long gap forgets them, however many
-// were read), is floor doubled: no spread is read from two.
+// quantile of Student's t at the residuals' independent count less one (at
+// least one; onlineT80, OnlineZ80 once many are held) times the weighted
+// residual spread, and at least floor. A band read from under three
+// effective residuals, their forgotten weight (a long gap forgets them,
+// however many were read), is floor doubled: no spread is read from two
+// (Calibrated is false).
+//
+// With a Lag, residuals scored a cycle apart share all but a cycle of their
+// lag (a 5-minute lag at 15 s cycles overlaps 95 %), so their independent
+// count is their weight times the cycle over the lag: t is read at that.
 func (a OnlineAnchor) Q(floor float64) float64 {
-	if a.nv == 0 || a.wv < 3 {
+	if !a.Calibrated() {
 		return 2 * floor
 	}
-	return max(floor, onlineT80(a.wv-1)*math.Sqrt(a.v))
+	independent := a.wv
+	if a.Lag > 0 && a.step > 0 && a.step < a.Lag {
+		independent *= a.step.Seconds() / a.Lag.Seconds()
+	}
+	return max(floor, onlineT80(max(1, independent-1))*math.Sqrt(a.v))
 }
+
+// Calibrated says the band is read from the anchor's own residuals: three
+// effective ones at least. Otherwise Q is the floor doubled, untested.
+func (a OnlineAnchor) Calibrated() bool { return a.nv > 0 && a.wv >= 3 }
 
 // onlineT80 is Student's t two-sided 80 % quantile at dof degrees of
 // freedom, by the first Cornish-Fisher term (z + (z³+z)/(4·dof)): within
-// 10 % of the exact value from two degrees of freedom and within 0.5 % from
+// 10 % of the exact value from two degrees of freedom (under it: 1.705
+// against 1.886 at two, 2.13 against 3.08 at one) and within 0.5 % from
 // ten, and OnlineZ80 in the limit.
 func onlineT80(dof float64) float64 {
 	z := OnlineZ80
@@ -244,6 +261,10 @@ func (l OnlineLine) Fit(now time.Time, minEff, minSpread float64) (OnlineFit, bo
 	}
 	k := forget(l.at, now, l.Tau)
 	w, wx, wy, wxx, wxy, wyy := l.w*k, l.wx*k, l.wy*k, l.wxx*k, l.wxy*k, l.wyy*k
+	if !(w > 0) {
+		// Forgotten past float64: nothing held.
+		return OnlineFit{}, false
+	}
 	f := OnlineFit{Mean: wy / w, XMean: wx / w, XMin: l.xmin, XMax: l.xmax, NEff: w}
 	vy := max(0, wyy/w-f.Mean*f.Mean)
 	vx := max(0, wxx/w-f.XMean*f.XMean)

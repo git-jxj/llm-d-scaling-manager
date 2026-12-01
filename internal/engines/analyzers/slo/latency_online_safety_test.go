@@ -126,7 +126,7 @@ func TestOnlineLatency_AsksOnlyOnTheFleetItsAnchorsRead(t *testing.T) {
 	}
 	m := a.online[reportModel("ns", "m")]
 	require.NotNil(t, m)
-	require.Equal(t, 2, m.anchorFleet[constants.SLOObjectiveTPOT])
+	require.Equal(t, 2, m.anchorFleet[tpotMeanKey])
 	// A slope learned over batches 2-30 at a running batch of 10 per pod
 	// (the light load's rows read none), so more pods read less; then a
 	// TPOT target between the upper bound at two decode pods and at three:
@@ -154,9 +154,208 @@ func TestOnlineLatency_AsksOnlyOnTheFleetItsAnchorsRead(t *testing.T) {
 	pod := three.ReplicaMetrics[2]
 	pod.PodName = "d-c"
 	three.ReplicaMetrics = append(three.ReplicaMetrics, pod)
-	got = a.observeOnline(three, readFleet(three), three.RouterLatency, slo, excluded, next.Add(30*time.Second))
+	// Excluded, three Ready: the anchors are not read, and nothing is asked.
+	at := next.Add(30 * time.Second)
+	got = a.observeOnline(three, readFleet(three), three.RouterLatency, slo, excluded, at)
 	assert.Zero(t, got.tpotAsk, "three Ready, anchors last read on two: nothing asked")
-	assert.Equal(t, 2, m.anchorFleet[constants.SLOObjectiveTPOT])
+	assert.Equal(t, 2, m.anchorFleet[tpotMeanKey])
+	// Not excluded: the anchors read on three, but the fleet has stood for
+	// no router window yet, so its readings still hold the two-pod fleet.
+	at = at.Add(15 * time.Second)
+	got = a.observeOnline(three, readFleet(three), three.RouterLatency, slo, nil, at)
+	assert.Equal(t, 3, m.anchorFleet[tpotMeanKey], "read on three")
+	assert.Zero(t, got.tpotAsk, "a fleet changed 15 s ago asks nothing")
+	// Settled: it asks again (its own verdict at three pods, whatever it is,
+	// is reachable).
+	for i := 1; i <= 25; i++ {
+		got = a.observeOnline(three, readFleet(three), three.RouterLatency, slo, nil, at.Add(time.Duration(i)*15*time.Second))
+	}
+	f := m.fleets[constants.SLOObjectiveTPOT]
+	assert.Equal(t, 3, f.n)
+	assert.GreaterOrEqual(t, at.Add(25*15*time.Second).Sub(f.since), onlineFleetSettle)
+}
+
+// tpotMeanKey is the router's TPOT mean anchor's key.
+var tpotMeanKey = constants.SLOObjectiveTPOT + "|" + constants.SLOStatisticMean
+
+// The anchor an ask reads is the one whose fleet stamp counts: a cycle that
+// reads the TTFT mean but not the objective's percentile (too few requests
+// for it) stamps the mean only, so a percentile anchor read on another
+// fleet does not ask.
+func TestOnlineLatency_TheStampIsTheAnchorsOwn(t *testing.T) {
+	a := New(fakeRouter{lightLoadCycle().RouterLatency}, nil)
+	require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchOnlineLatency: true}))
+	slo := policy(50*time.Millisecond, 2*time.Second).SLO
+	t0 := time.Date(2026, 12, 1, 0, 40, 0, 0, time.UTC)
+	input := lightLoadCycle()
+	a.observeOnline(input, readFleet(input), input.RouterLatency, slo, nil, t0)
+	// Three prefill pods, and a router histogram too thin for a percentile
+	// while its count still reads the mean.
+	three := lightLoadCycle()
+	pod := three.ReplicaMetrics[0]
+	pod.PodName = "p-c"
+	three.ReplicaMetrics = append(three.ReplicaMetrics, pod)
+	thin := *three.RouterLatency
+	thin.TTFTBuckets = []domain.LatencyBucket{{UpperBound: 0.1, Rate: 0.001}, {UpperBound: math.Inf(1), Rate: 0.001}}
+	a.observeOnline(three, readFleet(three), &thin, slo, nil, t0.Add(15*time.Second))
+	m := a.online[reportModel("ns", "m")]
+	assert.Equal(t, 3, m.anchorFleet[m.anchorKey(constants.SLOObjectiveTTFT, constants.SLOStatisticMean)], "the mean read on three")
+	assert.Equal(t, 2, m.anchorFleet[m.anchorKey(constants.SLOObjectiveTTFT, constants.SLOStatisticP90)], "the p90 last read on two")
+	m.source = onlineSourceEngine
+	assert.Equal(t, constants.SLOObjectiveTTFT+"|"+constants.SLOStatisticMean+"|engine",
+		m.anchorKey(constants.SLOObjectiveTTFT, constants.SLOStatisticMean), "the engines' anchors are their own")
+}
+
+// A fleet that has settled is not enough: the anchor the ask reads must have
+// been read on it. Three decode pods settle for six minutes while the router
+// reads too few requests for a TPOT mean, so the TPOT anchor still stands
+// from two pods (and within its age): nothing is asked, where the same
+// figures read on three would ask for four.
+func TestOnlineLatency_AnAnchorReadOnAnotherFleetDoesNotAsk(t *testing.T) {
+	a := New(fakeRouter{lightLoadCycle().RouterLatency}, nil)
+	require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchOnlineLatency: true}))
+	t0 := time.Date(2026, 12, 1, 0, 40, 0, 0, time.UTC)
+	two := lightLoadCycle()
+	a.observeOnline(two, readFleet(two), two.RouterLatency, policy(50*time.Millisecond, 2*time.Second).SLO, nil, t0)
+	m := a.online[reportModel("ns", "m")]
+	require.Equal(t, 2, m.anchorFleet[tpotMeanKey])
+
+	three := lightLoadCycle()
+	pod := three.ReplicaMetrics[2]
+	pod.PodName = "d-c"
+	three.ReplicaMetrics = append(three.ReplicaMetrics, pod)
+	thin := *three.RouterLatency
+	thin.TPOTCountRate = 0.0001
+	var now time.Time
+	for i := 1; i <= 26; i++ {
+		now = t0.Add(time.Duration(i) * 15 * time.Second)
+		a.observeOnline(three, readFleet(three), &thin, policy(50*time.Millisecond, 2*time.Second).SLO, nil, now)
+	}
+	require.Equal(t, 2, m.anchorFleet[tpotMeanKey], "the case: the TPOT mean last read on two")
+	require.GreaterOrEqual(t, now.Sub(m.fleets[constants.SLOObjectiveTPOT].since), onlineFleetSettle, "the case: three settled")
+	// A slope and a batch, so more pods read less; the target between the
+	// upper bound at three pods and at four.
+	next := now.Add(15 * time.Second)
+	for x := 2; x <= 30; x++ {
+		m.itl.Observe(now, float64(x), 0.006+0.0003*float64(x))
+	}
+	m.batch.Observe(now, 10)
+	p := onlineStat{constants.SLOStatisticMean, 0}
+	cur, ok := m.at(constants.SLOObjectiveTPOT, p, 3, 3, next)
+	require.True(t, ok)
+	up, ok := m.at(constants.SLOObjectiveTPOT, p, 4, 3, next)
+	require.True(t, ok)
+	require.Less(t, up.hi, cur.hi)
+	slo := policy(time.Duration((cur.hi+up.hi)/2*float64(time.Second)), 0).SLO
+	got := a.observeOnline(three, readFleet(three), &thin, slo, nil, next)
+	assert.Zero(t, got.tpotAsk, "the anchor was read on two pods: nothing asked")
+}
+
+// A cycle with no router reading anchors the engines' means under their own
+// keys and publishes the means only: the router's anchor neither moves nor
+// ages on it.
+func TestOnlineLatency_AnEngineCycleKeepsItsOwnAnchors(t *testing.T) {
+	a := New(fakeRouter{lightLoadCycle().RouterLatency}, nil)
+	require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchOnlineLatency: true}))
+	input := lightLoadCycle()
+	fleet := readFleet(input)
+	slo := policy(50*time.Millisecond, 2*time.Second).SLO
+	t0 := time.Date(2026, 12, 1, 0, 40, 0, 0, time.UTC)
+	for i := range 4 {
+		a.observeOnline(input, fleet, input.RouterLatency, slo, nil, t0.Add(time.Duration(i)*15*time.Second))
+	}
+	m := a.online[reportModel("ns", "m")]
+	router := *m.anchors[tpotMeanKey]
+	got := a.observeOnline(input, fleet, nil, slo, nil, t0.Add(time.Minute))
+	assert.Equal(t, onlineSourceEngine, got.source)
+	assert.Equal(t, router.Readings(), m.anchors[tpotMeanKey].Readings(), "the router's anchor is not read")
+	assert.Equal(t, router.At(), m.anchors[tpotMeanKey].At())
+	require.Contains(t, m.anchors, tpotMeanKey+"|engine")
+	for _, p := range got.predicted {
+		assert.Equal(t, constants.SLOStatisticMean, p.Statistic, "an engine cycle publishes means only")
+	}
+	assert.NotEmpty(t, got.predicted)
+}
+
+// A role whose engines change forgets that role's parameters through the
+// cycle itself: a new decode accelerator forgets the ITL line and its
+// prior, and keeps the prefill work; a new prefill accelerator the reverse.
+func TestOnlineLatency_ARetagInTheCycleForgetsItsRole(t *testing.T) {
+	a := New(fakeRouter{lightLoadCycle().RouterLatency}, nil)
+	require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchOnlineLatency: true}))
+	slo := policy(50*time.Millisecond, 2*time.Second).SLO
+	t0 := time.Date(2026, 12, 1, 0, 40, 0, 0, time.UTC)
+	withAccel := func(variant, accel string) domain.AnalyzerInput {
+		in := lightLoadCycle()
+		for i := range in.VariantStates {
+			in.VariantStates[i].AcceleratorName = "H100"
+			if in.VariantStates[i].VariantName == variant {
+				in.VariantStates[i].AcceleratorName = accel
+			}
+		}
+		return in
+	}
+	seed := func(m *onlineModel, at time.Time) {
+		m.itl.Observe(at, 5, 0.03)
+		m.work.Observe(at, 1000, 0.04)
+		m.slopePrior, m.slopePriorAt = 0.001, at
+	}
+	in := withAccel("", "")
+	a.observeOnline(in, readFleet(in), in.RouterLatency, slo, nil, t0)
+	m := a.online[reportModel("ns", "m")]
+	seed(m, t0)
+
+	in = withAccel("d1", "H200")
+	a.observeOnline(in, readFleet(in), in.RouterLatency, slo, nil, t0.Add(15*time.Second))
+	_, itlOK := m.itl.Fit(t0.Add(15*time.Second), 0, 0)
+	_, workOK := m.work.Fit(t0.Add(15*time.Second), 0, 0)
+	assert.False(t, itlOK, "the decode side forgotten")
+	assert.Zero(t, m.slopePrior)
+	assert.True(t, workOK, "the prefill side kept")
+
+	seed(m, t0.Add(30*time.Second))
+	in = withAccel("p1", "H200")
+	in.VariantStates[1].AcceleratorName = "H200" // d1 stays as last cycle
+	a.observeOnline(in, readFleet(in), in.RouterLatency, slo, nil, t0.Add(45*time.Second))
+	_, itlOK = m.itl.Fit(t0.Add(45*time.Second), 0, 0)
+	_, workOK = m.work.Fit(t0.Add(45*time.Second), 0, 0)
+	assert.True(t, itlOK, "the decode side kept")
+	assert.False(t, workOK, "the prefill side forgotten")
+}
+
+// A cycle's rows share the weight of the fresh minute it adds: two prefill
+// pods read at a cycle's share of a quarter hold a quarter of a reading
+// between them, not two, and one at a share of nothing hold nothing.
+func TestOnlineLatency_TheCycleWeighsItsRows(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 0, 40, 0, 0, time.UTC)
+	var prefillRows []domain.ReplicaMetrics
+	for _, rm := range lightLoadCycle().ReplicaMetrics {
+		if rm.VariantName == "p1" {
+			rm.AvgInputTokensRecent = 1000 // the effective prompt the work is read on
+			prefillRows = append(prefillRows, rm)
+		}
+	}
+	require.Len(t, prefillRows, 2)
+	m := newOnlineModel()
+	m.observeParams(nil, prefillRows, nil, false, 0.25, t0)
+	f, ok := m.work.Fit(t0, 0, 0)
+	require.True(t, ok, "the light load's prefill rows read their work, with no settle view")
+	assert.InDelta(t, 0.25, f.NEff, 1e-12, "two rows, a quarter of a minute between them")
+	l, _ := m.load.Fit(t0, 0, 0)
+	assert.InDelta(t, 0.25, l.NEff, 1e-12)
+	m.observeParams(nil, prefillRows, nil, false, 0, t0)
+	g, _ := m.work.Fit(t0, 0, 0)
+	assert.InDelta(t, f.NEff, g.NEff, 1e-12, "a share of nothing adds nothing")
+}
+
+// Off from the constructor, the analyzer holds no online state at all.
+func TestOnlineLatency_OffHoldsNothing(t *testing.T) {
+	a := New(fakeRouter{lightLoadCycle().RouterLatency}, nil)
+	input := lightLoadCycle()
+	got := a.observeOnline(input, readFleet(input), input.RouterLatency, policy(50*time.Millisecond, 2*time.Second).SLO, nil,
+		time.Date(2026, 12, 1, 0, 40, 0, 0, time.UTC))
+	assert.Nil(t, got)
+	assert.Empty(t, a.online)
 }
 
 // A tag change on one role forgets that role's parameters only, and a cycle

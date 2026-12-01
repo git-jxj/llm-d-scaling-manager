@@ -127,4 +127,35 @@ func TestOnlineLine_ASlopeErrorAndTheRangeRead(t *testing.T) {
 	assert.False(t, f.Covers(2.5), "below the least x read")
 	assert.False(t, f.Covers(31), "above the greatest")
 	assert.False(t, f.Covers(math.NaN()))
+
+	// Skewed the other way: mostly 30, a few 2s, so two spreads above the
+	// mean reach past the greatest x read, and the range stops there.
+	r := OnlineLine{Tau: time.Hour}
+	for i := range 40 {
+		x := 30.0
+		if i%10 == 0 {
+			x = 2
+		}
+		r.Observe(t0.Add(time.Duration(i)*15*time.Second), x, 0.006+0.0001*x+0.0005*float64(i%3-1))
+	}
+	g, ok := r.Fit(t0.Add(10*time.Minute), 10, 0.1)
+	require.True(t, ok)
+	require.Greater(t, g.XMean+2*g.XSD, g.XMax, "the case: two spreads reach past the greatest x")
+	assert.True(t, g.Covers(29))
+	assert.False(t, g.Covers(31), "above the greatest x read")
+}
+
+// With a lag, the band's t is read at the residuals' independent count:
+// residuals a cycle apart share all but a cycle of their lag, so a band
+// read off lagged residuals is wider than the same spread read cycle on
+// cycle, and it narrows towards z as the residuals' span grows.
+func TestOnlineAnchor_TheBandsTIsReadAtTheIndependentCount(t *testing.T) {
+	a := OnlineAnchor{Lag: 5 * time.Minute, v: 0.01, wv: 40, nv: 40, step: 15 * time.Second}
+	assert.InDelta(t, onlineT80(1)*0.1, a.Q(0.001), 1e-12, "40 cycles over a 5-minute lag: two independent")
+	a.wv = 400
+	assert.InDelta(t, onlineT80(19)*0.1, a.Q(0.001), 1e-12, "400 cycles: twenty")
+	none := OnlineAnchor{v: 0.01, wv: 40, nv: 40, step: 15 * time.Second}
+	assert.InDelta(t, onlineT80(39)*0.1, none.Q(0.001), 1e-12, "no lag: each residual its own")
+	assert.True(t, a.Calibrated())
+	assert.False(t, OnlineAnchor{v: 0.01, wv: 2, nv: 9}.Calibrated(), "two effective residuals")
 }

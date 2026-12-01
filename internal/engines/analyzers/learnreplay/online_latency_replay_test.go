@@ -81,9 +81,20 @@ func aheadScore(ps []aheadPoint) (n int, medianLog, covered float64) {
 	return len(errs), errs[len(errs)/2], float64(in) / float64(len(errs))
 }
 
-// replayOnline replays raw with the planner's switches (on) or the
-// controller's (off) and counts what each slo Analyze published.
+// replayOnline replays raw with the online learner on alone (on) or the
+// controller's switches (off) and counts what each slo Analyze published.
 func replayOnline(t *testing.T, raw []byte, on bool) onlineCoverage {
+	t.Helper()
+	var switches map[string]map[string]bool
+	if on {
+		switches = map[string]map[string]bool{PackageSLO: {slo.SwitchOnlineLatency: true}}
+	}
+	return replayOnlineWith(t, raw, switches)
+}
+
+// replayOnlineWith replays raw under switches and counts what each slo
+// Analyze published.
+func replayOnlineWith(t *testing.T, raw []byte, switches map[string]map[string]bool) onlineCoverage {
 	t.Helper()
 	cov := onlineCoverage{byLearner: map[string]int{}, figures: map[string][]float64{}, asks: map[string]int{},
 		askReasons: map[string]int{}, ahead: map[string][]aheadPoint{}}
@@ -100,10 +111,7 @@ func replayOnline(t *testing.T, raw []byte, on bool) onlineCoverage {
 			}
 		}
 	}, funcr.Options{Verbosity: 10})
-	opts := Options{Mode: Normal}
-	if on {
-		opts.Switches = map[string]map[string]bool{PackageSLO: {slo.SwitchOnlineLatency: true}}
-	}
+	opts := Options{Mode: Normal, Switches: switches}
 	rep, err := Replay(logr.NewContext(context.Background(), logger), raw, opts)
 	require.NoError(t, err)
 	sc := bufio.NewScanner(bytes.NewReader(rep.Recording))
@@ -219,24 +227,41 @@ func TestOnlineLatency_ReplayCoverage(t *testing.T) {
 // does, and no other learner publishes on any (the staircases observe no
 // model for the v2 learners). The first four cycles of a-off, and five of
 // the TTFT cycles of b-on and c-on, have no router window of enough
-// requests yet. Only a-off asks (one prefill pod, on an identified model,
-// 2 cycles): b-off, b-on and c-on overload, and an anchored queue the delta
-// cannot explain asks nothing (no count's upper bound meets the target).
+// requests yet. Only a-off asks (prefill pods, on an identified model):
+// b-off, b-on and c-on overload, and an anchored queue the delta cannot
+// explain asks nothing (no count's upper bound meets the target).
 var onlineStaircase = []struct {
 	fixture            string
 	cycles, ttft, tpot int
-	asks               map[string]int
+	asksPrefill        bool
 }{
-	{"ttft-staircase-a-off", 128, 124, 124, map[string]int{"ttftAsk=1": 2}},
-	{"ttft-staircase-b-off", 289, 289, 289, nil},
-	{"ttft-staircase-b-on", 289, 284, 289, nil},
-	{"ttft-staircase-c-on", 292, 287, 292, nil},
+	{"ttft-staircase-a-off", 128, 124, 124, true},
+	{"ttft-staircase-b-off", 289, 289, 289, false},
+	{"ttft-staircase-b-on", 289, 284, 289, false},
+	{"ttft-staircase-c-on", 292, 287, 292, false},
+}
+
+// assertStaircaseAsks holds a replay's asks to the staircase's row: an
+// overloaded one asks nothing; a-off asks only for prefill pods, only on an
+// identified model.
+func assertStaircaseAsks(t *testing.T, fixture string, asksPrefill bool, cov onlineCoverage) {
+	t.Helper()
+	if !asksPrefill {
+		assert.Empty(t, cov.asks, "%s: overloaded, nothing asked", fixture)
+		return
+	}
+	assert.NotEmpty(t, cov.asks, fixture)
+	for k := range cov.asks {
+		assert.True(t, strings.HasPrefix(k, "ttftAsk="), "%s: %s", fixture, k)
+	}
+	for k := range cov.askReasons {
+		assert.Equal(t, "ttftAsk:model", k, fixture)
+	}
 }
 
 // On the four staircases the online learner publishes a TTFT and a TPOT on
 // every cycle a router reading of enough requests stands, with the switch
-// on, and nothing with it off; and it asks only what the table says, so an
-// overloaded staircase asks nothing.
+// on, and nothing with it off; an overloaded staircase asks nothing.
 func TestGoldens_OnlineLatencyOnTheStaircases(t *testing.T) {
 	t.Parallel() // reads the goldens, writes nowhere
 	for _, c := range onlineStaircase {
@@ -248,10 +273,26 @@ func TestGoldens_OnlineLatencyOnTheStaircases(t *testing.T) {
 		assert.Equal(t, c.ttft, on.byLearner["online/ttft"], c.fixture)
 		assert.Equal(t, c.tpot, on.byLearner["online/tpot"], c.fixture)
 		assert.Len(t, on.byLearner, 2, "%s: only the online learner publishes", c.fixture)
-		if c.asks == nil {
-			assert.Empty(t, on.asks, "%s: overloaded, nothing asked", c.fixture)
-		} else {
-			assert.Equal(t, c.asks, on.asks, c.fixture)
+		assertStaircaseAsks(t, c.fixture, c.asksPrefill, on)
+	}
+}
+
+// The planner's replay runs the online learner: PlannerSwitches turns it
+// on, and under all of the planner's switches it publishes on the same
+// staircase cycles as alone, and an overloaded staircase still asks
+// nothing.
+func TestPlannerSwitches_TheOnlineLatencyIsOn(t *testing.T) {
+	t.Parallel() // reads the goldens, writes nowhere
+	on, set := PlannerSwitches()[PackageSLO][slo.SwitchOnlineLatency]
+	require.True(t, set, "PlannerSwitches names the online learner")
+	require.True(t, on)
+	for _, c := range onlineStaircase {
+		cov := replayOnlineWith(t, staircaseRecording(t, c.fixture), PlannerSwitches())
+		t.Logf("%s planner: %v asks %v %v", c.fixture, cov.byLearner, cov.asks, cov.askReasons)
+		assert.Equal(t, c.ttft, cov.byLearner["online/ttft"], c.fixture)
+		assert.Equal(t, c.tpot, cov.byLearner["online/tpot"], c.fixture)
+		if !c.asksPrefill {
+			assert.Empty(t, cov.asks, "%s: overloaded, nothing asked", c.fixture)
 		}
 	}
 }
