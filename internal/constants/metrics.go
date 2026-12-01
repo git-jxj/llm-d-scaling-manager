@@ -75,7 +75,8 @@ const (
 	// request_queue_time_seconds). Collected per pod as a [1m] mean
 	// (registration.QueryAvgPrefillTime, ReplicaMetrics.AvgPrefillTime) and
 	// recorded for the TTFT model of the what-if proposal
-	// (docs/proposals/slo-capacity-planner-ttft.md); no analyzer reads it yet.
+	// (docs/proposals/slo-capacity-planner-ttft.md), and read by the slo
+	// analyzer's joint TTFT window for its queue-free minutes.
 	// It is not a capacity: with batching, concurrent requests each report
 	// their own prefill duration, so the sum over-counts wall-clock and a
 	// per-request figure understates what the replica does.
