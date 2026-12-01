@@ -201,6 +201,7 @@ func TestTTFTInputs_ReachTheRowInANamespaceWithATarget(t *testing.T) {
 		registration.QueryAvgKVTransferTime:     presenceSample(0.03),
 		registration.QueryComputedTokensBuckets: ttftBucketSamples("test-model", map[string]float64{"1000": 1, "+Inf": 2}),
 		registration.QueryAvgPrefillTime:        presenceSample(0.5),
+		registration.QueryAvgQueueTime:          presenceSample(0.002),
 		registration.QueryPromptTokensBuckets:   ttftBucketSamples("test-model", map[string]float64{"+Inf": 2}),
 	}
 	rows := func(targets map[string]bool) domain.ReplicaMetrics {
@@ -222,6 +223,9 @@ func TestTTFTInputs_ReachTheRowInANamespaceWithATarget(t *testing.T) {
 	// controller that records nothing reads it too.
 	assert.True(t, on.AvgPrefillTimeKnown, "read with a TTFT target")
 	assert.Equal(t, 0.5, on.AvgPrefillTime)
+	// So does the prefill busy share, which subtracts the mean queue time.
+	assert.True(t, on.AvgQueueTimeKnown, "read with a TTFT target")
+	assert.Equal(t, 0.002, on.AvgQueueTime)
 	assert.Nil(t, on.PromptTokensBuckets, "record-only")
 
 	off := rows(map[string]bool{"elsewhere": true})
@@ -229,6 +233,7 @@ func TestTTFTInputs_ReachTheRowInANamespaceWithATarget(t *testing.T) {
 	assert.False(t, off.AvgKVTransferTimeKnown)
 	assert.Nil(t, off.ComputedTokensBuckets)
 	assert.False(t, off.AvgPrefillTimeKnown)
+	assert.False(t, off.AvgQueueTimeKnown)
 }
 
 // A pod that exports the series not at all, which is every SGLang pod and
@@ -247,6 +252,12 @@ func TestTTFTInputs_AMissingSeriesReadsUnknown(t *testing.T) {
 		assert.False(t, rm.AvgKVTransferTimeKnown, name)
 		assert.Zero(t, rm.AvgKVTransferTime, name)
 		assert.Nil(t, rm.ComputedTokensBuckets, name)
+		// The mean queue time unknown, the prefill busy share compares the
+		// whole TTFT, as in a namespace without a target.
+		assert.False(t, rm.AvgQueueTimeKnown, name)
+		assert.Zero(t, rm.AvgQueueTime, name)
+		assert.False(t, rm.AvgPrefillTimeKnown, name)
+		assert.Zero(t, rm.AvgPrefillTime, name)
 	}
 	absent := collectParsedCycle(t, nil, nil, nil, begin)
 	require.Len(t, absent, 1)
@@ -256,6 +267,8 @@ func TestTTFTInputs_AMissingSeriesReadsUnknown(t *testing.T) {
 		registration.QueryQueueMin:              presenceSample(math.NaN()),
 		registration.QueryAvgKVTransferTime:     presenceSample(math.NaN()),
 		registration.QueryComputedTokensBuckets: ttftBucketSamples("test-model", map[string]float64{"+Inf": math.NaN()}),
+		registration.QueryAvgQueueTime:          presenceSample(math.NaN()),
+		registration.QueryAvgPrefillTime:        presenceSample(math.NaN()),
 	}, nil, nil, begin)
 	require.Len(t, nan, 1)
 	check("NaN", nan[0])
@@ -263,6 +276,7 @@ func TestTTFTInputs_AMissingSeriesReadsUnknown(t *testing.T) {
 	failed := collectParsedCycle(t, nil, map[string]bool{
 		registration.QueryQueueMin: true, registration.QueryAvgKVTransferTime: true,
 		registration.QueryComputedTokensBuckets: true,
+		registration.QueryAvgQueueTime:          true, registration.QueryAvgPrefillTime: true,
 	}, nil, begin)
 	require.Len(t, failed, 1)
 	check("failed", failed[0])
