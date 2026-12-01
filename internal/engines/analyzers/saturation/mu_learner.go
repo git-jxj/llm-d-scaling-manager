@@ -68,6 +68,9 @@ const (
 	muReasonYieldServed         learn.Reason = "yield-served"
 	muReasonYieldStale          learn.Reason = "yield-stale"
 	muReasonYieldSiblings       learn.Reason = "yield-siblings"
+	// muReasonYieldServedNoDerived is a prefill measurement that gave way
+	// to what its pods serve, with no derived figure (servedOverMeasured).
+	muReasonYieldServedNoDerived learn.Reason = "yield-served-no-derived"
 	// muReasonSwapPending is a reading not written because a swap is
 	// pending on the key's band (muSwapFrozen).
 	muReasonSwapPending learn.Reason = "swap-pending"

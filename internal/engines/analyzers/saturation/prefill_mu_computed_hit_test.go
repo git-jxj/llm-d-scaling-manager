@@ -1,6 +1,9 @@
 package saturation
 
 import (
+	"regexp"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,6 +58,34 @@ func TestFleetComputedHitRate_CountsEveryTier(t *testing.T) {
 	assert.InDelta(t, 1-muComputed/muPrompt, got, 1e-9)
 	assert.InDelta(t, muGPUHit, fleetPrefixHitRate(rows, muComputedHitRoles), 1e-9)
 
+	// A decode row that carries a computed series is still not read.
+	rows[0].Ready = true
+	rows[0].AvgInputTokensRecent = muPrompt
+	rows[0].RequestRate, rows[0].RequestRateKnown = 10, true
+	rows[0].PrefillComputedTokenRate, rows[0].PrefillComputedTokenRateKnown = 10*muPrompt, true
+	got, ok = fleetComputedHitRate(rows, muComputedHitRoles)
+	require.True(t, ok)
+	assert.InDelta(t, 1-muComputed/muPrompt, got, 1e-9, "a decode row moved prefill's computed hit")
+
+	// One prefill row that reads no computed tokens beside one that does:
+	// the hit is the reading row's. Not Ready, a row is not read at all.
+	rows[1].PrefillComputedTokenRateKnown = false
+	got, ok = fleetComputedHitRate(rows, muComputedHitRoles)
+	require.True(t, ok)
+	assert.InDelta(t, 1-muComputed/muPrompt, got, 1e-9)
+	rows[2].Ready = false
+	_, ok = fleetComputedHitRate(rows, muComputedHitRoles)
+	assert.False(t, ok, "a prefill row that is not Ready was read")
+
+	// Computed tokens with no one-minute prompt are no computed hit.
+	rows = muComputedHitRows()
+	for i := range rows {
+		rows[i].AvgInputTokensRecent = 0
+	}
+	_, ok = fleetComputedHitRate(rows, muComputedHitRoles)
+	assert.False(t, ok, "no one-minute prompt: the caller keeps the GPU hit rate")
+
+	rows = muComputedHitRows()
 	for i := range rows {
 		rows[i].PrefillComputedTokenRateKnown = false
 	}
@@ -105,4 +136,42 @@ func TestPrefillMuComputedHit_ThroughAnalyze(t *testing.T) {
 	t.Logf("prefill mu: %.3f req/s; each pod completes %.1f; at the GPU hit it read %.3f",
 		mu, muRequests, muRequests*muComputed/(muPrompt*(1-muGPUHit)))
 	assert.InEpsilon(t, muRequests, mu, 1e-6, "mu is what a saturated pod completes")
+}
+
+// Through Analyze: the scheduler queue's prefill charge takes the discount
+// mu is keyed and converted at, so the floor's quotient is a replica count
+// (prefill_hitrate_symmetry_test.go). A queue of n requests is charged n
+// prompts of the model's mean length at the computed hit, not at the GPU
+// hit, four times as many tokens here.
+func TestPrefillMuComputedHit_SchedulerQueueChargedAtTheComputedHit(t *testing.T) {
+	const queued = 100
+	states := []domain.VariantReplicaState{
+		{VariantName: "decode", Role: domain.RoleDecode, AcceleratorName: "H100", CurrentReplicas: 1, GPUsPerReplica: 1},
+		{VariantName: muPrefill, Role: domain.RolePrefill, AcceleratorName: "H100", CurrentReplicas: 2, GPUsPerReplica: 1},
+	}
+	h := newObserveHarness(t, &capacity.EngineParams{Engine: inferenceengine.EngineVLLM})
+	in := makeAnalyzerInput(muComputedHitRows(), states)
+	in.SchedulerQueue = &domain.SchedulerQueueMetrics{QueueSize: queued}
+	_, err := h.a.Analyze(h.ctx, in)
+	require.NoError(t, err)
+	// The charge the floor divides by mu, as the cycle logs it.
+	var charge float64
+	found := false
+	for _, l := range h.lines {
+		if !strings.Contains(l, `"scheduler-queue-demand"`) {
+			continue
+		}
+		m := regexp.MustCompile(`"prefill"=([0-9.e+-]+)`).FindStringSubmatch(l)
+		require.Len(t, m, 2, "premise: the queue line carries prefill's charge: %s", l)
+		charge, err = strconv.ParseFloat(m[1], 64)
+		require.NoError(t, err)
+		found = true
+	}
+	require.True(t, found, "premise: the cycle logged its scheduler-queue demand")
+	// The queue's prompt is the model's mean (computeModelWorkloadAverages),
+	// read from the helper the charge reads, not retyped here.
+	avgInput, _, _ := computeModelWorkloadAverages(muComputedHitRows(), muComputedHitRoles)
+	t.Logf("prefill charge for %d queued: %.0f tokens; at the GPU hit it would be %.0f", queued, charge,
+		queued*avgInput*(1-muGPUHit))
+	assert.InEpsilon(t, queued*avgInput*muComputed/muPrompt, charge, 1e-6, "the queue is charged at the computed hit")
 }
