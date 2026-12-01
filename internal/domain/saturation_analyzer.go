@@ -358,6 +358,12 @@ type ControllerReading struct {
 	// the one it would set. ProvidedSet says it was published.
 	Provided    int
 	ProvidedSet bool
+	// Mode is the mode Y was published under (llmsm_replicas_provided's
+	// mode label, constants.ReplicasMode*): passive where the controller
+	// held the model passive, so it applied nothing and skipped its sticky
+	// scale-down hold. "" where the series carried no mode. Left out of a
+	// recording while "" (omitzero).
+	Mode string `learnrec:"omitzero"`
 	// Short is the part of X minus Y each reason accounts for
 	// (llmsm_replicas_short, by constants.ReplicasShortReason*); nil where
 	// nothing held the variant below X.

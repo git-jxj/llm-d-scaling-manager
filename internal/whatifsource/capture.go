@@ -607,6 +607,9 @@ func Capture(ctx context.Context, opts Options, w io.Writer) (*Summary, error) {
 		sum.EngineConfigs = len(configs)
 		flags = append(flags, engineConfigFlags(configs, variants)...)
 	}
+	if why := setReplicaBounds(captured, controller.targets); why != "" {
+		flags = append(flags, why+"; the replayed controller applies no ScaledObject floor or ceiling")
+	}
 	sum.Variants, sum.Flags = variants, flags
 	sum.ControllerVariants = setControllerReadings(captured, controller, variants)
 

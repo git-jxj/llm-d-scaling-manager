@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/config"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/constants"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/learnreplay"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/saturation"
@@ -201,5 +202,67 @@ func TestControllerReplay_TakesThePlannersRecipe(t *testing.T) {
 	}
 	if _, err := NewControllerReplay(ControllerReplayOptions{Switches: learnreplay.PlannerSwitches()}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// withState is in with set applied to its variant state.
+func withState(in domain.AnalyzerInput, set func(*domain.VariantReplicaState)) domain.AnalyzerInput {
+	for i := range in.VariantStates {
+		set(&in.VariantStates[i])
+	}
+	return in
+}
+
+// The replay floors and caps a variant at its recorded minReplicas and
+// maxReplicas, as the controller's optimizer does. A descent whose ask is 4
+// (crDescent's first cycles) replays at 6/6 under a floor of 6. A queued
+// fleet of 4 whose ask is 8 replays at 8/5 under a ceiling of 5: X before
+// the ceiling, Y after it.
+func TestControllerReplay_TheRecordedBoundsHoldXAndY(t *testing.T) {
+	six, five := 6, 5
+	queued := func(int) domain.AnalyzerInput { return crQueued(4, 0.79, 20) }
+	free, _ := crRun(t, nil, 2, crDescent)
+	floored, _ := crRun(t, nil, 2, func(c int) domain.AnalyzerInput {
+		return withState(crDescent(c), func(s *domain.VariantReplicaState) { s.MinReplicas = &six })
+	})
+	up, _ := crRun(t, nil, 2, queued)
+	capped, _ := crRun(t, nil, 2, func(c int) domain.AnalyzerInput {
+		return withState(queued(c), func(s *domain.VariantReplicaState) { s.MaxReplicas = &five })
+	})
+	t.Logf("descent %s, floor 6 %s; queued %s, ceiling 5 %s", free, floored, up, capped)
+	if want := "4/4 4/4 "; free != want {
+		t.Fatalf("premise: the descent unbounded %q, want %q", free, want)
+	}
+	if want := "6/6 6/6 "; floored != want {
+		t.Fatalf("floor 6: %q, want %q", floored, want)
+	}
+	if want := "8/8 8/8 "; up != want {
+		t.Fatalf("premise: the queued fleet unbounded %q, want %q", up, want)
+	}
+	if want := "8/5 8/5 "; capped != want {
+		t.Fatalf("ceiling 5: %q, want %q", capped, want)
+	}
+}
+
+// A model the recorded controller held passive (Y published in mode
+// passive) gets no sticky scale-down hold, as in the controller: the descent
+// orders 5 at 0.30 where an active model's 4 is held. A mode of active
+// keeps the hold.
+func TestControllerReplay_APassiveModelGetsNoStickyHold(t *testing.T) {
+	mode := func(m string) func(int) domain.AnalyzerInput {
+		return func(c int) domain.AnalyzerInput {
+			return withState(crDescent(c), func(s *domain.VariantReplicaState) {
+				s.Controller = &domain.ControllerReading{Mode: m}
+			})
+		}
+	}
+	active, _ := crRun(t, nil, 5, mode(constants.ReplicasModeActive))
+	passive, _ := crRun(t, nil, 5, mode(constants.ReplicasModePassive))
+	t.Logf("active %s; passive %s", active, passive)
+	if want := "4/4 4/4 4/4 4/4 4/4 "; active != want {
+		t.Fatalf("active %q, want the descent held at 4: %q", active, want)
+	}
+	if want := "4/4 4/4 4/4 5/5 5/5 "; passive != want {
+		t.Fatalf("passive %q, want no hold: %q", passive, want)
 	}
 }

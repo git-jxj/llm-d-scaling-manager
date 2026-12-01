@@ -66,6 +66,11 @@ const (
 	// the controller's figures on the variants (scalerTargetsOf).
 	ksmHPAInfo   = `kube_horizontalpodautoscaler_info{namespace="%[1]s"}`
 	ksmHPALabels = `kube_horizontalpodautoscaler_labels{namespace="%[1]s"}`
+	// The HPAs' replica bounds, which KEDA copies from the ScaledObject's
+	// minReplicaCount and maxReplicaCount: the floor and ceiling the
+	// controller applied to the variant (setReplicaBounds).
+	ksmHPAMinReplicas = `kube_horizontalpodautoscaler_spec_min_replicas{namespace="%[1]s"}`
+	ksmHPAMaxReplicas = `kube_horizontalpodautoscaler_spec_max_replicas{namespace="%[1]s"}`
 )
 
 // KSM is the kube-state-metrics queries a capture of one namespace asks.
@@ -73,7 +78,7 @@ type KSM struct {
 	PodLabels, PodOwner, ReplicaSetOwner, PodRunning, PodReady, PodReadyTime string
 	PodCreated, PodStarted, PodDeleted, PodGPUs, PodNode, NodeLabels         string
 	DeploymentReplicas, PodContainers, DeploymentAnnotations                 string
-	HPAInfo, HPALabels                                                       string
+	HPAInfo, HPALabels, HPAMinReplicas, HPAMaxReplicas                       string
 }
 
 // KSMQueries is the kube-state-metrics queries a capture of namespace
@@ -89,6 +94,7 @@ func KSMQueries(namespace string) KSM {
 		DeploymentReplicas: in(ksmDeployReplicas), PodContainers: in(ksmPodContainers),
 		DeploymentAnnotations: in(ksmDeployAnnotation),
 		HPAInfo:               in(ksmHPAInfo), HPALabels: in(ksmHPALabels),
+		HPAMinReplicas: in(ksmHPAMinReplicas), HPAMaxReplicas: in(ksmHPAMaxReplicas),
 	}
 }
 
