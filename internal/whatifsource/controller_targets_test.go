@@ -177,6 +177,7 @@ func TestMatchControllerVariants(t *testing.T) {
 		hpa      []promtest.Series
 		labels   []promtest.Series
 		failHPA  bool
+		failPart bool
 		variants []string
 		scalers  map[string]want
 	}{
@@ -198,6 +199,16 @@ func TestMatchControllerVariants(t *testing.T) {
 				"horizontalpodautoscaler": "my-hpa", ksmHPAPartOf: "qwen-so"}, 1)},
 			variants: []string{"qwen-decode"},
 			scalers:  map[string]want{"qwen-so": {"qwen-decode", matchedByHPA, ""}}},
+		{name: "a KEDA HPA whose part-of label the ScaledObject's own labels replaced", ksm: true,
+			hpa: []promtest.Series{hpaInfo("keda-hpa-qwen-decode-llmsm", "Deployment", "qwen-decode")},
+			labels: []promtest.Series{promtest.Const(map[string]string{constants.LabelNamespace: testNS,
+				"horizontalpodautoscaler": "keda-hpa-qwen-decode-llmsm", ksmHPAPartOf: "llm-d"}, 1)},
+			variants: []string{"qwen-decode"},
+			scalers:  map[string]want{"qwen-decode-llmsm": {"qwen-decode", matchedByHPA, ""}}},
+		{name: "an HPA named by the ScaledObject, its labels unreadable", ksm: true, failPart: true,
+			hpa:      []promtest.Series{hpaInfo("my-hpa", "Deployment", "qwen-decode")},
+			variants: []string{"qwen-decode"},
+			scalers:  map[string]want{"qwen-so": {why: "kube_horizontalpodautoscaler_labels could not be read"}}},
 		{name: "an HPA named by the ScaledObject, no part-of label", ksm: true,
 			hpa:      []promtest.Series{hpaInfo("my-hpa", "Deployment", "qwen-decode")},
 			variants: []string{"qwen-decode"},
@@ -228,6 +239,9 @@ func TestMatchControllerVariants(t *testing.T) {
 			srv.Set(k.HPALabels, tc.labels...)
 			if tc.failHPA {
 				srv.Fail(k.HPAInfo, "forbidden")
+			}
+			if tc.failPart {
+				srv.Fail(k.HPALabels, "forbidden")
 			}
 			from := t0
 			to := t0.Add(15 * time.Second)

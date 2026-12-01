@@ -243,6 +243,9 @@ type scalerTargets struct {
 	at     map[model.Time]map[string]scaleTarget
 	latest map[string]scaleTarget
 	why    string
+	// partOfWhy says why no HPA's part-of label could be read, where
+	// kube_horizontalpodautoscaler_labels was refused.
+	partOfWhy string
 }
 
 // of is the scale target of scaler's HPA at at.
@@ -255,10 +258,13 @@ func (s scalerTargets) of(at model.Time, scaler string) (scaleTarget, bool) {
 }
 
 // scalerTargetsOf reads, over the window, the scale target of each
-// ScaledObject's HPA in the namespace: the HPA's ScaledObject is its
-// app.kubernetes.io/part-of label where kube-state-metrics exports it, else
-// its name less keda-hpa-. An HPA with neither is of no ScaledObject the
-// capture can name. It returns the range queries it asked. Only a cancelled
+// ScaledObject's HPA in the namespace: the HPA's ScaledObject is its name
+// less keda-hpa-, else, for an HPA the ScaledObject names itself, its
+// app.kubernetes.io/part-of label where kube-state-metrics exports it. The
+// name comes first: KEDA copies the ScaledObject's own labels over the
+// part-of it sets, so a ScaledObject labelled part-of=<app> gives its HPA
+// that label. An HPA with neither is of no ScaledObject the capture can
+// name. It returns the range queries it asked. Only a cancelled
 // ctx is an error; a failed query is said in why.
 func scalerTargetsOf(ctx context.Context, api *windowAPI, opts Options) (scalerTargets, int, error) {
 	if !opts.KubeStateMetrics {
@@ -267,8 +273,12 @@ func scalerTargetsOf(ctx context.Context, api *windowAPI, opts Options) (scalerT
 	k := KSMQueries(opts.Namespace)
 	partOf := map[string]string{}
 	labels, _, err := api.fetch(ctx, k.HPALabels)
-	if err != nil && ctx.Err() != nil {
-		return scalerTargets{}, 0, ctx.Err()
+	partOfWhy := ""
+	if err != nil {
+		if ctx.Err() != nil {
+			return scalerTargets{}, 0, ctx.Err()
+		}
+		partOfWhy = "kube_horizontalpodautoscaler_labels could not be read: " + err.Error()
 	}
 	for _, vec := range labels {
 		for _, s := range vec {
@@ -284,13 +294,13 @@ func scalerTargetsOf(ctx context.Context, api *windowAPI, opts Options) (scalerT
 		}
 		return scalerTargets{why: "kube_horizontalpodautoscaler_info could not be read: " + err.Error()}, 2, nil
 	}
-	out := scalerTargets{at: map[model.Time]map[string]scaleTarget{}, latest: map[string]scaleTarget{}}
+	out := scalerTargets{at: map[model.Time]map[string]scaleTarget{}, latest: map[string]scaleTarget{}, partOfWhy: partOfWhy}
 	for _, at := range slices.Sorted(maps.Keys(info)) {
 		for _, s := range info[at] {
 			hpa := string(s.Metric["horizontalpodautoscaler"])
-			so, ok := partOf[hpa]
+			so, ok := strings.CutPrefix(hpa, kedaHPAPrefix)
 			if !ok {
-				if so, ok = strings.CutPrefix(hpa, kedaHPAPrefix); !ok {
+				if so, ok = partOf[hpa]; !ok {
 					continue
 				}
 			}
@@ -348,6 +358,9 @@ func matchControllerVariants(c controllerReadings, targets scalerTargets, varian
 			default:
 				m.why = "kube-state-metrics shows no HPA of it (" + kedaHPAPrefix + scaler +
 					", or one labelled app.kubernetes.io/part-of=" + scaler + "), and no variant has its name"
+				if targets.partOfWhy != "" {
+					m.why += " (" + targets.partOfWhy + ")"
+				}
 			}
 			ms = append(ms, m)
 		}
