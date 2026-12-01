@@ -359,10 +359,13 @@ one line is drawn: at Running = Planned you see the line at Running only.
   limits cut it.
 - **Everything**: every line.
 
-Once you set an SLO yourself, the planner's figure at that SLO shows by
-itself beside the controller's Planned and Needed, in **Check the model**
-and **Act on it**: the controller's counts are at the SLO it is configured
-for, and the page never recomputes them.
+Wherever the SLO on screen is not the source policy's, the planner's
+figure at that SLO shows by itself beside the controller's Planned and
+Needed, in **Check the model** and **Act on it**. That is an SLO you set,
+and one the page starts from where the policy sets none (serve's
+`--ttft-target` and `--tpot-target`, or the page's own). The controller's
+counts are at the SLO it is configured for, and the page never recomputes
+them.
 
 Each legend chip turns its line on or off. Your own toggles win over the
 automatic lines. The page remembers your choice in the browser, and works
