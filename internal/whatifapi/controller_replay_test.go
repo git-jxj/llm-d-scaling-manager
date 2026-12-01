@@ -99,6 +99,27 @@ func TestControllerReplay_FollowsTheCursorPerSwitchSet(t *testing.T) {
 	assert.Equal(t, map[string]int{ControllerAsShipped: 400, ControllerPlannerRecipe: 400}, r.stepped, "no cycle stepped twice")
 }
 
+// After a seek back the replay keeps every cycle it reached, but its state
+// says how far it has replayed up to the cursor, not past it: the panel's
+// note read "4400 cycles so far through 12:59" with the cursor at 22:49.
+func TestControllerReplay_ASeekBackCountsToTheCursor(t *testing.T) {
+	s, r := newReplayedPlayback(t, 400, 101)
+	p := s.playback
+	for p.work(context.Background()) {
+	}
+	e := &inputsEntry{doc: InputsResponse{Source: SourceInfo{Kind: SourceRecording, Name: "day.jsonl.gz"}}}
+	require.NoError(t, p.move(PlaybackRequest{SeekCycle: 40}))
+	for p.work(context.Background()) {
+	}
+	cycles, st := p.controllerCycles(e, ControllerAsShipped)
+	assert.Len(t, cycles, 40, "the cycles up to the cursor")
+	assert.Equal(t, 40, st.Cycles)
+	require.NotNil(t, st.Through)
+	assert.Equal(t, playTimes(400)[39], *st.Through, "through the cursor's cycle")
+	assert.Equal(t, 3, st.WarmUpCycles)
+	assert.Equal(t, map[string]int{ControllerAsShipped: 101, ControllerPlannerRecipe: 101}, r.stepped, "the cycles past the cursor are kept, not replayed again")
+}
+
 // A day plan asked for a switch set carries the replayed controller on the
 // buckets it reached, medians as the recorded controller's, and its state;
 // one of another source says it is unavailable, and one asked for none is

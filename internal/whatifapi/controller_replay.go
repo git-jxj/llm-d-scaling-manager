@@ -224,8 +224,8 @@ func checkControllerSet(set string) error {
 }
 
 // controllerCycles is the cycles set's replay has replayed of the recording
-// the inputs entry e read, and its state; ok false where the server plays
-// no such replay.
+// the inputs entry e read, up to the cursor, and its state; ok false where
+// the server plays no such replay.
 func (p *playback) controllerCycles(e *inputsEntry, set string) ([]ReplayedCycle, DayControllerReplay) {
 	st := DayControllerReplay{Label: LabelControllerReplayed, Set: set, SetLabel: controllerSetLabel(set), Status: ControllerUnavailable}
 	switch {
@@ -246,7 +246,13 @@ func (p *playback) controllerCycles(e *inputsEntry, set string) ([]ReplayedCycle
 	if cr == nil {
 		return nil, st
 	}
-	cycles := slices.Clone(cr.cycles)
+	cycles := cr.cycles
+	if len(p.times) > 0 {
+		// A seek back keeps what the replay reached, but the cursor is
+		// where the day ends: what it says it has replayed stops there.
+		cycles = cycles[:min(len(cycles), cycleAt(p.times, p.cur.at(p.now())))]
+	}
+	cycles = slices.Clone(cycles)
 	switch {
 	case cr.failed != "":
 		st.Status, st.Detail = ControllerFailed, cr.failed
