@@ -329,8 +329,11 @@ func TestSwitchHooks_AcceptTheEmptySetAndRefuseUnknownNames(t *testing.T) {
 // No production path calls a switch hook, or ReplaySwitchNames: only this
 // package, and tests, may, and the steady-state engine's controller replay
 // (controllerReplayFile), which sets the switches of the controller it
-// builds for the capacity planner. That replay is in turn built only by the
-// capacity planner (NewControllerReplay), never by the controller.
+// builds for the capacity planner. There only NewControllerReplay and the
+// ControllerReplay's own methods may touch a hook, and the replay is built
+// only by the capacity planner (NewControllerReplay), never by the
+// controller: no other path names the constructor, as a call or as a value,
+// or builds a ControllerReplay without it. A use counts, not only a call.
 func TestSwitchHooks_NoProductionPathCallsThem(t *testing.T) {
 	root := moduleRoot(t)
 	const controllerReplayFile = "internal/engines/steadystate/controller_replay.go"
@@ -370,26 +373,46 @@ func TestSwitchHooks_NoProductionPathCallsThem(t *testing.T) {
 				}
 			}
 		}
-		seam := func(name string) bool { return name == "SetSwitchesForReplay" || name == "ReplaySwitchNames" }
-		builder := strings.HasPrefix(rel, "cmd/capacity-planner/") || rel == controllerReplayFile
-		ast.Inspect(f, func(n ast.Node) bool {
-			if call, ok := n.(*ast.CallExpr); ok {
-				name := ""
-				switch fn := call.Fun.(type) {
-				case *ast.SelectorExpr:
-					name = fn.Sel.Name
-				case *ast.Ident:
-					name = fn.Name
+		builder := strings.HasPrefix(rel, "cmd/capacity-planner/")
+		for _, decl := range f.Decls {
+			// In the replay's file only NewControllerReplay and the methods
+			// of the ControllerReplay it returns may touch a hook: a free
+			// helper there is one the engine beside it could call.
+			fn, _ := decl.(*ast.FuncDecl)
+			inConstructor := rel == controllerReplayFile && fn != nil && fn.Recv == nil && fn.Name.Name == "NewControllerReplay"
+			replayCode := inConstructor || (rel == controllerReplayFile && receiverIs(fn, "ControllerReplay"))
+			var node ast.Node = decl
+			if fn != nil {
+				if fn.Body == nil {
+					continue
 				}
-				if seam(name) && rel != controllerReplayFile {
-					callers = append(callers, rel)
-				}
-				if name == "NewControllerReplay" && !builder {
-					replayBuilders = append(replayBuilders, rel)
-				}
+				// A declaration's own name is not a use of it.
+				node = fn.Body
 			}
-			return true
-		})
+			ast.Inspect(node, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.Ident:
+					// Any use, not only a call: a method value or a
+					// func variable reaches a hook as surely.
+					switch {
+					case (n.Name == "SetSwitchesForReplay" || n.Name == "ReplaySwitchNames") && !replayCode:
+						callers = append(callers, rel+": "+n.Name)
+					case n.Name == "NewControllerReplay" && !builder && !replayCode:
+						replayBuilders = append(replayBuilders, rel)
+					}
+				case *ast.CompositeLit:
+					// A literal builds the replay without its constructor.
+					if typeNamed(n.Type, "ControllerReplay") && !inConstructor {
+						replayBuilders = append(replayBuilders, rel+": a ControllerReplay literal")
+					}
+				case *ast.CallExpr:
+					if id, ok := n.Fun.(*ast.Ident); ok && id.Name == "new" && len(n.Args) == 1 && typeNamed(n.Args[0], "ControllerReplay") {
+						replayBuilders = append(replayBuilders, rel+": new(ControllerReplay)")
+					}
+				}
+				return true
+			})
+		}
 		return nil
 	})
 	require.NoError(t, err)
@@ -401,6 +424,27 @@ func TestSwitchHooks_NoProductionPathCallsThem(t *testing.T) {
 	require.Equal(t, 4, namesDefined, "the walk found %d ReplaySwitchNames definitions", namesDefined)
 	assert.Empty(t, callers, "a production path calls a replay switch hook")
 	assert.Empty(t, replayBuilders, "a path other than the capacity planner builds the controller replay")
+}
+
+// receiverIs says fn is a method of the named type, by value or pointer.
+func receiverIs(fn *ast.FuncDecl, name string) bool {
+	if fn == nil || fn.Recv == nil || len(fn.Recv.List) != 1 {
+		return false
+	}
+	return typeNamed(fn.Recv.List[0].Type, name)
+}
+
+// typeNamed says expr names the type name, as T, *T or pkg.T.
+func typeNamed(expr ast.Expr, name string) bool {
+	switch e := expr.(type) {
+	case *ast.StarExpr:
+		return typeNamed(e.X, name)
+	case *ast.Ident:
+		return e.Name == name
+	case *ast.SelectorExpr:
+		return e.Sel.Name == name
+	}
+	return false
 }
 
 func moduleRoot(t *testing.T) string {
