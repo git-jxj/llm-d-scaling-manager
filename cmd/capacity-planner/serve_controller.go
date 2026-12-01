@@ -43,8 +43,12 @@ func (s *servedSources) ReplayController(_ context.Context, req whatifapi.Inputs
 	if set == whatifapi.ControllerPlannerRecipe {
 		switches = learnreplay.PlannerSwitches()
 	}
+	// Where the recording's policy sets no SLO, the controller is replayed
+	// at the server's (--ttft-target, --tpot-target), as a controller
+	// configured with it: the targets the page opens at are then the ones
+	// its decode is sized to.
 	r, err := steadystate.NewControllerReplay(steadystate.ControllerReplayOptions{Switches: switches,
-		Interval: in.Start().Saturation.BorrowTickGap / 3})
+		Interval: in.Start().Saturation.BorrowTickGap / 3, SLO: controllerSLO(s.sloTTFT, s.sloTPOT)})
 	if err != nil {
 		_ = in.Close()
 		_ = src.Close()

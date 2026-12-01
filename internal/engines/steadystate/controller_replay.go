@@ -73,6 +73,12 @@ type ControllerReplayOptions struct {
 	Interval time.Duration
 	// Start is the replay's clock before its first cycle.
 	Start time.Time
+	// SLO is the targets a cycle whose policy sets none is replayed at, as a
+	// controller configured with them (config.ScalingPolicy.WithDefaultSLO):
+	// the policy's SLO set and the SLO analyzer listed, so saturation's TPOT
+	// bound and decode fill read the TPOT target. A policy with an SLO of its
+	// own is replayed as recorded, and so is every policy where SLO is nil.
+	SLO *config.SLOPolicy
 }
 
 // ControllerReplayRole is one role's figures for a replayed cycle.
@@ -119,6 +125,8 @@ type ControllerReplay struct {
 	seeded    bool
 	// warm says the warm-up is over; it does not return.
 	warm bool
+	// slo is ControllerReplayOptions.SLO.
+	slo *config.SLOPolicy
 }
 
 type replayPublished struct {
@@ -146,7 +154,7 @@ func NewControllerReplay(opts ControllerReplayOptions) (*ControllerReplay, error
 		return nil, fmt.Errorf("the engine's saturation analyzer is a %T", e.analyzers.saturationCaps().analyzer)
 	}
 	r := &ControllerReplay{e: e, base: base, sat: sat, optimizer: allocation.NewCostAwareOptimizer(),
-		published: map[string]replayPublished{}}
+		published: map[string]replayPublished{}, slo: opts.SLO}
 	if err := r.setSwitches(opts.Switches); err != nil {
 		return nil, err
 	}
@@ -211,6 +219,8 @@ func (r *ControllerReplay) Step(ctx context.Context, at time.Time, in domain.Ana
 	if !ok || policy == nil {
 		return ControllerReplayCycle{}, fmt.Errorf("controller replay: the cycle at %s carries no scaling policy", at.Format(time.RFC3339))
 	}
+	run := policy.WithDefaultSLO(r.slo)
+	policy = &run
 	ctx = ctrl.LoggerInto(ctx, logr.Discard())
 	r.base.SetTime(at)
 	r.cycles++

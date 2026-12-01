@@ -2,8 +2,10 @@ package main
 
 import (
 	"flag"
+	"strconv"
 	"strings"
 
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/config"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/whatifapi"
 )
 
@@ -70,4 +72,29 @@ func withServerSLO(p whatifapi.PolicyInfo, ttft, tpot *whatifapi.PolicyObjective
 		p.TPOT = &o
 	}
 	return p
+}
+
+// controllerSLO is the server's targets as the objectives the replayed
+// controller runs at where the recording's policy sets none
+// (steadystate.ControllerReplayOptions.SLO), nil where it gets neither.
+// Only what a controller's policy can state is carried: a TPOT target as a
+// mean, and a TTFT target at a whole percentile from p50 to p99
+// (config.SLOPolicy.Validate). A target outside that is left out of the
+// controller's policy, and the page still prices it.
+func controllerSLO(ttft, tpot *whatifapi.PolicyObjective) *config.SLOPolicy {
+	var s config.SLOPolicy
+	if tpot != nil && tpot.Statistic == backtestMean && tpot.Seconds > 0 {
+		s.TPOT = &config.SLOObjective{Target: config.SLODuration{Duration: seconds(tpot.Seconds)}}
+	}
+	if ttft != nil && ttft.Seconds > 0 {
+		p, err := strconv.Atoi(strings.TrimPrefix(ttft.Statistic, "p"))
+		if err == nil && strings.HasPrefix(ttft.Statistic, "p") && p >= 50 && p <= 99 {
+			s.TTFT = &config.SLOObjective{Target: config.SLODuration{Duration: seconds(ttft.Seconds)},
+				Percentile: config.SLOPercentile(p)}
+		}
+	}
+	if s.Empty() {
+		return nil
+	}
+	return &s
 }
