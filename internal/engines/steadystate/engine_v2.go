@@ -1494,6 +1494,9 @@ func (e *Engine) collectV2ModelRequest(
 		WeightClass:     config.WeightClass,
 		Weight:          config.Weight,
 		Disaggregated:   disaggregated,
+		// The saturation analyzer's switch, which the optimizer reads
+		// (saturation.SwitchRoleWiseScaleDown).
+		RoleWiseScaleDown: e.analyzers.saturationCaps().roleWiseScaleDown(),
 	}, nil
 }
 

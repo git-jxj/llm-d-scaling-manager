@@ -1125,6 +1125,7 @@ declares
 declined
 decode
 decode-at-mu
+decode-at-planner-fill
 decode-burst-fill
 decode-knee
 decode-landed-queue-needs-a-bound
@@ -2720,6 +2721,7 @@ plan
 planned
 planner
 planner-cap-at-step-budget
+planner-fill
 planning
 planningFrom
 plans
@@ -3126,6 +3128,7 @@ roleRC
 roleSC
 roles
 rolesKnownNow
+rolewise-scale-down
 rolled-out
 rolling
 rollout

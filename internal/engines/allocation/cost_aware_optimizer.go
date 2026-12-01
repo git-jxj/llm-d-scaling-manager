@@ -59,8 +59,12 @@ func (o *CostAwareOptimizer) Optimize(
 		e := req.CompositeSignal
 		roles, ps := initRoleState(&e)
 		if anyRoleNeedsScaleUp(ps, roles) {
+			growing := growingRoles(ps, roles)
 			allocateForModelPaired(ctx, &e, records, stateMap, nil, targets,
 				costGreedyRolePick, ps, roles)
+			if req.RoleWiseScaleDown {
+				scaleDownRolesExcept(ctx, &e, records, targets, stateMap, growing)
+			}
 		} else {
 			scaleDownRoleIterated(ctx, &e, records, targets, stateMap)
 		}
@@ -430,10 +434,37 @@ func scaleDownRoleIterated(
 	if len(stateMap) > 0 {
 		states = stateMap[0]
 	}
-	roles := rolesOf(variants)
+	scaleDownRolesExcept(ctx, e, variants, targets, states, nil)
+}
 
+// growingRoles is the roles of ps with demand left: the roles a paired
+// scale-up places replicas for. Taken before the scale-up, which zeroes the
+// demand of a role it finishes or finds at its ceiling.
+func growingRoles(ps RolePairedState, roles []string) map[string]bool {
+	out := make(map[string]bool, len(roles))
 	for _, role := range roles {
-		if !needsScaleDownForRole(*e, role) {
+		if ps[role] > 0 {
+			out[role] = true
+		}
+	}
+	return out
+}
+
+// scaleDownRolesExcept is scaleDownRoleIterated on every role not in skip:
+// the same per-role budget (needsScaleDownForRole,
+// safeRemovalReplicasForRole) and cost order (sortVariantsForScaleDown).
+// With RoleWiseScaleDown, skip is the roles a paired scale-up grew this
+// cycle, so a role is never grown and shed at once.
+func scaleDownRolesExcept(
+	ctx context.Context,
+	e *NamedAnalyzerResult,
+	variants []variantRecord,
+	targets map[string]int,
+	states map[string]domain.VariantReplicaState,
+	skip map[string]bool,
+) {
+	for _, role := range rolesOf(variants) {
+		if skip[role] || !needsScaleDownForRole(*e, role) {
 			continue
 		}
 		roleVCs := variantsForRole(variants, role)

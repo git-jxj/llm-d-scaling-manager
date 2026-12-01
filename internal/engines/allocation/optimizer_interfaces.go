@@ -197,6 +197,13 @@ type ModelScalingRequest struct {
 	// would-be figures: nothing acts on them, so the Kueue release paths
 	// count no GPU its would-be shrink frees and lower nothing of it.
 	Passive bool
+
+	// RoleWiseScaleDown decides each role's scale-down on its own once the
+	// paired scale-up is placed: a role that asked for no replica sheds its
+	// spare in a cycle another role of the model grows
+	// (saturation.SwitchRoleWiseScaleDown). Off, any role with demand left
+	// holds every role's spare that cycle, as shipped.
+	RoleWiseScaleDown bool
 }
 
 // passiveModels is the requests' passive models, keyed "namespace/modelID".

@@ -88,6 +88,10 @@ func (a *SaturationAnalyzer) computeReplicaCapacity(
 	// itlBound is the fill at which the variant's ITL line reaches the TPOT
 	// objective, the bound on its k2 (k2ITLBound).
 	itlBound itlBatchBound,
+	// plannerCapacity is the KV the replica holds at the planner's fill
+	// (SwitchDecodeAtPlannerFill), 0 where that does not
+	// price it.
+	plannerCapacity int64,
 	logger logr.Logger,
 ) *capacity.ReplicaCapacity {
 	if rm.TotalKvCapacityTokens <= 0 {
@@ -515,6 +519,13 @@ func (a *SaturationAnalyzer) computeReplicaCapacity(
 	if k2 < k1 {
 		effectiveCapacity = k2
 		bound = "k2-compute"
+	}
+	// The planner's figure in place of the k1/k2 one, never above k1
+	// (SwitchDecodeAtPlannerFill). k2 is kept as it was: what the store files
+	// below, and the row's ComputeBoundCapacity, are unchanged.
+	if plannerCapacity > 0 {
+		effectiveCapacity = min(k1, plannerCapacity)
+		bound = boundPlannerFill
 	}
 	// Per-replica, per-cycle diagnostics: two lines per replica per optimize
 	// cycle, the highest-volume logging in the controller, so they sit at

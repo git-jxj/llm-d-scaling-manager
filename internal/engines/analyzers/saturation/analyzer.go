@@ -548,6 +548,13 @@ type SaturationAnalyzer struct {
 	// constructor, on in the planner (learnreplay.PlannerSwitches), and never
 	// read here (the planner reads the step-budget class).
 	stepBudgetPromptReading bool
+	// roleWiseScaleDown is SwitchRoleWiseScaleDown (rolewise_scale_down.go):
+	// off from the constructor, on in the planner. The analyzer does not
+	// read it; the engine hands it to the optimizer.
+	roleWiseScaleDown bool
+	// decodeAtPlannerFill is SwitchDecodeAtPlannerFill (decode_planner_fill.go): off
+	// from the constructor, on in the planner.
+	decodeAtPlannerFill bool
 	// prefillFBusyMinutes is SwitchPrefillFBusyMinutes, and
 	// itlHoldSteadySlope SwitchITLHoldSteadySlope: off from the
 	// constructor, planner-only (learnreplay.PlannerSwitches).

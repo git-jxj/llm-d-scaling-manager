@@ -152,8 +152,9 @@ func (a *SaturationAnalyzer) WithRecorder(rec *learnrec.Recorder) *SaturationAna
 // SwitchFloorTrustOnShrinkingQueue,
 // SwitchShareSplitCappedBacklog,
 // SwitchLowerBoundCapsRouterShare, SwitchDecodeOwesRouterBacklog,
-// SwitchMuAtStepBudget, SwitchPlannerCapAtStepBudget and
-// SwitchStepBudgetPromptReading; a name
+// SwitchMuAtStepBudget, SwitchPlannerCapAtStepBudget,
+// SwitchStepBudgetPromptReading, SwitchRoleWiseScaleDown and
+// SwitchDecodeAtPlannerFill; a name
 // it does not know is an error, and sets nothing. Never called on a
 // production path; a test holds that.
 func (a *SaturationAnalyzer) SetSwitchesForReplay(switches map[string]bool) error {
@@ -450,6 +451,14 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// read from the prompts too (step_budget_cap.go). Off from the
 		// constructor.
 		SwitchStepBudgetPromptReading: &a.stepBudgetPromptReading,
+		// Audit row 3 (#169): each P/D role's scale-down decided on its own
+		// once the paired scale-up is placed (rolewise_scale_down.go). Off
+		// from the constructor, on in the planner; the optimizer reads it.
+		SwitchRoleWiseScaleDown: &a.roleWiseScaleDown,
+		// Audit row 4 (#169): a decode replica priced at the fill its line
+		// meets the TPOT objective, as the planner prices it
+		// (decode_planner_fill.go). Off from the constructor, on in the planner.
+		SwitchDecodeAtPlannerFill: &a.decodeAtPlannerFill,
 	}
 }
 

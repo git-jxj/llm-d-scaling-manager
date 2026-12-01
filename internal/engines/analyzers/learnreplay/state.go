@@ -687,6 +687,18 @@ type shapeSample struct {
 //     decode on hours of the staircase and three-pods recordings the planner
 //     refused, and no check yet says those figures do not read under what
 //     was measured.
+//
+// Two controller switches take the planner's rules, on here and off from the
+// controller's constructor (issue llm-d-incubation/llm-d-scaling-manager#169,
+// audit rows 3 and 4):
+//
+//   - saturation.SwitchRoleWiseScaleDown: each P/D role's scale-down decided
+//     on its own, as SmallestFleet sizes each role. The planner's replay
+//     runs no optimizer, so nothing here reads it; a controller replay given
+//     these switches does.
+//   - saturation.SwitchDecodeAtPlannerFill: a decode replica priced at the fill
+//     its line meets the TPOT objective (whatif.RateForTPOT), the figure the
+//     planner prices decode at, not at a learned k2 under it.
 func PlannerSwitches() map[string]map[string]bool {
 	return map[string]map[string]bool{PackageSaturation: {
 		saturation.SwitchPrefillALowLoadPerRank:       true,
@@ -710,6 +722,8 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchFloorTrustOnShrinkingQueue:   true,
 		saturation.SwitchITLBaselineFromFloor:         false,
 		saturation.SwitchITLFloorBaselineHeld:         false,
+		saturation.SwitchRoleWiseScaleDown:            true,
+		saturation.SwitchDecodeAtPlannerFill:          true,
 	}, PackageSLO: {
 		slo.SwitchTTFTHopUnqueued:           true,
 		slo.SwitchTTFTDecodeSpeculatingHeld: true,
