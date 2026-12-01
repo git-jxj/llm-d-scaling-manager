@@ -145,6 +145,20 @@
           "answer": {
             "value": 0.012339525204965016,
             "unit": "s",
+            "band": {
+              "lo": 0.008165414916794891,
+              "hi": 0.018647415206150222,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "statistic": "mean",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "class"
+              }
+            },
             "kappa": 0.1836374975609357,
             "basis": {
               "fill": 0.045048917044771424,
