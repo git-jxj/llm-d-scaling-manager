@@ -117,6 +117,8 @@ func TestControllerReplay_ASeekBackCountsToTheCursor(t *testing.T) {
 	require.NotNil(t, st.Through)
 	assert.Equal(t, playTimes(400)[39], *st.Through, "through the cursor's cycle")
 	assert.Equal(t, 3, st.WarmUpCycles)
+	require.NotNil(t, st.WarmUpThrough)
+	assert.Equal(t, playTimes(400)[2], *st.WarmUpThrough, "the warm-up ends at its last cycle")
 	assert.Equal(t, map[string]int{ControllerAsShipped: 101, ControllerPlannerRecipe: 101}, r.stepped, "the cycles past the cursor are kept, not replayed again")
 }
 

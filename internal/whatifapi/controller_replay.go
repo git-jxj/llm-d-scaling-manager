@@ -200,11 +200,14 @@ type DayControllerReplay struct {
 	// this source).
 	Status string `json:"status"`
 	Detail string `json:"detail,omitempty"`
-	// Cycles is the cycles replayed, Through the last one's time, and
-	// WarmUpCycles how many of them are a cold start's warm-up.
-	Cycles       int        `json:"cycles"`
-	Through      *time.Time `json:"through,omitempty"`
-	WarmUpCycles int        `json:"warmUpCycles"`
+	// Cycles is the cycles replayed, Through the last one's time,
+	// WarmUpCycles how many of them are a cold start's warm-up, and
+	// WarmUpThrough the last warm-up cycle's time: a window that starts
+	// after it holds none of the warm-up, and the panel says where it was.
+	Cycles        int        `json:"cycles"`
+	Through       *time.Time `json:"through,omitempty"`
+	WarmUpCycles  int        `json:"warmUpCycles"`
+	WarmUpThrough *time.Time `json:"warmUpThrough,omitempty"`
 }
 
 // Replayed controller statuses.
@@ -263,6 +266,8 @@ func (p *playback) controllerCycles(e *inputsEntry, set string) ([]ReplayedCycle
 	for _, c := range cycles {
 		if c.WarmUp {
 			st.WarmUpCycles++
+			at := c.At
+			st.WarmUpThrough = &at
 		}
 	}
 	if n := len(cycles); n > 0 {

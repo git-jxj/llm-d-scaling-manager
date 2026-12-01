@@ -1196,13 +1196,24 @@ function panelControllerReplicasNote(live) {
   if (live && live.controller && live.replayed) {
     return "Needed and Planned: the controller replayed over this recording, " + panelControllerSetLabel(live.replay) +
       " (X before the share and limits, Y after); it has no quota, node inventory, scale targets or router source, and uses the default variant cost." +
-      (live.traffic.some(r => r.warmUp) ? " Grey-shaded buckets marked warm-up are its cold start, before it has learned anything." : "") + panelReplayProgress(live.replay) + " The faint line is the planner's at this SLO.";
+      panelWarmUpNote(live) + panelReplayProgress(live.replay) + " The faint line is the planner's at this SLO.";
   }
   const why = live && live.replay && (live.replay.status === "unavailable" || live.replay.status === "failed") && live.replay.detail ?
     " The controller replay: " + live.replay.detail + "." : "";
   return (live && live.controller ?
     "Needed and Planned: the controller's (llmsm_replicas_suggested, before the share and limits; llmsm_replicas_provided, after); the faint line is the planner's at this SLO, for comparison." :
     "Needed and Planned: the controller's (llmsm_replicas_suggested, _provided) are " + PANEL_NOT_ON_SOURCE + ", so both are the planner's at this SLO.") + why;
+}
+
+// panelWarmUpNote is what the replica note says of the replayed
+// controller's cold start: the grey buckets where the window holds some of
+// it, else where it was, before the window, when the replay had one.
+function panelWarmUpNote(live) {
+  if (live.traffic.some(r => r.warmUp)) return " Grey-shaded buckets marked warm-up are its cold start, before it has learned anything.";
+  const r = live.replay;
+  if (!r || !(r.warmUpCycles > 0) || !r.warmUpThrough) return "";
+  return " Its warm-up (" + r.warmUpCycles + " cycles, through " +
+    new Date(r.warmUpThrough).toISOString().slice(11, 16) + " UTC) is before this window: every bucket here is past it.";
 }
 
 // panelReplayProgress says how far the replayed controller has got, where

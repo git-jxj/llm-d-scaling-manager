@@ -481,6 +481,14 @@ try {
   check("warm-up: shaded on the replica chart", (repChart.match(/data-warmup="decode"/g) || []).length === 1 && /warm-up<\/text>/.test(repChart));
   check("warm-up: none drawn without a replay", !/data-warmup/.test(pvRepChart(cl, "decode", act, "recording").markup) && panelWarmUps(cl).length === 0);
   check("warm-up: the note says it", /warm-up are its cold start/.test(repNote), repNote);
+  // A window past the warm-up (the cursor at 12:59) shades nothing, and the
+  // note says where the warm-up was instead of saying nothing.
+  const later = JSON.parse(JSON.stringify(repDay));
+  for (const b of later.buckets) delete b.controllerReplayedWarmUp;
+  later.controllerReplay.warmUpThrough = "2026-11-17T18:52:15Z";
+  const laterNote = panelControllerReplicasNote(panelLive(later, bt, {}));
+  check("warm-up: before the window, the note says where it was", /Its warm-up \(3 cycles, through 18:52 UTC\) is before this window/.test(laterNote) &&
+    !/Grey-shaded/.test(laterNote), laterNote);
 
   // Absent fields read as absent, never 0: a bucket the replay has not
   // reached has no Planned; a replay with no X has no Needed.
