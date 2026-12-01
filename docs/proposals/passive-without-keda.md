@@ -194,6 +194,14 @@ to the same two roles; it is read only on that path.
   `hack/check-manifest-install.sh` asserts it, with a negative control.
 - `scaling-manager-admin.sh install|upgrade|uninstall --no-keda` skips KEDA's
   side and the ScaledObject delete.
+- `scaling-manager-admin.sh install --keda-absent` writes `keda=absent`.
+  `upgrade` with neither `--no-keda` nor `--keda` reads `keda` from the
+  settings first: `absent` skips KEDA's side and says so; `auto`, no key or
+  no settings ConfigMap applies it. A read that fails (Forbidden or not), or
+  another value, stops it before anything is applied, naming the permission
+  and both flags: it is never read as `absent`.
+  `hack/check-admin-upgrade-keda.sh` checks each case, and breaks a copy of
+  the script one rule at a time.
 - `make deploy-scaling-manager SCALER_BACKEND=none` already installs without
   KEDA.
 

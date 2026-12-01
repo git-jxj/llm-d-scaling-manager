@@ -271,6 +271,20 @@ a re-apply keeps what the controller wrote, and KEDA stays connected. A
 setting an older release does not know is listed in the status as unknown,
 and ignored.
 
+Before it applies anything, `upgrade` reads the `keda` setting:
+
+- `absent`: it skips KEDA's side, as `--no-keda` does, and prints one line
+  saying so.
+- `auto`, no `keda` key, or no settings ConfigMap: it applies KEDA's side, as
+  before.
+- A read that fails, Forbidden or not, or any other value: it applies nothing
+  and exits 1. The message names the missing permission (`get` on
+  `configmaps` in `scaling-manager-system`). Grant it, or say which install
+  this is: `--no-keda` skips KEDA's side, and `--keda` applies it.
+
+Either flag skips the read. `--print` reads nothing, so print an install
+with `keda=absent` with `--no-keda`.
+
 ## Move from today's installs
 
 **A cluster-wide `smt` install.** The controller copies the `smt` install's

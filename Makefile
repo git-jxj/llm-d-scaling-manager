@@ -3407,6 +3407,7 @@ lint-deploy-scripts: ## Run bash -n for deploy/install.sh, deploy/lib/*.sh, and 
 	@bash -n hack/check-release-manifests.sh
 	@bash -n hack/check-manifest-install.sh
 	@bash -n hack/check-kubectl-scripts.sh
+	@bash -n hack/check-admin-upgrade-keda.sh
 	@bash -n deploy/kubectl/scaling-manager-admin.sh
 	@bash -n deploy/kubectl/scaling-manager-owner.sh
 	@bash -n test/manifest-install/e2e.sh
@@ -3765,6 +3766,8 @@ lint-deploy-scripts: ## Run bash -n for deploy/install.sh, deploy/lib/*.sh, and 
 	@KUSTOMIZE=$(KUSTOMIZE) bash hack/check-manifest-install.sh
 	@echo "Checking scaling-manager-admin.sh and scaling-manager-owner.sh: --print pinned, run equal to --print, kubectl only..."
 	@bash hack/check-kubectl-scripts.sh
+	@echo "Checking scaling-manager-admin.sh upgrade: keda from the settings, a failed read never taken as absent..."
+	@bash hack/check-admin-upgrade-keda.sh
 	@echo "Checking smt admin-setup, install and admin-finish against the release files..."
 	@# docs/proposals/two-command-install.md: the exit codes, --dry-run equal to
 	@# the sed-substituted files, files refused on a bad SHA256SUMS or another

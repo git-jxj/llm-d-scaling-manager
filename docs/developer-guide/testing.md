@@ -2681,7 +2681,12 @@ The scripts themselves are checked without a cluster by
 `hack/check-kubectl-scripts.sh` (in `make lint-deploy-scripts`): `--print` of
 every command against `hack/testdata/kubectl-scripts/` (`UPDATE=1` rewrites
 it), the same calls in run mode against a stub `kubectl` with nothing else on
-`PATH`, and the refusals.
+`PATH`, and the refusals. `hack/check-admin-upgrade-keda.sh` (also in `make
+lint-deploy-scripts`) checks how `upgrade` decides on KEDA's side from the
+settings' `keda`: `absent`, `auto`, no key, no ConfigMap, a Forbidden or
+failed read, another value, and the `--keda` and `--no-keda` flags. It then
+breaks a copy of the script one rule at a time and requires a case to catch
+each break.
 
 The summary and the smoke log are in `dist/manifest-e2e-logs`
 (`MANIFEST_E2E_LOGS`). Not in CI yet. Not covered: the upgrade from the

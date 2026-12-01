@@ -20,15 +20,21 @@ $ scaling-manager-admin.sh --print install --prometheus-url https://prometheus.m
 kubectl apply --server-side -f ./scaling-manager.yaml
 kubectl create configmap scaling-manager-settings -n scaling-manager-system --from-literal=prometheusURL=https://prometheus.monitoring.svc:9090 --from-literal=keda=absent --dry-run=client -o yaml | kubectl apply --server-side --field-manager=scaling-manager-admin -f -
 $ scaling-manager-admin.sh --print upgrade
+# upgrade reads keda from the settings before it applies; --print reads nothing: print an install with keda=absent with --no-keda
 kubectl apply --server-side -f ./scaling-manager.yaml
 kubectl apply --server-side -n keda -f ./scaling-manager-keda.yaml
 kubectl label namespace keda scaling-manager.llmd.ai/keda=true --overwrite
 $ scaling-manager-admin.sh --print upgrade --keda-namespace keda-system
+# upgrade reads keda from the settings before it applies; --print reads nothing: print an install with keda=absent with --no-keda
 kubectl apply --server-side -f ./scaling-manager.yaml
 kubectl apply --server-side -n keda-system -f ./scaling-manager-keda.yaml
 kubectl label namespace keda-system scaling-manager.llmd.ai/keda=true --overwrite
 $ scaling-manager-admin.sh --print upgrade --no-keda
 kubectl apply --server-side -f ./scaling-manager.yaml
+$ scaling-manager-admin.sh --print upgrade --keda
+kubectl apply --server-side -f ./scaling-manager.yaml
+kubectl apply --server-side -n keda -f ./scaling-manager-keda.yaml
+kubectl label namespace keda scaling-manager.llmd.ai/keda=true --overwrite
 $ scaling-manager-admin.sh --print move --keda-namespace keda-system
 # Over an smt install made with --scope cluster: --force-conflicts takes the controller Deployment over from smt, this once.
 kubectl apply --server-side --force-conflicts -f ./scaling-manager.yaml

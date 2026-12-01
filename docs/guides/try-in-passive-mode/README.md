@@ -105,16 +105,19 @@ configuration sets a model active, since nothing would scale that model.
 
 **KEDA in the cluster, serving another autoscaler.** To observe with labels
 and leave KEDA alone, set the `keda` setting to `absent`: install with
-`scaling-manager-admin.sh install --keda-absent` (upgrade and uninstall
-with `--no-keda`), or add `keda: absent` to the settings ConfigMap and
-restart the controller. Then label the workloads as above. The controller
+`scaling-manager-admin.sh install --keda-absent`, or add `keda: absent` to
+the settings ConfigMap and restart the controller. Then label the workloads
+as above. `scaling-manager-admin.sh upgrade` reads the setting and skips
+KEDA's side, so it needs no flag. If it cannot read the settings, it
+applies nothing and says so: pass `--no-keda`. Uninstall with `--no-keda`. The controller
 does not look for KEDA, reads and writes no ScaledObject, and refuses
 every call KEDA makes to its scaler. A labelled workload that a
 ScaledObject also scales is not registered: the controller logs `two
 owners of its replicas` and records a `SecondReplicaOwner` event on the
 workload. Remove the label, or the ScaledObject. `kedaAbsent` and
 `preflight.keda.crd` (`ok: not used: the keda setting is absent`) say the
-same. To scale later, set `keda` back to `auto` and restart the controller.
+same. To scale later, set `keda` back to `auto` and restart the controller,
+then run `scaling-manager-admin.sh upgrade` to apply KEDA's side.
 
 **Scaled by hand, or not at all.** Create its ScaledObject as in
 [Register the workloads](../install-in-namespace/#register-the-workloads). Set
