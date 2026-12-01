@@ -466,6 +466,7 @@ func (a *SaturationAnalyzer) noteReplicaStartFor(
 		a.startSeenPods[seen] = now
 		observed++
 		a.noteStartSampleLocked(key, rm.StartSeconds, measured && cur > 0, now)
+		a.keepAdmittedStartLocked(key, rm.StartSeconds)
 
 		if measured && cur > 0 {
 			a.startSeconds[key] = (1-startSecondsAlpha)*cur + startSecondsAlpha*rm.StartSeconds
@@ -489,6 +490,7 @@ func (a *SaturationAnalyzer) noteReplicaStartFor(
 				a.startAdmittedAt[key] = now
 			}
 			observed += len(confirmed.samples)
+			a.restartAdmittedStartsLocked(key, confirmed.samples)
 			for _, s := range confirmed.samples {
 				metrics.ObserveReplicaStartSeconds(namespace, variantName, s)
 			}

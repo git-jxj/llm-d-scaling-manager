@@ -68,12 +68,12 @@ func kvHoldOf(ps []pricedStep) float64 {
 			rhos = append(rhos, p.d.Checks.Rho...)
 		}
 	}
-	return sampleQuantile(rhos, KVHoldQuantile)
+	return SampleQuantile(rhos, KVHoldQuantile)
 }
 
-// sampleQuantile is the q quantile of xs, linear between order statistics
+// SampleQuantile is the q quantile of xs, linear between order statistics
 // (the sample's (n - 1) q-th, Hyndman and Fan's type 7); 0 for none.
-func sampleQuantile(xs []float64, q float64) float64 {
+func SampleQuantile(xs []float64, q float64) float64 {
 	if len(xs) == 0 {
 		return 0
 	}

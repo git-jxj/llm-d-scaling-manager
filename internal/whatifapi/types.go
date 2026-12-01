@@ -234,6 +234,25 @@ type RoleInfo struct {
 	// replica of the role measured.
 	StartSeconds *float64 `json:"startSeconds,omitempty"`
 	StartSeeded  bool     `json:"startSeeded,omitempty"`
+	// StartLead is the other terms of the role's scale-up lead as the
+	// source read them; absent where it read none
+	// (saturation.SwitchStartKeepsAdmittedStarts off).
+	StartLead *StartLeadInfo `json:"startLead,omitempty"`
+}
+
+// StartLeadInfo is what a role's scale-up waits on besides its start time
+// (issue llm-d-incubation/llm-d-scaling-manager#556).
+type StartLeadInfo struct {
+	// DetectionSeconds is the controller's optimize interval: an order due
+	// at an instant is placed on its next cycle.
+	DetectionSeconds float64 `json:"detectionSeconds"`
+	// StartP90Seconds is the largest, over the role's variants, of the 90th
+	// percentile of each variant's last 13 admitted starts; absent with none
+	// admitted.
+	StartP90Seconds *float64 `json:"startP90Seconds,omitempty"`
+	// WarmUpSeconds is how long a new replica must have been Ready before
+	// its reading counts.
+	WarmUpSeconds float64 `json:"warmUpSeconds"`
 }
 
 // GPUsPerReplica is each role's GPUs per replica as the inputs state them, 0

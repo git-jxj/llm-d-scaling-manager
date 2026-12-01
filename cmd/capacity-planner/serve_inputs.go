@@ -45,8 +45,10 @@ func inputsDoc(f *answerFlags, st *learnreplay.State, pv *pricedVariant, ps *lea
 		doc.Fleet.Prefill = &whatifapi.RoleInfo{Variant: ps.Variant, Replicas: ps.Pods, GPUsPerReplica: variantGPUs(st, ps.Variant),
 			Engine: engineInfo(variantState(st, ps.Variant))}
 		doc.Fleet.Prefill.StartSeconds, doc.Fleet.Prefill.StartSeeded = roleStart(st, domain.RolePrefill)
+		doc.Fleet.Prefill.StartLead = roleStartLead(st, domain.RolePrefill)
 	}
 	doc.Fleet.Decode.StartSeconds, doc.Fleet.Decode.StartSeeded = roleStart(st, domain.RoleDecode)
+	doc.Fleet.Decode.StartLead = roleStartLead(st, domain.RoleDecode)
 	doc.Observed = observedOf(pv, pf)
 	doc.Policy = policyOf(f, st, pf)
 	doc.Terms = termsOf(f, st, pv, pf)
@@ -60,17 +62,48 @@ func inputsDoc(f *answerFlags, st *learnreplay.State, pv *pricedVariant, ps *lea
 	return doc
 }
 
+// startRole is the role whose start roleStart reads for role: role itself
+// where the replay learned a start for it, the aggregated role where it
+// learned one for that instead, and "" where it learned neither.
+func startRole(st *learnreplay.State, role string) string {
+	for _, r := range []string{role, domain.RoleBoth} {
+		if s, ok := st.RoleStartSeconds[r]; ok && s > 0 {
+			return r
+		}
+	}
+	return ""
+}
+
 // roleStart is the start time the replay's saturation analyzer learned for
 // role (learnreplay.State.RoleStartSeconds), the aggregated role's where it
 // learned none for role, and whether it is a seed; nil where it learned
 // neither.
 func roleStart(st *learnreplay.State, role string) (*float64, bool) {
-	for _, r := range []string{role, domain.RoleBoth} {
-		if s, ok := st.RoleStartSeconds[r]; ok && s > 0 {
-			return &s, st.RoleStartSeeded[r]
+	r := startRole(st, role)
+	if r == "" {
+		return nil, false
+	}
+	s := st.RoleStartSeconds[r]
+	return &s, st.RoleStartSeeded[r]
+}
+
+// roleStartLead is the other terms of role's scale-up lead the replay read
+// (learnreplay.State.StartLead), with the p90 of the role roleStart reads
+// the start from (startRole): the lead compares the two, so a role with its
+// own start and no kept starts takes no p90, not the aggregated role's. Nil
+// where the replay read none.
+func roleStartLead(st *learnreplay.State, role string) *whatifapi.StartLeadInfo {
+	l := st.StartLead
+	if l == nil {
+		return nil
+	}
+	info := &whatifapi.StartLeadInfo{DetectionSeconds: l.DetectionSeconds, WarmUpSeconds: l.WarmUpSeconds}
+	if r := startRole(st, role); r != "" {
+		if p, ok := l.RoleStartQuantileSeconds[r]; ok && p > 0 {
+			info.StartP90Seconds = &p
 		}
 	}
-	return nil, false
+	return info
 }
 
 // figure is an answered figure in unit.

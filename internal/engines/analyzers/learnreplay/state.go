@@ -151,6 +151,28 @@ type State struct {
 	// replicaStartSeconds seed, no replica of it measured.
 	RoleStartSeconds map[string]float64
 	RoleStartSeeded  map[string]bool
+	// StartLead is the terms of a role's scale-up lead the replay read at
+	// the cycle (saturation.SwitchStartKeepsAdmittedStarts); nil with the
+	// switch off.
+	StartLead *StartLead
+}
+
+// StartLead is what a scale-up waits on besides the mean start (issue
+// llm-d-incubation/llm-d-scaling-manager#556): the controller's detection delay, a high quantile of the
+// starts, and the settle a new replica waits before its reading counts.
+type StartLead struct {
+	// DetectionSeconds is the controller's optimize interval, as its
+	// recorded observations last carried it (the settle replay's): an order
+	// due at an instant is placed on the next cycle.
+	DetectionSeconds float64
+	// RoleStartQuantileSeconds is, per role with an admitted start, the
+	// saturation.StartLeadQuantile quantile of each variant's last 13
+	// admitted starts, the largest over the role's variants
+	// (saturation.StartQuantileSecondsByRole).
+	RoleStartQuantileSeconds map[string]float64
+	// WarmUpSeconds is how long a replica must have been Ready before its
+	// reading counts, saturation.JoinedReplicaWindow.
+	WarmUpSeconds float64
 }
 
 // VariantState is one variant's learned state at the cycle: everything the
@@ -445,6 +467,11 @@ type shapeSample struct {
 //     which the planner's state does not read; it is on here so the
 //     planner's replay runs the model the controller is to run once the
 //     switch is validated live.
+//   - saturation.SwitchStartKeepsAdmittedStarts: every admitted start kept,
+//     so the day plan's learned lead is the controller's interval, plus the
+//     p90 of the role's starts (never under the start it sizes on), plus
+//     the settle a new replica waits (State.StartLead, issue llm-d-incubation/llm-d-scaling-manager#556).
+//     Off, the lead is the start alone. Only the day plan reads it.
 //   - slo.SwitchTTFTRouterWaitInPrefill: the router's wait past the prefill
 //     onset priced inside the processor-sharing prefill price, at
 //     whatif.DefaultRouterWaitInPrefill (issue
@@ -708,6 +735,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchITLAggregatedPrefillShare:    false,
 		saturation.SwitchITLLineRowWeighted:           false,
 		saturation.SwitchFloorTrustOnShrinkingQueue:   true,
+		saturation.SwitchStartKeepsAdmittedStarts:     true,
 		saturation.SwitchITLBaselineFromFloor:         false,
 		saturation.SwitchITLFloorBaselineHeld:         false,
 	}, PackageSLO: {
@@ -995,6 +1023,10 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 			// result is the cycle's.
 			if res, ok := r.Result(domain.SaturationAnalyzerName, in.Namespace, in.ModelID); ok {
 				s.RoleStartSeconds, s.RoleStartSeeded = maps.Clone(res.RoleStartSeconds), maps.Clone(res.RoleStartSeeded)
+			}
+			if q, on := r.sat.StartQuantileSecondsByRole(in, saturation.StartLeadQuantile); on {
+				s.StartLead = &StartLead{DetectionSeconds: r.settle.interval.Seconds(), RoleStartQuantileSeconds: q,
+					WarmUpSeconds: saturation.JoinedReplicaWindow.Seconds()}
 			}
 			if n == cycle {
 				st = s
