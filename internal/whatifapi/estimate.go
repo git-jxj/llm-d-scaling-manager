@@ -15,25 +15,13 @@ import (
 // carries no value, only why each refused.
 const EstimateNone = "none"
 
-// The calibrations an estimate's band names (EstimateBand.Calibration).
+// The calibrations an estimate's band names (EstimateBand.Calibration),
+// as the shared estimates name them (whatif.EstimateBandRow.Calibration).
 const (
-	// EstimateCalibratedClass is a band calibrated on held-out figures of
-	// the figure's own statistic and topology.
-	EstimateCalibratedClass = "class"
-	// EstimateCalibratedPooled is one calibrated on a pool wider than the
-	// figure's class: its class had too few recording clusters
-	// (whatif.MinCalibrationClusters).
-	EstimateCalibratedPooled = "pooled"
-	// EstimateCalibratedOwnFit is a trend's band from the trend's own steps,
-	// each left out in turn: no calibration covers it, and the steps are of
-	// one recording, so it may hold less than it says.
-	EstimateCalibratedOwnFit = "own-fit"
-	// EstimateCalibratedUntested is a band calibrated on a cell of exactly
-	// whatif.MinCalibrationClusters clusters: it meets the rule, but no
-	// leave-one-cluster-out fold had enough clusters to calibrate it, so
-	// its coverage was never tested on held-out recordings
-	// (whatif.EstimateBandRow.HeldOutTested).
-	EstimateCalibratedUntested = "untested"
+	EstimateCalibratedClass    = whatif.EstimateCalibratedClass
+	EstimateCalibratedPooled   = whatif.EstimateCalibratedPooled
+	EstimateCalibratedOwnFit   = whatif.EstimateCalibratedOwnFit
+	EstimateCalibratedUntested = whatif.EstimateCalibratedUntested
 )
 
 // trendKey is one trend: a latency family (whatif.EstimateTTFT,
@@ -194,7 +182,7 @@ func (ts *trendSet) estimate(f Figure, family string, q, x float64, xOK bool, pr
 	if f.Value != nil {
 		e := &Estimate{Value: ptr(*f.Value), Unit: unitSeconds, Source: string(whatif.EstimateModel)}
 		if r, ok := env.EstimateBand(whatif.EstimateModel, "", family, stat, class); ok {
-			e.Band = bandOf(*f.Value, r.Q, "", calibrationOf(r, stat), r.Clusters)
+			e.Band = bandOf(*f.Value, r.Q, "", r.Calibration(stat), r.Clusters)
 			e.Reason = strings.Join(bandNotes(env, r, class), "; ")
 		} else {
 			e.Reason = noBandWords
@@ -231,7 +219,7 @@ func (ts *trendSet) estimate(f Figure, family string, q, x float64, xOK bool, pr
 			reasons = append(reasons, why)
 		}
 		if r, ok := env.EstimateBand(src, side, family, stat, class); ok {
-			e.Band = bandOf(v, r.Q, side, calibrationOf(r, stat), r.Clusters)
+			e.Band = bandOf(v, r.Q, side, r.Calibration(stat), r.Clusters)
 			reasons = append(reasons, bandNotes(env, r, class)...)
 		} else if oq, ok := t.OwnQuantile(); ok {
 			e.Band = bandOf(v, oq, side, EstimateCalibratedOwnFit, 0)
@@ -253,7 +241,7 @@ var nearKneeWords = fmt.Sprintf("near an uncertain knee (at %g or more of the kn
 func nearKnee(env whatif.Envelope, f Figure, stat string, class map[string]string) *Estimate {
 	e := &Estimate{Value: ptr(*f.Value), Unit: unitSeconds, Source: string(whatif.EstimateNearKnee), Reason: nearKneeWords}
 	if r, ok := env.EstimateBand(whatif.EstimateNearKnee, "", whatif.EstimateTTFT, stat, class); ok {
-		e.Band = bandOf(*f.Value, r.Q, "", calibrationOf(r, stat), r.Clusters)
+		e.Band = bandOf(*f.Value, r.Q, "", r.Calibration(stat), r.Clusters)
 		e.Reason = strings.Join(append([]string{e.Reason}, bandNotes(env, r, class)...), "; ")
 		return e
 	}
@@ -261,7 +249,7 @@ func nearKnee(env whatif.Envelope, f Figure, stat string, class map[string]strin
 		e.Value, e.Bound = ptr(*f.Floor), string(whatif.AtLeast)
 		e.Reason += "; no band calibrated for it: at least its no-queue floor"
 		if r, ok := env.EstimateBand(whatif.EstimateNearKnee, whatif.AtLeast, whatif.EstimateTTFT, stat, class); ok {
-			e.Band = bandOf(*f.Floor, r.Q, whatif.AtLeast, calibrationOf(r, stat), r.Clusters)
+			e.Band = bandOf(*f.Floor, r.Q, whatif.AtLeast, r.Calibration(stat), r.Clusters)
 			e.Reason = strings.Join(append([]string{e.Reason}, bandNotes(env, r, class)...), "; ")
 		}
 		return e
@@ -321,19 +309,6 @@ func roleWords(roles []string) []string {
 	return out
 }
 
-// calibrationOf is what the row r calibrates a figure of statistic stat
-// on: a cell no held-out fold tested, a cell of its class at its
-// statistic, or a pool.
-func calibrationOf(r whatif.EstimateBandRow, stat string) string {
-	if !r.HeldOutTested() {
-		return EstimateCalibratedUntested
-	}
-	if r.Axis != "" && r.Statistic == stat {
-		return EstimateCalibratedClass
-	}
-	return EstimateCalibratedPooled
-}
-
 // classOf is the class axes the planner reads off the figure f of family
 // on a fleet of prefill pods (whatif.AxisRole, AxisVP, AxisPrefillPods),
 // with the class matrix's values: for a TTFT, V_P learned where f is priced
@@ -342,28 +317,21 @@ func calibrationOf(r whatif.EstimateBandRow, stat string) string {
 // takes no V: V_P is prefill's, and every TPOT the planner prices reads
 // "learned", so a V cell for it is its role's cell again.
 func (ts *trendSet) classOf(f Figure, family string, prefill int) map[string]string {
-	c := map[string]string{whatif.AxisRole: "agg"}
 	if !ts.pd {
-		return c
+		return whatif.EstimateClass(false, "", prefill)
 	}
-	c[whatif.AxisRole] = "pd"
 	lb := string(whatif.VPLowerBound)
+	vp := ""
 	switch {
 	case family != whatif.EstimateTTFT:
 	case f.Value != nil && slices.Contains(f.Flags, lb):
-		c[whatif.AxisVP] = "lb-queued"
+		vp = "lb-queued"
 	case f.Value != nil:
-		c[whatif.AxisVP] = "learned"
+		vp = "learned"
 	case f.Refused != nil && slices.Contains(f.Refused.Flags, lb):
-		c[whatif.AxisVP] = "lb-never"
+		vp = "lb-never"
 	}
-	switch {
-	case prefill == 1:
-		c[whatif.AxisPrefillPods] = "single"
-	case prefill > 1:
-		c[whatif.AxisPrefillPods] = "multi"
-	}
-	return c
+	return whatif.EstimateClass(true, vp, prefill)
 }
 
 // bandOf is the band of value v at log quantile q (whatif.EstimateBounds),

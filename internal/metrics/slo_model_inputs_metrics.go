@@ -13,6 +13,7 @@ import (
 
 var (
 	sloPredictedTPOT     *prometheus.GaugeVec
+	sloPredictedBand     *prometheus.GaugeVec
 	sloModelCoverage     *prometheus.GaugeVec
 	sloModelInputMissing *prometheus.GaugeVec
 
@@ -43,6 +44,12 @@ func registerSLOModelInputMetrics(registry prometheus.Registerer) error {
 			"(source) and whether the table's entry is provisional (provisional).",
 		withInstance(constants.LabelNamespace, constants.LabelModelName, constants.LabelVariantName, constants.LabelStatistic,
 			constants.LabelLearner, constants.LabelModel, constants.LabelSource, constants.LabelProvisional))
+	sloPredictedBand = gauge(constants.LLMSMSLOPredictedBandSeconds,
+		"SLO analyzer, shadow only (switch slo-latency-estimates): the calibrated band around a v2 model's predicted "+
+			"TTFT or TPOT, in seconds, its lower and upper bound, as the capacity planner bands a figure its model "+
+			"priced, and what the band was calibrated on (class, pooled, untested).",
+		withInstance(constants.LabelNamespace, constants.LabelModelName, constants.LabelVariantName, constants.LabelObjective,
+			constants.LabelStatistic, constants.LabelLearner, constants.LabelBound, constants.LabelCalibration))
 	sloModelCoverage = gauge(constants.LLMSMSLOModelCoverage,
 		"SLO analyzer, shadow only (switch slo-v2-inputs): 1 for why an objective's v2 latency model stands where it "+
 			"does for a model, 0 for the others: priced, abstained, signal-missing, window-short, model-limit.",
@@ -53,6 +60,7 @@ func registerSLOModelInputMetrics(registry prometheus.Registerer) error {
 		withInstance(constants.LabelNamespace, constants.LabelModelName, constants.LabelObjective, constants.LabelSignal))
 	for name, c := range map[string]prometheus.Collector{
 		constants.LLMSMSLOPredictedTPOTSeconds: sloPredictedTPOT,
+		constants.LLMSMSLOPredictedBandSeconds: sloPredictedBand,
 		constants.LLMSMSLOModelCoverage:        sloModelCoverage,
 		constants.LLMSMSLOModelInputMissing:    sloModelInputMissing,
 	} {
@@ -113,13 +121,13 @@ func RecordSLOModelInputs(namespace, modelID, objective, reason string, missing 
 }
 
 // DeleteSLOModelInputs removes every v2 model series of a model, the
-// predicted TPOT included.
+// predicted TPOT and the predicted figures' bands included.
 func DeleteSLOModelInputs(namespace, modelID string) {
 	if sloModelCoverage == nil {
 		return
 	}
 	match := prometheus.Labels{constants.LabelNamespace: namespace, constants.LabelModelName: modelID}
-	for _, g := range []*prometheus.GaugeVec{sloPredictedTPOT, sloModelCoverage, sloModelInputMissing} {
+	for _, g := range []*prometheus.GaugeVec{sloPredictedTPOT, sloPredictedBand, sloModelCoverage, sloModelInputMissing} {
 		g.DeletePartialMatch(match)
 	}
 	prefix := namespace + "\x00" + modelID + "\x00"

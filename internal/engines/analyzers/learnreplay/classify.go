@@ -214,6 +214,9 @@ var valueRules = map[string]rule{
 	"VPSource": {class: classVocab}, "Refused": {class: classVocab}, "Flags": {class: classVocab},
 	// The learner a predicted figure is published under (metrics.SLOPrediction).
 	"Learner": {class: classVocab},
+	// What a predicted figure's band was calibrated on
+	// (metrics.SLOPredictionBand, whatif.EstimateBandRow.Calibration).
+	"Band.Calibration": {class: classVocab},
 	// The model that priced it, as the class table chose it: a whatif model
 	// name, not the served model (ModelID).
 	"Predicted.Model": {class: classVocab},

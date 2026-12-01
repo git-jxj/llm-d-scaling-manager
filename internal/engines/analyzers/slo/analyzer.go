@@ -255,7 +255,8 @@ type Analyzer struct {
 	v2HeldOutFoldSpread bool
 	// latencyEstimates is SwitchLatencyEstimates (latency_estimates.go):
 	// off from the constructor; the planner's replay turns it on
-	// (learnreplay.PlannerSwitches). Analyze does not read it.
+	// (learnreplay.PlannerSwitches). Analyze reads it only to band the
+	// report-only v2 figures (predictionBand).
 	latencyEstimates bool
 	// v2NLLine, v2KVHold and v2RemainderSpread are SwitchV2NLLine,
 	// SwitchV2KVHold and SwitchV2RemainderSpread (model_learners.go): the

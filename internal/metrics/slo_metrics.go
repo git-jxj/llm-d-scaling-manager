@@ -227,6 +227,10 @@ type SLOPrediction struct {
 	// (learn.SLO, TTFTMixture, TPOTDistribution).
 	Objective, Variant, Statistic, Learner string
 	Seconds                                float64
+	// Band is the figure's calibrated band, nil where none is published
+	// (the slo-latency-estimates replay switch off, or no band calibrated
+	// for the figure).
+	Band *SLOPredictionBand `learnrec:"omitzero"`
 	// Model is the model that priced a v2 figure, as the capacity planner's
 	// class table chose it (slo switch slo-class-table), Source the
 	// figure's estimate source (whatif.EstimateModel), Provisional whether
@@ -248,6 +252,13 @@ func predictedBy(p SLOPrediction) []string {
 		provisional = "true"
 	}
 	return []string{constants.LabelModel, p.Model, constants.LabelSource, p.Source, constants.LabelProvisional, provisional}
+}
+
+// SLOPredictionBand is a predicted figure's band: Lower to Upper seconds,
+// and the calibration it rests on (whatif.EstimateBandRow.Calibration).
+type SLOPredictionBand struct {
+	Lower, Upper float64
+	Calibration  string
 }
 
 // SLOTTFTJointReading is the joint prefill and decode TTFT model of one
@@ -424,6 +435,15 @@ func PublishSLO(snap SLOModelSnapshot, now time.Time) {
 		}
 		set(g, labels(append([]string{constants.LabelVariantName, p.Variant, constants.LabelStatistic, p.Statistic,
 			constants.LabelLearner, p.Learner}, predictedBy(p)...)...), p.Seconds)
+		if b := p.Band; b != nil && sloPredictedBand != nil {
+			band := func(bound string, v float64) {
+				set(sloPredictedBand, labels(constants.LabelVariantName, p.Variant, constants.LabelObjective, p.Objective,
+					constants.LabelStatistic, p.Statistic, constants.LabelLearner, p.Learner, constants.LabelBound, bound,
+					constants.LabelCalibration, b.Calibration), v)
+			}
+			band(constants.SLOBandLower, b.Lower)
+			band(constants.SLOBandUpper, b.Upper)
+		}
 	}
 
 	key := snap.Namespace + "/" + snap.ModelName

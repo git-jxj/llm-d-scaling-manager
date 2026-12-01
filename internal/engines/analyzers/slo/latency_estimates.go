@@ -10,7 +10,12 @@ package slo
 // stays a refusal, and nothing the planner sizes or scores reads the
 // estimate. Off from the constructor: the controller keeps refusing and
 // holding on a figure its model refused, and never sizes on a trend. The
-// planner's replay turns it on (learnreplay.PlannerSwitches). Nothing in
-// Analyze reads it yet; a controller port is
-// llm-d-incubation/llm-d-scaling-manager#169's.
+// planner's replay turns it on (learnreplay.PlannerSwitches). In the
+// controller it reaches the report-only v2 figures alone: on, the
+// figures of a model the v2 models run for that are the planner's own (the
+// ttft-mixture TTFT, the slo learner's TPOT) carry its calibrated band
+// beside them, llmsm_slo_predicted_band_seconds (predictionBand), which
+// nothing sizes on. The refused-figure estimates, which read the source's
+// measured trend, are the planner's only
+// (llm-d-incubation/llm-d-scaling-manager#169).
 const SwitchLatencyEstimates = "slo-latency-estimates"
