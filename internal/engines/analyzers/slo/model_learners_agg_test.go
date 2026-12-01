@@ -105,8 +105,13 @@ func TestModelLearners_TheAggregatedModelIsOff(t *testing.T) {
 		sel := choiceOf(whatif.ModelSelection{Model: m}, whatif.ModelSelection{})
 		tt, _, _ = New(nil, nil).fitModel("ns", "m", "agg", "", cycles, nil, false, sel)
 		assert.Contains(t, tt.Abstained(), "aggregated fleet", "the table's %q does not fit an aggregated fleet", m)
+		assert.Contains(t, sel.ttft.Reason, "aggregated fleet", "the choice of %q says why it abstained", m)
+		// With both switches on, the table's choice is fitted on the steps
+		// and priced as on the cycles: it abstains and says why.
 		sel = choiceOf(whatif.ModelSelection{Model: m}, whatif.ModelSelection{})
 		tt, _, _ = New(nil, nil).fitModel("ns", "m", "agg", "", nil, steps, true, sel)
 		assert.Contains(t, tt.Abstained(), "aggregated fleet", "the table's %q does not fit an aggregated fleet's steps", m)
+		assert.Empty(t, sel.ttft.Model, "the table's %q, on the steps", m)
+		assert.Contains(t, sel.ttft.Reason, "aggregated fleet", "the choice of %q says why it abstained on the steps", m)
 	}
 }
