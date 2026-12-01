@@ -450,6 +450,51 @@ function retryDelay(status, retryAfter, attempt) {
   return 1000 * (Number.isFinite(s) ? Math.min(Math.max(s, 1), 30) : 1);
 }
 
+// apiLast is what the last answer said of itself: its Server-Timing
+// header, where the server names its stages.
+const apiLast = {serverTiming: ""};
+
+// api calls the API on this origin, by a path relative to the page,
+// retrying a busy server's 503 (retryDelay, in scenario.js), never a plan
+// stopped at the server's plan budget. A signal aborts the request, and the
+// server stops pricing it.
+async function api(method, path, body, signal) {
+  for (let attempt = 0; ; attempt++) {
+    const opt = {method, headers: {}, signal};
+    if (body !== undefined) {
+      opt.headers["Content-Type"] = "application/json";
+      opt.body = JSON.stringify(body);
+    }
+    const resp = await fetch(path, opt);
+    // The server's own stages, where it names them (Server-Timing): the
+    // tied traffic boxes say where a re-price spent its time.
+    apiLast.serverTiming = resp.headers.get("Server-Timing") || "";
+    let doc = null;
+    // A body not JSON reads as none; one cut off by the signal is the abort.
+    try { doc = await resp.json(); } catch (e) {
+      if (e.name === "AbortError") throw e;
+      doc = null;
+    }
+    const wait = retryDelay(resp.status, resp.headers.get("Retry-After"), attempt);
+    if (wait >= 0) {
+      // The wait before a retry ends at the abort, not after it.
+      await new Promise((resolve, reject) => {
+        const aborted = () => { clearTimeout(t); reject(new DOMException("aborted", "AbortError")); };
+        const t = setTimeout(resolve, wait);
+        if (signal && signal.aborted) aborted();
+        else if (signal) signal.addEventListener("abort", aborted, {once: true});
+      });
+      continue;
+    }
+    if (!resp.ok) {
+      let msg = (doc && doc.error) || resp.statusText;
+      if (resp.status === 401) msg += ". This server checks a bearer token: open the page through a proxy that adds it.";
+      throw new Error(resp.status + ": " + msg);
+    }
+    return doc;
+  }
+}
+
 // fleetDelta is the change in replicas from a to b, a role at a time.
 function fleetDelta(a, b) {
   const parts = [];

@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Capacity panel</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="page/panelview.css">
+<script src="page/scenario.js" defer></script>
+<script src="page/dayplan.js" defer></script>
+<script src="page/panelcore.js" defer></script>
+<script src="page/replay.js" defer></script>
+<script src="page/panelview.js" defer></script>
+</head>
+<body>
+<div class="pm" id="pm">
+<div class="pmwrap">
+  <div class="replaybar" id="replaybar" role="region" aria-label="Replay" hidden>
+    <span class="replaybadge" id="replaybadge" role="status" aria-live="polite"></span>
+    <button type="button" id="replayplay" disabled>Play</button>
+    <span class="seg" role="group" aria-label="Replay speed">
+      <button type="button" id="replayspeed-1" aria-pressed="false" disabled>1×</button>
+      <button type="button" id="replayspeed-10" aria-pressed="false" disabled>10×</button>
+      <button type="button" id="replayspeed-60" aria-pressed="false" disabled>60×</button>
+    </span>
+    <input type="range" id="replayseek" min="1" max="1" value="1" step="1" aria-label="Seek to a cycle" disabled>
+    <span class="muted small" id="replaynote"></span>
+    <span class="replaysnaps" id="replaysnaps"></span>
+  </div>
+
+  <div class="pmtop">
+    <div class="pmrow">
+      <div class="pmsel">
+        <label for="pvns">Namespace</label>
+        <select id="pvns" title="the source's namespace"></select>
+        <label for="pvmodel">Model</label>
+        <select id="pvmodel" disabled title="the model the source resolved"></select>
+        <label for="pvvar">Variant</label>
+        <select id="pvvar" title="the planner prices the whole model: a single variant's view is not available on this source">
+          <option>all variants (model)</option>
+        </select>
+      </div>
+      <div class="pmmode">
+        <span class="muted small">Traffic first</span>
+        <div class="seg" role="group" aria-label="Traffic in requests or tokens">
+          <button type="button" id="pvmode-requests" aria-pressed="true">Requests</button>
+          <button type="button" id="pvmode-tokens" aria-pressed="false">Tokens</button>
+        </div>
+      </div>
+    </div>
+    <div class="pmslo" role="group" aria-label="SLO, shared by both tabs">
+      <span class="slohead">SLO</span>
+      <label for="pvttft">TTFT target</label>
+      <input id="pvttft" class="num w76" type="number" min="10" step="10">
+      <label for="pvttftstat">ms at</label>
+      <select id="pvttftstat" class="slosel"></select>
+      <span class="vsep" aria-hidden="true"></span>
+      <label for="pvtpot">TPOT target</label>
+      <input id="pvtpot" class="num w64" type="number" min="1" step="1">
+      <label for="pvtpotstat">ms at</label>
+      <select id="pvtpotstat" class="slosel"></select>
+      <span class="muted tiny" id="pvslonote">same on Live and What if · also set on each latency chart</span>
+    </div>
+  </div>
+
+  <div class="pmhead">
+    <div class="pmtitle">
+      <h1 id="pvtitle">Capacity</h1>
+      <div class="chip" id="pvchip">loading the source</div>
+    </div>
+    <div class="pmtabs" role="tablist" aria-label="Views">
+      <button type="button" class="tab" role="tab" id="pvtab-live" aria-selected="true" aria-controls="pvlive">Live</button>
+      <button type="button" class="tab" role="tab" id="pvtab-whatif" aria-selected="false" aria-controls="pvwhatif" tabindex="-1">What if</button>
+      <span class="muted small" id="pvwindow"></span>
+      <button type="button" class="btn" id="pvexample" hidden>Load example (U × 1.5)</button>
+      <button type="button" class="btn" id="pvreset" hidden>Reset to live</button>
+    </div>
+  </div>
+  <p class="status" id="pvstatus" role="status" aria-live="polite"></p>
+
+  <div class="pmview" id="pvlive" role="tabpanel" aria-labelledby="pvtab-live">
+    <div class="kpis" id="pvkpis"></div>
+    <section class="card col" aria-labelledby="pvtraffictitle">
+      <div class="cardhead">
+        <div class="titlerow">
+          <h2 id="pvtraffictitle">Traffic over the live window · measured</h2>
+          <span class="badge" id="pvbadge"></span>
+        </div>
+        <div class="muted tiny">C = λ·I·h · U = λ·I·(1−h) · G = λ·O hold at every point · hover any chart</div>
+      </div>
+      <div class="readout" id="pvreadout"></div>
+      <div class="group">
+        <div class="grouphead"><h3 id="pvgrouptitle">Requests</h3><div class="muted tiny" id="pvgroupsub"></div></div>
+        <div class="tgrid" id="pvtraffic"></div>
+      </div>
+    </section>
+    <div class="presets" id="pvpresets" role="group" aria-label="Lines shown"></div>
+    <div class="grid2" id="pvcharts">
+      <div class="card" id="pvlat-ttft"></div>
+      <div class="card" id="pvlat-tpot"></div>
+      <div class="card" id="pvrep-prefill"></div>
+      <div class="card" id="pvrep-decode"></div>
+    </div>
+    <div class="grid2">
+      <section class="card scroll" aria-labelledby="pvcaptitle">
+        <h2 id="pvcaptitle">Per-replica capacity (at SLO)</h2>
+        <div id="pvcap"></div>
+      </section>
+      <section class="card scroll" aria-labelledby="pvgridtitle">
+        <h2 id="pvgridtitle">What if: the candidate fleets</h2>
+        <div id="pvgrid"></div>
+      </section>
+      <section class="card" aria-labelledby="pvwhytitle">
+        <h2 id="pvwhytitle">Why Planned ≠ Running</h2>
+        <div class="kv" id="pvwhy"></div>
+      </section>
+    </div>
+    <p class="muted tiny" id="pvfoot"></p>
+  </div>
+
+  <div class="pmview" id="pvwhatif" role="tabpanel" aria-labelledby="pvtab-whatif" hidden>
+    <div class="wiflex">
+      <section class="card inputs" aria-labelledby="pvinputstitle">
+        <h2 id="pvinputstitle">Inputs</h2>
+        <div class="field">
+          <label for="pvrp" class="sliderlabel"><span>Prefill replicas</span><b id="pvrpv"></b></label>
+          <input id="pvrp" type="range" min="1" max="10" step="1">
+        </div>
+        <div class="field">
+          <label for="pvrd" class="sliderlabel"><span>Decode replicas</span><b id="pvrdv"></b></label>
+          <input id="pvrd" type="range" min="1" max="20" step="1">
+        </div>
+        <div class="traffic">
+          <h3>Traffic: seven sliders, four degrees of freedom</h3>
+          <div class="muted tiny lh">C = λ·I·h · U = λ·I·(1−h) · G = λ·O. Moving one slider moves the ones tied to it. A lock says what to hold when a token slider moves.</div>
+          <div class="caption" id="pvcaption" role="status" aria-live="polite"></div>
+          <div id="pvsliders"></div>
+          <div class="muted tiny" id="pvcheck"></div>
+        </div>
+      </section>
+      <div class="wimain">
+        <div class="kpis k4" id="pvwkpis"></div>
+        <section class="card" aria-labelledby="pvwlattitle">
+          <div class="cardhead">
+            <h2 id="pvwlattitle">Latency against request rate</h2>
+            <div class="muted tiny" id="pvwlatrange"></div>
+          </div>
+          <div class="wcharts" id="pvwcharts"></div>
+          <div class="small text2 lh" id="pvwsweep" hidden></div>
+          <div class="muted tiny lh">TTFT moves with prefill replicas, input length and cache hit; TPOT with decode replicas and output length. Each curve is the planner's own (POST /v1/plan): it holds the sliders' shape (I, h, O) and varies only the rate. The faint curve is the same load at the fleet the planner sizes for it (POST /v1/size). The live point is the live window at the provided fleet, so it sits off the curve once a shape slider moves.</div>
+        </section>
+        <div class="grid2">
+          <section class="card" aria-labelledby="pvneedtitle">
+            <h2 id="pvneedtitle">Replicas needed at this load</h2>
+            <div class="kv" id="pvneed"></div>
+          </section>
+        </div>
+        <section class="card note" id="pvassume" aria-label="Assumptions and what was sent"></section>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+</body>
+</html>

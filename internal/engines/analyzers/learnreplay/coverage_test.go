@@ -334,11 +334,20 @@ func TestSwitchHooks_AcceptTheEmptySetAndRefuseUnknownNames(t *testing.T) {
 }
 
 // No production path calls a switch hook, or ReplaySwitchNames: only this
-// package, and tests, may.
+// package, and tests, may, and the steady-state engine's controller replay
+// (controllerReplayFile), which sets the switches of the controller it
+// builds for the capacity planner. There only NewControllerReplay and the
+// ControllerReplay's own methods may touch a hook, and the replay is built
+// only by the capacity planner (NewControllerReplay), never by the
+// controller: no other path names the constructor, as a call or as a value,
+// or builds a ControllerReplay without it. A use counts, not only a call.
+// The controller itself reaches the hooks in one file only,
+// controllerSwitchesFile.
 func TestSwitchHooks_NoProductionPathCallsThem(t *testing.T) {
 	root := moduleRoot(t)
-	var callers []string
-	files, defined, namesDefined := 0, 0, 0
+	const controllerReplayFile = "internal/engines/steadystate/controller_replay.go"
+	var callers, replayBuilders []string
+	files, defined, namesDefined, allowed := 0, 0, 0, 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -354,7 +363,8 @@ func TestSwitchHooks_NoProductionPathCallsThem(t *testing.T) {
 			return nil
 		}
 		rel, _ := filepath.Rel(root, path)
-		if strings.HasPrefix(filepath.ToSlash(rel), "internal/engines/analyzers/learnreplay/") {
+		rel = filepath.ToSlash(rel)
+		if strings.HasPrefix(rel, "internal/engines/analyzers/learnreplay/") {
 			return nil
 		}
 		files++
@@ -372,23 +382,49 @@ func TestSwitchHooks_NoProductionPathCallsThem(t *testing.T) {
 				}
 			}
 		}
-		seam := func(name string) bool { return name == "SetSwitchesForReplay" || name == "ReplaySwitchNames" }
-		// A reference, not only a call: a method value (h := a.SetSwitchesForReplay)
-		// reaches the hook as surely. A definition's own name is no reference.
-		defs := map[*ast.Ident]bool{}
+		builder := strings.HasPrefix(rel, "cmd/capacity-planner/")
 		for _, decl := range f.Decls {
-			if fn, ok := decl.(*ast.FuncDecl); ok {
-				defs[fn.Name] = true
+			// In the replay's file only NewControllerReplay and the methods
+			// of the ControllerReplay it returns may touch a hook: a free
+			// helper there is one the engine beside it could call.
+			fn, _ := decl.(*ast.FuncDecl)
+			inConstructor := rel == controllerReplayFile && fn != nil && fn.Recv == nil && fn.Name.Name == "NewControllerReplay"
+			replayCode := inConstructor || (rel == controllerReplayFile && receiverIs(fn, "ControllerReplay"))
+			var node ast.Node = decl
+			if fn != nil {
+				if fn.Body == nil {
+					continue
+				}
+				// A declaration's own name is not a use of it.
+				node = fn.Body
 			}
+			ast.Inspect(node, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.Ident:
+					// Any use, not only a call: a method value or a
+					// func variable reaches a hook as surely.
+					hook := n.Name == "SetSwitchesForReplay" || n.Name == "ReplaySwitchNames"
+					switch {
+					case hook && rel == controllerSwitchesFile:
+						allowed++
+					case hook && !replayCode:
+						callers = append(callers, rel+": "+n.Name)
+					case n.Name == "NewControllerReplay" && !builder && !replayCode:
+						replayBuilders = append(replayBuilders, rel)
+					}
+				case *ast.CompositeLit:
+					// A literal builds the replay without its constructor.
+					if typeNamed(n.Type, "ControllerReplay") && !inConstructor {
+						replayBuilders = append(replayBuilders, rel+": a ControllerReplay literal")
+					}
+				case *ast.CallExpr:
+					if id, ok := n.Fun.(*ast.Ident); ok && id.Name == "new" && len(n.Args) == 1 && typeNamed(n.Args[0], "ControllerReplay") {
+						replayBuilders = append(replayBuilders, rel+": new(ControllerReplay)")
+					}
+				}
+				return true
+			})
 		}
-		// Every identifier counts: a selector's Sel (a.SetSwitchesForReplay)
-		// is one, as is a bare name in the defining package.
-		ast.Inspect(f, func(n ast.Node) bool {
-			if id, ok := n.(*ast.Ident); ok && seam(id.Name) && !defs[id] {
-				callers = append(callers, filepath.ToSlash(rel))
-			}
-			return true
-		})
 		return nil
 	})
 	require.NoError(t, err)
@@ -401,17 +437,30 @@ func TestSwitchHooks_NoProductionPathCallsThem(t *testing.T) {
 	// One production path may: the controller's LLMSM_ANALYZER_SWITCHES,
 	// applied once when the engine builds its analyzers. The walk must find
 	// it there, or the exception is held open for code that is gone.
-	var others []string
-	allowed := 0
-	for _, c := range callers {
-		if c == controllerSwitchesFile {
-			allowed++
-			continue
-		}
-		others = append(others, c)
-	}
 	require.Positive(t, allowed, "%s no longer reaches the switch hooks: drop its exception", controllerSwitchesFile)
-	assert.Empty(t, others, "a production path calls a replay switch hook")
+	assert.Empty(t, callers, "a production path calls a replay switch hook")
+	assert.Empty(t, replayBuilders, "a path other than the capacity planner builds the controller replay")
+}
+
+// receiverIs says fn is a method of the named type, by value or pointer.
+func receiverIs(fn *ast.FuncDecl, name string) bool {
+	if fn == nil || fn.Recv == nil || len(fn.Recv.List) != 1 {
+		return false
+	}
+	return typeNamed(fn.Recv.List[0].Type, name)
+}
+
+// typeNamed says expr names the type name, as T, *T or pkg.T.
+func typeNamed(expr ast.Expr, name string) bool {
+	switch e := expr.(type) {
+	case *ast.StarExpr:
+		return typeNamed(e.X, name)
+	case *ast.Ident:
+		return e.Name == name
+	case *ast.SelectorExpr:
+		return e.Sel.Name == name
+	}
+	return false
 }
 
 // controllerSwitchesFile is the one production file that may reach the replay

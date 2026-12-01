@@ -60,6 +60,12 @@ const (
 	// annotation_* only for the keys --metric-annotations-allowlist names.
 	ksmPodContainers    = `kube_pod_container_info{namespace="%[1]s"}`
 	ksmDeployAnnotation = `kube_deployment_annotations{namespace="%[1]s"}`
+	// The HPAs KEDA makes of the ScaledObjects: the scale target each
+	// scales, and the ScaledObject each is part of (label_* only for the
+	// keys --metric-labels-allowlist names). The capture reads them to put
+	// the controller's figures on the variants (scalerTargetsOf).
+	ksmHPAInfo   = `kube_horizontalpodautoscaler_info{namespace="%[1]s"}`
+	ksmHPALabels = `kube_horizontalpodautoscaler_labels{namespace="%[1]s"}`
 )
 
 // KSM is the kube-state-metrics queries a capture of one namespace asks.
@@ -67,6 +73,7 @@ type KSM struct {
 	PodLabels, PodOwner, ReplicaSetOwner, PodRunning, PodReady, PodReadyTime string
 	PodCreated, PodStarted, PodDeleted, PodGPUs, PodNode, NodeLabels         string
 	DeploymentReplicas, PodContainers, DeploymentAnnotations                 string
+	HPAInfo, HPALabels                                                       string
 }
 
 // KSMQueries is the kube-state-metrics queries a capture of namespace
@@ -81,6 +88,7 @@ func KSMQueries(namespace string) KSM {
 		PodGPUs: in(ksmPodGPUs), PodNode: in(ksmPodNode), NodeLabels: ksmNodeLabels,
 		DeploymentReplicas: in(ksmDeployReplicas), PodContainers: in(ksmPodContainers),
 		DeploymentAnnotations: in(ksmDeployAnnotation),
+		HPAInfo:               in(ksmHPAInfo), HPALabels: in(ksmHPALabels),
 	}
 }
 

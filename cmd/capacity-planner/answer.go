@@ -67,6 +67,11 @@ type answerFlags struct {
 	noSelfCheck, serveSelfCheck bool
 	folds                       map[int]*learnreplay.State
 	checked                     *whatifapi.SelfCheck
+	// snapshotPick, when set, picks the earlier cycles the replay also
+	// reads the state at, into snapshots, in place of the folds'
+	// (servedSources.ResolveCycles).
+	snapshotPick func(cycle int) []int
+	snapshots    map[int]*learnreplay.State
 	// withLatency asks readState to keep each cycle's series and measured
 	// latency, in series and latency (at-replicas withholds an over the
 	// router measured missing, as POST /v1/report does).
@@ -510,6 +515,9 @@ func (f *answerFlags) stateOf(ctx context.Context, name string, src *recordingSo
 			return nil, err
 		}
 		applyModelConfig(st, m, f.warn)
+		for _, early := range f.snapshots {
+			applyModelConfig(early, m, nil)
+		}
 	}
 	return st, nil
 }

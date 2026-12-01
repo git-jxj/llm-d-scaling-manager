@@ -229,8 +229,14 @@ func (sc *Scenario) traffic(t *Traffic) error {
 				return InputErrorf("traffic.mix.%s %g, want a finite length above 0", l.name, l.x)
 			}
 		}
+		if h := m.PrefixHitRate; h != nil && !(*h >= 0 && *h < 1) {
+			return InputErrorf("traffic.mix.prefixHitRate %g, want a rate from 0 to below 1", *h)
+		}
 		sc.Mix = *m
-		if m.PromptTokens == 0 && m.OutputTokens == 0 {
+		if h := m.PrefixHitRate; h != nil {
+			sc.Mix.PrefixHitRate = ptr(*h)
+		}
+		if !sc.Mix.stated() {
 			sc.Mix = Mix{Observed: true}
 		}
 	}
@@ -419,6 +425,13 @@ func parseStatistic(field, s string) (float64, error) {
 	return p / 100, nil
 }
 
+// CheckStatistic checks a latency statistic as a request names one: "mean"
+// or a percentile, "p90" or "p99.9".
+func CheckStatistic(s string) error {
+	_, err := parseStatistic("statistic", s)
+	return err
+}
+
 // statisticName is q as a statistic: "mean", or "p" and the percentile.
 func statisticName(q float64) string {
 	if q == 0 {
@@ -443,6 +456,9 @@ func (sc *Scenario) knobs() (Knobs, error) {
 	}
 	if !sc.Mix.Observed {
 		k.PromptTokens, k.OutputTokens = sc.Mix.PromptTokens, sc.Mix.OutputTokens
+		if h := sc.Mix.PrefixHitRate; h != nil {
+			k.PrefixHit = ptr(*h)
+		}
 	}
 	return k, nil
 }

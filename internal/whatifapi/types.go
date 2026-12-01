@@ -345,6 +345,11 @@ type Observed struct {
 	PromptTokens Figure `json:"promptTokens"`
 	OutputTokens Figure `json:"outputTokens"`
 	PromptCV     Figure `json:"promptCV"`
+	// PrefixHitRate is the decode rows' prefix-cache hit rate the fleet
+	// is priced at, 0 where the engines cache no prefix: the one a stated
+	// hit (Mix.PrefixHitRate) replaces. On a P/D fleet the prefill pods'
+	// computed tokens may net it further (Knobs.PromptTokensRead).
+	PrefixHitRate *Figure `json:"prefixHitRate,omitempty"`
 	// Buckets are the default prompt buckets, each named by its upper edge,
 	// and PromptBucket the one the mean prompt falls in. A plan's own edges
 	// (PlanRequest.BucketEdges) change neither: nothing learned is per
@@ -388,11 +393,17 @@ type PolicyInfo struct {
 	Router *balance.RouterPolicy `json:"router,omitempty"`
 }
 
-// PolicyObjective is one SLO objective: its statistic and target.
+// PolicyObjective is one SLO objective: its statistic and target, and From
+// PolicyFromServer where the server set it for a source whose policy sets
+// none (serve --ttft-target, --tpot-target); empty where it is the policy's.
 type PolicyObjective struct {
 	Statistic string  `json:"statistic"`
 	Seconds   float64 `json:"seconds"`
+	From      string  `json:"from,omitempty"`
 }
+
+// PolicyFromServer marks an objective the server set (PolicyObjective.From).
+const PolicyFromServer = "server"
 
 // TermMaxModelLen is the term holding the engines' context window, tokens:
 // the smallest --max-model-len their recorded arguments set, refused where
@@ -469,8 +480,10 @@ type Figure struct {
 	// prices at its rate or a backtest prices at a step, where estimates
 	// are on (Config.Estimates, slo.SwitchLatencyEstimates): the figure's
 	// own value with a calibrated band, or, where the model refused, a
-	// value from another source and why each one above refused. It moves
-	// nothing: a refused figure stays refused, with no value of its own.
+	// value from another source and why each one above refused. A plan's
+	// limit the model refused carries one too, in r/s (limitEstimate,
+	// fleetLimitEstimate). It moves nothing: a refused figure stays
+	// refused, with no value of its own.
 	Estimate *Estimate `json:"estimate,omitempty"`
 }
 
@@ -638,11 +651,24 @@ type ClassRate struct {
 
 // Mix is the traffic's lengths: "observed", or stated mean lengths, priced as
 // the CLI's --assume-input-tokens and --assume-output-tokens (flagged
-// AssumedShape). A length left out stays observed.
+// AssumedShape). A length left out stays observed. PrefixHitRate is a
+// stated prefix-cache hit rate in [0, 1), priced as a report's IL/OL/hit
+// shape is (Knobs.PrefixHit, flagged AssumedShape); absent, the observed
+// one. It nets the prompt priced, so state PromptTokens beside it: on a P/D
+// fleet the observed prompt is what the prefill pods computed, already net
+// of their cache, and a hit alone moves no prefill figure. A plan and a
+// size take it; a day plan refuses it, since each bucket is priced at its
+// own.
 type Mix struct {
-	Observed     bool    `json:"-"`
-	PromptTokens float64 `json:"promptTokens,omitempty"`
-	OutputTokens float64 `json:"outputTokens,omitempty"`
+	Observed      bool     `json:"-"`
+	PromptTokens  float64  `json:"promptTokens,omitempty"`
+	OutputTokens  float64  `json:"outputTokens,omitempty"`
+	PrefixHitRate *float64 `json:"prefixHitRate,omitempty"`
+}
+
+// stated reports whether m states anything: a length or a hit.
+func (m Mix) stated() bool {
+	return !m.Observed && (m.PromptTokens != 0 || m.OutputTokens != 0 || m.PrefixHitRate != nil)
 }
 
 // mixObserved is the observed mix, as the request and the scenario write it.
@@ -653,7 +679,7 @@ func (m *Mix) UnmarshalJSON(b []byte) error {
 	var s string
 	if json.Unmarshal(b, &s) == nil {
 		if s != mixObserved {
-			return errors.New(`mix: want "observed" or {"promptTokens": N, "outputTokens": N}`)
+			return errors.New(`mix: want "observed" or {"promptTokens": N, "outputTokens": N, "prefixHitRate": h}`)
 		}
 		*m = Mix{Observed: true}
 		return nil
@@ -669,9 +695,9 @@ func (m *Mix) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// MarshalJSON writes "observed", or the stated lengths.
+// MarshalJSON writes "observed", or the stated lengths and hit.
 func (m Mix) MarshalJSON() ([]byte, error) {
-	if m.Observed || (m.PromptTokens == 0 && m.OutputTokens == 0) {
+	if !m.stated() {
 		return json.Marshal(mixObserved)
 	}
 	type stated Mix

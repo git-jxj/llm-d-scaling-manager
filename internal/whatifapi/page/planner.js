@@ -127,10 +127,8 @@ const TERM_NAMES = {
   tpotRatio: "R_q", prefill: "prefill",
 };
 
-// PAGE_TTFT and PAGE_TPOT are the objectives the page sets when the policy
-// sets none: a TTFT target is required to read a prefill limit.
-const PAGE_TTFT = {statistic: "p90", seconds: 1};
-const PAGE_TPOT = {statistic: "mean", seconds: 0.05};
+// PAGE_TTFT and PAGE_TPOT, the objectives set where the policy sets none,
+// are panelcore.js's: the capacity panel sets the same.
 
 const TTFT_STATS = ["mean", "p50", "p90", "p95", "p99"];
 const TPOT_STATS = ["mean", "p50", "p90", "p95", "p99"];
@@ -300,44 +298,6 @@ function setStatus(text, error) {
   el("status").classList.toggle("error", !!error);
 }
 
-// api calls the API on this origin, by a path relative to the page,
-// retrying a busy server's 503 (retryDelay, in scenario.js), never a plan
-// stopped at the server's plan budget. A signal aborts the request, and the
-// server stops pricing it.
-async function api(method, path, body, signal) {
-  for (let attempt = 0; ; attempt++) {
-    const opt = {method, headers: {}, signal};
-    if (body !== undefined) {
-      opt.headers["Content-Type"] = "application/json";
-      opt.body = JSON.stringify(body);
-    }
-    const resp = await fetch(path, opt);
-    let doc = null;
-    // A body not JSON reads as none; one cut off by the signal is the abort.
-    try { doc = await resp.json(); } catch (e) {
-      if (e.name === "AbortError") throw e;
-      doc = null;
-    }
-    const wait = retryDelay(resp.status, resp.headers.get("Retry-After"), attempt);
-    if (wait >= 0) {
-      // The wait before a retry ends at the abort, not after it.
-      await new Promise((resolve, reject) => {
-        const aborted = () => { clearTimeout(t); reject(new DOMException("aborted", "AbortError")); };
-        const t = setTimeout(resolve, wait);
-        if (signal && signal.aborted) aborted();
-        else if (signal) signal.addEventListener("abort", aborted, {once: true});
-      });
-      continue;
-    }
-    if (!resp.ok) {
-      let msg = (doc && doc.error) || resp.statusText;
-      if (resp.status === 401) msg += ". This server checks a bearer token: open the page through a proxy that adds it.";
-      throw new Error(resp.status + ": " + msg);
-    }
-    return doc;
-  }
-}
-
 // ---- The source ----
 
 async function start() {
@@ -359,6 +319,9 @@ async function start() {
   if (s.upload) {
     el("uphint").textContent = `.jsonl or .jsonl.gz, at most ${mib(s.upload.maxBytes)}. The server keeps the last 4 until it restarts; everyone who opens this page sees them, with their file names.`;
   }
+  // A server in replay mode (replay.js) plays its recording back: the page
+  // follows its cursor, and loads no other source.
+  if (typeof replayStart === "function" && await replayStart(replayPage())) return;
   // The page opens on a Prometheus window, the last hour ending now; a
   // server with recordings alone opens on its first.
   let kind = s.prometheus ? "prometheus" : s.recordings.length ? "recording" : "";
@@ -389,6 +352,30 @@ async function start() {
   }
   state.link = {seq: null, restore: null};
   loadInputs();
+}
+
+// replayPage is this page's part of replay mode (replay.js, REPLAY_PAGE):
+// the form says the recording, a snapshot loads as a reopen, and the Live
+// tab reads and draws the window.
+function replayPage() {
+  return {
+    take() {
+      el("kprom").checked = false;
+      el("krec").checked = true;
+      showKind();
+      el("source").open = false;
+    },
+    async load(asked) {
+      if (asked && asked.source) {
+        el("rec").value = asked.source.name;
+        el("cycle").value = asked.source.cycle;
+      }
+      await loadInputs(asked);
+      return state.inputs && state.inputs.source ? state.inputs.source.cycle : null;
+    },
+    live: runLive,
+    redraw() { if (panel.day) renderLive(); },
+  };
 }
 
 // localInput is t as a datetime-local input's value.
@@ -430,18 +417,20 @@ function sourceRequest() {
 // linkAtLoadEnd decide: the newest load takes the link over; the page's link
 // waits for the first load that succeeds; a scenario whose load fails puts
 // back what was there, and no later load applies it.
-async function loadInputs() {
+async function loadInputs(asked) {
   const seq = ++state.seq;
   state.link = linkAtLoadStart(state.link, seq);
   el("load").disabled = true;
   let tick = 0;
   let source = null;
   try {
-    const req = {source: sourceRequest()};
+    // asked, when given, is the whole request (replay mode's snapshot,
+    // replay.js), sent as it is so that it is a reopen.
+    const req = asked ? Object.assign({}, asked) : {source: sourceRequest()};
     source = req.source;
-    if (el("model").value.trim()) req.model = el("model").value.trim();
-    if (el("pvariant").value.trim()) req.prefillVariant = el("pvariant").value.trim();
-    if (el("dvariant").value.trim()) req.decodeVariant = el("dvariant").value.trim();
+    if (!asked && el("model").value.trim()) req.model = el("model").value.trim();
+    if (!asked && el("pvariant").value.trim()) req.prefillVariant = el("pvariant").value.trim();
+    if (!asked && el("dvariant").value.trim()) req.decodeVariant = el("dvariant").value.trim();
     const loading = req.source.kind === "prometheus" ? "Reading the Prometheus window (seconds to a minute)" :
       "Replaying the recording (a day-long one takes a minute or two)";
     setStatus(loading + "...");
@@ -688,6 +677,12 @@ function setInputs(inputs) {
   showInputs(inputs);
   syncControls();
   showScenarios(el("scenlist").value);
+  // The Live view and the tied traffic boxes start again from this source.
+  panelTieReset(inputs, k);
+  panel.day = panel.bt = panel.grid = null;
+  renderLive();
+  renderTie();
+  el("liverun").disabled = false;
 }
 
 // ASSUMABLE are the terms a scenario may type: the box, the API's key, the
@@ -1137,6 +1132,9 @@ function planRequest() {
   if (bucket) mix.promptTokens = bucket.upperTokens;
   const observedOut = val(inputs.observed.outputTokens);
   if (k.outputTokens != null && (observedOut == null || Math.abs(k.outputTokens - observedOut) >= 0.5)) mix.outputTokens = k.outputTokens;
+  // The tied traffic boxes state a prompt and a hit where they were moved
+  // off the source's own (panel.js).
+  panelTieMix(mix, panel.tie);
   if (Object.keys(mix).length) traffic.mix = mix;
   if (Object.keys(traffic).length) req.traffic = traffic;
   const assume = Object.assign({}, k.assume);
@@ -1278,6 +1276,8 @@ async function plan() {
     const out = await api("POST", "v1/plan", planRequest());
     clearTimeout(slow);
     if (stale()) return;
+    panel.lastMs = performance.now() - t0;
+    panel.lastHeader = apiLast.serverTiming;
     state.plan = out;
     state.priceFailed = false;
     if (state.k.rate == null || state.k.concurrency != null) state.k.rate = out.limits.chosen.rate;
@@ -1425,6 +1425,7 @@ function render() {
   execKnobs();
   renderExec();
   startExecutive();
+  renderTie();
 }
 
 // rolesText is roles as a sentence's subject: "prefill binds", "prefill and
@@ -2128,13 +2129,19 @@ function hover(svg, o, g) {
   svg.onmouseleave = () => { xh.setAttribute("visibility", "hidden"); tip.hidden = true; };
 }
 
+// CURVE_POINT_NOTE says what a curve point is: a point, with no band. Only
+// the figure at the rate set carries the calibrated band (Figure.estimate).
+const CURVE_POINT_NOTE = "Each curve point is a point, no band: only the figure at your rate carries a ±band. " +
+  "A range in brackets is the span over V_P and f, not a calibrated band.";
+
 // renderTables is the table view: every curve point, and the per-bucket
 // lines' points.
 function renderTables() {
   const p = state.plan, ttft = pts(p.ttft.line.curve), tpot = p.tpot ? pts(p.tpot.curve) : [];
   const band = q => q.lo == null || q.hi == null || fmtSec(q.lo) === fmtSec(q.hi) ? "" : ` (${fmtSec(q.lo)} to ${fmtSec(q.hi)})`;
   const cell = q => q ? (q.y != null ? fmtSec(q.y) + band(q) : "refused: " + esc(q.why)) : "";
-  el("curvetable").innerHTML = "<table><tr><th>rate</th><th>TTFT " + esc(p.ttft.statistic) + "</th>" + (p.tpot ? "<th>TPOT " + esc(p.tpot.statistic) + "</th>" : "") + "</tr>" +
+  el("curvetable").innerHTML = `<table><caption class="hint">${esc(CURVE_POINT_NOTE)}</caption>` +
+    "<tr><th>rate</th><th>TTFT " + esc(p.ttft.statistic) + "</th>" + (p.tpot ? "<th>TPOT " + esc(p.tpot.statistic) + "</th>" : "") + "</tr>" +
     ttft.map((q, i) => `<tr><td>${fmtRate(q.x)}</td><td>${cell(q)}</td>${p.tpot ? `<td>${cell(tpot[i])}</td>` : ""}</tr>`).join("") + "</table>";
   exportsRow(el("planexports"), "plan", [["CSV", "text/csv", () => curvesCSV(p)], ["JSON", "application/json", () => JSON.stringify(p, null, 2) + "\n"]]);
   const b = p.ttft.perBucket || [];
@@ -2654,6 +2661,7 @@ function wire() {
   addShapeRow("", "", "");
   el("unpin").onclick = unpin;
   wireTabs();
+  wireLive();
   // The glossary: each symbol the method uses, and the words the page says.
   el("glossary").replaceChildren(...GLOSSARY.flatMap(([sym, words]) => [textNode("dt", sym), textNode("dd", words)]));
   el("usevp").onclick = useVP;
@@ -2924,7 +2932,7 @@ function renderRefusal() {
 
 // VIEWS are the page's tabs, by name: Answer, Day plan, Check the planner,
 // Right-size.
-const VIEWS = ["answer", "day", "check", "right"];
+const VIEWS = ["answer", "live", "day", "check", "right"];
 
 // showView shows one view and selects its tab; focus moves to the tab when
 // asked (a keyboard move). Opening Check the planner runs nothing: the

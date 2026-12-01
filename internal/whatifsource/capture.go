@@ -275,8 +275,15 @@ type Summary struct {
 	// EngineConfigs is how many engine configuration entries the window
 	// line holds (Options.RecordEngineDetail); 0 without the option.
 	EngineConfigs int
+	// Controller is the controller's series
+	// (ControllerSeries), each as the window line records it.
+	Controller []learnreplay.CaptureSeries
+	// ControllerVariants is how each name the controller published by
+	// was matched to a variant, as the window line records it.
+	ControllerVariants []learnreplay.CaptureScaler
 	// RangeQueries is how many range queries were asked, the optional
-	// series' included, and Samples how many samples their answers held.
+	// series' and the controller's included, and Samples how many samples
+	// their answers held.
 	RangeQueries, Samples int
 }
 
@@ -523,12 +530,19 @@ func Capture(ctx context.Context, opts Options, w io.Writer) (*Summary, error) {
 	if err != nil {
 		return nil, captureErr(api, err)
 	}
+	// The controller's series, read the same way: absent or
+	// unreadable is recorded so, and the cycles carry no figure for it.
+	controller, ctlQueries, ctlSamples, err := checkController(ctx, opts, api.maxSamples)
+	if err != nil {
+		return nil, captureErr(api, err)
+	}
+	optQueries, optSamples = optQueries+ctlQueries, optSamples+ctlSamples
 
 	gz, err := gzip.NewWriterLevel(w, gzip.BestCompression)
 	if err != nil {
 		return nil, err
 	}
-	sum := &Summary{Steps: len(steps), Optional: optional}
+	sum := &Summary{Steps: len(steps), Optional: optional, Controller: controller.series}
 	byKey := map[string]learnreplay.CaptureVariant{}
 	models := map[string][]string{}
 	for _, v := range variants {
@@ -594,11 +608,13 @@ func Capture(ctx context.Context, opts Options, w io.Writer) (*Summary, error) {
 		flags = append(flags, engineConfigFlags(configs, variants)...)
 	}
 	sum.Variants, sum.Flags = variants, flags
+	sum.ControllerVariants = setControllerReadings(captured, controller, variants)
 
 	window := learnreplay.CaptureWindow{
 		Namespace: opts.Namespace, From: opts.From, To: opts.To, Step: opts.Step,
 		Roles: roleSource(opts), Flags: flags, Variants: variants, Optional: optional,
 		EngineConfigs: configs,
+		Controller:    controller.series, ControllerVariants: sum.ControllerVariants,
 	}
 	rec := learnrec.New(gz, 0)
 	rec.Record(learnrec.KindStart, opts.From, start)

@@ -200,6 +200,38 @@ func TestServeInputs(t *testing.T) {
 	assert.Equal(t, reasonNoPerRequestLengths, in.Observed.Mix.Refused.Reason)
 	assert.Len(t, in.Observed.Buckets, 5)
 	assert.Equal(t, whatifapi.BucketOf(*in.Observed.PromptTokens.Value), in.Observed.PromptBucket)
+	require.NotNil(t, in.Observed.PrefixHitRate, "%s", body)
+	require.NotNil(t, in.Observed.PrefixHitRate.Value, "%s", body)
+	assert.True(t, *in.Observed.PrefixHitRate.Value >= 0 && *in.Observed.PrefixHitRate.Value < 1, "%s", body)
+}
+
+// A plan's stated prefix hit is priced in place of the observed one and
+// flagged as an assumed shape: the page's h slider moves the TTFT.
+func TestServePlanStatesAPrefixHit(t *testing.T) {
+	h, _ := servedAPI(t)
+	in, _ := apiInputs(t, h, "q32.jsonl.gz", "")
+	require.NotNil(t, in.Observed.PrefixHitRate)
+	observed := *in.Observed.PrefixHitRate.Value
+	at := func(mix *whatifapi.Mix) whatifapi.PlanResponse {
+		req := whatifapi.PlanRequest{InputsID: in.InputsID, Traffic: &whatifapi.Traffic{Mix: mix},
+			SLO: &whatifapi.SLORequest{TTFT: &whatifapi.Objective{Statistic: "p90", Target: fp(2)}}}
+		out, body := apiPlan(t, h, req)
+		assert.Empty(t, apitest.CheckFigures(body))
+		return out
+	}
+	// The hit nets the prompt priced: stated beside a whole prompt, the
+	// one the inputs observe (observedOf).
+	prompt := *in.Observed.PromptTokens.Value
+	base := at(&whatifapi.Mix{PromptTokens: prompt})
+	stated := min(0.95, observed+0.5)
+	moved := at(&whatifapi.Mix{PromptTokens: prompt, PrefixHitRate: fp(stated)})
+	require.NotNil(t, moved.Scenario.Mix.PrefixHitRate)
+	assert.InDelta(t, stated, *moved.Scenario.Mix.PrefixHitRate, 1e-12)
+	b, m := base.TTFT.Line.Floor.Value, moved.TTFT.Line.Floor.Value
+	require.NotNil(t, b, "%+v", base.TTFT.Line.Floor.Refused)
+	require.NotNil(t, m)
+	assert.Less(t, *m, *b, "a higher hit computes less of each prompt: the TTFT floor falls (observed %.3f, stated %.3f)", observed, stated)
+	assert.Contains(t, moved.TTFT.Line.Floor.Flags, "AssumedShape")
 }
 
 // serve refuses to start where it would serve without authentication off

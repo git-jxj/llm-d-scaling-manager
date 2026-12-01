@@ -1,0 +1,133 @@
+{
+  "Namespace": "llm-d-sim",
+  "Series": {
+    "kube_horizontalpodautoscaler_info": [
+      {
+        "metric": {
+          "__name__": "kube_horizontalpodautoscaler_info",
+          "container": "kube-state-metrics",
+          "endpoint": "http",
+          "horizontalpodautoscaler": "keda-hpa-dev-model-decode-llmsm",
+          "instance": "10.244.1.3:8080",
+          "job": "kube-state-metrics",
+          "namespace": "llm-d-sim",
+          "pod": "kube-prometheus-stack-kube-state-metrics-875d5cb5f-6njh9",
+          "scaletargetref_api_version": "apps/v1",
+          "scaletargetref_kind": "Deployment",
+          "scaletargetref_name": "dev-model-decode",
+          "service": "kube-prometheus-stack-kube-state-metrics"
+        },
+        "value": [
+          1796074195.218,
+          "1"
+        ]
+      }
+    ],
+    "kube_horizontalpodautoscaler_labels": [],
+    "kube_pod_owner": [
+      {
+        "metric": {
+          "__name__": "kube_pod_owner",
+          "container": "kube-state-metrics",
+          "endpoint": "http",
+          "instance": "10.244.1.3:8080",
+          "job": "kube-state-metrics",
+          "namespace": "llm-d-sim",
+          "owner_is_controller": "true",
+          "owner_kind": "ReplicaSet",
+          "owner_name": "scaling-manager-controller-manager-5d8cc7c5c9",
+          "pod": "scaling-manager-controller-manager-5d8cc7c5c9-mkmgv",
+          "service": "kube-prometheus-stack-kube-state-metrics",
+          "uid": "f68229ca-e81a-4fec-85b0-1b6d3ba463dd"
+        },
+        "value": [
+          1796074195.241,
+          "1"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "kube_pod_owner",
+          "container": "kube-state-metrics",
+          "endpoint": "http",
+          "instance": "10.244.1.3:8080",
+          "job": "kube-state-metrics",
+          "namespace": "llm-d-sim",
+          "owner_is_controller": "true",
+          "owner_kind": "ReplicaSet",
+          "owner_name": "dev-model-decode-69c444d88",
+          "pod": "dev-model-decode-69c444d88-lx9rg",
+          "service": "kube-prometheus-stack-kube-state-metrics",
+          "uid": "49f53622-0b82-4989-b2e6-53409f87be4e"
+        },
+        "value": [
+          1796074195.241,
+          "1"
+        ]
+      },
+      {
+        "metric": {
+          "__name__": "kube_pod_owner",
+          "container": "kube-state-metrics",
+          "endpoint": "http",
+          "instance": "10.244.1.3:8080",
+          "job": "kube-state-metrics",
+          "namespace": "llm-d-sim",
+          "owner_is_controller": "true",
+          "owner_kind": "ReplicaSet",
+          "owner_name": "optimized-baseline-epp-56597f579f",
+          "pod": "optimized-baseline-epp-56597f579f-p6tbz",
+          "service": "kube-prometheus-stack-kube-state-metrics",
+          "uid": "d504e618-3b72-4c1b-afe7-77f0f9c2bbe8"
+        },
+        "value": [
+          1796074195.241,
+          "1"
+        ]
+      }
+    ],
+    "llmsm_replicas_provided": [
+      {
+        "metric": {
+          "__name__": "llmsm_replicas_provided",
+          "endpoint": "https",
+          "exported_namespace": "llm-d-sim",
+          "job": "scaling-manager-controller-manager-metrics-service",
+          "mode": "active",
+          "model_name": "test-model",
+          "namespace": "llm-d-sim",
+          "role": "decode",
+          "service": "scaling-manager-controller-manager-metrics-service",
+          "variant_name": "dev-model-decode-llmsm"
+        },
+        "value": [
+          1796074195.171,
+          "1"
+        ]
+      }
+    ],
+    "llmsm_replicas_short": [],
+    "llmsm_replicas_suggested": [
+      {
+        "metric": {
+          "__name__": "llmsm_replicas_suggested",
+          "endpoint": "https",
+          "exported_namespace": "llm-d-sim",
+          "job": "scaling-manager-controller-manager-metrics-service",
+          "mode": "active",
+          "model_name": "test-model",
+          "namespace": "llm-d-sim",
+          "role": "decode",
+          "service": "scaling-manager-controller-manager-metrics-service",
+          "variant_name": "dev-model-decode-llmsm"
+        },
+        "value": [
+          1796074195.156,
+          "1"
+        ]
+      }
+    ],
+    "llmsm_slo_predicted_tpot_seconds": [],
+    "llmsm_slo_predicted_ttft_seconds": []
+  }
+}

@@ -28,10 +28,12 @@ Answer prices again, a day plan on screen plans again (another view's waits,
 dimmed, with a note naming the targets it used, and plans again when you open
 it), and a right-size answer is hidden with the targets it was judged at.
 
-The page has four tabs:
+The page has five tabs:
 
 - **Answer**: the answer first, then the figures behind it and the what-if
   controls.
+- **Live**: the source's window, measured, against what the planner predicts
+  and the replicas it suggests. See [The Live tab](#the-live-tab).
 - **Day plan**: the replicas each bucket of the window needed.
 - **Check the planner**: the planner predicting held-out hours of your
   traffic, against what was measured.
@@ -64,7 +66,9 @@ The **Answer** tab, top down:
    side. **Download CSV** and **Download JSON** export the curves and the
    plan.
 6. **What if**: the fleet and the request rate, in one row (one column on a
-   phone). The targets are above the tabs.
+   phone). The targets are above the tabs. Open **Traffic in requests or
+   tokens** to set the traffic as seven tied boxes: see
+   [Traffic in requests or tokens](#traffic-in-requests-or-tokens).
 7. Closed below: saved scenarios, the flags, the inputs and a glossary of the
    planner's symbols.
 
@@ -245,6 +249,246 @@ The `kvPerRequest` term says where its figure came from:
 | `measured below the prefix-hit discount, priced at it` | The reading was below the hit-discounted figure, so the discounted figure is used. |
 | `measured above the context on SGLang, priced at the context` | SGLang reports its busiest rank against the whole pod, so the reading is held at the whole context. |
 | `context, no resident reading` | No usable reading. The whole context is priced: the prompt plus half the output, more where output lengths vary. |
+
+## The Live tab
+
+Press **Read the live window**. The page asks two answers it already has
+endpoints for: a day plan of the source (traffic and replicas, bucket by
+bucket) and a check of the planner (measured against predicted, step by
+step). Then it prices a few candidate fleets at the latest bucket's rate.
+Everything is under the targets above the tabs.
+
+What you see, top down:
+
+1. **Traffic.** Four charts, one traffic mode at a time:
+   - **Requests**: the request rate (λ, r/s), the prompt length (I), the
+     prefix hit (h) and the output length (O).
+   - **Tokens**: prompt tokens (λ·I), cached prompt tokens (C = λ·I·h),
+     computed prompt tokens (U = λ·I·(1−h)) and generated tokens (G = λ·O),
+     each in tokens a second.
+2. **Latency, measured against predicted.** TTFT and TPOT, each with the
+   statistic buttons mean, p50, p90 and p95. A button sets the SLO's
+   statistic above the tabs, so the Answer tab moves with it. The measured
+   line is solid, the planner's prediction dashed, the target a red line.
+   The prediction covers the check's test part of the window only.
+3. **Replicas, provided against suggested.** Per role, the replicas that
+   served (solid) and those the planner's day plan needs at the SLO
+   (dashed), with one line on why the two differ.
+4. **Candidate fleets.** The fleet provided, the fleet suggested, and the
+   suggested one a replica either side of each role: the TTFT and TPOT at
+   the latest rate, the most each serves under the SLO, and whether that
+   reaches the rate.
+
+One crosshair runs across every chart: point at any of them, and each chart
+shows its value at that time.
+
+Each predicted figure says three things beside its value:
+
+- **The model that priced it**, as a short chip: `v2nl-line`, `v2`,
+  `TPOT v2` or `classic`, with `· provisional` where a provisional entry of
+  the class table chose it. TPOT v2 prices the percentiles only, so a TPOT
+  mean reads `classic mean (TPOT v2 prices percentiles)` where the class
+  chose TPOT v2.
+- **Why that model.** The reason the server gives for picking it for your
+  fleet's class, or why the experimental model abstained. It is the chip's
+  hover; in the candidate fleets it is a footnote under the table, said
+  once and marked on each row. Until the server serves that reason, the
+  page says "why this model: not yet available".
+- **A band**, "±xx %". It is the server's calibrated band where it gives
+  one, else the band behind the figure (the ITL line's bootstrap for TPOT,
+  the span over V_P and f for TTFT). Where neither exists, it says "band not
+  yet available".
+
+Only the figure at a rate carries a calibrated band. The points of the
+Answer tab's curves, and the scores in the check of the planner, are
+points: their tables say "point, no band".
+
+Where the model refuses a figure, the page shows the fallback figure the
+server gives in its place, marked ≈, with the reason the model refused and
+its wider band. A figure the server gives as a bound shows as one: "≥ x"
+or "≤ x", with the one side its band reaches, never a "±". A TTFT near an
+uncertain knee is such a bound: the page shows "≥ x (near an uncertain
+knee)", where x is the TTFT with no queue, not the model's own figure.
+Until the server gives fallback figures, a refused figure
+shows its reason and says the fallback is not yet available. It never shows
+a bare "no result".
+
+This tab shows the planner's figures. The capacity panel shows the
+controller's beside them; see [The capacity panel](#the-capacity-panel).
+
+### The capacity panel
+
+Open `/panel` on the same server. Its Live tab puts the controller and the
+planner on the same charts.
+
+**Replicas, per role:**
+
+| Line | Style | What it is |
+| --- | --- | --- |
+| Running | solid grey | the replicas that served |
+| Planned | solid blue | what the controller gives the variant, after the share and the limits (`llmsm_replicas_provided`) |
+| Needed | light dotted | what the analyzers asked for, before them (`llmsm_replicas_suggested`) |
+| planner's figure | faint | what the planner's day plan needs at the SLO |
+
+The gap between Running and Planned is shaded: red where the fleet is short,
+green where it has replicas to spare. Where Needed is not Planned, a small
+marker names why: `share`, `limits` or `ceiling`, or `after share/limits`
+when the controller did not say.
+
+**TTFT and TPOT:**
+
+| Line | Style | What it is |
+| --- | --- | --- |
+| Measured | solid | what the router measured, at the SLO's statistic |
+| predicted at Running | dashed | the planner's prediction at the replicas that ran |
+| predicted at Planned | dotted blue | the planner priced at Planned |
+| predicted at Needed | light dotted | the planner priced at Needed |
+| ± band | shaded | the band of the prediction at Running |
+| controller predicted | dashed amber | the controller's own prediction, at the running replicas |
+| Target | red | the SLO target, with its slider |
+
+Where two counts are the same, their predictions are the same too, so only
+one line is drawn: at Running = Planned you see the line at Running only.
+
+**Presets.** Three buttons above the charts:
+
+- **Check the model**: measured against the prediction at Running.
+- **Act on it** (the default): Running, Planned, measured, the prediction at
+  Running and at Planned, and the target. Needed, and the latency at Needed,
+  show by themselves where Needed is above Planned: where the share or the
+  limits cut it.
+- **Everything**: every line.
+
+Wherever the SLO on screen is not the source policy's, the planner's
+figure at that SLO shows by itself beside the controller's Planned and
+Needed, in **Check the model** and **Act on it**. That is an SLO you set,
+and one the page starts from where the policy sets none (serve's
+`--ttft-target` and `--tpot-target`, or the page's own). The controller's
+counts are at the SLO it is configured for, and the page never recomputes
+them.
+
+Each legend chip turns its line on or off. Your own toggles win over the
+automatic lines. The page remembers your choice in the browser, and works
+the same where it cannot. The tooltip lists every line at the cursor,
+hidden ones too, and says which counts are the same. The tabs take the
+arrow keys, Home and End.
+
+**Where the figures come from.** Each controller line names its source:
+`controller` on a live Prometheus, `controller (recorded)` from a
+recording, `controller (replayed, no quota/inventory)` in replay mode on a
+recording without them ([the controller, replayed](#replay-a-recording-as-if-it-were-live)).
+A source with no controller draws the planner's figure for
+Needed and Planned and labels it `planner (controller not on this source)`.
+The predictions at Planned and at Needed are `POST /v1/plan` at those
+counts; an SLO change re-prices them in place.
+
+### Traffic in requests or tokens
+
+Under **What if** on the Answer tab, **Traffic in requests or tokens** holds
+seven boxes: λ, I, h, O and the token rates C, U and G. They are tied by
+C = λ·I·h, U = λ·I·(1−h) and G = λ·O, so four of them are free:
+
+- Change λ, I, h or O: the token rates follow.
+- Change C or U: I and h move. λ and O are held, and so is the other of C
+  and U.
+- Change G: with **Lock O** (the default), λ moves to G / O and C and U
+  scale with it. With **Lock λ**, O moves instead. With both locked, G does
+  not move, and the note says to unlock one.
+- A box stops where a linked quantity reaches its limit (h at 0.99, U at
+  1 token a second).
+
+λ is the rate slider's, and O the output length box's. I and h are sent with
+the plan only once you move them off the source's own (the request's
+`traffic.mix.promptTokens` and `traffic.mix.prefixHitRate`), and every
+figure priced at them is flagged as an assumed shape. A moved h always goes
+with I: the hit nets the prompt the plan prices. On a P/D fleet the source's
+I is what the prefill pods computed, already net of their cache, so read h
+as the share of that prompt you expect the cache to serve. **Back to the
+source's traffic** puts the source's I and h back.
+
+Under the boxes the page says how long the last price took. Where the
+server names its own stages (a `Server-Timing` header), it lists them;
+until it does, it says those are not yet available.
+
+## Replay a recording as if it were live
+
+Replay mode plays one recording back as if it were happening now. The Live
+tab then shows what the planner would have shown at each moment of it, and
+the What-if tab prices against the planner as it stood at that moment.
+
+1. Start the server with `--replay` and the recording's file name in
+   `--recordings`:
+
+   ```bash
+   capacity-planner serve --recordings ./recordings --replay day.jsonl.gz \
+     --inputs-cache-size 2Gi
+   ```
+
+2. Open `http://127.0.0.1:8080/`. A bar above the page reads
+   `REPLAY: day.jsonl.gz, reading the recording once` while the server
+   reads it, about a minute for a day. Open the page before you need it.
+3. When the bar reads `REPLAY: day.jsonl.gz at hh:mm UTC, paused`, the
+   cursor is ready. It starts paused, one Live window into the recording.
+4. Press **1×**, **10×** or **60×** to play, **Pause** to stop, or drag the
+   slider to seek. A speed button plays at once; **Play** is for a paused
+   cursor.
+
+While it plays:
+
+- **The figures stand at a snapshot.** The server reads the recording at
+  48 snapshots, evenly spaced (`--replay-snapshots`). The figures at cycle
+  t are the ones a plain `POST /v1/inputs` with `source.cycle` set to the
+  snapshot at or before t answers, with no self-check. The bar names it by
+  its time: "showing the planner as of 10:40 (next update 14:40)". Moving
+  to a new snapshot is a lookup, not a new replay.
+- **Each snapshot is fitted after the read**, one at a time: the one at
+  the cursor first, then the ones ahead of it, then the ones behind. The
+  bar lists each snapshot's state (`queued`, `fitting`, `ready`). A cursor
+  on a snapshot not fitted yet keeps playing; the bar says "waiting for the
+  fit of hh:mm", and the figures stay at the newest snapshot that is ready.
+- **The Live graphs show the window ending at t**, 6 hours by default
+  (`--replay-window`). Nothing past t is drawn, and each readout is the
+  latest at or before t.
+- **Measured against predicted** is the planner at the figures' own
+  snapshot, predicting every step of the window, so the Live charts, the
+  candidate fleets and the answer take their models from one pick on one
+  state. The steps before the snapshot are ones it learned from
+  (in-sample), so this is a look at its predictions, not a check of its
+  accuracy; [the check of the planner](check.md) is that.
+- **What if** prices against the snapshot at t. Each figure keeps its
+  model, its source and its band, as on any source.
+
+Each snapshot is a learned state held in memory. Give
+`--inputs-cache-size` room for all of them. If one is dropped, the server
+reads it again when the cursor reaches it, and the bar says so.
+
+**The controller, replayed.** On a recording that does not carry the
+controller's own series, the server also runs the controller over the
+recording as the cursor moves, and `/panel` draws its X and Y as Needed and
+Planned. The label reads `controller (replayed, no quota/inventory)`, then
+the switch set. Pick the set above the charts:
+
+- **controller as shipped**: the controller's defaults.
+- **controller with the planner's recipe**: the planner's switches, set on
+  the controller.
+
+The page asks the day plan again when you switch, and remembers your pick
+in the browser. It works the same where the browser cannot store it.
+
+The replay is not the controller in your cluster. It has no quota, no node
+inventory, no scale targets and no router source, and it uses the default
+variant cost. It starts with nothing learned. The cycles in which it is
+learning the ITL line, from the first reading until the line is usable,
+are a warm-up: grey-shaded on the replica charts and named in the tooltip.
+Idle cycles before the first reading are not: there is nothing to learn
+from them. A bucket the replay has not reached yet has no Needed or
+Planned.
+
+The two sets often draw the same line. On days bound by the KV cache, the
+switches the sets differ in rarely move X or Y.
+
+See [the API](api.md#replay-mode) for the cursor's endpoint and the
+replayed fields.
 
 ## When a term is refused
 

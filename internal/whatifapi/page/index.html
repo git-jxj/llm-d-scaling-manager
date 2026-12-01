@@ -9,6 +9,9 @@
 <script src="page/scenario.js" defer></script>
 <script src="page/dayplan.js" defer></script>
 <script src="page/backtest.js" defer></script>
+<script src="page/panelcore.js" defer></script>
+<script src="page/panel.js" defer></script>
+<script src="page/replay.js" defer></script>
 <script src="page/planner.js" defer></script>
 </head>
 <body>
@@ -18,8 +21,21 @@
     <span id="progtext"></span>
     <button type="button" id="progcancel">Cancel</button>
   </div>
+  <div class="replaybar" id="replaybar" role="region" aria-label="Replay" hidden>
+    <span class="replaybadge" id="replaybadge" role="status" aria-live="polite"></span>
+    <button type="button" id="replayplay" disabled>Play</button>
+    <span class="pmodes" role="group" aria-label="Replay speed">
+      <button type="button" id="replayspeed-1" aria-pressed="false" disabled>1×</button>
+      <button type="button" id="replayspeed-10" aria-pressed="false" disabled>10×</button>
+      <button type="button" id="replayspeed-60" aria-pressed="false" disabled>60×</button>
+    </span>
+    <input type="range" id="replayseek" min="1" max="1" value="1" step="1" aria-label="Seek to a cycle" disabled>
+    <span class="hint" id="replaynote"></span>
+    <span class="replaysnaps" id="replaysnaps"></span>
+  </div>
   <header>
     <h1>Capacity planner</h1>
+    <a class="panellink" href="panel">Open the capacity panel</a>
     <div class="sub">
       <span id="what">No inputs loaded</span>
       <span class="chip src" id="srcchip" hidden></span>
@@ -145,6 +161,7 @@
 
   <div class="tabs" role="tablist" aria-label="Views">
     <button type="button" class="tab" role="tab" id="tab-answer" aria-selected="true" aria-controls="view-answer">Answer</button>
+    <button type="button" class="tab" role="tab" id="tab-live" aria-selected="false" aria-controls="view-live" tabindex="-1">Live</button>
     <button type="button" class="tab" role="tab" id="tab-day" aria-selected="false" aria-controls="view-day" tabindex="-1">Day plan</button>
     <button type="button" class="tab" role="tab" id="tab-check" aria-selected="false" aria-controls="view-check" tabindex="-1">Check the planner</button>
     <button type="button" class="tab" role="tab" id="tab-right" aria-selected="false" aria-controls="view-right" tabindex="-1">Right-size</button>
@@ -275,6 +292,28 @@
           <input type="number" id="concbox" min="0" step="1" aria-describedby="concnote">
           <div class="at" id="concnote"></div>
         </div>
+        <details class="tied" id="tiedbox">
+          <summary>Traffic in requests or tokens: C = &lambda;&middot;I&middot;h, U = &lambda;&middot;I&middot;(1&minus;h), G = &lambda;&middot;O</summary>
+          <p class="hint">Seven boxes, four free quantities. Change &lambda;, I, h or O and the token rates follow. Change C or U and I and h move,
+            &lambda; and O held. Change G and &lambda; moves with O locked, or O with &lambda; locked. A box stops where a linked quantity reaches its limit.</p>
+          <div class="tierow">
+            <label for="tie-lambda">&lambda;, r/s</label><input type="number" id="tie-lambda" min="0.01" step="0.1">
+            <label for="tie-I">I, prompt tokens</label><input type="number" id="tie-I" min="1" step="50">
+            <label for="tie-h">h, prefix hit</label><input type="number" id="tie-h" min="0" max="0.99" step="0.01">
+            <label for="tie-O">O, output tokens</label><input type="number" id="tie-O" min="1" step="10">
+          </div>
+          <div class="tierow">
+            <label for="tie-C">C, cached tok/s</label><input type="number" id="tie-C" min="0" step="100">
+            <label for="tie-U">U, computed tok/s</label><input type="number" id="tie-U" min="1" step="100">
+            <label for="tie-G">G, generated tok/s</label><input type="number" id="tie-G" min="0" step="100">
+          </div>
+          <div class="tierow">
+            <label class="toggle" for="tie-lock-lambda"><input type="checkbox" id="tie-lock-lambda"> Lock &lambda;</label>
+            <label class="toggle" for="tie-lock-o"><input type="checkbox" id="tie-lock-o" checked> Lock O</label>
+            <button type="button" id="tie-reset">Back to the source's traffic</button>
+          </div>
+          <div class="hint" id="tienote" aria-live="polite"></div>
+        </details>
       </div>
     </section>
 
@@ -308,6 +347,33 @@
       <div class="chips" id="terms"></div>
       <ul id="assumed"></ul>
     </details>
+  </div>
+
+  <div class="view" id="view-live" role="tabpanel" aria-labelledby="tab-live" hidden>
+    <section class="card live" id="live" aria-labelledby="livetitle">
+      <h2 id="livetitle">Live: the source's window, measured, against what the planner predicts and suggests</h2>
+      <p class="hint">Under the targets above the tabs. Each predicted figure names the model that priced it, why that model, and its band;
+        where the model refused, the fallback figure and its reason. One crosshair runs across every chart.</p>
+      <div class="liverow">
+        <button type="button" id="liverun" disabled>Read the live window</button>
+        <span class="pmodes" role="group" aria-label="Traffic shown as">
+          <button type="button" id="livemode-requests" aria-pressed="true">Requests</button>
+          <button type="button" id="livemode-tokens" aria-pressed="false">Tokens</button>
+        </span>
+        <span class="hint" id="liveat"></span>
+      </div>
+      <div id="liveout" hidden>
+        <h3>Traffic</h3>
+        <div class="pgrid4" id="livetraffic"></div>
+        <h3>Latency, measured against predicted</h3>
+        <div class="hint" id="livelatnote"></div>
+        <div class="pgrid2" id="livelatency"></div>
+        <h3>Replicas, provided against suggested</h3>
+        <div class="pgrid2" id="livereplicas"></div>
+        <h3>Candidate fleets</h3>
+        <div class="tablewrap" id="livegrid"></div>
+      </div>
+    </section>
   </div>
 
   <div class="view" id="view-day" role="tabpanel" aria-labelledby="tab-day" hidden>

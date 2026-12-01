@@ -30,7 +30,7 @@ const (
 
 var (
 	// seriesName matches a series name of the families a capture reads.
-	seriesName = regexp.MustCompile(`\b(?:(?:vllm|sglang|lmcache):[A-Za-z0-9_]+|(?:llm_d_epp|llm_d_disagg_sidecar|inference_extension|kube|lmcache_mp)_[A-Za-z0-9_]+|http_request_duration_seconds_(?:sum|count|bucket)|DCGM_FI_[A-Z0-9_]+)`)
+	seriesName = regexp.MustCompile(`\b(?:(?:vllm|sglang|lmcache):[A-Za-z0-9_]+|(?:llm_d_epp|llm_d_disagg_sidecar|inference_extension|kube|lmcache_mp|llmsm)_[A-Za-z0-9_]+|http_request_duration_seconds_(?:sum|count|bucket)|DCGM_FI_[A-Z0-9_]+)`)
 	// docRow is a row of the reference table: its first cell is the name.
 	docRow = regexp.MustCompile("(?m)^\\| `([^`]+)` \\|")
 	// cacheRow is a row of the cache-tier table: the name, its source and
@@ -38,8 +38,9 @@ var (
 	cacheRow = regexp.MustCompile("(?m)^\\| `([^`]+)` \\|[^|]*\\|[^|]*\\| ([A-Za-z: ]+) \\|")
 	// metricsVar is the METRICS="..." list in the guide's fetch step, and
 	// cacheMetricsVar its CACHE_METRICS="..." list.
-	metricsVar      = regexp.MustCompile(`(?s)\bexport METRICS="([^"]*)"`)
-	cacheMetricsVar = regexp.MustCompile(`(?s)\bexport CACHE_METRICS="([^"]*)"`)
+	metricsVar           = regexp.MustCompile(`(?s)\bexport METRICS="([^"]*)"`)
+	cacheMetricsVar      = regexp.MustCompile(`(?s)\bexport CACHE_METRICS="([^"]*)"`)
+	controllerMetricsVar = regexp.MustCompile(`(?s)\bexport CONTROLLER_METRICS="([^"]*)"`)
 
 	// What selectedNames strips before reading the names left: strings
 	// (label values, the {{.namespace}} placeholder), matcher bodies,
@@ -107,6 +108,9 @@ func capturedSeries(t *testing.T) map[string][]string {
 	ksm := reflect.ValueOf(KSMQueries("ns"))
 	for i := range ksm.NumField() {
 		templates["ksm/"+ksm.Type().Field(i).Name] = ksm.Field(i).String()
+	}
+	for _, s := range ControllerSeries {
+		templates["controller/"+s] = ControllerQuery("ns", s)
 	}
 
 	read := map[string][]string{}
@@ -261,11 +265,17 @@ func TestManualRecordingSavesEveryCapturedSeries(t *testing.T) {
 	require.NoError(t, err)
 	m := metricsVar.FindStringSubmatch(manualFetch(t, body))
 	require.NotNilf(t, m, "%s: manual.fetch has no METRICS=\"...\" list", recordingYML)
+	// The controller's series are saved by a list of their own,
+	// CONTROLLER_METRICS, each by both of the namespace labels it may be
+	// stored under.
+	c := controllerMetricsVar.FindStringSubmatch(manualFetch(t, body))
+	require.NotNilf(t, c, "%s: manual.fetch has no CONTROLLER_METRICS=\"...\" list", recordingYML)
 	saved := map[string]bool{}
-	for _, name := range strings.Fields(m[1]) {
+	for _, name := range append(strings.Fields(m[1]), strings.Fields(c[1])...) {
 		require.Truef(t, seriesName.FindString(name) == name, "METRICS in %s holds %q, not a series name", recordingYML, name)
 		require.Falsef(t, saved[name], "METRICS in %s lists %q twice", recordingYML, name)
 		saved[name] = true
 	}
-	compare(t, "manual.fetch's METRICS in "+recordingYML, read, saved)
+	compare(t, "manual.fetch's METRICS and CONTROLLER_METRICS in "+recordingYML, read, saved)
+	assert.Equal(t, ControllerSeries, strings.Fields(c[1]), "CONTROLLER_METRICS in %s is the controller's series a capture reads", recordingYML)
 }

@@ -70,6 +70,10 @@ type SeriesSample struct {
 	// PrefillNotServing and DecodeNotServing are the priced variants'
 	// replicas asked for and not serving (learnreplay.CycleSample).
 	PrefillNotServing, DecodeNotServing int
+	// Controller is what the controller published for the priced
+	// variants at the cycle (learnreplay.ControllerSample, field for
+	// field); nil where the cycle carried none of it.
+	Controller *SeriesController
 	// DecodeKVBusiest and DecodeKVMean are the priced decode pods' KV fill,
 	// the busiest pod's and their mean, over DecodeKVPods pods
 	// (learnreplay.CycleSample): what DecodeKVSpreadOf reads.
@@ -214,6 +218,12 @@ type DayPlanRequest struct {
 	// is the planner's own, whatever the inputs carry. Inputs resolved with
 	// no experimental model are refused.
 	ExperimentalModels bool `json:"experimentalModels,omitempty"`
+	// ControllerReplay asks, in replay mode, for what the controller
+	// replayed over the recording played back with this switch set ordered
+	// (ControllerAsShipped, ControllerPlannerRecipe): on each bucket it has
+	// reached (DayBucket.ControllerReplayed), and how far it has
+	// (DayPlanResponse.ControllerReplay). Empty asks for none.
+	ControllerReplay string `json:"controllerReplay,omitempty"`
 }
 
 // DayLead is each role's scale-up lead time, seconds; a role left out takes
@@ -319,6 +329,9 @@ type DayPlanResponse struct {
 	// Gaps is how much of the source's span its cycles cover; absent with
 	// fewer than three distinct cycles. A bucket inside a gap has no data.
 	Gaps *WindowGaps `json:"gaps,omitempty"`
+	// ControllerReplay is the replayed controller's state, given where the
+	// request asked for a switch set (DayPlanRequest.ControllerReplay).
+	ControllerReplay *DayControllerReplay `json:"controllerReplay,omitempty"`
 }
 
 // DayRefusal is a term the source cannot price at any rate: the role it
@@ -440,7 +453,20 @@ type DayBucket struct {
 	// such as Kueue's; learnreplay.CycleSample). Actual leaves them out;
 	// absent when both are 0.
 	NotServing *FleetCounts `json:"notServing,omitempty"`
-	Verdict    string       `json:"verdict,omitempty"`
+	// Controller is what the controller published over the bucket's
+	// cycles (DayController); absent where no cycle carried any of it: a
+	// source with no controller, or one the capture could not read. Needed
+	// is the planner's figure; this is the controller's own.
+	Controller *DayController `json:"controller,omitempty"`
+	// ControllerReplayed is what the controller replayed over the
+	// recording ordered over the bucket's cycles, with the switch set asked
+	// (DayPlanResponse.ControllerReplay), under no quota or inventory;
+	// absent where the replay has not reached the bucket or was not asked
+	// for. ControllerReplayedWarmUp says some of those cycles are a cold
+	// start's warm-up.
+	ControllerReplayed       *DayController `json:"controllerReplayed,omitempty"`
+	ControllerReplayedWarmUp bool           `json:"controllerReplayedWarmUp,omitempty"`
+	Verdict                  string         `json:"verdict,omitempty"`
 	// Scope is ScopeDecodeOnly where the verdict judges decode alone: the
 	// source did not price prefill, so "over" says decode has a replica to
 	// spare, never that the fleet does. Empty on a whole fleet's verdict.
@@ -594,7 +620,18 @@ func (s *Server) handleDayPlan(w http.ResponseWriter, r *http.Request) {
 	if !s.readLongJSON(w, r, &req, maxBody) {
 		return
 	}
+	if err := checkControllerSet(req.ControllerReplay); err != nil {
+		writeErr(w, err)
+		return
+	}
 	body, err := s.dayPlan(r.Context(), req)
+	if err == nil && req.ControllerReplay != "" {
+		// After the cache: the plan is the same as the replay advances,
+		// what the replayed controller has reached is not.
+		if e, ok := s.inputs.get(req.InputsID); ok {
+			body, err = s.withReplayedController(body, e, req.ControllerReplay)
+		}
+	}
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -831,6 +868,9 @@ func CheckDayPlan(req DayPlanRequest) error {
 func dayQuestionOfRequest(req DayPlanRequest) (*dayQuestion, error) {
 	if t := req.Traffic; t != nil && t.Classes != nil {
 		return nil, InputErrorf("traffic.classes: a day plan sizes each bucket for its own observed rate; give the mix and arrivalCV2 only")
+	}
+	if t := req.Traffic; t != nil && t.Mix != nil && t.Mix.PrefixHitRate != nil {
+		return nil, InputErrorf("traffic.mix.prefixHitRate: a day plan prices each bucket at its own prefix hit; state one on a plan or a size")
 	}
 	q := &dayQuestion{step: DefaultDayPlanStep, minRequests: DefaultMinRequests, sizeFor: SizeForP95Modulation}
 	if req.Step != "" {
@@ -1684,6 +1724,7 @@ func (q *dayQuestion) plan(ctx context.Context) (*DayPlanResponse, error) {
 		if n := notServingOf(b.samples); n != (FleetCounts{}) {
 			db.NotServing = &n
 		}
+		db.Controller = controllerOf(b.samples)
 		if slices.ContainsFunc(b.samples, func(x SeriesSample) bool { return !x.RateKnown }) {
 			db.Flags = append(db.Flags, FlagRateFromDecodeRows)
 		}

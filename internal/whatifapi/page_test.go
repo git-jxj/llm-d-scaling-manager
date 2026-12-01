@@ -44,12 +44,18 @@ func pageText(t *testing.T, name string) string {
 func TestPageServed(t *testing.T) {
 	h := New(Config{Resolver: &stubResolver{}}).Handler()
 	for path, want := range map[string]struct{ ct, contains string }{
-		"/":                 {"text/html; charset=utf-8", `<script src="page/planner.js" defer></script>`},
-		"/page/planner.js":  {"text/javascript; charset=utf-8", "FLAG_WORDS"},
-		"/page/scenario.js": {"text/javascript; charset=utf-8", "function linkProblem"},
-		"/page/dayplan.js":  {"text/javascript; charset=utf-8", "function dayPlanSVG"},
-		"/page/backtest.js": {"text/javascript; charset=utf-8", "function btSVG"},
-		"/page/planner.css": {"text/css; charset=utf-8", "prefers-color-scheme: dark"},
+		"/":                   {"text/html; charset=utf-8", `<script src="page/planner.js" defer></script>`},
+		"/page/planner.js":    {"text/javascript; charset=utf-8", "FLAG_WORDS"},
+		"/page/scenario.js":   {"text/javascript; charset=utf-8", "function linkProblem"},
+		"/page/dayplan.js":    {"text/javascript; charset=utf-8", "function dayPlanSVG"},
+		"/page/backtest.js":   {"text/javascript; charset=utf-8", "function btSVG"},
+		"/page/panelcore.js":  {"text/javascript; charset=utf-8", "function panelProvenance"},
+		"/page/panel.js":      {"text/javascript; charset=utf-8", "async function runLive"},
+		"/page/replay.js":     {"text/javascript; charset=utf-8", "function replayBadge"},
+		"/panel":              {"text/html; charset=utf-8", `<script src="page/panelview.js" defer></script>`},
+		"/page/panelview.js":  {"text/javascript; charset=utf-8", "function pvRender"},
+		"/page/panelview.css": {"text/css; charset=utf-8", "prefers-color-scheme: dark"},
+		"/page/planner.css":   {"text/css; charset=utf-8", "prefers-color-scheme: dark"},
 	} {
 		rec := get(h, path, "")
 		require.Equal(t, http.StatusOK, rec.Code, path)
@@ -123,17 +129,25 @@ func TestPageLoadsNothingExternal(t *testing.T) {
 		}
 	}
 	html := pageText(t, "index.html")
-	// Four scripts by src, scenario.js first, then dayplan.js, which calls
-	// its esc, then backtest.js, which calls both, then planner.js, which
-	// calls all three.
-	assert.Equal(t, 4, strings.Count(html, "<script"), "four scripts, by src")
+	// Seven scripts by src, scenario.js first, then dayplan.js, which calls
+	// its esc, then backtest.js, which calls both, then panelcore.js, the
+	// capacity panel's shared reads, then panel.js, which calls the first
+	// two and panelcore.js, then replay.js, which calls panel.js, then
+	// planner.js, which calls them all.
+	assert.Equal(t, 7, strings.Count(html, "<script"), "seven scripts, by src")
+	assert.Less(t, strings.Index(html, `<script src="page/backtest.js" defer></script>`), strings.Index(html, `<script src="page/panelcore.js" defer></script>`))
+	assert.Less(t, strings.Index(html, `<script src="page/panelcore.js" defer></script>`), strings.Index(html, `<script src="page/panel.js" defer></script>`))
+	assert.Less(t, strings.Index(html, `<script src="page/panel.js" defer></script>`), strings.Index(html, `<script src="page/replay.js" defer></script>`))
+	assert.Less(t, strings.Index(html, `<script src="page/replay.js" defer></script>`), strings.Index(html, `<script src="page/planner.js" defer></script>`))
+	assert.Less(t, strings.Index(html, `<script src="page/backtest.js" defer></script>`), strings.Index(html, `<script src="page/panel.js" defer></script>`))
+	assert.Less(t, strings.Index(html, `<script src="page/panel.js" defer></script>`), strings.Index(html, `<script src="page/planner.js" defer></script>`))
 	assert.Less(t, strings.Index(html, `<script src="page/scenario.js" defer></script>`), strings.Index(html, `<script src="page/dayplan.js" defer></script>`))
 	assert.Less(t, strings.Index(html, `<script src="page/dayplan.js" defer></script>`), strings.Index(html, `<script src="page/backtest.js" defer></script>`))
 	assert.Less(t, strings.Index(html, `<script src="page/backtest.js" defer></script>`), strings.Index(html, `<script src="page/planner.js" defer></script>`))
 	assert.GreaterOrEqual(t, strings.Index(html, `<script src="page/scenario.js" defer></script>`), 0)
 	// The page reaches its files and the API by paths relative to itself, so
 	// that a proxy may serve it under a prefix.
-	for _, name := range []string{"planner.js", "scenario.js", "dayplan.js", "backtest.js"} {
+	for _, name := range []string{"planner.js", "scenario.js", "dayplan.js", "backtest.js", "panelcore.js", "panel.js", "replay.js", "panelview.js"} {
 		js := pageText(t, name)
 		for _, abs := range []string{`"/v1/`, "`/v1/", `'/v1/`, `"/page/`} {
 			assert.NotContains(t, js, abs, "an absolute path in %s", name)
@@ -145,7 +159,7 @@ func TestPageLoadsNothingExternal(t *testing.T) {
 
 // Every element the script reads by id is on the page.
 func TestPageIDsExist(t *testing.T) {
-	html, js := pageText(t, "index.html"), pageText(t, "planner.js")
+	html, js := pageText(t, "index.html"), pageText(t, "planner.js")+pageText(t, "panel.js")+pageText(t, "replay.js")
 	ids := regexp.MustCompile(`el\("([^"]+)"\)`).FindAllStringSubmatch(js, -1)
 	require.Greater(t, len(ids), 50, "found too few ids")
 	for _, m := range ids {
@@ -153,7 +167,8 @@ func TestPageIDsExist(t *testing.T) {
 	}
 	// The ids the script reads through a variable: the steppers and the
 	// targets' sliders and boxes.
-	for _, id := range []string{"prefill", "decode", "ttft", "ttftbox", "tpot", "tpotbox"} {
+	for _, id := range []string{"prefill", "decode", "ttft", "ttftbox", "tpot", "tpotbox",
+		"livemode-requests", "livemode-tokens", "replayspeed-1", "replayspeed-10", "replayspeed-60", "tie-lambda", "tie-I", "tie-h", "tie-O", "tie-C", "tie-U", "tie-G"} {
 		assert.Contains(t, html, `id="`+id+`"`)
 	}
 }
@@ -199,11 +214,16 @@ func TestPageStatesALoadAwareRouter(t *testing.T) {
 // The page asks again only where retryDelay (scenario.js, checked under node
 // by hack/check-planner-scenarios.sh) says to: a busy server's 503, never a
 // plan stopped at the server's plan budget.
+// Both ways the page sends ask it: api() (scenario.js, which every page
+// shares) and the upload (planner.js).
 func TestPageRetriesOnlyABusyServer(t *testing.T) {
-	js := pageText(t, "planner.js")
-	assert.Contains(t, js, `const wait = retryDelay(resp.status, resp.headers.get("Retry-After"), attempt);`)
-	assert.NotContains(t, js, "resp.status === 503", "planner.js decides a retry on its own")
-	assert.Contains(t, pageText(t, "scenario.js"), "function retryDelay(status, retryAfter, attempt)")
+	scenario, planner := pageText(t, "scenario.js"), pageText(t, "planner.js")
+	assert.Contains(t, scenario, `const wait = retryDelay(resp.status, resp.headers.get("Retry-After"), attempt);`)
+	assert.Contains(t, planner, `const wait = retryDelay(xhr.status, xhr.getResponseHeader("Retry-After"), attempt);`)
+	for name, js := range map[string]string{"scenario.js": scenario, "planner.js": planner, "panelview.js": pageText(t, "panelview.js")} {
+		assert.NotContains(t, js, "status === 503", "%s decides a retry on its own", name)
+	}
+	assert.Contains(t, scenario, "function retryDelay(status, retryAfter, attempt)")
 }
 
 // The page saves, exports, imports and compares scenarios: every control is
@@ -451,7 +471,7 @@ func TestPageJudgesTheFleet(t *testing.T) {
 func TestPageScriptsDeclareEachFunctionOnce(t *testing.T) {
 	decl := regexp.MustCompile(`(?m)^(?:async )?function (\w+)\(`)
 	seen := map[string]string{}
-	for _, file := range []string{"scenario.js", "dayplan.js", "backtest.js", "planner.js"} {
+	for _, file := range []string{"scenario.js", "dayplan.js", "backtest.js", "panel.js", "replay.js", "planner.js"} {
 		for _, m := range decl.FindAllStringSubmatch(pageText(t, file), -1) {
 			if prev, ok := seen[m[1]]; ok {
 				t.Errorf("function %s is declared in %s and in %s", m[1], prev, file)

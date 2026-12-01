@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -69,6 +70,10 @@ type servedSources struct {
 	// by hashOnce.
 	hashes   versionSlots
 	hashOnce sync.Once
+	// sloTTFT and sloTPOT are serve's --ttft-target and --tpot-target, set
+	// on a source whose policy sets none (withServerSLO); nil when not
+	// given.
+	sloTTFT, sloTPOT *whatifapi.PolicyObjective
 }
 
 // apiError is a CLI error as the API's: a usage or input error is the
@@ -84,6 +89,14 @@ func apiError(err error) error {
 // Resolve reads the source, replays it to the cycle, and reads the fleet at
 // the recorded counts as the CLI would, the TTFT at the policy's statistic.
 func (s *servedSources) Resolve(ctx context.Context, req whatifapi.InputsRequest) (*whatifapi.Resolved, error) {
+	res, _, err := s.resolveAt(ctx, req, nil)
+	return res, err
+}
+
+// resolveAt is Resolve, and with also, the earlier cycles of a recording it
+// picks given req's, each of them resolved as Resolve resolves req at that
+// cycle, from the same replay (servedSources.ResolveCycles).
+func (s *servedSources) resolveAt(ctx context.Context, req whatifapi.InputsRequest, also func(cycle int) []int) (*whatifapi.Resolved, map[int]*whatifapi.Resolved, error) {
 	f := answerFlags{question: "serve", cycle: "last", model: req.Model, variant: req.DecodeVariant, prefillVariant: req.PrefillVariant,
 		serveSelfCheck: req.SelfCheck != nil && *req.SelfCheck,
 		seed:           whatif.DefaultResampling().Seed, vpPlateau: req.PrefillVPPlateau, hitAtCount: req.PrefillHitAtCount,
@@ -111,7 +124,7 @@ func (s *servedSources) Resolve(ctx context.Context, req whatifapi.InputsRequest
 	case whatifapi.SourceRecording:
 		path, release, err := s.recordingPath(src)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if release != nil {
 			uploaded = true
@@ -128,54 +141,94 @@ func (s *servedSources) Resolve(ctx context.Context, req whatifapi.InputsRequest
 		}
 	case whatifapi.SourcePrometheus:
 		if err := s.windowOf(ctx, &f, src); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	default:
-		return nil, whatifapi.InputErrorf("source.kind %q, want %s or %s", src.Kind, whatifapi.SourcePrometheus, whatifapi.SourceRecording)
+		return nil, nil, whatifapi.InputErrorf("source.kind %q, want %s or %s", src.Kind, whatifapi.SourcePrometheus, whatifapi.SourceRecording)
 	}
 	endSource := whatifapi.StageOf(ctx, whatifapi.StageSource)
 	name, data, err := f.recordingSource(ctx)
 	endSource()
 	if err != nil {
-		return nil, hidePath(apiError(err), hide, info.Name)
+		return nil, nil, hidePath(apiError(err), hide, info.Name)
 	}
 	defer func() { _ = data.Close() }()
 	data.onPass = s.onPass
 	if src.Cycles != nil {
 		data.open = learnreplay.CyclesOf(data.open, src.Cycles.Keeps)
 	}
+	if also != nil {
+		f.snapshotPick, f.serveSelfCheck = also, false
+	}
 	st, err := f.stateOf(ctx, name, data)
 	if err != nil {
-		return nil, hidePath(apiError(err), hide, info.Name)
+		return nil, nil, hidePath(apiError(err), hide, info.Name)
 	}
 	if o := f.captured; o != nil {
 		info.Prometheus = redactedURL(f.window.prometheus)
 		info.From, info.To = &o.from, &o.to
 	}
-	info.Cycle, info.TotalCycles, info.FirstAt, info.LastAt = st.Cycle, st.Cycles, st.FirstAt, st.At
-	res, err := s.resolved(ctx, &f, st, data, info)
-	var serr error
-	if err == nil {
-		endV2 := whatifapi.StageOf(ctx, whatifapi.StageV2Series)
-		serr = s.experimentalSeries(data, f.seriesSet, res, req.TTFTModel != "", req.TPOTModel != "")
-		endV2()
-		res.TPOTModel = req.TPOTModel
+	// one is the source resolved at a state read: the fleet, then the
+	// experimental models' cycles.
+	one := func(st *learnreplay.State) (*whatifapi.Resolved, error, error) {
+		at := info
+		at.Cycle, at.TotalCycles, at.FirstAt, at.LastAt = st.Cycle, st.Cycles, st.FirstAt, st.At
+		res, err := s.resolved(ctx, &f, st, data, at)
+		var serr error
+		if err == nil {
+			endV2 := whatifapi.StageOf(ctx, whatifapi.StageV2Series)
+			serr = s.experimentalSeries(data, f.seriesSet, res, req.TTFTModel != "", req.TPOTModel != "")
+			endV2()
+			res.TPOTModel = req.TPOTModel
+		}
+		return res, err, serr
+	}
+	res, err, serr := one(st)
+	var early map[int]*whatifapi.Resolved
+	if err == nil && serr == nil && also != nil {
+		early = make(map[int]*whatifapi.Resolved, len(f.snapshots))
+		for _, c := range slices.Sorted(maps.Keys(f.snapshots)) {
+			if early[c], err, serr = one(f.snapshots[c]); err != nil || serr != nil {
+				break
+			}
+		}
 	}
 	// The series, and the experimental models' after it, are the last
 	// passes: a file changed under them is refused, and nothing is kept
 	// under the content id its first pass summed.
 	if cerr := data.unchanged(); cerr != nil {
-		return nil, hidePath(apiError(cerr), hide, info.Name)
+		return nil, nil, hidePath(apiError(cerr), hide, info.Name)
 	}
 	if err == nil && uploaded && s.maxUploadWeight > 0 && res.Bytes > s.maxUploadWeight {
-		return nil, whatifapi.TooLargeError{Err: fmt.Errorf("%s: loaded, it takes an estimated %s of memory, more than this server keeps for loaded sources "+
+		return nil, nil, whatifapi.TooLargeError{Err: fmt.Errorf("%s: loaded, it takes an estimated %s of memory, more than this server keeps for loaded sources "+
 			"(--inputs-cache-size %s): load a shorter recording, or ask whoever runs the planner to raise --inputs-cache-size",
 			info.Name, whatifapi.Quantity(int64(res.Bytes)), whatifapi.Quantity(int64(s.maxUploadWeight)))}
 	}
 	if serr != nil {
-		return nil, hidePath(apiError(serr), hide, info.Name)
+		return nil, nil, hidePath(apiError(serr), hide, info.Name)
 	}
-	return res, err
+	if err != nil {
+		return nil, nil, err
+	}
+	return res, early, nil
+}
+
+// ResolveCycles is Resolve of req's recording at its cycle and at each of
+// the earlier cycles also picks given it, from one replay: the replay reads
+// the state at every one of them as it passes (learnreplay.StatesRead), as
+// a self-check reads its folds', and each is then resolved as Resolve
+// resolves req at that cycle. The request is never self-checked. A cycle at
+// or past req's, or below 1, is not read and is absent from the answer.
+func (s *servedSources) ResolveCycles(ctx context.Context, req whatifapi.InputsRequest, also func(cycle int) []int) (*whatifapi.Resolved, map[int]*whatifapi.Resolved, error) {
+	if req.Source == nil || req.Source.Kind != whatifapi.SourceRecording {
+		return nil, nil, whatifapi.InputErrorf("cycles are read from a recording source")
+	}
+	if also == nil {
+		also = func(int) []int { return nil }
+	}
+	off := false
+	req.SelfCheck = &off
+	return s.resolveAt(ctx, req, also)
 }
 
 // experimentalSeries reads, where serve prices every backtest with an
@@ -436,6 +489,7 @@ func (s *servedSources) resolved(ctx context.Context, f *answerFlags, st *learnr
 		Series:  series,
 		Latency: latency,
 	}
+	res.Inputs.Policy = withServerSLO(res.Inputs.Policy, s.sloTTFT, s.sloTPOT)
 	res.Config = runConfigOf(st, variants[0].state.Variant, prefill)
 	class := classSignalsOf(st, variants[0].state.Variant, ps)
 	res.Inputs.ClassSignals = &class
