@@ -194,6 +194,8 @@ backtest.rankMixture.aggregated.structural.mode string
 backtest.rankMixture.aggregated.structural.nEff array
 backtest.rankMixture.aggregated.structural.nEff[] number
 backtest.rankMixture.aggregated.structural.rows number
+backtest.rankMixture.aggregated.structural.selfMean number
+backtest.rankMixture.aggregated.structural.selfP90 number
 backtest.rankMixture.aggregated.structural.steps number
 backtest.rankMixture.aggregated.structural.unidentified string
 backtest.rankMixture.assumed string
@@ -1079,6 +1081,8 @@ inputs.ttftModel.fit.aggregated.structural.mode string
 inputs.ttftModel.fit.aggregated.structural.nEff array
 inputs.ttftModel.fit.aggregated.structural.nEff[] number
 inputs.ttftModel.fit.aggregated.structural.rows number
+inputs.ttftModel.fit.aggregated.structural.selfMean number
+inputs.ttftModel.fit.aggregated.structural.selfP90 number
 inputs.ttftModel.fit.aggregated.structural.steps number
 inputs.ttftModel.fit.aggregated.structural.unidentified string
 inputs.ttftModel.fit.assumed string
@@ -2105,6 +2109,8 @@ report.ttftModel.fit.aggregated.structural.mode string
 report.ttftModel.fit.aggregated.structural.nEff array
 report.ttftModel.fit.aggregated.structural.nEff[] number
 report.ttftModel.fit.aggregated.structural.rows number
+report.ttftModel.fit.aggregated.structural.selfMean number
+report.ttftModel.fit.aggregated.structural.selfP90 number
 report.ttftModel.fit.aggregated.structural.steps number
 report.ttftModel.fit.aggregated.structural.unidentified string
 report.ttftModel.fit.assumed string

@@ -43,10 +43,13 @@ import (
 // slope the fit window's least-squares slope of the residuals, held at 0
 // where it is negative.
 //
-// v2agg's draws still give the per-request shape: at a step the mean is
-// moved onto the level and every quantile by the same ratio. The level reads
-// the step's measured hop and queue, which no other rate has: a step priced
-// at any rate but its own is refused.
+// In AggStructuralOn and AggStructuralLoad, v2agg's draws still give the
+// per-request shape: at a step the mean is moved onto the level and every
+// quantile by the same ratio. AggStructuralSpread keeps AggStructuralOn's
+// level and draws the shape from the step's own measured spread instead
+// (rank_mixture_agg_spread.go). The level reads the step's measured hop and
+// queue, which no other rate has: a step priced at any rate but its own is
+// refused.
 
 // AggStructuralMode is the aggregated model's structural level, if any.
 type AggStructuralMode string
@@ -59,6 +62,10 @@ const (
 	AggStructuralOn AggStructuralMode = "on"
 	// AggStructuralLoad adds the CPU-load cost and F's rate slope.
 	AggStructuralLoad AggStructuralMode = "load"
+	// AggStructuralSpread is AggStructuralOn's level with a tail drawn from
+	// the step's measured spread, and its own fit-window checks in place of
+	// v2agg's.
+	AggStructuralSpread AggStructuralMode = "spread"
 )
 
 // ParseAggStructuralMode is the mode s names; "off" and "" are off.
@@ -66,10 +73,10 @@ func ParseAggStructuralMode(s string) (AggStructuralMode, error) {
 	switch s {
 	case "", "off":
 		return AggStructuralOff, nil
-	case string(AggStructuralOn), string(AggStructuralLoad):
+	case string(AggStructuralOn), string(AggStructuralLoad), string(AggStructuralSpread):
 		return AggStructuralMode(s), nil
 	}
-	return AggStructuralOff, fmt.Errorf("unknown structural level %q: want off, on or load", s)
+	return AggStructuralOff, fmt.Errorf("unknown structural level %q: want off, on, load or spread", s)
 }
 
 // RankMixtureAggStructural is on every TTFT the aggregated model priced at its
@@ -108,6 +115,12 @@ type AggStructural struct {
 	// Rows and Steps are the pod rows and the steps the regression read.
 	Rows  int `json:"rows"`
 	Steps int `json:"steps"`
+	// SelfMean and SelfP90 are AggStructuralSpread's own fit-window checks:
+	// the median, over the fit steps, of its mean over the router's
+	// measured mean and of its p90 over the router's measured p90; 0 in
+	// the other modes.
+	SelfMean float64 `json:"selfMean,omitempty"`
+	SelfP90  float64 `json:"selfP90,omitempty"`
 	// Unidentified is why the level is not identified; empty where it is.
 	Unidentified string `json:"unidentified,omitempty"`
 }
@@ -294,6 +307,9 @@ func FitAggStructural(steps []MixtureStep, mode AggStructuralMode) (AggStructura
 		return a, nil
 	}
 	a.fitFixed(steps)
+	if mode == AggStructuralSpread && a.Unidentified == "" {
+		a.selfCheck(steps)
+	}
 	return a, nil
 }
 

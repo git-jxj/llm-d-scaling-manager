@@ -38,3 +38,9 @@ func TestRankMixtureSwitches_AggStructuralOffByDefault(t *testing.T) {
 	sw := rankMixtureSwitchesOf(BacktestRequest{TTFTModel: string(whatif.QueueRankMixtureAgg), RankMixtureAggStructural: "load"})
 	assert.Equal(t, whatif.AggStructuralLoad, sw.shared().AggStructural)
 }
+
+// "spread" reaches the switches as the spread mode.
+func TestRankMixtureSwitches_AggStructuralSpread(t *testing.T) {
+	sw := rankMixtureSwitchesOf(BacktestRequest{TTFTModel: string(whatif.QueueRankMixtureAgg), RankMixtureAggStructural: "spread"})
+	assert.Equal(t, whatif.AggStructuralSpread, sw.shared().AggStructural)
+}

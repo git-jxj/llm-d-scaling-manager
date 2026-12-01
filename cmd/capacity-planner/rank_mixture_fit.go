@@ -27,7 +27,9 @@ const rankMixtureAggStructuralFlag = "rank-mixture-agg-structural"
 const rankMixtureAggStructuralUsage = "with --experimental-ttft=v2agg, price each step's mean at the structural level (on: " +
 	"fixed latency + the step's measured router processing and engine queue + seconds a token fitted across the pods within " +
 	"each step; load: also a CPU-load cost and a fixed latency that rises with the rate a pod), every quantile moved by the " +
-	"same ratio; a step is priced at its own pods only; off by default"
+	"same ratio; spread: on's level with the quantiles drawn from the step's own prompt, computed-token, router-processing " +
+	"and queue histograms, and its own fit-window checks in place of v2agg's; a step is priced at its own pods only; off by " +
+	"default"
 
 // rankMixtureIdentSpreadFlag is backtest's flag for v2's identifiability
 // rule for its spread (whatifapi.BacktestRequest.RankMixtureIdentSpread).

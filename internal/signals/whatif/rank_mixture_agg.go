@@ -884,13 +884,21 @@ func (rq *RankMixtureFitted) identifiedAgg() *RankMixtureFitted {
 	if r.SpreadDefaulted {
 		why = append(why, fmt.Sprintf("fit window under %s: too short for its own checks", r.Window()))
 	}
-	if !(r.FitMean >= MinNLFitMean && r.FitMean <= MaxNLFitMean) {
-		why = append(why, fmt.Sprintf("the fit window's own mean not priced (median ratio %.3g, outside %g-%g)",
-			r.FitMean, MinNLFitMean, MaxNLFitMean))
-	}
-	if !(r.FitP90 >= MinNLFitP90 && r.FitP90 <= MaxNLFitMean) {
-		why = append(why, fmt.Sprintf("the fit window's own p90 not priced (median ratio %.3g, outside %g-%g)",
-			r.FitP90, MinNLFitP90, MaxNLFitMean))
+	switch a := r.Aggregated; {
+	case a != nil && a.Structural != nil && a.Structural.Mode == AggStructuralSpread:
+		// AggStructuralSpread's own checks replace v2agg's on its line.
+		if a.Structural.Unidentified == "" {
+			why = append(why, a.Structural.spreadChecks()...)
+		}
+	default:
+		if !(r.FitMean >= MinNLFitMean && r.FitMean <= MaxNLFitMean) {
+			why = append(why, fmt.Sprintf("the fit window's own mean not priced (median ratio %.3g, outside %g-%g)",
+				r.FitMean, MinNLFitMean, MaxNLFitMean))
+		}
+		if !(r.FitP90 >= MinNLFitP90 && r.FitP90 <= MaxNLFitMean) {
+			why = append(why, fmt.Sprintf("the fit window's own p90 not priced (median ratio %.3g, outside %g-%g)",
+				r.FitP90, MinNLFitP90, MaxNLFitMean))
+		}
 	}
 	if len(why) == 0 {
 		return rq

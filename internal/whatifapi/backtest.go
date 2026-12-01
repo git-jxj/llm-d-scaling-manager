@@ -376,8 +376,8 @@ type BacktestRequest struct {
 	// it replaces (the server's default window is not applied to it).
 	RankMixtureIdentSpread bool `json:"rankMixtureIdentSpread,omitempty"`
 	// RankMixtureAggStructural prices the aggregated model at its
-	// structural level (whatif.RankMixtureOptions.AggStructural): "on"
-	// or "load"; empty or "off" is off, the default. Only with TTFTModel
+	// structural level (whatif.RankMixtureOptions.AggStructural): "on",
+	// "load" or "spread"; empty or "off" is off, the default. Only with TTFTModel
 	// rank-mixture-agg; a step is priced at its own rate only.
 	RankMixtureAggStructural string `json:"rankMixtureAggStructural,omitempty"`
 	// PrefillSlots is the prefill engine's max-num-seqs, read by

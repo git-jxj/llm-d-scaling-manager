@@ -8,12 +8,15 @@ import (
 	"time"
 )
 
+// structF0 is the fixed latency structuralSteps' router means carry.
+const structF0 = 0.03
+
 // structuralSteps is n synthetic aggregated steps of pods each. Every pod
 // spends shift(step) + cu u + cc c (+ cl lambda L L) outside its queue, and
-// the router's mean is f0 + f1 lambda_pod + hop + queue + the pods' token
+// the router's mean is structF0 + f1 lambda_pod + hop + queue + the pods' token
 // term. shift moves with the step's mean prompt and load, as an hour does:
 // only the within-step spread identifies the costs.
-func structuralSteps(n, pods int, cu, cc, cl, f0, f1 float64, spread bool) []MixtureStep {
+func structuralSteps(n, pods int, cu, cc, cl, f1 float64, spread bool) []MixtureStep {
 	rng := rand.New(rand.NewPCG(7, 11))
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	steps := make([]MixtureStep, 0, n)
@@ -38,7 +41,7 @@ func structuralSteps(n, pods int, cu, cc, cl, f0, f1 float64, spread bool) []Mix
 			tok += lam * y
 			w += lam
 		}
-		st.RouterMean = f0 + f1*st.Rate/float64(pods) + hop + q + tok/w
+		st.RouterMean = structF0 + f1*st.Rate/float64(pods) + hop + q + tok/w
 		steps = append(steps, st)
 	}
 	return steps
@@ -52,7 +55,7 @@ func structNear(t *testing.T, name string, got, want, rel float64) {
 }
 
 func TestFitAggStructural_CostsFromWithinStepSpreadOnly(t *testing.T) {
-	steps := structuralSteps(200, 30, 2.5e-5, 3e-6, 0, 0.03, 0, true)
+	steps := structuralSteps(200, 30, 2.5e-5, 3e-6, 0, 0, true)
 	a, err := FitAggStructural(steps, AggStructuralOn)
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +65,7 @@ func TestFitAggStructural_CostsFromWithinStepSpreadOnly(t *testing.T) {
 	}
 	structNear(t, "cu", a.CU, 2.5e-5, 0.01)
 	structNear(t, "cc", a.CC, 3e-6, 0.01)
-	structNear(t, "F0", a.F0, 0.03, 0.01)
+	structNear(t, "F0", a.F0, structF0, 0.01)
 	if a.Steps != 200 || a.Rows != 6000 {
 		t.Errorf("steps %d rows %d, want 200 and 6000", a.Steps, a.Rows)
 	}
@@ -78,7 +81,7 @@ func TestFitAggStructural_CostsFromWithinStepSpreadOnly(t *testing.T) {
 }
 
 func TestFitAggStructural_LoadModeRecoversTheLoadTerms(t *testing.T) {
-	steps := structuralSteps(200, 30, 3e-5, 2e-6, 8e-6, 0.03, 0.05, true)
+	steps := structuralSteps(200, 30, 3e-5, 2e-6, 8e-6, 0.05, true)
 	a, err := FitAggStructural(steps, AggStructuralLoad)
 	if err != nil || a.Unidentified != "" {
 		t.Fatalf("err %v unidentified %q", err, a.Unidentified)
@@ -87,7 +90,7 @@ func TestFitAggStructural_LoadModeRecoversTheLoadTerms(t *testing.T) {
 	structNear(t, "cc", a.CC, 2e-6, 0.02)
 	structNear(t, "cl", a.CL, 8e-6, 0.02)
 	structNear(t, "F1", a.F1, 0.05, 0.02)
-	structNear(t, "F0", a.F0, 0.03, 0.02)
+	structNear(t, "F0", a.F0, structF0, 0.02)
 	// "on" reads the same steps without the load terms: F1 stays 0.
 	on, _ := FitAggStructural(steps, AggStructuralOn)
 	if on.F1 != 0 || on.CL != 0 {
@@ -96,7 +99,7 @@ func TestFitAggStructural_LoadModeRecoversTheLoadTerms(t *testing.T) {
 }
 
 func TestFitAggStructural_AbstainsWithoutWithinStepSpread(t *testing.T) {
-	steps := structuralSteps(60, 10, 2.5e-5, 3e-6, 0, 0.03, 0, false)
+	steps := structuralSteps(60, 10, 2.5e-5, 3e-6, 0, 0, false)
 	a, err := FitAggStructural(steps, AggStructuralOn)
 	if err != nil {
 		t.Fatal(err)
@@ -104,7 +107,7 @@ func TestFitAggStructural_AbstainsWithoutWithinStepSpread(t *testing.T) {
 	if !strings.Contains(a.Unidentified, "n_eff") {
 		t.Errorf("identical pods: unidentified %q, want an n_eff reason", a.Unidentified)
 	}
-	few := structuralSteps(60, minAggStructuralPods-1, 2.5e-5, 3e-6, 0, 0.03, 0, true)
+	few := structuralSteps(60, minAggStructuralPods-1, 2.5e-5, 3e-6, 0, 0, true)
 	if a, _ := FitAggStructural(few, AggStructuralOn); !strings.Contains(a.Unidentified, "serving pods") {
 		t.Errorf("too few pods: unidentified %q", a.Unidentified)
 	}
@@ -115,7 +118,7 @@ func TestFitAggStructural_AbstainsWithoutWithinStepSpread(t *testing.T) {
 
 func TestParseAggStructuralMode(t *testing.T) {
 	for in, want := range map[string]AggStructuralMode{"": AggStructuralOff, "off": AggStructuralOff, "on": AggStructuralOn,
-		"load": AggStructuralLoad} {
+		"load": AggStructuralLoad, "spread": AggStructuralSpread} {
 		if got, err := ParseAggStructuralMode(in); err != nil || got != want {
 			t.Errorf("%q: %q %v", in, got, err)
 		}
@@ -142,7 +145,7 @@ func TestRankMixtureSwitches_AggStructuralOnlyWithAgg(t *testing.T) {
 // A pod's reading counts once a cycle its step pools, as switch F counts it:
 // the same steps read as single cycles fall under the n_eff gate.
 func TestFitAggStructural_NEffCountsTheCyclesAStepPools(t *testing.T) {
-	steps := structuralSteps(60, 10, 2.5e-5, 3e-6, 0, 0.03, 0, true)
+	steps := structuralSteps(60, 10, 2.5e-5, 3e-6, 0, 0, true)
 	one, _ := FitAggStructural(steps, AggStructuralOn)
 	if !strings.Contains(one.Unidentified, "n_eff") {
 		t.Fatalf("one cycle a step: unidentified %q, want an n_eff reason", one.Unidentified)
