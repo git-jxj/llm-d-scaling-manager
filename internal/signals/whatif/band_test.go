@@ -168,7 +168,9 @@ func TestBootstrapCountsAChangeToOLS(t *testing.T) {
 // and has changed tier.
 func TestBootstrapHoldsWhereTheTrackerHolds(t *testing.T) {
 	rs := readingsOn(worked, 4, 0.2, 0.7, 0.05) // 8 readings, under DefaultMinSamples
-	got := BootstrapLines(rs, Refit{Tier: TierPinnedB, Line: worked, Baseline: worked.B}, DefaultResampling())
+	// Blocks of 2: four cycles in blocks of the default 4 are one block, with
+	// nothing to resample (TestBootstrapHasNothingToResampleInOneBlock).
+	got := BootstrapLines(rs, Refit{Tier: TierPinnedB, Line: worked, Baseline: worked.B}, Resampling{Block: 2, Resamples: 200, Seed: 1})
 	if len(got.Lines) != 200 {
 		t.Fatalf("fitted %d of %d", len(got.Lines), got.Drawn)
 	}
