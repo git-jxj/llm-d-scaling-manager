@@ -2,6 +2,7 @@ package saturation
 
 import (
 	"context"
+	"math"
 	"testing"
 	"time"
 
@@ -61,6 +62,13 @@ func TestDecodeAtPlannerFill_TheFillIsThePlanners(t *testing.T) {
 	require.True(t, ok)
 	assert.InDelta(t, knee.Basis.Fill, fill, 1e-12, "no target: the knee's fill")
 	assert.InDelta(t, 240*1250/376_480.0, fill, 1e-9)
+	// An unread cap is passed as none (decodePlannerCapacityFor): the band's
+	// top bounds the replica, not a refusal.
+	fill, ok = plannerFill(line, cfg, 376_480, 1250, 500, math.MaxInt64, 0)
+	require.True(t, ok)
+	assert.InDelta(t, 240*1250/376_480.0, fill, 1e-9, "no cap: the band's top")
+	_, ok = plannerFill(line, cfg, 376_480, 1250, 500, 0, 0)
+	assert.False(t, ok, "a zero cap is the reader's NoBatchCap")
 
 	_, ok = plannerFill(line, cfg, 376_480, 1250, 500, 256, 0.008)
 	assert.False(t, ok, "a target at the intercept is met at no fill")

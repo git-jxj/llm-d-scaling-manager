@@ -80,14 +80,21 @@ func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTok
 
 // decodePlannerCapacityFor is decodePlannerCapacity at the batch cap the
 // derived k2 is priced at (pricingBatchCap, read without stamping its use)
-// over the replica's engine ranks.
+// over the replica's engine ranks. A replica whose cap is unread (no engine
+// parameters) is bounded by the band's top alone, as the derived mu prices it
+// (whatif.DeriveMuAtCap reads a zero cap as none): the planner's reader
+// would otherwise refuse it (NoBatchCap) and leave the k2 to price it.
 func (c *cycle) decodePlannerCapacityFor(rm domain.ReplicaMetrics, kvReq, outputTokens float64, params *capacity.EngineParams) int64 {
 	if !c.a.decodeAtPlannerFill {
 		return 0
 	}
 	batchCap := c.a.pricingBatchCapFor(c.input.Namespace, c.input.ModelID, rm.VariantName, params,
 		c.cfg.EnableBatchCapLearning, false)
-	return c.decodePlannerCapacity(rm, kvReq, outputTokens, batchCap.perRank*int64(rm.Ranks()))
+	replicaCap := int64(math.MaxInt64)
+	if batchCap.perRank > 0 {
+		replicaCap = batchCap.perRank * int64(max(rm.Ranks(), 1))
+	}
+	return c.decodePlannerCapacity(rm, kvReq, outputTokens, replicaCap)
 }
 
 // plannerFill is the fill the planner's reader answers for a replica of
