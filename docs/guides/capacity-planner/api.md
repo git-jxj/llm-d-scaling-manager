@@ -348,7 +348,16 @@ bootstrap band over the ITL line's readings, with `blocks`, the distinct blocks
 of cycles it was drawn from. Every band is widened about its figure for its
 blocks (3.4x at 2, 1.34x at 5, 1.14x at 10); the text names the blocks under 5,
 where the edges mean little. The widened edges are not held to a physical cap,
-so a fill's `hi` can pass 1. Its `sensitivity` is the span over
+so a fill's `hi` can pass 1. A window with no more than one block of cycles
+(a decode fleet with more pods than the ITL window holds readings) has
+nothing to resample, and its figures have no bootstrap band. A TPOT's band is
+then calibrated on held-out recordings: each edge is widened by e^q, where q is
+the conformal quantile for the fleet's class (`R=pd,L=short`, for example), at
+nominal coverage 0.8. A TPOT with no bootstrap band is banded about its value.
+`band.calibration` names the row it rests on: `cell` (absent where pooled over
+every class), `statistic`, `logQuantile`, `coverage` (nominal), `heldOutCoverage`
+(what the class reached on held-out recordings), `clusters` (recordings),
+`figures`, and `calibration`: `class`, `pooled` or `untested`. Its `sensitivity` is the span over
 V_P and f, ±15%, with `hiRefused` or `loRefused` where a corner is refused.
 The knees, both points, the TPOT's points and the limits carry `validation`:
 whether a measured run covered the figure, and how far off it read there

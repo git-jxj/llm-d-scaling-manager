@@ -2136,6 +2136,46 @@
       "statistic": "p95",
       "axis": "R",
       "value": "pd"
+    },
+    {
+      "source": "itl-band",
+      "family": "tpot",
+      "logQuantile": 0.2843,
+      "coverage": 0.8,
+      "heldOutCoverage": 0.955,
+      "clusters": 9,
+      "figures": 1634
+    },
+    {
+      "source": "itl-band",
+      "family": "tpot",
+      "statistic": "mean",
+      "logQuantile": 0.2843,
+      "coverage": 0.8,
+      "heldOutCoverage": 0.955,
+      "clusters": 9,
+      "figures": 1634
+    },
+    {
+      "source": "itl-band",
+      "family": "tpot",
+      "cell": "R=pd,L=short",
+      "logQuantile": 0.4129,
+      "coverage": 0.8,
+      "heldOutCoverage": 0.732,
+      "clusters": 6,
+      "figures": 338
+    },
+    {
+      "source": "itl-band",
+      "family": "tpot",
+      "statistic": "mean",
+      "cell": "R=pd,L=short",
+      "logQuantile": 0.4129,
+      "coverage": 0.8,
+      "heldOutCoverage": 0.732,
+      "clusters": 6,
+      "figures": 338
     }
   ]
 }

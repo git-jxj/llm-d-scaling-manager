@@ -22,6 +22,9 @@ func figureOf(r whatif.Result, unit string, worseIsHigh bool) Figure {
 		f := Figure{Value: ptr(v.Value), Unit: unit, Sensitivity: spanOf(v.Sensitivity, worseIsHigh), Flags: FlagNames(v.Flags)}
 		if v.Band != nil {
 			f.Band = &FigureBand{Lo: v.Band.Lo, Hi: v.Band.Hi, Blocks: v.Band.Blocks}
+			if c := v.Band.Calibration; c != nil {
+				f.Band.Calibration = BandCalibrationOf(c)
+			}
 		}
 		if k := v.Basis.Kappa; k != nil {
 			f.Kappa = ptr(*k)

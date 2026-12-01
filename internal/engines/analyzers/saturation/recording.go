@@ -137,7 +137,7 @@ func (a *SaturationAnalyzer) WithRecorder(rec *learnrec.Recorder) *SaturationAna
 // SwitchPrefillFLoadCurve,
 // SwitchPrefillALowLoadByRate, SwitchPrefillAMedianOverhead,
 // SwitchITLAdaptiveBandFloor,
-// SwitchITLHoldSteadySlope, SwitchITLLineAtFloor, SwitchITLBandIntercept, SwitchMoEBusiestRank,
+// SwitchITLHoldSteadySlope, SwitchITLLineAtFloor, SwitchITLBandIntercept, SwitchITLBandConformal, SwitchMoEBusiestRank,
 // SwitchITLLineRowWeighted,
 // SwitchITLBatchTerm, SwitchTPOTRatioCensored,
 // SwitchDecodeResidencePull, SwitchDecodeBurstFill,
@@ -366,6 +366,7 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// (itl_band_intercept.go). Off from the constructor; the analyzer
 		// does not read it.
 		SwitchITLBandIntercept: &a.itlBandIntercept,
+		SwitchITLBandConformal: &a.itlBandConformal,
 		// The planner's R_q by interval-censored maximum likelihood
 		// (tpot_ratio_censored.go). Off from the constructor; the analyzer
 		// does not read it.

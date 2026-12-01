@@ -538,11 +538,13 @@ type wireInterval struct {
 }
 
 // wireBand is a result's bootstrap band, Lo to Hi, with Blocks, its
-// effective sample size (whatif.Interval).
+// effective sample size, and the calibrated row a TPOT's band was widened by
+// (whatif.Interval).
 type wireBand struct {
-	Lo     float64 `json:"lo"`
-	Hi     float64 `json:"hi"`
-	Blocks int     `json:"blocks,omitempty"`
+	Lo          float64                    `json:"lo"`
+	Hi          float64                    `json:"hi"`
+	Blocks      int                        `json:"blocks,omitempty"`
+	Calibration *whatifapi.BandCalibration `json:"calibration,omitempty"`
 }
 
 // The units a result's value is in.
@@ -561,6 +563,9 @@ func toWire(r whatif.Result, unit string) *wireResult {
 		}}
 		if v.Band != nil {
 			a.Band = &wireBand{Lo: v.Band.Lo, Hi: v.Band.Hi, Blocks: v.Band.Blocks}
+			if c := v.Band.Calibration; c != nil {
+				a.Band.Calibration = whatifapi.BandCalibrationOf(c)
+			}
 		}
 		if k := v.Basis.Kappa; k != nil {
 			a.Kappa = ptrTo(*k)
