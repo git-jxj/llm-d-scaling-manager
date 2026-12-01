@@ -136,6 +136,7 @@ C1-single
 C4-no-signal
 CA
 CONFIG_MAP_NAME
+CPU-load
 CRD
 Ca
 Cannot
@@ -447,6 +448,7 @@ REST_CLIENT_TIMEOUT
 ROLE
 R_q
 RankMixtureAbstained
+RankMixtureAggStructural
 RankMixtureLoadExtrapolated
 RankMixtureShortFitWindow
 RankMixtureSpreadUnidentified
@@ -907,6 +909,7 @@ cacheKey.name
 cacheKey.namespace
 cacheReason
 cached
+cached-token
 calibrated
 called
 callers
@@ -1260,6 +1263,7 @@ drainSeconds
 drains
 draw
 drawn
+draws
 drift
 dropped
 droppedRoles
@@ -2016,6 +2020,7 @@ lengthen
 lengths
 lent
 let
+level
 levels
 lfm2
 liftReason
@@ -2379,6 +2384,7 @@ nDecGPS
 nDecModel
 nITL
 nSteady
+n_eff
 n_routed_experts
 n_shared_experts
 naive
@@ -2962,6 +2968,7 @@ recordTimeout
 recorded
 recording
 recordings
+records
 recovered
 recurrent_gemma
 redirected
@@ -2981,6 +2988,7 @@ refusing
 registered
 registering
 registry
+regression
 rejected
 rejoined
 relaxed
@@ -3347,6 +3355,7 @@ since
 single
 single-accelerator
 single-sample
+singular
 sit
 size
 sized
@@ -3565,6 +3574,7 @@ str
 stream
 strict
 string
+structural
 subjects
 succeeds
 success
@@ -3766,6 +3776,7 @@ unattributable
 unattributedGPUs
 unavailable
 unbounded
+uncached-token
 unchecked
 uncovered
 under
@@ -4030,6 +4041,7 @@ withList
 withheld
 withheldByNamespace
 within
+within-step
 without
 withoutList
 woke
