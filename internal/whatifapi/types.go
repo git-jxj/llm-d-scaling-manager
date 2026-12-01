@@ -1035,6 +1035,10 @@ type SourcesResponse struct {
 	// RecordingsTruncated whether the server listed only the first of them.
 	Recordings          []string `json:"recordings"`
 	RecordingsTruncated bool     `json:"recordingsTruncated,omitempty"`
+	// Replay is set when the server plays a recording back (serve
+	// --replay): GET /v1/replay then reads its cursor. Out of replay mode
+	// that endpoint is a 404, so the page asks it only where Replay is set.
+	Replay bool `json:"replay,omitempty"`
 	// Upload is set when the server takes uploads (POST /v1/recordings).
 	Upload *UploadInfo `json:"upload,omitempty"`
 	// Uploads are the uploads kept, newest first, as Recordings lists their

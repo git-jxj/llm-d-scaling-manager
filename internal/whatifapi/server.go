@@ -393,6 +393,7 @@ func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
 	if s.uploader != nil {
 		out.Upload = &UploadInfo{MaxBytes: int(s.uploadMax)}
 	}
+	out.Replay = s.playback != nil
 	out.SchemaVersion = SchemaVersion
 	body, err := marshal(out)
 	if err != nil {

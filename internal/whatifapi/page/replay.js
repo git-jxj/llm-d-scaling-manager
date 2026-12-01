@@ -143,10 +143,20 @@ function replayFitNote(st) {
     `Steps before ${at} are ones it learned from (in-sample); the steps after it, it had not seen.`;
 }
 
-// replayStart asks the server whether it plays back; on yes it shows the
-// bar, takes the source over and starts polling, and reports true. page is
-// the page's own part (REPLAY_PAGE).
-async function replayStart(page) {
+// replayMode says whether GET v1/sources (sources) names a server in replay
+// mode. Live mode, a source list without the field, or none, is not.
+function replayMode(sources) {
+  return !!(sources && sources.replay === true);
+}
+
+// replayStart follows a server that plays back: it shows the bar, takes the
+// source over and starts polling, and reports true. page is the page's own
+// part (REPLAY_PAGE); sources is GET v1/sources, whose replay says whether
+// the server plays back. Where it does not (live mode, the default), the
+// cursor is not asked at all: out of replay mode v1/replay is a 404, which
+// a browser logs as a console error.
+async function replayStart(page, sources) {
+  if (!replayMode(sources)) return false;
   let st;
   try {
     st = await api("GET", "v1/replay");
