@@ -24,13 +24,16 @@
 #       KEDA call. Upgrade and uninstall it with --no-keda.
 #   upgrade [--keda-namespace NS] [--no-keda | --keda]
 #       Apply the new release's files. The settings and ScaledObjects stay.
-#       With neither flag it reads keda from the settings first: absent
-#       skips KEDA's side, as --no-keda does, and says so; auto, no key or
-#       no settings ConfigMap applies it. A read that fails (Forbidden or
-#       not), or a value that is neither, stops before anything is applied:
-#       grant get on configmaps in scaling-manager-system, or pass --no-keda
-#       or --keda. --keda applies KEDA's side whatever the settings say.
-#       --print reads nothing: print a keda=absent install with --no-keda.
+#       With neither flag it reads the keda key of the settings ConfigMap
+#       first (only that key: an install set absent with LLMSM_KEDA needs
+#       --no-keda): absent skips KEDA's side, as --no-keda does, and says
+#       so; auto, no key or no settings ConfigMap applies it. A Forbidden
+#       read stops before anything is applied, naming get on configmaps in
+#       scaling-manager-system; any other failed read, or a value that is
+#       neither, stops too, showing the error or the value. Then pass
+#       --no-keda or --keda. --keda applies KEDA's side whatever the
+#       settings say. --print reads nothing: for a keda=absent install, add
+#       --no-keda.
 #   move [--keda-namespace NS]
 #       Take a cluster-wide smt install over, once (--force-conflicts), and
 #       remove its cluster-wide DisaggregatedSet role writer grant: this
@@ -55,7 +58,8 @@
 #       owner deletes theirs first. --no-keda deletes no keda.sh object.
 #
 # Exit codes: 0 done, 1 a kubectl command failed (or upgrade cannot tell
-# keda from the settings), 2 usage.
+# keda from the settings, or they hold a value neither auto nor absent),
+# 2 usage.
 
 set -uo pipefail
 
@@ -132,12 +136,14 @@ keda_side() {
     run kubectl label namespace "$KEDA_NS" "$KEDA_LABEL=true" --overwrite
 }
 
-# settings_keda: the keda key of the live settings, into SETTINGS_KEDA:
-# absent, auto (an empty key, and no settings ConfigMap, are what the
-# controller reads as auto), or the value as written. A read that fails is
-# not absent, and nothing guesses it: the script stops, exit 1, naming the
-# permission or the error, and the flags that say which install this is.
-# The jsonpath prefix "keda=" tells the value from a warning on stderr.
+# settings_keda: the keda key of the live settings ConfigMap, into
+# SETTINGS_KEDA: absent, auto (for an empty key or no ConfigMap, as before
+# this read), or the value as written. Only that key is read: LLMSM_KEDA in
+# the Deployment or config.yaml is not. A read that fails is not absent,
+# and nothing guesses it: the script stops, exit 1, naming the permission
+# or the error, and the flags that say which install this is. The jsonpath
+# prefix "keda=" tells the value from a warning on stderr; the error shown
+# is the last line, after any klog or warning lines.
 settings_keda() {
     local out rc line found=false
     out=$(kubectl get configmap "$SETTINGS" -n "$NS" -o 'jsonpath=keda={.data.keda}' 2>&1)
@@ -145,22 +151,29 @@ settings_keda() {
     SETTINGS_KEDA=""
     if [ "$rc" -ne 0 ]; then
         case "$out" in
-            *"(NotFound)"*) SETTINGS_KEDA=auto; return 0 ;;
+            *"(NotFound): configmaps \"$SETTINGS\" not found"*) SETTINGS_KEDA=auto; return 0 ;;
             *"(Forbidden)"*)
                 printf 'scaling-manager-admin.sh: cannot read keda from the settings: get on configmaps in %s is Forbidden. Nothing was applied. Grant it, or say which install this is: --no-keda (keda=absent, KEDA%ss side not applied) or --keda (applied)\n' "$NS" "'" >&2
                 exit 1 ;;
         esac
-        printf 'scaling-manager-admin.sh: cannot read keda from the settings ConfigMap %s/%s (exit %s: %s). Nothing was applied. Pass --no-keda (keda=absent) or --keda\n' "$NS" "$SETTINGS" "$rc" "${out%%$'\n'*}" >&2
+        printf 'scaling-manager-admin.sh: cannot read keda from the settings ConfigMap %s/%s (exit %s: %s). Nothing was applied. Pass --no-keda (keda=absent) or --keda\n' "$NS" "$SETTINGS" "$rc" "$(last_line "$out")" >&2
         exit 1
     fi
     while IFS= read -r line; do
         case "$line" in keda=*) SETTINGS_KEDA="${line#keda=}"; found=true ;; esac
     done <<< "$out"
     if ! $found; then
-        printf 'scaling-manager-admin.sh: reading keda from the settings gave no value (%s). Nothing was applied. Pass --no-keda (keda=absent) or --keda\n' "${out%%$'\n'*}" >&2
+        printf 'scaling-manager-admin.sh: reading keda from the settings gave no value (%s). Nothing was applied. Pass --no-keda (keda=absent) or --keda\n' "$(last_line "$out")" >&2
         exit 1
     fi
     [ -n "$SETTINGS_KEDA" ] || SETTINGS_KEDA=auto
+}
+
+# last_line <text>: its last non-empty line.
+last_line() {
+    local line last=""
+    while IFS= read -r line; do [ -z "$line" ] || last="$line"; done <<< "$1"
+    printf '%s' "$last"
 }
 
 # settings_apply <key=value>...: the keys, server-side applied by the
@@ -255,7 +268,7 @@ case "$CMD" in
         need scaling-manager.yaml
         if [ -z "$KEDA_FLAG" ]; then
             if $PRINT; then
-                note "upgrade reads keda from the settings before it applies; --print reads nothing: print an install with keda=absent with --no-keda"
+                note "upgrade reads keda from the settings before it applies; --print reads nothing: for a keda=absent install, add --no-keda"
             else
                 settings_keda
                 case "$SETTINGS_KEDA" in

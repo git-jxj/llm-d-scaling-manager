@@ -117,8 +117,17 @@ while read -r s args; do
     # shellcheck disable=SC2086
     (cd "$DL" && env -i PATH="$STUB" STUB_LOG="$log" "$BASH_BIN" "$(script_of "$s")" $args) > "$WORK/run-$n.out" 2>&1
     rc=$?
-    # The settings read upgrade makes before it applies is no command
-    # --print can show (hack/check-admin-upgrade-keda.sh checks it).
+    # The settings read upgrade makes before it applies, with neither
+    # --keda nor --no-keda, is no command --print can show: there it must be
+    # the first call and the only read, and it is left out of the
+    # comparison (hack/check-admin-upgrade-keda.sh checks what it decides).
+    # Every other command makes no such read.
+    reads=$(grep -cxF -- "$SETTINGS_READ" "$log")
+    if [ "$s" = admin ] && [[ "$args" == upgrade* ]] && [[ " $args " != *" --keda "* && " $args " != *" --no-keda "* ]]; then
+        [ "$reads" = 1 ] && [ "$(head -1 "$log")" = "$SETTINGS_READ" ] || bad "$s $args: $reads settings reads, or not first"
+    else
+        [ "$reads" = 0 ] || bad "$s $args: reads the settings ($reads times); only upgrade without --keda or --no-keda does"
+    fi
     grep -vxF -- "$SETTINGS_READ" "$log" > "$log.applied"
     mv "$log.applied" "$log"
     # shellcheck disable=SC2086

@@ -45,7 +45,9 @@ KEDA_APPLY="kubectl apply --server-side -n keda -f ./scaling-manager-keda.yaml"
 KEDA_LABEL="kubectl label namespace keda scaling-manager.llmd.ai/keda=true --overwrite"
 FORBIDDEN='Error from server (Forbidden): configmaps "scaling-manager-settings" is forbidden: User "u" cannot get resource "configmaps" in API group "" in the namespace "scaling-manager-system"'
 NOTFOUND='Error from server (NotFound): configmaps "scaling-manager-settings" not found'
-REFUSED='The connection to the server localhost:8080 was refused - did you specify the right host or port?'
+REFUSED='E1201 10:00:00.000000    1 memcache.go:265] couldn not get current server API group list
+The connection to the server localhost:8080 was refused - did you specify the right host or port?'
+OTHER_NOTFOUND='Error from server (NotFound): the server could not find the requested resource'
 
 lines() { local l out=""; for l in "$@"; do out+="$l"$'\n'; done; printf '%s' "$out"; }
 
@@ -64,7 +66,8 @@ add auto "keda=auto" "" 0 "" 0 "$(lines "$READ" "$APPLY" "$KEDA_APPLY" "$KEDA_LA
 add no-key "keda=" "" 0 "" 0 "$(lines "$READ" "$APPLY" "$KEDA_APPLY" "$KEDA_LABEL")" ""
 add missing "" "$NOTFOUND" 1 "" 0 "$(lines "$READ" "$APPLY" "$KEDA_APPLY" "$KEDA_LABEL")" ""
 add forbidden "" "$FORBIDDEN" 1 "" 1 "$(lines "$READ")" "get on configmaps in scaling-manager-system is Forbidden"
-add read-fails "" "$REFUSED" 1 "" 1 "$(lines "$READ")" "connection to the server"
+add read-fails "" "$REFUSED" 1 "" 1 "$(lines "$READ")" "exit 1: The connection to the server"
+add other-notfound "" "$OTHER_NOTFOUND" 1 "" 1 "$(lines "$READ")" "could not find the requested resource"
 add no-value "" "" 0 "" 1 "$(lines "$READ")" "gave no value"
 add unknown-value "keda=off" "" 0 "" 1 "$(lines "$READ")" "keda=off, neither auto nor absent"
 add keda-flag-over-absent "keda=absent" "" 0 "--keda" 0 "$(lines "$APPLY" "$KEDA_APPLY" "$KEDA_LABEL")" ""
@@ -140,7 +143,11 @@ if [ -z "${CHECK_ADMIN:-}" ]; then
     break_rule "a failed read is taken as auto" read-fails \
         '        exit 1'$'\n''    fi'$'\n''    while' '        SETTINGS_KEDA=auto; return 0'$'\n''    fi'$'\n''    while'
     break_rule "no settings ConfigMap stops the upgrade" missing \
-        '*"(NotFound)"*) SETTINGS_KEDA=auto; return 0 ;;' '*"(never)"*) ;;'
+        '*"(NotFound): configmaps \"$SETTINGS\" not found"*) SETTINGS_KEDA=auto; return 0 ;;' '*"(never)"*) ;;'
+    break_rule "any NotFound is taken as no ConfigMap" other-notfound \
+        '*"(NotFound): configmaps \"$SETTINGS\" not found"*)' '*"(NotFound)"*)'
+    break_rule "the error shown is the first line, a klog line" read-fails \
+        '"$NS" "$SETTINGS" "$rc" "$(last_line "$out")"' '"$NS" "$SETTINGS" "$rc" "${out%%$'"'"'\n'"'"'*}"'
     break_rule "a value that is neither is taken as auto" unknown-value \
         '                    auto) ;;' '                    *) ;;'
     break_rule "--keda still reads the settings" keda-flag-over-absent \

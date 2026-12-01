@@ -271,19 +271,24 @@ a re-apply keeps what the controller wrote, and KEDA stays connected. A
 setting an older release does not know is listed in the status as unknown,
 and ignored.
 
-Before it applies anything, `upgrade` reads the `keda` setting:
+Before it applies anything, `upgrade` reads the `keda` key of the settings
+ConfigMap:
 
 - `absent`: it skips KEDA's side, as `--no-keda` does, and prints one line
   saying so.
 - `auto`, no `keda` key, or no settings ConfigMap: it applies KEDA's side, as
   before.
-- A read that fails, Forbidden or not, or any other value: it applies nothing
-  and exits 1. The message names the missing permission (`get` on
-  `configmaps` in `scaling-manager-system`). Grant it, or say which install
-  this is: `--no-keda` skips KEDA's side, and `--keda` applies it.
+- Forbidden: it applies nothing and exits 1, naming the missing permission
+  (`get` on `configmaps` in `scaling-manager-system`).
+- Any other failed read, or any other value: it applies nothing and exits 1,
+  showing the error or the value.
 
-Either flag skips the read. `--print` reads nothing, so print an install
-with `keda=absent` with `--no-keda`.
+When it stops, fix the cause, or say which install this is: `--no-keda`
+skips KEDA's side, and `--keda` applies it. Either flag skips the read.
+`--print` reads nothing: for a `keda=absent` install, add `--no-keda`.
+Only the settings key is read: an install set to `absent` with
+`LLMSM_KEDA` needs `--no-keda`, and so does `uninstall` on any `absent`
+install.
 
 ## Move from today's installs
 

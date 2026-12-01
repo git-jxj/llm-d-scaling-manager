@@ -109,9 +109,10 @@ and leave KEDA alone, set the `keda` setting to `absent`: install with
 the settings ConfigMap and restart the controller. Then label the workloads
 as above. `scaling-manager-admin.sh upgrade` reads the setting and skips
 KEDA's side, so it needs no flag. If it cannot read the settings, it
-applies nothing and says so: pass `--no-keda`. Uninstall with `--no-keda`. The controller
-does not look for KEDA, reads and writes no ScaledObject, and refuses
-every call KEDA makes to its scaler. A labelled workload that a
+applies nothing and says so: pass `--no-keda`. Uninstall with `--no-keda`.
+
+The controller does not look for KEDA, reads and writes no ScaledObject,
+and refuses every call KEDA makes to its scaler. A labelled workload that a
 ScaledObject also scales is not registered: the controller logs `two
 owners of its replicas` and records a `SecondReplicaOwner` event on the
 workload. Remove the label, or the ScaledObject. `kedaAbsent` and
