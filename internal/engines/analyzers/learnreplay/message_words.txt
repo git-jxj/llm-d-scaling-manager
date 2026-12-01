@@ -1140,6 +1140,7 @@ decode-style
 decode-ttft-mean
 decodeBase
 decodeBaseNet
+decodeFillSaturatedAt
 decodeFixed
 decodeFromITL
 decodeHeldPrompt
@@ -1858,6 +1859,7 @@ k2-key-bucket-held
 k2-key-bucket-moved
 k2-obs-admitted
 k2-reads-the-settle-tracker
+k2-recent-saturation
 k2-under-bound
 k2-unsettled-joined
 k2-unsettled-window
@@ -2725,6 +2727,8 @@ planned
 planner
 planner-cap-at-step-budget
 planner-fill
+plannerRules.recentSaturation
+plannerRules.shedFraction
 planning
 planningFrom
 plans

@@ -154,6 +154,14 @@ type SaturationAnalyzer struct {
 	// (rememberDecodeSaturation); swept by EvictStaleHistory beside the
 	// history, one time.Time per model that ever saturated.
 	decodeSaturatedAt map[string]time.Time
+	// decodeFillSaturatedAt is, per namespace|model|variant, the last cycle a
+	// Ready replica of a decode variant read saturated for
+	// SwitchDecodeAtPlannerFill's guard: its busiest rank's queue at or over
+	// the queue threshold, or a preemption rate above zero
+	// (recentDecodeSaturation). Written only with the switch on; swept by
+	// EvictStaleHistory past the longest window a policy may set
+	// (fillSaturationHorizon).
+	decodeFillSaturatedAt map[string]time.Time
 	// hotRankHeld is, per namespace|model, the replicas the hot-rank hold
 	// kept last cycle (hotRankPods), so a busiest rank hovering at k1 does
 	// not turn it on and off every cycle. Deleted the cycle no replica is
@@ -867,6 +875,7 @@ func NewSaturationAnalyzer(store *capacity.Store) *SaturationAnalyzer {
 		throughputMuChoice:     make(map[string]*muChoice),
 		capacityStore:          store,
 		decodeSaturatedAt:      make(map[string]time.Time),
+		decodeFillSaturatedAt:  make(map[string]time.Time),
 		hotRankHeld:            make(map[string]hotRankMemo),
 		decodeOwing:            make(map[string]*decodeOwingMemo),
 		k2Settle:               make(map[string]*settleMemo),
@@ -1540,6 +1549,13 @@ func (a *SaturationAnalyzer) evictStaleHistory() Evicted {
 	for key, at := range a.decodeSaturatedAt {
 		if now.Sub(at) > variantTimeout {
 			delete(a.decodeSaturatedAt, key)
+			evicted.DecodeSaturation++
+		}
+	}
+	fillHorizon := fillSaturationHorizon(variantTimeout)
+	for key, at := range a.decodeFillSaturatedAt {
+		if now.Sub(at) > fillHorizon {
+			delete(a.decodeFillSaturatedAt, key)
 			evicted.DecodeSaturation++
 		}
 	}

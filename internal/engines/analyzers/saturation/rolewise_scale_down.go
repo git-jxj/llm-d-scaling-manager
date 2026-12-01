@@ -22,8 +22,15 @@ package saturation
 //
 // The shed reads this cycle's spare. Where the growing role is the
 // bottleneck, the other role's demand may be throttled by it and rise again
-// once the new replicas serve; validate it on a window where prefill bounds
-// a P/D fleet before turning it on.
+// once the new replicas serve. So one cycle sheds at most part of it: the
+// policy's analyzerTuning.plannerRules.shedFraction (half, by default) of the
+// replicas the whole spare pays for, rounded up, at least one
+// (allocation.ModelScalingRequest.RoleWiseShedFraction). Decode with spare
+// for 7 of its 11 goes 11 -> 7 -> 5 -> 4 over three cycles, not 11 -> 4 in
+// one, and a demand that comes back meets the replicas not yet shed. The
+// minReplicas floor and the sticky hold still apply; a model with no role
+// growing sheds as it did, unbounded. Validate it on a window where prefill
+// bounds a P/D fleet before turning it on.
 //
 // Not every model takes it: one the greedy optimizer's rescale pre-pass
 // handles, or one the utilization share plans, is sized there and never

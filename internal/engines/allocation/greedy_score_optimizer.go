@@ -360,7 +360,7 @@ func (o *GreedyByScoreOptimizer) Optimize(
 		if w.req.RoleWiseScaleDown {
 			// The roles that asked for nothing shed their spare, once every
 			// model's scale-up is placed (saturation.SwitchRoleWiseScaleDown).
-			scaleDownRolesExcept(ctx, w.e, w.records, w.targets, stateMap, w.growing)
+			scaleDownRolesExcept(ctx, w.e, w.records, w.targets, stateMap, w.growing, w.req.roleWiseShedFraction())
 		}
 		decisions := buildDecisionsWithOptimizer(w.req, stateMap, vcMap, w.targets, "greedy-by-score")
 		o.attributeGPULimits(decisions, w.limited, constraints)

@@ -3,11 +3,14 @@ package allocation
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"sort"
 
+	"github.com/go-logr/logr"
 	ctrl "sigs.k8s.io/controller-runtime"
 
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/config"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/logging"
 )
@@ -63,7 +66,7 @@ func (o *CostAwareOptimizer) Optimize(
 			allocateForModelPaired(ctx, &e, records, stateMap, nil, targets,
 				costGreedyRolePick, ps, roles)
 			if req.RoleWiseScaleDown {
-				scaleDownRolesExcept(ctx, &e, records, targets, stateMap, growing)
+				scaleDownRolesExcept(ctx, &e, records, targets, stateMap, growing, req.roleWiseShedFraction())
 			}
 		} else {
 			scaleDownRoleIterated(ctx, &e, records, targets, stateMap)
@@ -434,7 +437,7 @@ func scaleDownRoleIterated(
 	if len(stateMap) > 0 {
 		states = stateMap[0]
 	}
-	scaleDownRolesExcept(ctx, e, variants, targets, states, nil)
+	scaleDownRolesExcept(ctx, e, variants, targets, states, nil, 0)
 }
 
 // growingRoles is the roles of ps with demand left: the roles that ask a
@@ -457,6 +460,11 @@ func growingRoles(ps RolePairedState, roles []string) map[string]bool {
 // With RoleWiseScaleDown, skip is the roles that asked the paired scale-up
 // for replicas this cycle (growingRoles), so a role is never grown and shed
 // at once, nor shed in a cycle the GPU budget kept it from growing.
+//
+// shedFraction, where above 0, bounds each role's shed to
+// roleWiseShedLimit of its spare: the replicas the unbounded shed would
+// remove (roleSpareReplicas). 0 sheds the whole spare, as the scale-down a
+// model with no growing role runs.
 func scaleDownRolesExcept(
 	ctx context.Context,
 	e *NamedAnalyzerResult,
@@ -464,6 +472,7 @@ func scaleDownRolesExcept(
 	targets map[string]int,
 	states map[string]domain.VariantReplicaState,
 	skip map[string]bool,
+	shedFraction float64,
 ) {
 	for _, role := range rolesOf(variants) {
 		if skip[role] || !needsScaleDownForRole(*e, role) {
@@ -474,15 +483,56 @@ func scaleDownRolesExcept(
 			continue
 		}
 		sorted := sortVariantsForScaleDown(*e, roleVCs)
-		scaleDownVariantSet(ctx, sorted, targets, states,
-			func(vc variantRecord) int {
-				return safeRemovalReplicasForRole(*e, vc.VariantName, role)
-			},
-			func(vc variantRecord, n int) {
-				applyDeallocationForRole(e, vc.VariantName, role, n)
-			},
-		)
+		removable := func(vc variantRecord) int {
+			return safeRemovalReplicasForRole(*e, vc.VariantName, role)
+		}
+		remove := func(vc variantRecord, n int) {
+			applyDeallocationForRole(e, vc.VariantName, role, n)
+		}
+		if shedFraction > 0 {
+			left := roleWiseShedLimit(roleSpareReplicas(*e, sorted, targets, states, role), shedFraction)
+			unbounded, charge := removable, remove
+			removable = func(vc variantRecord) int { return min(unbounded(vc), left) }
+			remove = func(vc variantRecord, n int) {
+				charge(vc, n)
+				left -= n
+			}
+		}
+		scaleDownVariantSet(ctx, sorted, targets, states, removable, remove)
 	}
+}
+
+// roleSpareReplicas is role's spare in replicas: what the unbounded shed
+// would remove from sorted this cycle, the same scale-down run on copies of
+// targets and of e's budgets, so the minReplicas floor and cheapest-at-1 are
+// counted as they will apply. Nothing of e or targets changes.
+func roleSpareReplicas(e NamedAnalyzerResult, sorted []variantRecord, targets map[string]int,
+	states map[string]domain.VariantReplicaState, role string) int {
+	e.RoleSpare = maps.Clone(e.RoleSpare)
+	e.RoleReleasable = maps.Clone(e.RoleReleasable)
+	dry := maps.Clone(targets)
+	removed := 0
+	scaleDownVariantSet(ctrl.LoggerInto(context.Background(), logr.Discard()), sorted, dry, states,
+		func(vc variantRecord) int { return safeRemovalReplicasForRole(e, vc.VariantName, role) },
+		func(vc variantRecord, n int) {
+			applyDeallocationForRole(&e, vc.VariantName, role, n)
+			removed += n
+		})
+	return removed
+}
+
+// roleWiseShedLimit is the most of spare replicas one cycle's role-wise shed
+// may remove: ceil(spare x fraction), at least 1 and at most spare, and 0
+// with no spare (config.ScalingPolicy.RoleWiseShedFraction). A fraction that
+// is not in (0, 1] reads as config.DefaultRoleWiseShedFraction.
+func roleWiseShedLimit(spare int, fraction float64) int {
+	if spare <= 0 {
+		return 0
+	}
+	if !(fraction > 0 && fraction <= 1) {
+		fraction = config.DefaultRoleWiseShedFraction
+	}
+	return min(spare, max(1, int(math.Ceil(float64(spare)*fraction))))
 }
 
 // Ensure CostAwareOptimizer implements ScalingOptimizer

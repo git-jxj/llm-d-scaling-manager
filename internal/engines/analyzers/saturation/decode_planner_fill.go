@@ -2,6 +2,7 @@ package saturation
 
 import (
 	"math"
+	"time"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/config"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
@@ -52,6 +53,15 @@ import (
 // with none the band's top, the batch cap and the step budget. Validate on
 // a window where decode saturated at a low occupancy before turning it on.
 //
+// And it never overrides a k2 while the variant is still saturating: a
+// decode variant that read saturated within the policy's
+// analyzerTuning.plannerRules.recentSaturation (30 minutes by default) is
+// priced at min(k1, k2), and its replica-capacity-decision line says
+// boundBy=k2-recent-saturation (recentDecodeSaturation). A reading is
+// saturated when a Ready replica's busiest-rank queue is at or over
+// queueLengthThreshold, or its preemption rate is above zero. The fill takes
+// over only once the variant has gone the whole window without one.
+//
 // k2 itself is not changed: it is computed, recorded and persisted as before,
 // the capacity store keeps min(k1, k2), and so a variant priced from the store
 // (no live row: parked, scaled to zero, the fallback path, a compatible
@@ -68,6 +78,83 @@ const SwitchDecodeAtPlannerFill = "decode-at-planner-fill"
 // replica-capacity-summary bound, where SwitchDecodeAtPlannerFill priced the
 // replica.
 const boundPlannerFill = "planner-fill"
+
+// boundK2RecentSaturation is the replica-capacity-decision line's boundBy
+// where SwitchDecodeAtPlannerFill would have priced the replica and its
+// variant's recent saturation held it at min(k1, k2) (decodePlannerPrice).
+const boundK2RecentSaturation = "k2-recent-saturation"
+
+// plannerFillPrice is what SwitchDecodeAtPlannerFill made of one replica:
+// capacity, the KV it holds at the planner's fill, or 0 where the fill does
+// not price it; and heldBy, the boundBy naming why the k1/k2 path stands
+// where the fill would have priced it, "" otherwise.
+type plannerFillPrice struct {
+	capacity int64
+	heldBy   string
+}
+
+// decodePlannerPrice is decodePlannerCapacity, held at k1/k2 for a variant
+// whose decode read saturated within the recent-saturation window (fillHeld).
+// The guard is asked only where the fill would price the replica, so
+// boundBy=k2-recent-saturation names exactly the replicas it held.
+func (c *cycle) decodePlannerPrice(rm domain.ReplicaMetrics, kvReq, outputTokens float64, params *capacity.EngineParams) plannerFillPrice {
+	tokens := c.decodePlannerCapacity(rm, kvReq, outputTokens, params)
+	if tokens > 0 && c.fillHeld[rm.VariantName] {
+		return plannerFillPrice{heldBy: boundK2RecentSaturation}
+	}
+	return plannerFillPrice{capacity: tokens}
+}
+
+// recentDecodeSaturation records this cycle's saturated decode readings and
+// returns the decode variants that read saturated within cfg's
+// recent-saturation window (config.ScalingPolicy.PlannerFillRecentSaturation),
+// this cycle included: SwitchDecodeAtPlannerFill's guard. A reading is
+// saturated when a Ready replica's busiest-rank queue is at or over
+// queueLengthThreshold, as roleSaturated reads the queue, or its engines
+// preempted (a preemption rate read and above zero). Unlike roleSaturated,
+// the KV need not be full: a decode that queues at a low occupancy is the
+// compute-bound case k2 exists for. Nil, and nothing recorded, with the
+// switch off.
+func (a *SaturationAnalyzer) recentDecodeSaturation(namespace, modelID string, rows []domain.ReplicaMetrics,
+	rolesByVariant map[string]string, cfg *config.ScalingPolicy) map[string]bool {
+	if !a.decodeAtPlannerFill {
+		return nil
+	}
+	prefix := namespace + "|" + modelID + "|"
+	now := a.now()
+	window := cfg.PlannerFillRecentSaturation()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, rm := range rows {
+		if !rm.Ready || domain.CanonicalRole(rolesByVariant[rm.VariantName]) != domain.RoleDecode {
+			continue
+		}
+		preempting := rm.PreemptionRateKnown && rm.PreemptionRate > 0
+		if rm.BusiestRankQueue() >= int(cfg.QueueLengthThreshold) || preempting {
+			// The trailing separator keeps "v" from matching "v2" (dropVariantLocked).
+			a.decodeFillSaturatedAt[prefix+rm.VariantName+"|"] = now
+		}
+	}
+	held := map[string]bool{}
+	for variant, role := range rolesByVariant {
+		if domain.CanonicalRole(role) != domain.RoleDecode {
+			continue
+		}
+		if at, ok := a.decodeFillSaturatedAt[prefix+variant+"|"]; ok && now.Sub(at) <= window {
+			held[variant] = true
+		}
+	}
+	return held
+}
+
+// fillSaturationHorizon is how long decodeFillSaturatedAt keeps a stamp: past
+// the longest recent-saturation window a policy may set
+// (config.MaxTuningDuration), and never before variantTimeout. A stamp swept
+// inside its window would read as no recent saturation and price the variant
+// at the fill.
+func fillSaturationHorizon(variantTimeout time.Duration) time.Duration {
+	return max(variantTimeout, config.MaxTuningDuration.Duration())
+}
 
 // decodePlannerCapacity is the KV, in tokens, a decode replica holds at the
 // planner's fill (SwitchDecodeAtPlannerFill), or 0 where that does not price

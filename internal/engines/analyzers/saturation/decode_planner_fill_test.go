@@ -2,9 +2,12 @@ package saturation
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/go-logr/logr"
+	"github.com/go-logr/logr/funcr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -80,14 +83,16 @@ func tpotFillRow(pod string, k float64, queue int) domain.ReplicaMetrics {
 // tpotFillRun runs the itl rig with sw: 40 cycles of three steady replicas
 // on 8 ms + 40 ms x k, so v fits its own line, then saturated cycles with
 // each replica queued at fill 0.1, which write a k2 of about 37,648 tokens,
-// then one steady cycle. The TPOT objective is tpot throughout, none at 0.
-// It returns v's capacity on the last cycle and the store's record of v.
-func tpotFillRun(t *testing.T, sw map[string]bool, role string, tpot time.Duration) (domain.VariantCapacity, *capacity.Record) {
+// then steady cycles for quiet, then one steady cycle. The TPOT objective is
+// tpot throughout, none at 0. It returns v's capacity on the last cycle, the
+// store's record of v, and the boundBy of each replica-capacity-decision
+// line the last cycle logged.
+func tpotFillRun(t *testing.T, sw map[string]bool, role string, tpot, quiet time.Duration) (domain.VariantCapacity, *capacity.Record, []string) {
 	t.Helper()
 	r := itlRig(t, sw)
 	r.a.capacityStore.Update("test-ns", "test-model", "v", capacity.Record{GpuCount: 1, EngineParams: deploymentParams(),
 		LearnedFrom: "deployment"}, r.now)
-	cycle := func(rows []domain.ReplicaMetrics) *domain.AnalyzerResult {
+	cycle := func(ctx context.Context, rows []domain.ReplicaMetrics) *domain.AnalyzerResult {
 		states := decodeVariants("v")
 		states[0].Role = role
 		states[0].CurrentReplicas = len(rows)
@@ -96,52 +101,146 @@ func tpotFillRun(t *testing.T, sw map[string]bool, role string, tpot time.Durati
 		if tpot > 0 {
 			tpotPolicy(in.Config.(*config.ScalingPolicy), tpot)
 		}
-		res, err := r.a.Analyze(context.Background(), in)
+		res, err := r.a.Analyze(ctx, in)
 		require.NoError(t, err)
 		r.now = r.now.Add(restartCycle)
 		return res
 	}
 	for range 40 {
-		cycle(itlSettleFleet())
+		cycle(context.Background(), itlSettleFleet())
 	}
 	for range 8 {
-		cycle([]domain.ReplicaMetrics{tpotFillRow("p0", 0.1, 8), tpotFillRow("p1", 0.1, 8), tpotFillRow("p2", 0.1, 8)})
+		cycle(context.Background(), []domain.ReplicaMetrics{tpotFillRow("p0", 0.1, 8), tpotFillRow("p1", 0.1, 8), tpotFillRow("p2", 0.1, 8)})
 	}
-	res := cycle(itlSettleFleet())
+	for end := r.now.Add(quiet); r.now.Before(end); {
+		cycle(context.Background(), itlSettleFleet())
+	}
+	var bounds []string
+	logger := funcr.New(func(_, args string) {
+		if strings.Contains(args, `"replica-capacity-decision"`) {
+			if _, rest, ok := strings.Cut(args, `"boundBy"="`); ok {
+				bound, _, _ := strings.Cut(rest, `"`)
+				bounds = append(bounds, bound)
+			}
+		}
+	}, funcr.Options{Verbosity: perReplicaLogLevel})
+	res := cycle(logr.NewContext(context.Background(), logger), itlSettleFleet())
 	require.Len(t, res.VariantCapacities, 1)
-	return res.VariantCapacities[0], r.a.capacityStore.Get("test-ns", "test-model", "v")
+	return res.VariantCapacities[0], r.a.capacityStore.Get("test-ns", "test-model", "v"), bounds
 }
 
-// Through Analyze: the line meets 32 ms at 0.6, 225,888 of a replica's
-// 376,480 tokens. On, v is priced there although a learned k2 sits at about
-// 37,648; off (the negative control), the k2 prices it, as shipped. k2 itself
-// is kept: the source, and the record the store keeps, are the same either
-// way. With no objective, on prices v at the knee's fill, 300,000, under k1's
-// 301,184.
+// pastTheWindow is a quiet stretch longer than the default recent-saturation
+// window, so the guard no longer holds the fill: 31 minutes.
+const pastTheWindow = time.Duration(config.DefaultPlannerFillRecentSaturation) + time.Minute
+
+// Through Analyze, with decode's saturation 31 minutes back: the line meets
+// 32 ms at 0.6, 225,888 of a replica's 376,480 tokens. On, v is priced there
+// although a learned k2 sits at about 37,648; off (the negative control),
+// the k2 prices it, as shipped. k2 itself is kept: the source, and the record
+// the store keeps, are the same either way. With no objective, on prices v at
+// the knee's fill, 300,000, under k1's 301,184.
 func TestDecodeAtPlannerFill_ThroughAnalyze(t *testing.T) {
 	const tpot = 32 * time.Millisecond
-	off, offRec := tpotFillRun(t, map[string]bool{SwitchDecodeAtPlannerFill: false}, domain.RoleDecode, tpot)
+	off, offRec, _ := tpotFillRun(t, map[string]bool{SwitchDecodeAtPlannerFill: false}, domain.RoleDecode, tpot, pastTheWindow)
 	require.Equal(t, capacity.K2SrcHistorical.String(), off.K2Source, "premise: a learned k2 prices v: %+v", off)
 	require.Less(t, off.PerReplicaCapacity, 60_000.0, "premise: the learned k2 is under the TPOT fill: %+v", off)
 
-	on, onRec := tpotFillRun(t, map[string]bool{SwitchDecodeAtPlannerFill: true}, domain.RoleDecode, tpot)
+	on, onRec, bounds := tpotFillRun(t, map[string]bool{SwitchDecodeAtPlannerFill: true}, domain.RoleDecode, tpot, pastTheWindow)
 	assert.InDelta(t, 0.6*376_480, on.PerReplicaCapacity, 1, "on, the TPOT fill prices v")
+	assert.Equal(t, []string{boundPlannerFill, boundPlannerFill, boundPlannerFill}, bounds)
 	assert.Equal(t, off.K2Source, on.K2Source, "k2 is the same learned figure")
 	require.NotNil(t, offRec)
 	require.NotNil(t, onRec)
 	assert.Equal(t, offRec.EffectiveCapacity, onRec.EffectiveCapacity, "the store keeps min(k1, k2) either way")
 
-	noneOff, _ := tpotFillRun(t, map[string]bool{SwitchDecodeAtPlannerFill: false}, domain.RoleDecode, 0)
-	noneOn, _ := tpotFillRun(t, map[string]bool{SwitchDecodeAtPlannerFill: true}, domain.RoleDecode, 0)
+	noneOff, _, _ := tpotFillRun(t, map[string]bool{SwitchDecodeAtPlannerFill: false}, domain.RoleDecode, 0, pastTheWindow)
+	noneOn, _, _ := tpotFillRun(t, map[string]bool{SwitchDecodeAtPlannerFill: true}, domain.RoleDecode, 0, pastTheWindow)
 	assert.Equal(t, off.PerReplicaCapacity, noneOff.PerReplicaCapacity, "off, the objective does not move a learned k2")
 	assert.InDelta(t, 240*1250, noneOn.PerReplicaCapacity, 1, "no objective: the knee's fill")
 }
 
+// The k2 guard: while decode's saturation is recent (the saturated cycles
+// just ended, or ended 29 minutes ago, inside the 30-minute window), the
+// switch on prices v at the learned k2, exactly as off does, and the line
+// says boundBy=k2-recent-saturation. The negative control is the 31-minute
+// run in TestDecodeAtPlannerFill_ThroughAnalyze, which the fill prices.
+func TestDecodeAtPlannerFill_RecentSaturationHoldsTheK2(t *testing.T) {
+	const tpot = 32 * time.Millisecond
+	for _, quiet := range []time.Duration{0, 29 * time.Minute} {
+		off, _, offBounds := tpotFillRun(t, map[string]bool{SwitchDecodeAtPlannerFill: false}, domain.RoleDecode, tpot, quiet)
+		require.Less(t, off.PerReplicaCapacity, 60_000.0, "premise: the learned k2 is under the TPOT fill: %+v", off)
+		on, _, bounds := tpotFillRun(t, map[string]bool{SwitchDecodeAtPlannerFill: true}, domain.RoleDecode, tpot, quiet)
+		assert.Equal(t, off.PerReplicaCapacity, on.PerReplicaCapacity, "quiet %v: priced at k2", quiet)
+		assert.Equal(t, []string{boundK2RecentSaturation, boundK2RecentSaturation, boundK2RecentSaturation}, bounds,
+			"quiet %v", quiet)
+		assert.NotContains(t, offBounds, boundK2RecentSaturation, "off, the guard says nothing")
+	}
+}
+
 // An aggregated variant is not priced at the fill: on and off agree.
 func TestDecodeAtPlannerFill_OnlyDecode(t *testing.T) {
-	off, _ := tpotFillRun(t, map[string]bool{SwitchDecodeAtPlannerFill: false}, domain.RoleBoth, 32*time.Millisecond)
-	on, _ := tpotFillRun(t, map[string]bool{SwitchDecodeAtPlannerFill: true}, domain.RoleBoth, 32*time.Millisecond)
+	off, _, _ := tpotFillRun(t, map[string]bool{SwitchDecodeAtPlannerFill: false}, domain.RoleBoth, 32*time.Millisecond, pastTheWindow)
+	on, _, _ := tpotFillRun(t, map[string]bool{SwitchDecodeAtPlannerFill: true}, domain.RoleBoth, 32*time.Millisecond, pastTheWindow)
 	assert.Equal(t, off.PerReplicaCapacity, on.PerReplicaCapacity)
+}
+
+// The guard's reading, a cycle at a time: no saturation, the fill prices v
+// (none: planner fill); a busiest-rank queue at the threshold, or a
+// preemption rate above zero, holds v at k1/k2 for the window and no longer,
+// and only v, not a sibling decode variant; with the switch off nothing is
+// recorded. The window is the policy's.
+func TestDecodeAtPlannerFill_RecentDecodeSaturation(t *testing.T) {
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	a := NewSaturationAnalyzer(capacity.NewStore())
+	a.now = func() time.Time { return now }
+	require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchDecodeAtPlannerFill: true}))
+	cfg := tpotFillPolicy(32 * time.Millisecond)
+	roles := map[string]string{"v": domain.RoleDecode, "w": domain.RoleDecode, "p": domain.RolePrefill}
+	row := func(variant string, queue int, preempt float64) domain.ReplicaMetrics {
+		rm := makeReplicaMetrics("p0", variant, 100_000, 376_480, 0, 1000, 500)
+		rm.Ready = true
+		rm.QueueLength = queue
+		rm.PreemptionRate, rm.PreemptionRateKnown = preempt, true
+		return rm
+	}
+	held := func(rows ...domain.ReplicaMetrics) map[string]bool {
+		return a.recentDecodeSaturation("ns", "m", rows, roles, cfg)
+	}
+
+	assert.Empty(t, held(row("v", 4, 0), row("w", 0, 0)), "none: under the threshold, no preemption")
+	c := fillGateCycle(t, map[string]bool{SwitchDecodeAtPlannerFill: true}, domain.RoleDecode, "", true)
+	c.fillHeld = held(row("v", 0, 0))
+	assert.Equal(t, plannerFillPrice{capacity: 225_888}, c.decodePlannerPrice(fillGateRow(), 1250, 500, deploymentParams()),
+		"none: the planner's fill")
+
+	assert.Equal(t, map[string]bool{"v": true}, held(row("v", 5, 0), row("w", 0, 0)), "the queue at the threshold")
+	c.fillHeld = held()
+	assert.Equal(t, plannerFillPrice{heldBy: boundK2RecentSaturation},
+		c.decodePlannerPrice(fillGateRow(), 1250, 500, deploymentParams()), "recent: k1/k2, and the line says why")
+	assert.Equal(t, plannerFillPrice{}, c.decodePlannerPrice(fillGateRow(), 1250, 500, nil),
+		"a replica the fill would not price is not labelled")
+	now = now.Add(30 * time.Minute)
+	assert.True(t, held()["v"], "30 minutes on: still inside the window")
+	now = now.Add(time.Minute)
+	assert.Empty(t, held(), "31 minutes on: past it")
+
+	assert.Equal(t, map[string]bool{"w": true}, held(row("w", 0, 0.2)), "a preemption rate above zero")
+	assert.NotContains(t, held(row("p", 50, 1)), "p", "prefill is not decode")
+	notReady := row("v", 50, 1)
+	notReady.Ready = false
+	now = now.Add(time.Hour)
+	assert.Empty(t, held(notReady), "a replica not Ready")
+
+	short := *cfg
+	short.AnalyzerTuning.PlannerRules.RecentSaturation = config.PolicyDuration(5 * time.Minute)
+	a.recentDecodeSaturation("ns", "m", []domain.ReplicaMetrics{row("v", 5, 0)}, roles, &short)
+	now = now.Add(6 * time.Minute)
+	assert.Empty(t, a.recentDecodeSaturation("ns", "m", nil, roles, &short), "the policy's window")
+	assert.True(t, a.recentDecodeSaturation("ns", "m", nil, roles, cfg)["v"], "the default window still holds it")
+
+	off := NewSaturationAnalyzer(capacity.NewStore())
+	assert.Nil(t, off.recentDecodeSaturation("ns", "m", []domain.ReplicaMetrics{row("v", 50, 1)}, roles, cfg))
+	assert.Empty(t, off.decodeFillSaturatedAt, "switch off: nothing recorded")
 }
 
 // Both role-wise switches are off from the constructor, and a replay names
