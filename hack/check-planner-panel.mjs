@@ -28,7 +28,9 @@ const {panelLive, panelTrafficCharts, panelLatencyChart, panelLatencyNow, panelP
   panelToggleLine, panelRepLines, panelRepMarks, panelRepShade, panelShadeText, panelAtCountJobs, panelAtCountRead, panelTooltip, panelSaveChoice,
   panelLoadChoice, panelSec, panelControllerSource, panelControllerSetLabel, panelLoadControllerSet, panelSaveControllerSet, panelWantsReplay,
   panelDayOwnController, panelReplayOffered, panelWarmUps, pvDayRequest, pvCtlSet, pvCtlChooser, pvRepChart, pvPlannerVsController, panelSLOFrom,
-  pvSLO, pvModels, pvWiStart, pvWiMix} = ctx;
+  pvSLO, pvModels, pvWiStart, pvWiMix, pvKpis} = ctx;
+// panelLimit is read apart, so a page without it fails its checks, not the run.
+const panelLimit = typeof ctx.panelLimit === "function" ? ctx.panelLimit : () => ({});
 const [PANEL_REPLAYED, PANEL_WARMUP_NOTE, PANEL_CONTROLLER_SET_KEY] = ["PANEL_REPLAYED", "PANEL_WARMUP_NOTE", "PANEL_CONTROLLER_SET_KEY"].map(k => vm.runInContext(k, ctx));
 const pvState = vm.runInContext("pv", ctx);
 const PANEL_PRESETS = vm.runInContext("PANEL_PRESETS", ctx);
@@ -252,7 +254,31 @@ try {
   const row = panelGridRow(same[0], {ttft: {line: {atRate: {figure: {value: 0.5}}}}, tpot: {atRate: {figure: {value: 0.02}}}, limits: {fleet: {value: 3}}}, 4, {});
   check("a fleet short of the rate misses", !row.meets && /misses/.test(row.verdict), row.verdict);
   const refusedRow = panelGridRow(same[0], {ttft: {line: {atRate: {figure: {refused: {reason: "Saturated"}}}}}, limits: {fleet: {refused: {reason: "NoPrefillCapacity"}}}}, 4, {});
-  check("a fleet not priced says why", /not priced: NoPrefillCapacity/.test(refusedRow.verdict), refusedRow.verdict);
+  check("a fleet with no figure at all says why, and is no dash", /no figure: the model refused it \(NoPrefillCapacity\)/.test(refusedRow.verdict) &&
+    refusedRow.maxText === "no figure", JSON.stringify(refusedRow));
+
+  // A limit the model refused (PinnedDefaultB at 22:49 on the client day)
+  // reads its estimate, the planner's fallback: the value, its band and
+  // source, and why the model refused, never a dash; Headroom with it.
+  const pinned = {refused: {reason: "PinnedDefaultB"}, binding: ["decode"], estimate: {value: 18.8, unit: "r/s", source: "model",
+    reason: "the model refused it (PinnedDefaultB); the lower of the roles' limits: the prefill limit binds", modelRefused: "PinnedDefaultB",
+    band: {lo: 13.06, hi: 27.06, factor: 1.44, spread: 0.44, coverage: 0.8, calibration: "span"}}};
+  const plim = panelLimit(pinned);
+  check("a refused limit reads its fallback figure", plim.value === 18.8 && plim.fallback && plim.text === "≈ 18.8" && plim.band === "±44 %" &&
+    /PinnedDefaultB/.test(plim.note), JSON.stringify(plim));
+  const atLeast = panelLimit({refused: {reason: "PinnedDefaultB"}, estimate: {value: 40, source: "bound", bound: "atLeast", band: {lo: 30, factor: 1.33, coverage: 0.8, calibration: "class"}}});
+  check("a bound reads as a bound, its band one side", atLeast.text === "≥ 40.0" && atLeast.band === "may read down to 30.0 r/s", JSON.stringify(atLeast));
+  check("a wide band says so", panelLimit({refused: {reason: "X"}, estimate: {value: 40, source: "trend", band: {lo: 0.04, hi: 40000, factor: 1000, spread: 999, wide: true}}}).band === "band too wide to plan on");
+  check("a priced limit reads as before", panelLimit({value: 24.4}).text === "24.4" && !panelLimit({value: 24.4}).fallback);
+  const pinRow = panelGridRow(same[0], {ttft: {line: {atRate: {figure: {value: 0.5}}}}, limits: {fleet: pinned}}, 16.6, {});
+  check("a fleet on the fallback figure meets the rate it serves, and says so", pinRow.meets && pinRow.max === 18.8 &&
+    pinRow.maxText === "≈ 18.8 ±44 %" && /on the fallback figure/.test(pinRow.verdict), JSON.stringify(pinRow));
+  const kpis = pvKpis({traffic: [{lambda: 16.6, provided: {prefill: 5, decode: 11}, suggested: {prefill: 5, decode: 8}}], latency: []},
+    {ttftStat: "p90", ttftT: 8, tpotStat: "mean", tpotT: 0.05}, {}, {rows: [{cand: {labels: ["provided"]}, plan: {limits: {fleet: pinned}}}]}, true);
+  const head = kpis.find(c => c.label === "Headroom");
+  check("the Headroom card reads the fallback figure, not a dash", head && head.value === "≈ +13" && /18\.8 r\/s \(±44 %, model \(fallback\)\)/.test(head.note) &&
+    /PinnedDefaultB/.test(head.note), JSON.stringify(head));
+  check("and no card on the row is a bare dash", kpis.filter(c => c.label === "Headroom" || /replicas/.test(c.label)).every(c => c.value !== "-"), JSON.stringify(kpis));
 
   // The suggested replicas: the planner's, labelled as the planner's, on a
   // source with no controller (the golden carries none); the controller's,

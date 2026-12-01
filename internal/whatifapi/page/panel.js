@@ -105,7 +105,7 @@ function renderLiveGrid() {
     const name = `${r.cand.fleet.prefill} / ${r.cand.fleet.decode}` + (r.cand.labels.length ? ` <span class="hint">${esc(r.cand.labels.join(", "))}</span>` : "");
     if (r.error) { m += `<tr><td>${name}</td><td colspan="4">could not price: ${esc(r.error)}</td></tr>`; continue; }
     m += `<tr class="${r.meets ? "pmeets" : "pmisses"}"><td>${name}</td><td>${panelFigureHTML(r.ttft, foot)}</td><td>${r.tpot ? panelFigureHTML(r.tpot, foot) : "no TPOT asked"}</td>` +
-      `<td>${esc(panelNum(r.max, "r/s"))}</td><td>${esc(r.verdict)}</td></tr>`;
+      `<td>${esc(r.maxText)}</td><td>${esc(r.verdict)}</td></tr>`;
   }
   box.innerHTML = m + "</tbody></table>" + foot.html();
 }

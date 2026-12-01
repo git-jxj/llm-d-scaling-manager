@@ -447,13 +447,13 @@ function pvKpis(live, slo, ctx, grid, hasPrefill) {
   }
   const prow = grid && grid.rows ? grid.rows.find(r => r.cand.labels.includes("provided") && r.plan) : null;
   if (prow && at) {
-    const lim = prow.plan.limits.fleet;
-    if (lim.value != null) {
-      const head = (lim.value / at.lambda - 1) * 100;
-      cards.push({label: "Headroom", value: (head >= 0 ? "+" : "") + head.toFixed(0), unit: "%", tone: head >= 0 ? "" : "bad",
-        note: "max " + panelNum(lim.value, "r/s") + " r/s at SLO · bound by " + ((lim.binding || []).join(", ") || "-")});
+    const lim = prow.plan.limits.fleet, L = panelLimit(lim);
+    if (L.value != null) {
+      const head = (L.value / at.lambda - 1) * 100;
+      cards.push({label: "Headroom", value: (L.rel ? L.rel + " " : "") + (head >= 0 ? "+" : "") + head.toFixed(0), unit: "%", tone: head >= 0 ? "" : "bad",
+        note: "max " + panelLimitWords(L) + " at SLO · bound by " + ((lim.binding || []).join(", ") || "-") + (L.fallback ? " · " + L.note : "")});
     } else {
-      cards.push({label: "Headroom", value: "-", unit: "", note: "not priced: " + (lim.refused ? lim.refused.reason : "no limit")});
+      cards.push({label: "Headroom", value: "no figure", unit: "", note: L.note});
     }
   } else {
     cards.push({label: "Headroom", value: "-", unit: "", note: grid ? "the provided fleet was not priced" : "pricing the provided fleet"});
@@ -480,12 +480,15 @@ function pvCapacity(grid, at, slo, inputs) {
     const what = role === "prefill" ? `Prefill, at TTFT ${slo.ttftStat} ≤ ${panelSec(slo.ttftT)}` : `Decode, at TPOT ${slo.tpotStat} ≤ ${panelSec(slo.tpotT)}`;
     const lim = prow ? prow.plan.limits[role] : null;
     const n = prow ? prow.cand.fleet[role] : null;
-    if (!lim || lim.value == null || !(n > 0)) {
-      rows.push({what, per: lim && lim.refused ? "not priced: " + lim.refused.reason : "-", busy: "-"});
+    const L = panelLimit(lim);
+    if (!lim || L.value == null || !(n > 0)) {
+      rows.push({what, per: lim ? L.text + (L.note ? " (" + L.note + ")" : "") : "pricing the provided fleet", busy: "-"});
       continue;
     }
-    rows.push({what, per: panelNum(lim.value / n, "r/s") + " r/s", busy: at ? Math.round(at.lambda / lim.value * 100) + " %" : "-",
-      title: "the role's limit at the SLO, " + panelNum(lim.value, "r/s") + " r/s, over its " + n + " replicas"});
+    const rel = L.rel ? L.rel + " " : "";
+    rows.push({what, per: rel + panelNum(L.value / n, "r/s") + " r/s" + (L.fallback ? " (" + L.band + ", " + L.source + ")" : ""),
+      busy: at ? (L.rel === "≥" ? "≤ " : L.rel === "≤" ? "≥ " : rel) + Math.round(at.lambda / L.value * 100) + " %" : "-",
+      title: "the role's limit at the SLO, " + panelLimitWords(L) + ", over its " + n + " replicas" + (L.fallback ? "; " + L.note : "")});
   }
   const ph = inputs.observed && inputs.observed.prefixHitRate;
   rows.push({what: "Prefix hit (priced)", per: ph && ph.value != null ? ph.value.toFixed(2) : PANEL_NOT_ON_SOURCE, busy: "external tier: " + PANEL_NOT_ON_SOURCE});
@@ -507,7 +510,7 @@ function pvGridRows(grid, slo, foot) {
     const spare = r.meets && r.max > grid.rate * 1.25;
     out.push({fleet, ttft: panelFigureHTML(r.ttft, foot), ttftTone: tone(r.ttft, slo.ttftT),
       tpot: r.tpot ? panelFigureHTML(r.tpot, foot) : "no TPOT asked", tpotTone: tone(r.tpot, slo.tpotT),
-      max: r.max != null ? panelNum(r.max, "r/s") : "-", verdict: !r.meets ? (r.max == null ? r.verdict : "misses") : spare ? "meets, spare" : "meets",
+      max: r.maxText, verdict: !r.meets ? (r.max == null || r.limit.fallback ? r.verdict : "misses") : spare ? "meets, spare" : "meets",
       verdictTone: !r.meets ? "bad" : spare ? "amber" : "good", title: r.verdict});
   }
   return out;
@@ -764,16 +767,19 @@ function pvWiKpis(plan, slo, wi, size, ctx) {
   };
   cards.push(lat("Predicted TTFT " + slo.ttftStat, ttft, slo.ttftT));
   cards.push(lat("Predicted TPOT " + slo.tpotStat, tpot, slo.tpotT));
-  cards.push({label: "Max requests at SLO", value: lim.value != null ? panelNum(lim.value, "r/s") + " r/s" : "-",
-    note: lim.value != null ? "bound by " + ((lim.binding || []).join(", ") || "-") : "not priced: " + (lim.refused ? lim.refused.reason : "no limit")});
-  if (lim.value != null) {
-    const head = (lim.value / wi.v.lambda - 1) * 100;
+  const L = panelLimit(lim);
+  const bound = "bound by " + ((lim.binding || []).join(", ") || "-");
+  cards.push({label: "Max requests at SLO", value: L.value != null ? L.text + " r/s" : L.text,
+    note: L.value == null ? L.note : L.fallback ? L.band + " · " + L.source + " · " + bound + " · " + L.note : bound});
+  if (L.value != null) {
+    const head = (L.value / wi.v.lambda - 1) * 100;
     const fl = size && size.answer ? size.answer.fleet : null;
     const over = fl && ((wi.fleet.prefill > fl.prefill && fl.prefill > 0) || wi.fleet.decode > fl.decode);
-    cards.push({label: "Headroom", value: (head >= 0 ? "+" : "") + head.toFixed(0) + " %", tone: head >= 0 ? "good" : "bad",
-      note: head < 0 ? "under-provisioned: SLO at risk" : over ? "over-provisioned: replicas to spare" : fl ? "matches" : "sizing the load"});
+    cards.push({label: "Headroom", value: (L.rel ? L.rel + " " : "") + (head >= 0 ? "+" : "") + head.toFixed(0) + " %", tone: head >= 0 ? "good" : "bad",
+      note: (head < 0 ? "under-provisioned: SLO at risk" : over ? "over-provisioned: replicas to spare" : fl ? "matches" : "sizing the load") +
+        (L.fallback ? " · on the fallback figure, " + L.band : "")});
   } else {
-    cards.push({label: "Headroom", value: "-", note: "the fleet's limit was not priced"});
+    cards.push({label: "Headroom", value: "no figure", note: L.note});
   }
   return cards;
 }
@@ -791,9 +797,10 @@ function pvNeed(plan, size, wi, hasPrefill, sizeNote) {
       `${sizeNote || "sizing"} · ${set} set`});
   }
   for (const role of hasPrefill ? ["prefill", "decode"] : ["decode"]) {
-    const lim = plan ? plan.limits[role] : null, n = wi.fleet[role];
+    const lim = plan ? plan.limits[role] : null, n = wi.fleet[role], L = panelLimit(lim);
     const label = role === "prefill" ? "Prefill per replica, at TTFT target" : "Decode per replica, at TPOT target";
-    rows.push({k: label, v: lim && lim.value != null && n > 0 ? panelNum(lim.value / n, "r/s") + " r/s" : lim && lim.refused ? "not priced: " + lim.refused.reason : "-"});
+    rows.push({k: label, v: !lim ? "pricing the set fleet" : L.value != null && n > 0 ?
+      (L.rel ? L.rel + " " : "") + panelNum(L.value / n, "r/s") + " r/s" + (L.fallback ? " (" + L.band + ", " + L.source + ")" : "") : L.text + " (" + L.note + ")"});
   }
   rows.push({k: "Uncached tokens / request", v: panelFixed(wi.v.I * (1 - wi.v.h), 1) + " tokens"});
   return rows;

@@ -152,6 +152,42 @@ function panelProvenance(fig, kind, ctx, stat) {
 // panelPct is a share as a whole percent.
 function panelPct(x) { return Math.round(100 * x) + " %"; }
 
+// panelLimit is a plan's limit lim (limits.fleet, .prefill or .decode) as
+// the page shows it: the model's own value where it priced one, else the
+// limit's estimate, the planner's fallback (Figure.estimate: the role's
+// latency trend at the target, the fleet's the lower role's), with its
+// band, its source and why the model refused. value is null only where no
+// source read one. text is the value ("18.8", "≈ 18.8", "≥ 40"), band the
+// band ("±38 %", "may read down to 12.5 r/s", "band too wide to plan on"),
+// rel how a figure off it reads ("" a priced one, "≈", "≥" or "≤"), note
+// why it is a fallback.
+function panelLimit(lim) {
+  lim = lim || {};
+  if (lim.value != null) return {value: lim.value, fallback: false, bound: "", rel: "", text: panelNum(lim.value, "r/s"), band: "", source: "model", note: ""};
+  const why = lim.refused ? lim.refused.reason : "no limit";
+  const e = lim.estimate;
+  if (!e || e.value == null) {
+    return {value: null, fallback: false, bound: "", rel: "", text: "no figure", band: "", source: "",
+      note: "the model refused it (" + why + ")" + (e && e.reason ? "; no fallback: " + e.reason : "; a fallback figure is " + PANEL_NOT_YET)};
+  }
+  const b = e.band, bound = e.bound || "";
+  let band = "no band";
+  if (b && b.wide) band = "band too wide to plan on";
+  else if (b && bound === "atLeast") band = "may read down to " + panelNum(b.lo, "r/s") + " r/s";
+  else if (b && bound === "atMost" && b.hi != null) band = "may read up to " + panelNum(b.hi, "r/s") + " r/s";
+  else if (b && b.spread != null) band = "±" + panelPct(b.spread);
+  const rel = bound === "atLeast" ? "≥" : bound === "atMost" ? "≤" : "≈";
+  return {value: e.value, fallback: true, bound, rel, text: rel + " " + panelNum(e.value, "r/s"), band, source: e.source + " (fallback)",
+    note: "the model refused: " + (e.reason || why)};
+}
+
+// panelLimitWords is a limit's figure in one line: its value in r/s, and
+// where it is the fallback its band and source.
+function panelLimitWords(L) {
+  if (L.value == null) return L.text;
+  return L.text + " r/s" + (L.fallback ? " (" + L.band + ", " + L.source + ")" : "");
+}
+
 // panelSec is seconds as ms under one second, else s.
 function panelSec(v) {
   if (v == null || !isFinite(v)) return "-";
@@ -950,12 +986,14 @@ function panelGridFleets(provided, suggested, hasPrefill) {
 function panelGridRow(cand, plan, rate, ctx) {
   const ttft = panelProvenance(plan.ttft && plan.ttft.line ? plan.ttft.line.atRate.figure : null, "ttft", ctx, plan.ttft && plan.ttft.statistic);
   const tpot = plan.tpot ? panelProvenance(plan.tpot.atRate.figure, "tpot", ctx, plan.tpot.statistic) : null;
-  const lim = plan.limits && plan.limits.fleet ? plan.limits.fleet : {};
-  let verdict;
-  if (lim.value == null) verdict = "not priced: " + (lim.refused ? lim.refused.reason : "no limit");
-  else if (lim.value >= rate) verdict = "meets the SLO at " + panelNum(rate, "r/s") + " r/s";
-  else verdict = "misses: serves " + panelNum(lim.value, "r/s") + " r/s";
-  return {cand, ttft, tpot, max: lim.value != null ? lim.value : null, verdict, meets: lim.value != null && lim.value >= rate};
+  const L = panelLimit(plan.limits && plan.limits.fleet ? plan.limits.fleet : {});
+  const on = L.fallback ? " (on the fallback figure, " + L.text + " r/s)" : "";
+  let verdict, meets = false;
+  if (L.value == null) verdict = "no figure: " + L.note;
+  else if (L.bound === "atMost" && L.value >= rate) verdict = "not known: at most " + panelNum(L.value, "r/s") + " r/s" + on;
+  else if (L.value >= rate) { verdict = "meets the SLO at " + panelNum(rate, "r/s") + " r/s" + on; meets = true; }
+  else verdict = "misses: serves " + (L.fallback ? L.text : panelNum(L.value, "r/s")) + " r/s" + on;
+  return {cand, ttft, tpot, max: L.value, maxText: L.value != null ? L.text + (L.fallback ? " " + L.band : "") : L.text, limit: L, verdict, meets};
 }
 
 // PANEL_TIE_KEYS are the seven sliders, in order: the request quantities
