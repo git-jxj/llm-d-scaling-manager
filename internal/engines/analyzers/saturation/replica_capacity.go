@@ -262,7 +262,7 @@ func (a *SaturationAnalyzer) computeReplicaCapacity(
 		config.QueueLengthThreshold,
 		engineParams,
 		batchCap,
-		rm.Ranks(),
+		routing.pricedRanks(rm),
 		k1,
 		rm.TotalKvCapacityTokens,
 		role,
@@ -1408,6 +1408,34 @@ func (a *SaturationAnalyzer) zeroReplicaRanks(role string, params *capacity.Engi
 		return 1
 	}
 	return int64(global)
+}
+
+// engineRanks is the engine ranks a live row is priced at, the batch cap
+// and the KV capacity multiplied by it: the count the collector read
+// (domain.ReplicaMetrics.EngineRanks), else the ranks one pod of the variant
+// runs by its flags (zeroReplicaRanks), the rule the variant is priced at
+// with no replica. The count comes from the engine's cache_config_info
+// series, one per rank; an engine that exports none (an older vLLM) left a
+// data-parallel pod at one rank, so its batch cap, and the mu and the k2
+// priced at it, were one rank's: low by up to the data-parallel size, and
+// the fleet ordered that many times the replicas. The capacity planner falls
+// back to --data-parallel-size too (learnreplay). SGLang, a multi-pod replica
+// with no local size stated, and prefill read one rank, as zeroReplicaRanks
+// says why.
+func (c *cycle) engineRanks(rm domain.ReplicaMetrics, role string, params *capacity.EngineParams) int {
+	if rm.EngineRanks > 0 {
+		return rm.EngineRanks
+	}
+	return int(c.a.zeroReplicaRanks(role, params, c.podsByVariant[rm.VariantName], c.gpusByVariant[rm.VariantName]))
+}
+
+// pricedRanks is the ranks r prices rm at: r.ranks where the cycle set it,
+// else rm.Ranks().
+func (r replicaRouting) pricedRanks(rm domain.ReplicaMetrics) int {
+	if r.ranks > 0 {
+		return r.ranks
+	}
+	return rm.Ranks()
 }
 
 // estimateStoredCapacity returns a capacity estimate for a zero-replica variant

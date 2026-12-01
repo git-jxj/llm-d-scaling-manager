@@ -411,7 +411,7 @@ func (c *cycle) aggregatedShapeNow(variant string, params *capacity.EngineParams
 		if rm.VariantName != variant || rm.FromWarmPool {
 			continue
 		}
-		if ct := whatif.CapacityTokens(params, rm.Ranks(), rm.TotalKvCapacityTokens); ct > 0 {
+		if ct := whatif.CapacityTokens(params, c.engineRanks(rm, domain.RoleBoth, params), rm.TotalKvCapacityTokens); ct > 0 {
 			caps = append(caps, ct)
 		}
 	}
@@ -875,7 +875,7 @@ func (c *cycle) priceAggregated(ac *aggCycle, rm domain.ReplicaMetrics, line itl
 		return p
 	}
 	p.model = itl.Model{A: ac.a, B: line.B}
-	p.derived = whatif.DeriveMuAtCap(p.model, params, batchCap, rm.Ranks(), rm.TotalKvCapacityTokens,
+	p.derived = whatif.DeriveMuAtCap(p.model, params, batchCap, c.engineRanks(rm, domain.RoleBoth, params), rm.TotalKvCapacityTokens,
 		muShape, kPrice, c.muDivisor)
 	if p.derived.OK && ac.sigmaOK {
 		occ, ok := occupancyFactor(ac.decodeSteps(c.muDivisor), muShape.ILeff, ac.sigma)

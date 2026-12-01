@@ -136,6 +136,9 @@ type replicaRouting struct {
 	// sibling of its role is busy now. Its peak is load that has moved to
 	// that sibling, and the sibling's own reading already counts it.
 	kvFromInstant bool
+	// ranks is the engine ranks the replica is priced at (cycle.engineRanks):
+	// the collector's count, else its flags'. 0 reads rm.Ranks().
+	ranks int
 }
 
 // instantKv is rm's instantaneous KV utilization (KvUsageInstant) and whether
