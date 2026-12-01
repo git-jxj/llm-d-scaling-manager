@@ -66,6 +66,8 @@ type captureFlags struct {
 	lmcacheNamespace string
 	// engineDetail is capture's --record-engine-detail.
 	engineDetail bool
+	// routerDetail is capture's --record-router-detail.
+	routerDetail bool
 }
 
 func runCapture(ctx context.Context, args []string, out, warn io.Writer) error {
@@ -81,6 +83,9 @@ func runCapture(ctx context.Context, args []string, out, warn io.Writer) error {
 	fs.BoolVar(&f.engineDetail, "record-engine-detail", false, "also record vLLM's prefill, decode and NIXL transfer time "+
 		"histograms, and each variant's engine configuration from llmsm_engine_config and vllm:cache_config_info, "+
 		"once per change (five more range queries)")
+	fs.BoolVar(&f.routerDetail, "record-router-detail", false, "also record the router's per-request prompt, cached-prompt "+
+		"and output token histograms per model, and its prefix producers' predicted cached tokens histogram per producer, "+
+		"at every step (four more range queries, in --namespace only)")
 	if ok, err := parse(fs, args); !ok {
 		return err
 	}
@@ -90,6 +95,7 @@ func runCapture(ctx context.Context, args []string, out, warn io.Writer) error {
 	}
 	opts.LMCacheNamespace = f.lmcacheNamespace
 	opts.RecordEngineDetail = f.engineDetail
+	opts.RecordRouterDetail = f.routerDetail
 	// Written beside -o and renamed over it once whole: a failed or
 	// cancelled capture leaves the file that was there.
 	var sum *whatifsource.Summary

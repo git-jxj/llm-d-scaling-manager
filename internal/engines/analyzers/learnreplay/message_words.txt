@@ -109,6 +109,7 @@ AUncertain
 AboveDecodeOnset
 AboveFlowControlOnset
 AcceleratorNotResolved
+Active
 AggregatedAtCompletions
 AggregatedServiceTimeIncludesDecode
 An
@@ -135,6 +136,7 @@ C1-single
 C4-no-signal
 CA
 CONFIG_MAP_NAME
+CRD
 Ca
 Cannot
 Check
@@ -146,6 +148,7 @@ Composite
 CompositeSignal
 ConcaveFit
 ConfigMap
+ConfigMapList
 Configuration
 Conflict
 Consider
@@ -254,6 +257,7 @@ Inf
 InferencePool
 InferencePools
 Inferencepool
+Install
 Intel
 Invalid
 InvalidImageName
@@ -325,6 +329,7 @@ Minimum
 MoE
 Mode
 Model
+ModelWindow
 N
 NANOSECONDS
 NIXL
@@ -714,6 +719,7 @@ analyzers
 and
 annotation
 annotation_
+annotations
 another
 answer
 answered
@@ -1057,6 +1063,8 @@ controller-namespace-unverified
 controllers
 cooldown
 cooldowns
+copy
+corrupt
 cost
 cost-aware
 costs
@@ -1162,6 +1170,7 @@ defect
 defined
 definition
 delay
+delete
 deleted
 deletion
 deltaUtil
@@ -1272,6 +1281,7 @@ e
 e.g
 each
 earlier
+early
 edge
 edges
 effect
@@ -1304,6 +1314,7 @@ enabled
 enables
 encode
 encoding
+end
 ended
 endpoint
 ends
@@ -1490,12 +1501,14 @@ folds
 for
 forbidden
 force
+foreign
 foreignTriggers
 forget
 forgets
 forgotten
 forgotten|
 form
+format
 formula
 found
 fp8
@@ -1711,6 +1724,7 @@ inputTokensWas
 inputs
 inside
 install-quota
+installed
 instance
 instant
 instead
@@ -2056,6 +2070,8 @@ listed
 lists
 live
 liveness
+llm-d.ai/model-id
+llm-d.ai/model-namespace
 llm-d.ai/role
 llm-d.ai/utilization-share-transfer
 llm_config
@@ -2291,6 +2307,8 @@ mode
 model
 model-config
 model-near-knee
+model-window
+model-windows
 modelAvgInputTokens
 modelAvgOutputTokens
 modelCount
@@ -2463,6 +2481,7 @@ no-waiting
 noDemandFor
 noITL
 noK
+noKEDA
 noScaleDown
 noScaleUp
 no_enable_chunked_prefill
@@ -2571,6 +2590,7 @@ or
 order
 ordered
 orderedBehindQueue
+orphan
 oscillate
 other
 other-role-cannot-grow
@@ -2596,6 +2616,7 @@ over-ordered
 over-priced
 over-state
 over-stated
+overLimit
 overMax
 overQuotaGPUs
 overdue
@@ -2957,6 +2978,7 @@ receiving
 recent
 recently
 reclaim
+reclaimed
 reclaims
 recommendation
 reconcile
@@ -3073,6 +3095,7 @@ rest-client-timeout
 restart
 restarted
 restarting
+restarts
 restore
 restored
 restoredKeys
@@ -3086,6 +3109,7 @@ retention
 retentionPeriod
 retry
 retryAfter
+retryIn
 retrying
 return
 return-not-calm
@@ -3224,6 +3248,7 @@ scaling-manager
 scaling-manager-learned-state
 scaling-manager-managed
 scaling-manager-manager-config
+scaling-manager-model-window-v1-
 scaling-manager-policy
 scaling-manager-prometheus-ca
 scaling-manager-scaling-policy-config
@@ -3423,6 +3448,7 @@ slo-v2-inputs
 slo-v2-kv-hold
 slo-v2-nl-line
 slo-v2-remainder-spread
+slo-v2-window-evidence
 slo-variant
 slo.Analyze
 slo.BeginCycle
@@ -3790,6 +3816,7 @@ unlimited
 unmark
 unmeasured
 unmet
+unpacks
 unparseable
 unread
 unreadAt
@@ -3848,6 +3875,7 @@ v100
 v2
 v2-mix
 v2nl-line
+v2w1
 vLLM
 v_head_dim
 va
@@ -4012,6 +4040,7 @@ well-known-namespace
 went
 were
 what
+whatif
 whatifsource
 when
 where

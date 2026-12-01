@@ -195,6 +195,9 @@ var valueRules = map[string]rule{
 	// A router prefix producer's plugin_name: a name the router's
 	// configuration gives it.
 	"PrefixProducers.Plugin": rename("name"),
+	// The same producer's name on its predicted-cached-tokens histogram
+	// (domain.RouterPrefixBuckets).
+	"PrefixPredictedBuckets.Plugin": rename("name"),
 
 	"Image":    rename("image"),
 	"Revision": rename("revision"), "ModelRevision": rename("revision"),

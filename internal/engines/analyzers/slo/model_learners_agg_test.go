@@ -21,15 +21,19 @@ import (
 func TestModelLearners_TheAggregatedModelIsOff(t *testing.T) {
 	assert.False(t, modelMixtureSwitches.Agg)
 	t0 := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
+	// Every switch but the window kept as steps (SwitchV2WindowEvidence),
+	// whose refit fits the steps without the cycles' fit core the test
+	// hooks; that path is held below, on the steps of the same window.
 	every := map[string]bool{}
 	for _, name := range ReplaySwitchNames() {
-		every[name] = true
+		every[name] = name != SwitchV2WindowEvidence
 	}
 	for _, sws := range []map[string]bool{nil, every} {
 		clk := clocktesting.NewFakePassiveClock(t0)
 		a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
 		asked := emptyGateFits(a)
 		require.NoError(t, a.SetSwitchesForReplay(sws))
+		assert.False(t, a.mixtureSwitches().Agg, "switches %v", sws)
 		refitWithAFitInUse(t, a, clk, t0)
 		require.NotEmpty(t, *asked)
 		for _, sw := range *asked {
@@ -52,6 +56,14 @@ func TestModelLearners_TheAggregatedModelIsOff(t *testing.T) {
 		cycles = append(cycles, whatif.FitCycleOf(in, router, t0.Add(time.Duration(i)*15*time.Second), "", "agg"))
 	}
 	require.True(t, cycles[0].Mixture.Aggregated, "the window is an aggregated fleet's")
-	tt, _, _ := New(nil, nil).fitModel("ns", "m", "agg", "", cycles)
+	tt, _, _ := New(nil, nil).fitModel("ns", "m", "agg", "", cycles, nil, false)
 	assert.Contains(t, tt.Abstained(), "aggregated fleet", "the learner's v2 does not fit an aggregated fleet")
+	// The window kept as steps (SwitchV2WindowEvidence), and as its evidence
+	// restores it, refuses it the same.
+	steps := whatif.FitStepsOf(cycles, ModelStep)
+	for i := range steps {
+		steps[i] = whatif.KeptFitStep(steps[i])
+	}
+	tt, _, _ = New(nil, nil).fitModel("ns", "m", "agg", "", nil, steps, true)
+	assert.Contains(t, tt.Abstained(), "aggregated fleet", "the learner's v2 does not fit an aggregated fleet's steps")
 }

@@ -186,6 +186,14 @@ type Options struct {
 	// (learnreplay.CaptureWindow.EngineConfigs). Five more range queries.
 	// Off, a capture is written byte for byte as before.
 	RecordEngineDetail bool
+	// RecordRouterDetail adds the router's per-request token histograms to
+	// every step's router latency (learnrec.SchemaRouterDetail): prompt,
+	// cached-prompt and output tokens per model, and the prefix producers'
+	// predicted cached tokens per producer, at the capture's step, over the
+	// router's own window (collector.RouterDetailQueries). Four more range
+	// queries, all in Namespace. Off, a capture is written byte for byte as
+	// before.
+	RecordRouterDetail bool
 	// Force captures a window of more than MaxStepQueries steps times
 	// queries, or more than MaxSamples samples.
 	Force bool
@@ -488,6 +496,10 @@ func Capture(ctx context.Context, opts Options, w io.Writer) (*Summary, error) {
 	} else {
 		// Registered, and not asked without the option.
 		queries -= len(collector.TimingQueries())
+	}
+	if !opts.RecordRouterDetail {
+		// Registered, and not asked without the option.
+		queries -= len(collector.RouterDetailQueries())
 	}
 	if opts.KubeStateMetrics {
 		queries += reflect.TypeFor[KSM]().NumField()
@@ -1155,9 +1167,9 @@ func captureStart(opts Options) (learnrec.Start, error) {
 		EpisodeGap: h.EpisodeGap, VariantTimeout: h.VariantTimeout, BucketRetention: h.BucketRetention,
 		BorrowTickGap: sat.BorrowTickGap(),
 	}}
-	if opts.RecordEngineDetail {
-		start.Schema = learnrec.SchemaTimings
-	}
+	// Each option that adds content names the schema that reads it; neither
+	// names none.
+	start.Schema = learnrec.Options{Timings: opts.RecordEngineDetail, RouterDetail: opts.RecordRouterDetail}.SchemaFor()
 	s := slo.New(routerSource{}, store).WithOptimizationInterval(opts.Step).
 		WithStateTimeout(h.VariantTimeout).WithSlopeHoldFor(h.BucketRetention)
 	start.SLO = &learnrec.SLOStart{StateTimeout: s.StateTimeout(), SlopeHoldFor: s.SlopeHoldFor(), Judging: s.Judging()}
@@ -1198,6 +1210,7 @@ func captureStep(ctx context.Context, api *windowAPI, src source.MetricsSource, 
 	// Every query a recording reads, the TTFT model's inputs included, as a
 	// controller recording its learners collects them.
 	c.BeginRecordingCycleWith(true, opts.RecordEngineDetail)
+	c.RecordRouterDetail(opts.RecordRouterDetail)
 	defer c.EndCycle()
 
 	live := scan.live[clk.at]
