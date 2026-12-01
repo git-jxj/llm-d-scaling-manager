@@ -496,59 +496,82 @@ func (a *SaturationAnalyzer) noteAggregatedShape(key, variant string, g float64,
 // occupancyInput is what noteOccupancy reads: the variant, its rows as the
 // engine reports them (step time, not itlRows' per-token reading), its
 // engine parameters, the ITL band, the fleet's lengths for a row that
-// reports none of its own, and the variant's hit rate for a row with no
-// prompt of its own (variantHit).
+// reports none of its own, and the variant's hit (variantHit, computed when
+// variantComputed) for a row that reads no computed tokens of its own.
 type occupancyInput struct {
 	key, variant                 string
 	rows                         []domain.ReplicaMetrics
 	params                       *capacity.EngineParams
 	minK, maxK                   float64
 	fleetIL, fleetOL, variantHit float64
+	variantComputed              bool
 }
 
 // occupancyInput is the cycle's occupancyInput for one variant.
 func (c *cycle) occupancyInput(key, variant string, params *capacity.EngineParams) occupancyInput {
 	lo, hi := c.cfg.ITLBand()
-	return occupancyInput{key: key, variant: variant, rows: c.input.ReplicaMetrics, params: params,
-		minK: lo, maxK: hi, fleetIL: c.fleetInput, fleetOL: c.fleetOutput,
-		variantHit: occupancyVariantHit(c.input.ReplicaMetrics, variant)}
+	in := occupancyInput{key: key, variant: variant, rows: c.input.ReplicaMetrics, params: params,
+		minK: lo, maxK: hi, fleetIL: c.fleetInput, fleetOL: c.fleetOutput}
+	in.variantHit, in.variantComputed = c.occupancyVariantHit(variant)
+	return in
 }
 
-// occupancyVariantHit is the hit rate an aggregated variant's prefill
-// occupancy is read at for a row with no prompt of its own: the variant's
-// computed hit (variantComputedHitRate), else its prompt-weighted GPU hit
-// rate (promptWeightedHitRate). Never the prefill role's fleetHitRate, which
-// has no row on an aggregated fleet and so read 0 there: such a row was read
-// at the whole prompt, sigma came out low by the hit's share, and mu high.
-func occupancyVariantHit(rows []domain.ReplicaMetrics, variant string) float64 {
-	if h, ok := variantComputedHitRate(rows, variant); ok {
-		return h
-	}
-	return promptWeightedHitRate(rows, variant)
+// variantHitReading is one variant's occupancy hit (occupancyVariantHit),
+// kept for the cycle.
+type variantHitReading struct {
+	hit      float64
+	computed bool
 }
 
-// occupancyRowHit is the hit rate one row's prefill occupancy is read at:
-// the row's own computed hit (computedHitRate over the row), the share of
-// its prompt it computed from no tier at all, else its GPU prefix-cache hit
-// rate. sigma is prefill steps per computed token, so the prompt it divides
-// by must be the tokens the engine computed: the GPU hit rate counts an
-// offload tier's or a KV connector's hit as computed, the same error as
-// prefill's mu had (fleetComputedHitRate).
-func occupancyRowHit(rm domain.ReplicaMetrics) float64 {
-	if h, ok := computedHitRate([]domain.ReplicaMetrics{rm}, func(domain.ReplicaMetrics) bool { return true }); ok {
-		return h
+// occupancyVariantHit is the hit an aggregated variant's prefill occupancy
+// is read and priced at for a row that reads no computed tokens of its own:
+// the variant's computed hit (variantComputedHitRate, computed true), else
+// its prompt-weighted GPU hit rate (promptWeightedHitRate). Never the
+// prefill role's fleetHitRate, which has no row on an aggregated fleet and
+// so read 0 there: such a row was read at the whole prompt, sigma came out
+// low by the hit's share, and mu high. Read once a cycle per variant, as
+// the correction asks for it on every replica.
+func (c *cycle) occupancyVariantHit(variant string) (float64, bool) {
+	if r, ok := c.occHits[variant]; ok {
+		return r.hit, r.computed
 	}
-	return rm.PrefixCacheHitRate
+	r := variantHitReading{}
+	if h, ok := variantComputedHitRate(c.input.ReplicaMetrics, variant); ok {
+		r = variantHitReading{hit: h, computed: true}
+	} else {
+		r.hit = promptWeightedHitRate(c.input.ReplicaMetrics, variant)
+	}
+	if c.occHits == nil {
+		c.occHits = map[string]variantHitReading{}
+	}
+	c.occHits[variant] = r
+	return r.hit, r.computed
+}
+
+// occupancyRowComputed is the prompt tokens one row computed per request,
+// PrefillComputedTokenRate over RequestRate, where the row reads its own
+// computed hit (computedHitRate over the row). sigma is prefill steps per
+// computed token, so the prompt it divides by must be the tokens the engine
+// computed: the GPU hit rate counts an offload tier's or a KV connector's
+// hit as computed, the same error as prefill's mu had
+// (fleetComputedHitRate). It is read over the same minute as the
+// RequestRate the residence divides by, not at the five-minute prompt,
+// which a shape swap moves apart from it.
+func occupancyRowComputed(rm domain.ReplicaMetrics) (float64, bool) {
+	if _, ok := computedHitRate([]domain.ReplicaMetrics{rm}, func(domain.ReplicaMetrics) bool { return true }); !ok {
+		return 0, false
+	}
+	return rm.PrefillComputedTokenRate / rm.RequestRate, true
 }
 
 // occupancyILeff is the effective prompt the occupancy correction prices
 // sigma at: s's prompt at the variant's computed hit, the discount sigma is
-// read at (occupancyRowHit), so sigma*IL_eff is the prefill steps a request
-// takes whatever share of its hits the GPU counts. s's own IL_eff, at the
-// GPU hit rate both sides then read, where no row of the variant reads the
-// computed tokens.
+// read at (occupancyRowComputed, and a row with none at the same hit), so
+// sigma*IL_eff is the prefill steps a request takes whatever share of its
+// hits the GPU counts. s's own IL_eff, at the GPU hit rate both sides then
+// read, where no row of the variant reads the computed tokens.
 func (c *cycle) occupancyILeff(variant string, s shape.Shape) float64 {
-	if h, ok := variantComputedHitRate(c.input.ReplicaMetrics, variant); ok {
+	if h, computed := c.occupancyVariantHit(variant); computed {
 		return shape.New(s.AvgInputTokens, s.AvgOutputTokens, h).ILeff
 	}
 	return s.ILeff
@@ -608,7 +631,7 @@ func readOccupancy(in occupancyInput) occupancyReadings {
 			math.IsInf(rm.RequestRate, 0) || rm.RunningRequests <= 0 {
 			continue
 		}
-		ol, il, hit := rm.AvgOutputTokens, rm.AvgInputTokens, occupancyRowHit(rm)
+		ol, il, hit := rm.AvgOutputTokens, rm.AvgInputTokens, rm.PrefixCacheHitRate
 		// A length that is not a number is a fault, not a length the replica
 		// has not read yet: no reading. Zero falls back to the fleet's.
 		if math.IsNaN(ol) || math.IsInf(ol, 0) || math.IsNaN(il) || math.IsInf(il, 0) {
@@ -617,13 +640,22 @@ func readOccupancy(in occupancyInput) occupancyReadings {
 		if !(ol > 0) {
 			ol = in.fleetOL
 		}
-		if !(il > 0) {
-			il, hit = in.fleetIL, in.variantHit
+		// The row's own computed prompt, else its prompt at the variant's
+		// computed hit where any row reads one, the hit the correction
+		// prices at (occupancyILeff), else at its GPU hit.
+		ilEff, own := occupancyRowComputed(rm)
+		if !own {
+			if in.variantComputed {
+				hit = in.variantHit
+			}
+			if !(il > 0) {
+				il, hit = in.fleetIL, in.variantHit
+			}
+			if !(hit >= 0 && hit <= 1) {
+				continue
+			}
+			ilEff = shape.New(il, ol, hit).ILeff
 		}
-		if !(hit >= 0 && hit <= 1) {
-			continue
-		}
-		ilEff := shape.New(il, ol, hit).ILeff
 		if !(ol > 0) || !(ilEff > 0) || math.IsInf(ilEff, 0) {
 			continue
 		}
