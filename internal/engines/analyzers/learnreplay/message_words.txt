@@ -3188,6 +3188,7 @@ saturation-holds-role
 saturation-itl-baseline-from-floor
 saturation-itl-clears-on-a-new-revision
 saturation-itl-floor-baseline-held
+saturation-itl-floor-caps-learned-b
 saturation-itl-one-sided-at-cap
 saturation-itl-tier-hysteresis
 saturation-lower-bound-caps-router-share
