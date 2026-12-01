@@ -18,7 +18,16 @@ const REPLAY_POLL_MS = 1000;
 // st the cursor last read; loaded the snapshot cycle loaded; seeking while
 // the slider is held; intent the play or pause last asked, which the
 // controls show until the server's cursor agrees with it.
-const replay = {on: false, st: null, loaded: 0, loading: false, seeking: false, timer: 0, intent: null, page: null};
+const replay = {on: false, st: null, loaded: 0, loading: false, seeking: false, timer: 0, intent: null, page: null, seq: 0, applied: 0};
+
+// replayAccept says a cursor read sent as number n (replay.seq) may stand,
+// and marks it the newest that stands: the poll and a move both read the
+// cursor, and a slow answer to an older read must not move it back.
+function replayAccept(r, n) {
+  if (n <= r.applied) return false;
+  r.applied = n;
+  return true;
+}
 
 // REPLAY_PAGE names what a page hands replayStart: take() takes the source
 // over (the form says the recording); load(asked) loads the snapshot's
@@ -160,12 +169,14 @@ async function replayStart(page) {
 // and redraws the Live window.
 async function replayTick() {
   let st;
+  const n = ++replay.seq;
   try {
     st = await api("GET", "v1/replay");
   } catch (e) {
     el("replaynote").textContent = "Could not read the cursor: " + e.message;
     return;
   }
+  if (!replayAccept(replay, n)) return;
   replay.st = st;
   replay.intent = replaySettled(st, replay.intent);
   renderReplay();
@@ -199,8 +210,10 @@ async function replayMove(body, intent) {
     replay.intent = intent;
     renderReplay();
   }
+  const n = ++replay.seq;
   try {
-    replay.st = await api("POST", "v1/replay", body);
+    const st = await api("POST", "v1/replay", body);
+    if (replayAccept(replay, n)) replay.st = st;
   } catch (e) {
     replay.intent = null;
     el("replaynote").textContent = "The cursor did not move: " + e.message;

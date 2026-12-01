@@ -284,7 +284,8 @@ try {
   check("act: Running, Planned, measured, at Running, at Planned and the target on",
     ["running", "planned", "measured", "atRunning", "atPlanned", "target"].every(k => act[k] === "on"), JSON.stringify(act));
   check("act: Needed and at Needed on auto", act.needed === "auto" && act.atNeeded === "auto");
-  check("act: the planner's figure, the band and the controller's latency off", act.planner === "off" && act.band === "off" && act.controllerLat === "off");
+  check("act: the band and the controller's latency off", act.band === "off" && act.controllerLat === "off");
+  check("act: the planner's figure on auto", act.planner === "auto");
   const chk = panelLineState(panelChoosePreset("check"));
   check("check: measured and predicted at Running, no Planned", chk.measured === "on" && chk.atRunning === "on" && chk.planned === "off" && chk.atPlanned === "off");
   check("every preset shows the prediction at Running", Object.keys(PANEL_PRESETS).every(k => panelLineState(panelChoosePreset(k)).atRunning === "on"));
@@ -297,6 +298,14 @@ try {
   check("a toggle keeps the preset", offNeeded.preset === "act");
   check("a preset clears the toggles", Object.keys(panelChoosePreset("check").set).length === 0);
 
+  // The tab list by keyboard: the arrows wrap, Home and End go to the ends.
+  const tabKey = vm.runInContext("typeof panelTabKey === \"function\" ? panelTabKey : () => undefined", ctx);
+  check("tabs: ArrowRight from Live is What if", tabKey("live", "ArrowRight") === "whatif");
+  check("tabs: ArrowRight from What if wraps to Live", tabKey("whatif", "ArrowRight") === "live");
+  check("tabs: ArrowLeft from Live wraps to What if", tabKey("live", "ArrowLeft") === "whatif");
+  check("tabs: Home and End", tabKey("whatif", "Home") === "live" && tabKey("live", "End") === "whatif");
+  check("tabs: any other key moves nowhere", tabKey("live", "a") === null && tabKey("live", "Enter") === null);
+
   // Auto: Needed is drawn only where it is above Planned.
   const drawn = (lines, key) => { const l = lines.find(x => x.key === key); return l ? l.pts.filter(p => p[1] != null).length : 0; };
   const eqDay = JSON.parse(JSON.stringify(ctl));
@@ -307,6 +316,16 @@ try {
   check("auto: Needed > Planned on decode only leaves prefill's off", drawn(panelRepLines(cl, "prefill", act), "needed") === 0);
   check("on: Needed drawn where it equals Planned", drawn(panelRepLines(eq, "decode", every), "needed") === carried);
   check("a saved off wins over the auto rule", drawn(panelRepLines(cl, "decode", panelLineState(offNeeded)), "needed") === 0);
+  // The planner's figure beside the controller's, once the viewer sets an
+  // SLO the controller is not configured for.
+  const plannerDrawn = drawn(panelRepLines(cl, "decode", act), "planner");
+  const clSet = Object.assign({}, cl, {sloSet: true});
+  const plannerAtSet = drawn(panelRepLines(clSet, "decode", act), "planner");
+  check("auto: at the configured SLO the planner's figure is not drawn", plannerDrawn === 0, plannerDrawn);
+  check("auto: at a viewer's SLO the planner's figure is drawn beside the controller's",
+    plannerAtSet > 0 && drawn(panelRepLines(clSet, "decode", act), "planned") > 0, plannerAtSet);
+  check("a saved off wins over the planner's auto rule",
+    drawn(panelRepLines(clSet, "decode", panelLineState(panelToggleLine(panelChoosePreset("act"), "planner"))), "planner") === 0);
   const marks = panelRepMarks(cl, "decode");
   check("a marker names the cause where Needed is not Planned", marks.length > 0 && marks.every(m => m.cause === "share"), JSON.stringify(marks.slice(0, 2)));
   check("no marker where they agree", panelRepMarks(eq, "decode").length === 0);

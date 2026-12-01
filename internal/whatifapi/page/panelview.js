@@ -1078,6 +1078,9 @@ async function pvReadLive(sloOnly) {
 function pvLiveNow() {
   let live = panelLive(pv.day, pv.bt, panelWin(pv.inputs));
   if (typeof replayActive === "function" && replayActive()) live = replayClip(live, replayWindow(replay.st));
+  // The viewer's SLO, not the controller's configured one: the planner's
+  // figure on auto is drawn beside the controller's (PANEL_PRESETS).
+  if (live) live.sloSet = pv.sloSet;
   return live;
 }
 
@@ -1310,6 +1313,20 @@ function pvWireDrag(root) {
   });
 }
 
+// PANEL_TABS are the panel's tabs, in order.
+const PANEL_TABS = ["live", "whatif"];
+
+// panelTabKey is the tab a key moves to from tab in the tab list (arrow
+// keys wrap, Home and End go to the ends), null for any other key: with a
+// roving tabindex only the selected tab takes Tab, so the arrows are how a
+// keyboard reaches the other.
+function panelTabKey(tab, key) {
+  const i = PANEL_TABS.indexOf(tab), n = PANEL_TABS.length;
+  if (i < 0) return null;
+  const to = {ArrowRight: (i + 1) % n, ArrowLeft: (i + n - 1) % n, Home: 0, End: n - 1}[key];
+  return to == null ? null : PANEL_TABS[to];
+}
+
 // pvShowTab shows a tab.
 function pvShowTab(tab) {
   pv.tab = tab;
@@ -1512,8 +1529,16 @@ function pvExample() {
 
 // pvWire wires the page's controls.
 function pvWire() {
-  el("pvtab-live").onclick = () => pvShowTab("live");
-  el("pvtab-whatif").onclick = () => pvShowTab("whatif");
+  for (const t of PANEL_TABS) {
+    el("pvtab-" + t).onclick = () => pvShowTab(t);
+    el("pvtab-" + t).onkeydown = e => {
+      const to = panelTabKey(t, e.key);
+      if (!to) return;
+      e.preventDefault();
+      pvShowTab(to);
+      el("pvtab-" + to).focus();
+    };
+  }
   for (const m of ["requests", "tokens"]) {
     el("pvmode-" + m).onclick = () => {
       pv.mode = m;

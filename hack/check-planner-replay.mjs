@@ -120,6 +120,13 @@ try {
   const note = replayFitNote(ready);
   check("the Live note names the planner by time and the in-sample steps", /the planner as of 00:12, the one every figure on this page uses/.test(note) &&
     /Steps before 00:12 are ones it learned from \(in-sample\)/.test(note), note);
+  // A slow answer to an older cursor read does not move the cursor back.
+  const accept = vm.runInContext("typeof replayAccept === \"function\" ? replayAccept : () => true", ctx);
+  const r = {applied: 0};
+  check("cursor reads: the first answer stands", accept(r, 1) === true);
+  check("cursor reads: a newer answer stands", accept(r, 3) === true);
+  check("cursor reads: an older answer landing later is dropped", accept(r, 2) === false, JSON.stringify(r));
+  check("cursor reads: the newest stays the one applied", r.applied === 3);
 } catch (e) {
   failures.push("threw: " + (e.stack || e));
 }

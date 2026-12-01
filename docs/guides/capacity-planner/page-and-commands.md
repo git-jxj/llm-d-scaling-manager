@@ -359,10 +359,16 @@ one line is drawn: at Running = Planned you see the line at Running only.
   limits cut it.
 - **Everything**: every line.
 
+Once you set an SLO yourself, the planner's figure at that SLO shows by
+itself beside the controller's Planned and Needed, in **Check the model**
+and **Act on it**: the controller's counts are at the SLO it is configured
+for, and the page never recomputes them.
+
 Each legend chip turns its line on or off. Your own toggles win over the
-automatic Needed. The page remembers your choice in the browser, and works
+automatic lines. The page remembers your choice in the browser, and works
 the same where it cannot. The tooltip lists every line at the cursor,
-hidden ones too, and says which counts are the same.
+hidden ones too, and says which counts are the same. The tabs take the
+arrow keys, Home and End.
 
 **Where the figures come from.** Each controller line names its source:
 `controller` on a live Prometheus, `controller (recorded)` from a
