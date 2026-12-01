@@ -147,11 +147,15 @@ func TestHoldPublishedScaleDown_InertWithoutCapacity(t *testing.T) {
 // A figure that is not a finite number where the hold prices the published
 // count is no price: the fresh target stands. The NaNs, the +Inf capacity and
 // the +Inf threshold held the lower count before: a NaN utilization is under
-// no threshold, a +Inf capacity reads as utilization 0, and every
+// no threshold, a +Inf capacity reads as utilization 0, and every finite
 // utilization is under a +Inf threshold. The other rows were inert before
 // too and pin that they stay so: a +Inf demand releases on its +Inf
 // utilization, and each -Inf fails a range check.
 func TestHoldPublishedScaleDown_InertOnANumberThatIsNone(t *testing.T) {
+	// Premise: the same decision with finite numbers is held, so a row that
+	// is not held is not held for its number.
+	_, held := hold(decisionFor(2, 2, 20000), 1, true)
+	require.True(t, held, "premise: a finite decision under the threshold is held")
 	for name, edit := range map[string]func(*domain.VariantDecision){
 		"NaN demand":     func(d *domain.VariantDecision) { d.TotalDemand = math.NaN() },
 		"NaN capacity":   func(d *domain.VariantDecision) { d.PerReplicaCapacity = math.NaN() },
@@ -163,15 +167,14 @@ func TestHoldPublishedScaleDown_InertOnANumberThatIsNone(t *testing.T) {
 		"-Inf capacity":  func(d *domain.VariantDecision) { d.PerReplicaCapacity = math.Inf(-1) },
 		"-Inf threshold": func(d *domain.VariantDecision) { d.ScaleUpThreshold = math.Inf(-1) },
 	} {
-		d := decisionFor(2, 2, 20000)
-		edit(&d)
-		out, held := hold(d, 1, true)
-		assert.False(t, held, name)
-		assert.Equal(t, 2, out.TargetReplicas, name)
+		t.Run(name, func(t *testing.T) {
+			d := decisionFor(2, 2, 20000)
+			edit(&d)
+			out, held := hold(d, 1, true)
+			assert.False(t, held)
+			assert.Equal(t, 2, out.TargetReplicas)
+		})
 	}
-	// Premise: the same decision with finite numbers is held.
-	_, held := hold(decisionFor(2, 2, 20000), 1, true)
-	require.True(t, held, "premise: a finite decision under the threshold is held")
 }
 
 // At a utilization exactly at the scale-up threshold the published count is

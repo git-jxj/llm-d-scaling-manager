@@ -122,7 +122,7 @@ const stickyReason = "held the published scale-down: the fresh target crept back
 // with one older than maxAge (the engine's stickyAge) or below the variant's own
 // floor, without a descent in flight, when the decision carries no capacity
 // (a path that did not go through the optimizer's decision builder), or when
-// its demand, capacity or threshold is not a finite number.
+// its demand, capacity or threshold is not a finite number in range.
 func HoldPublishedScaleDown(d domain.VariantDecision, published int, publishedAt time.Time, havePublished bool, maxAge time.Duration, now time.Time) (domain.VariantDecision, bool) {
 	if !havePublished || published <= 0 {
 		return d, false
@@ -154,7 +154,7 @@ func HoldPublishedScaleDown(d domain.VariantDecision, published int, publishedAt
 	// NaN fails them: every comparison with a NaN is false, and `<= 0` let
 	// one through to a utilization that is NaN, which no threshold releases,
 	// so the lower published count was held. A +Inf capacity priced the
-	// published count at utilization 0 and held it too, and every
+	// published count at utilization 0 and held it too, and every finite
 	// utilization is under a +Inf threshold. A +Inf demand would release
 	// anyway (its utilization is +Inf); it is refused here with the rest, so
 	// no figure that is not a number reaches the price.
