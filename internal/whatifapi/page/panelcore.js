@@ -20,6 +20,19 @@
 const PAGE_TTFT = {statistic: "p90", seconds: 1};
 const PAGE_TPOT = {statistic: "mean", seconds: 0.05};
 
+// panelSLOFrom is where a source's starting SLO comes from, in words: each
+// objective the policy p (inputs.policy) carries is the policy's, or the
+// server's where it says from "server" (serve --ttft-target,
+// --tpot-target); one it does not carry is the page's (PAGE_TTFT,
+// PAGE_TPOT).
+function panelSLOFrom(p) {
+  p = p || {};
+  const of = o => !o ? "the page" : o.from === "server" ? "the server" : "the policy";
+  const t = of(p.ttft), d = of(p.tpot);
+  if (t === d) return t === "the page" ? "the page (the policy sets none)" : t;
+  return "TTFT " + t + ", TPOT " + d;
+}
+
 // PANEL_STATS are the statistics the Live charts offer: the backtest's.
 const PANEL_STATS = ["mean", "p50", "p90", "p95"];
 

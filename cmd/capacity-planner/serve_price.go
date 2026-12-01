@@ -70,6 +70,10 @@ type servedSources struct {
 	// by hashOnce.
 	hashes   versionSlots
 	hashOnce sync.Once
+	// sloTTFT and sloTPOT are serve's --ttft-target and --tpot-target, set
+	// on a source whose policy sets none (withServerSLO); nil when not
+	// given.
+	sloTTFT, sloTPOT *whatifapi.PolicyObjective
 }
 
 // apiError is a CLI error as the API's: a usage or input error is the
@@ -485,6 +489,7 @@ func (s *servedSources) resolved(ctx context.Context, f *answerFlags, st *learnr
 		Series:  series,
 		Latency: latency,
 	}
+	res.Inputs.Policy = withServerSLO(res.Inputs.Policy, s.sloTTFT, s.sloTPOT)
 	res.Config = runConfigOf(st, variants[0].state.Variant, prefill)
 	class := classSignalsOf(st, variants[0].state.Variant, ps)
 	res.Inputs.ClassSignals = &class

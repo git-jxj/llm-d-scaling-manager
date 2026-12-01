@@ -53,13 +53,13 @@ function pvDef(key) {
   return PANEL_TIE_DEFS[key];
 }
 
-// pvSLO is the SLO a source starts from: its policy's, else the page's
+// pvSLO is the SLO a source starts from: its policy's, else the server's
+// (serve --ttft-target, --tpot-target; from "server"), else the page's
 // (PAGE_TTFT, PAGE_TPOT), as the planner's page sets it. from says which.
 function pvSLO(inputs) {
   const p = (inputs && inputs.policy) || {};
   const t = p.ttft || PAGE_TTFT, d = p.tpot || PAGE_TPOT;
-  return {ttftStat: t.statistic, ttftT: t.seconds, tpotStat: d.statistic, tpotT: d.seconds,
-    from: p.ttft && p.tpot ? "the policy" : p.ttft || p.tpot ? "the policy and the page" : "the page (the policy sets none)"};
+  return {ttftStat: t.statistic, ttftT: t.seconds, tpotStat: d.statistic, tpotT: d.seconds, from: panelSLOFrom(p)};
 }
 
 // pvBase is the request every view of the panel shares: the inputs, the

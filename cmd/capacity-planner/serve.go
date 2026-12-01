@@ -87,6 +87,9 @@ type serveFlags struct {
 	// distribution.
 	experimentalTPOT string
 	uploadMax        string
+	// slo is --ttft-target and --tpot-target (serve_slo.go): the SLO a
+	// source whose policy sets none starts from on the page.
+	slo serveSLO
 	// uploads is the store handler made with --allow-upload, for the caller
 	// to Close when the server stops; nil without.
 	uploads *uploadStore
@@ -128,6 +131,7 @@ func runServe(ctx context.Context, args []string, out, warn io.Writer) error {
 	fs.Var(optionalBool{&f.rankMixtureStratified, whatif.DefaultRankMixtureStratified}, rankMixtureStratifiedFlag, rankMixtureStratifiedUsage+"; a request's rankMixtureStratified overrides it")
 	f.replay.register(fs)
 	f.playback.register(fs)
+	f.slo.register(fs)
 	f.rankMixtureFit.registerModes(fs)
 	f.rankMixtureFit.registerWindow(fs)
 	f.tpotFit.register(fs)
@@ -310,7 +314,11 @@ func (f *serveFlags) handler(fs *flag.FlagSet, warn io.Writer) (http.Handler, er
 		return nil, err
 	}
 	warnKVHoldAlone(warn, f.rankMixtureFit.kvHold, f.rankMixtureFit.remainderSpread)
-	src := &servedSources{window: f.window, recordings: f.recordings, warn: warn, allowed: allowed, experimentalTTFT: f.experimentalTTFT,
+	sloTTFT, sloTPOT, err := f.slo.objectives()
+	if err != nil {
+		return nil, err
+	}
+	src := &servedSources{sloTTFT: sloTTFT, sloTPOT: sloTPOT, window: f.window, recordings: f.recordings, warn: warn, allowed: allowed, experimentalTTFT: f.experimentalTTFT,
 		rankMixture: f.rankMixtureTTFT, tpotDistribution: tpotModel != "", replay: f.replay}
 	cfg := whatifapi.Config{Resolver: src, WhatifSchema: "schema-v" + strconv.Itoa(schemaVersion), PlannerVersion: plannerVersion(), SelfCheck: defaultSelfCheck && !f.noSelfCheck, PlanBudget: f.planBudget,
 		MaxInputs: f.maxInputs, MaxInputsBytes: cacheBytes, NoRankMixtureStratified: !stratifiedOr(f.rankMixtureStratified),

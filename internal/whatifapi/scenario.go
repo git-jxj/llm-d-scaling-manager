@@ -425,6 +425,13 @@ func parseStatistic(field, s string) (float64, error) {
 	return p / 100, nil
 }
 
+// CheckStatistic checks a latency statistic as a request names one: "mean"
+// or a percentile, "p90" or "p99.9".
+func CheckStatistic(s string) error {
+	_, err := parseStatistic("statistic", s)
+	return err
+}
+
 // statisticName is q as a statistic: "mean", or "p" and the percentile.
 func statisticName(q float64) string {
 	if q == 0 {

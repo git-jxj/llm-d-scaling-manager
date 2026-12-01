@@ -374,11 +374,17 @@ type PolicyInfo struct {
 	Router *balance.RouterPolicy `json:"router,omitempty"`
 }
 
-// PolicyObjective is one SLO objective: its statistic and target.
+// PolicyObjective is one SLO objective: its statistic and target, and From
+// PolicyFromServer where the server set it for a source whose policy sets
+// none (serve --ttft-target, --tpot-target); empty where it is the policy's.
 type PolicyObjective struct {
 	Statistic string  `json:"statistic"`
 	Seconds   float64 `json:"seconds"`
+	From      string  `json:"from,omitempty"`
 }
+
+// PolicyFromServer marks an objective the server set (PolicyObjective.From).
+const PolicyFromServer = "server"
 
 // TermMaxModelLen is the term holding the engines' context window, tokens:
 // the smallest --max-model-len their recorded arguments set, refused where
