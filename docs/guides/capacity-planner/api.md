@@ -1,4 +1,4 @@
-# Capacity planner: the HTTP API
+A source's own policy wins, and anyone on the page can still set another target. In replay mode the replayed controller runs at them too, where the recording's policy sets no SLO ([the replayed controller](#the-replayed-controller)). Not given, the page starts at TTFT p90 1 s and TPOT mean 50 ms. |# Capacity planner: the HTTP API
 
 The page the [capacity planner](README.md) serves draws what its HTTP API
 returns. You can call the same API yourself: resolve a source once, then ask
@@ -728,6 +728,15 @@ The replay is not the controller in your cluster. It has no quota, no node
 inventory, no scale targets and no router source, and it uses the default
 variant cost. The two sets often give the same X and Y: on days bound by
 the KV cache, the switches they differ in rarely move them.
+
+Where the recording's policy sets no SLO and the server was started with
+`--ttft-target` or `--tpot-target`, both sets run as a controller
+configured with the server's targets: the policy's `slo` set to them and
+the `slo` analyzer listed beside `saturation`. Decode is then sized to the
+TPOT target, as the controller sizes it. Only what a policy can state is
+carried: the TPOT target as a mean, and the TTFT target at a whole
+percentile from p50 to p99. A target you set on the page does not reach
+the replay. A recording whose policy sets an SLO is replayed at its own.
 
 A day plan of any other source, or from a server not in replay mode, has
 `status` `unavailable`. The replay's figures are kept in memory only; the
