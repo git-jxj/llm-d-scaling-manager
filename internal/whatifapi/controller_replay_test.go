@@ -3,6 +3,7 @@ package whatifapi
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -17,6 +18,8 @@ import (
 type fakeReplayer struct {
 	mu      sync.Mutex
 	n, warm int
+	// failAt is a cycle whose analysis fails (0: none).
+	failAt  int
 	opens   map[string]int
 	stepped map[string]int
 }
@@ -43,6 +46,9 @@ func (s *fakeStepper) Next(context.Context) (ReplayedCycle, bool, error) {
 	s.f.mu.Lock()
 	s.f.stepped[s.set]++
 	s.f.mu.Unlock()
+	if s.i == s.f.failAt {
+		return ReplayedCycle{Cycle: s.i, At: s.times[s.i-1], Failed: "the analysis broke"}, true, nil
+	}
 	x := s.i
 	if s.set == ControllerPlannerRecipe {
 		x = 2 * s.i
@@ -155,4 +161,49 @@ func evens(lo, hi int) []int {
 		out = append(out, 2*i)
 	}
 	return out
+}
+
+// The replayed controller and the snapshot fits take turns: a replay far
+// behind the cursor does not hold the cursor's figures until it catches up.
+func TestControllerReplay_TakesTurnsWithTheFits(t *testing.T) {
+	s, f := newWarmedPlayback(t, 1000, 4, 999*15*time.Second)
+	r := &fakeReplayer{n: 1000, opens: map[string]int{}, stepped: map[string]int{}}
+	s.playback.replayer = r
+	for range 2 {
+		require.True(t, s.playback.work(context.Background()))
+	}
+	f.mu.Lock()
+	fitted := len(f.fitted)
+	f.mu.Unlock()
+	assert.Equal(t, 1, fitted, "one of the first two pieces of work is a fit")
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	assert.Equal(t, controllerChunk, r.stepped[ControllerAsShipped], "and the other a chunk of the replay")
+}
+
+// A cycle whose analysis fails decides nothing, is logged once, and the
+// replay goes on, as the controller goes on at its next cycle.
+func TestControllerReplay_GoesOnPastAFailedCycle(t *testing.T) {
+	s, r := newReplayedPlayback(t, 100, 100)
+	r.failAt = 7
+	var logs []string
+	s.playback.cfg.Log = func(line string) { logs = append(logs, line) }
+	for s.playback.work(context.Background()) {
+	}
+	e := &inputsEntry{doc: InputsResponse{Source: SourceInfo{Kind: SourceRecording, Name: "day.jsonl.gz"}}}
+	sh, st := s.playback.controllerCycles(e, ControllerAsShipped)
+	require.Len(t, sh, 100, "replayed past the failed cycle")
+	assert.Equal(t, "the analysis broke", sh[6].Failed)
+	assert.False(t, sh[6].Controller.SuggestedRead, "the failed cycle decided nothing")
+	assert.True(t, sh[7].Controller.SuggestedRead)
+	assert.NotEqual(t, ControllerFailed, st.Status)
+	assert.Empty(t, st.Detail)
+	var said []string
+	for _, l := range logs {
+		if strings.Contains(l, "decided nothing") {
+			said = append(said, l)
+		}
+	}
+	require.Len(t, said, 2, "logged once per switch set: %v", logs)
+	assert.Contains(t, said[0], "decided nothing at cycle 7")
 }

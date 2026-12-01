@@ -75,7 +75,12 @@ func (c *controllerStepper) Next(ctx context.Context) (whatifapi.ReplayedCycle, 
 	}
 	got, err := c.r.Step(ctx, in.At, in.Input)
 	if err != nil {
-		return whatifapi.ReplayedCycle{}, false, err
+		if ctx.Err() != nil {
+			return whatifapi.ReplayedCycle{}, false, ctx.Err()
+		}
+		// As the controller: a model whose analysis fails decides
+		// nothing this cycle, and the next cycle goes on.
+		return whatifapi.ReplayedCycle{Cycle: in.Cycle, At: in.At, Failed: err.Error()}, true, nil
 	}
 	return whatifapi.ReplayedCycle{Cycle: in.Cycle, At: in.At, WarmUp: got.WarmUp, Controller: replayedSample(got, c.v)}, true, nil
 }

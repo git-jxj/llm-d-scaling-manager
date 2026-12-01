@@ -304,6 +304,9 @@ type playback struct {
 	// (controller_replay.go).
 	replayer ControllerReplayer
 	ctl      map[string]*controllerReplay
+	// fitTurn says the next piece of work goes to a fit or a resolve
+	// before the controller replay. Only the work goroutine reads it.
+	fitTurn bool
 
 	mu     sync.Mutex
 	status string
@@ -440,13 +443,16 @@ func (p *playback) cursorSnapshot() int {
 	return snapshotOf(cycleAt(p.times, p.cur.at(p.now())), p.step, len(p.times))
 }
 
-// work does one piece of the playback's background work: fits the next
-// snapshot in fitOrder, else resolves again the cursor's snapshot where the
-// cache dropped it. It reports whether it did any.
+// work does one piece of the playback's background work: a chunk of the
+// replayed controller toward the cursor, or a fit of the next snapshot in
+// fitOrder, else a resolve again of the cursor's snapshot where the cache
+// dropped it. The two take turns: a replay far behind the cursor (at the
+// start, after a seek, at a high speed) would otherwise hold every fit,
+// and the cursor's figures, until it caught up. It reports whether it did
+// any.
 func (p *playback) work(ctx context.Context) bool {
-	// The replayed controller first, a chunk at a time: it is cheap per
-	// cycle, and the panel draws it up to the cursor.
-	if p.stepController(ctx) {
+	p.fitTurn = !p.fitTurn
+	if !p.fitTurn && p.stepController(ctx) {
 		return true
 	}
 	if c, fit, ok := p.nextFit(); ok {
@@ -457,7 +463,7 @@ func (p *playback) work(ctx context.Context) bool {
 		p.resolve(ctx, c)
 		return true
 	}
-	return false
+	return p.fitTurn && p.stepController(ctx)
 }
 
 // nextFit is the next snapshot to fit, in fitOrder from the cursor's, and

@@ -3,6 +3,7 @@ package whatifapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -48,6 +49,10 @@ type ReplayedCycle struct {
 	At         time.Time
 	Controller SeriesController
 	WarmUp     bool
+	// Failed says why the controller decided nothing at the cycle, where
+	// its analysis of the model failed. As the controller does, the replay
+	// goes on at the next cycle.
+	Failed string
 }
 
 // ControllerStepper replays the controller over one recording, a cycle at a
@@ -73,6 +78,8 @@ type controllerReplay struct {
 	cycles  []ReplayedCycle
 	done    bool
 	failed  string
+	// failedCycles counts the cycles whose analysis failed (ReplayedCycle.Failed).
+	failedCycles int
 }
 
 // controllerChunk is the most cycles one piece of the playback's work
@@ -128,20 +135,30 @@ func (p *playback) stepController(ctx context.Context) bool {
 	for n := have; n < target && len(got) < controllerChunk; n++ {
 		c, ok, err := cr.stepper.Next(ctx)
 		if err != nil || !ok {
-			p.appendController(cr, got)
+			p.appendController(cr, set, got)
 			p.endController(cr, set, err)
 			return true
 		}
 		got = append(got, c)
 	}
-	p.appendController(cr, got)
+	p.appendController(cr, set, got)
 	return true
 }
 
 // appendController keeps cycles replayed.
-func (p *playback) appendController(cr *controllerReplay, got []ReplayedCycle) {
+func (p *playback) appendController(cr *controllerReplay, set string, got []ReplayedCycle) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	for _, c := range got {
+		if c.Failed == "" {
+			continue
+		}
+		if cr.failedCycles == 0 {
+			p.logf("--replay: the %s replay decided nothing at cycle %d, and goes on: %s (later such cycles are counted, not logged)",
+				controllerSetLabel(set), c.Cycle, c.Failed)
+		}
+		cr.failedCycles++
+	}
 	cr.cycles = append(cr.cycles, got...)
 }
 
@@ -154,15 +171,10 @@ func (p *playback) endController(cr *controllerReplay, set string, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	cr.done = true
-	if err != nil && ctxErrNil(err) {
+	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		cr.failed = err.Error()
 		p.logf("--replay: the %s replay stopped at cycle %d: %v", controllerSetLabel(set), len(cr.cycles), err)
 	}
-}
-
-// ctxErrNil reports whether err is not a context's end.
-func ctxErrNil(err error) bool {
-	return err != context.Canceled && err != context.DeadlineExceeded
 }
 
 // closeController closes every replay's stepper.
