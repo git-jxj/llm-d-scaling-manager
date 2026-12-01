@@ -1241,7 +1241,8 @@ alone. A higher `--ttft` sizes them.
 - **Scale-up lead.** A replica must be Ready, and past its warm-up, when its
   bucket starts, so it starts one lead before. The plan takes each role's
   lead from the recording: the controller's interval (the delay before it
-  acts), plus the 90th percentile of the role's measured starts (never less
+  acts), plus the 90th percentile of each variant's last 13 admitted starts,
+  the slowest variant of the role (never less
   than the start the controller sizes on), plus the minute a new replica
   waits before its readings count (`fleet.<role>.startSeconds` and
   `fleet.<role>.startLead` in the inputs). Or set it: `--lead 90s` (both roles),

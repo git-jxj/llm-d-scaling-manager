@@ -246,8 +246,9 @@ type StartLeadInfo struct {
 	// DetectionSeconds is the controller's optimize interval: an order due
 	// at an instant is placed on its next cycle.
 	DetectionSeconds float64 `json:"detectionSeconds"`
-	// StartP90Seconds is the 90th percentile of the starts the source
-	// admitted for the role's slowest variant; absent with none admitted.
+	// StartP90Seconds is the largest, over the role's variants, of the 90th
+	// percentile of each variant's last 13 admitted starts; absent with none
+	// admitted.
 	StartP90Seconds *float64 `json:"startP90Seconds,omitempty"`
 	// WarmUpSeconds is how long a new replica must have been Ready before
 	// its reading counts.

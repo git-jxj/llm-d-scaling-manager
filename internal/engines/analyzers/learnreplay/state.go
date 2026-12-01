@@ -166,8 +166,9 @@ type StartLead struct {
 	// due at an instant is placed on the next cycle.
 	DetectionSeconds float64
 	// RoleStartQuantileSeconds is, per role with an admitted start, the
-	// saturation.StartLeadQuantile quantile of its slowest variant's
-	// admitted starts (saturation.StartQuantileSecondsByRole).
+	// saturation.StartLeadQuantile quantile of each variant's last 13
+	// admitted starts, the largest over the role's variants
+	// (saturation.StartQuantileSecondsByRole).
 	RoleStartQuantileSeconds map[string]float64
 	// WarmUpSeconds is how long a replica must have been Ready before its
 	// reading counts, saturation.JoinedReplicaWindow.
