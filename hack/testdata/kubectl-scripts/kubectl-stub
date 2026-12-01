@@ -2,7 +2,11 @@
 # shebang above it (PATH then holds nothing else to find bash with). One line
 # per call in $STUB_LOG, the arguments quoted the way the scripts print them;
 # stdin drained when the last argument is "-", so a pipe never blocks.
-# STUB_FAIL makes every call fail.
+# STUB_FAIL makes every call fail. The settings read of upgrade (get
+# configmap scaling-manager-settings) prints STUB_SETTINGS_OUT on stdout
+# (default "keda=", what kubectl prints for settings without the key) after
+# STUB_SETTINGS_ERR on stderr, as kubectl prints a warning first, and exits
+# STUB_SETTINGS_RC (default 0).
 word() {
     if [[ "$1" =~ ^[A-Za-z0-9_./:=,@%+-]+$ ]]; then
         printf '%s' "$1"
@@ -16,4 +20,9 @@ printf '%s\n' "$line" >> "$STUB_LOG"
 if [ "${*: -1}" = "-" ]; then
     while IFS= read -r _; do :; done
 fi
-[ -z "${STUB_FAIL:-}" ]
+[ -z "${STUB_FAIL:-}" ] || exit 1
+if [ "$1 $2 $3" = "get configmap scaling-manager-settings" ]; then
+    [ -z "${STUB_SETTINGS_ERR:-}" ] || printf '%s\n' "$STUB_SETTINGS_ERR" >&2
+    printf '%s' "${STUB_SETTINGS_OUT-keda=}"
+    exit "${STUB_SETTINGS_RC:-0}"
+fi

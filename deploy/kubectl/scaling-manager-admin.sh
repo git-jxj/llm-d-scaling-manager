@@ -10,7 +10,7 @@
 #
 # Commands:
 #   install --prometheus-url URL [--prometheus-ca FILE] [--keda-namespace NS]
-#           [--watch-namespaces NS,NS] [--no-keda]
+#           [--watch-namespaces NS,NS] [--no-keda | --keda-absent]
 #       Apply scaling-manager.yaml and scaling-manager-keda.yaml, label KEDA's
 #       namespace, write the settings. Passive: nothing is scaled until
 #       `set passive=false`. --no-keda, on a cluster without KEDA, skips
@@ -18,8 +18,22 @@
 #       scaling-manager.llmd.ai/observe=true, every model passive. Once
 #       KEDA is installed the controller restarts itself on the KEDA path
 #       within a minute; run `upgrade` without --no-keda to apply KEDA's side.
-#   upgrade [--keda-namespace NS] [--no-keda]
+#       --keda-absent is --no-keda for a cluster that HAS KEDA, serving another
+#       autoscaler: it also writes the setting keda=absent, so the controller
+#       stays on the path without KEDA, reads no ScaledObject and answers no
+#       KEDA call. Upgrade and uninstall it with --no-keda.
+#   upgrade [--keda-namespace NS] [--no-keda | --keda]
 #       Apply the new release's files. The settings and ScaledObjects stay.
+#       With neither flag it reads the keda key of the settings ConfigMap
+#       first (only that key: an install set absent with LLMSM_KEDA needs
+#       --no-keda): absent skips KEDA's side, as --no-keda does, and says
+#       so; auto, no key or no settings ConfigMap applies it. A Forbidden
+#       read stops before anything is applied, naming get on configmaps in
+#       scaling-manager-system; any other failed read, or a value that is
+#       neither, stops too, showing the error or the value. Then pass
+#       --no-keda or --keda. --keda applies KEDA's side whatever the
+#       settings say. --print reads nothing: for a keda=absent install, add
+#       --no-keda.
 #   move [--keda-namespace NS]
 #       Take a cluster-wide smt install over, once (--force-conflicts), and
 #       remove its cluster-wide DisaggregatedSet role writer grant: this
@@ -43,7 +57,9 @@
 #       ScaledObjects an owner registered from their own file stay: each
 #       owner deletes theirs first. --no-keda deletes no keda.sh object.
 #
-# Exit codes: 0 done, 1 a kubectl command failed, 2 usage.
+# Exit codes: 0 done, 1 a kubectl command failed (or upgrade cannot tell
+# keda from the settings, or they hold a value neither auto nor absent),
+# 2 usage.
 
 set -uo pipefail
 
@@ -120,6 +136,46 @@ keda_side() {
     run kubectl label namespace "$KEDA_NS" "$KEDA_LABEL=true" --overwrite
 }
 
+# settings_keda: the keda key of the live settings ConfigMap, into
+# SETTINGS_KEDA: absent, auto (for an empty key or no ConfigMap, as before
+# this read), or the value as written. Only that key is read: LLMSM_KEDA in
+# the Deployment or config.yaml is not. A read that fails is not absent,
+# and nothing guesses it: the script stops, exit 1, naming the permission
+# or the error, and the flags that say which install this is. The jsonpath
+# prefix "keda=" tells the value from a warning on stderr; the error shown
+# is the last line, after any klog or warning lines.
+settings_keda() {
+    local out rc line found=false
+    out=$(kubectl get configmap "$SETTINGS" -n "$NS" -o 'jsonpath=keda={.data.keda}' 2>&1)
+    rc=$?
+    SETTINGS_KEDA=""
+    if [ "$rc" -ne 0 ]; then
+        case "$out" in
+            *"(NotFound): configmaps \"$SETTINGS\" not found"*) SETTINGS_KEDA=auto; return 0 ;;
+            *"(Forbidden)"*)
+                printf 'scaling-manager-admin.sh: cannot read keda from the settings: get on configmaps in %s is Forbidden. Nothing was applied. Grant it, or say which install this is: --no-keda (keda=absent, KEDA%ss side not applied) or --keda (applied)\n' "$NS" "'" >&2
+                exit 1 ;;
+        esac
+        printf 'scaling-manager-admin.sh: cannot read keda from the settings ConfigMap %s/%s (exit %s: %s). Nothing was applied. Pass --no-keda (keda=absent) or --keda\n' "$NS" "$SETTINGS" "$rc" "$(last_line "$out")" >&2
+        exit 1
+    fi
+    while IFS= read -r line; do
+        case "$line" in keda=*) SETTINGS_KEDA="${line#keda=}"; found=true ;; esac
+    done <<< "$out"
+    if ! $found; then
+        printf 'scaling-manager-admin.sh: reading keda from the settings gave no value (%s). Nothing was applied. Pass --no-keda (keda=absent) or --keda\n' "$(last_line "$out")" >&2
+        exit 1
+    fi
+    [ -n "$SETTINGS_KEDA" ] || SETTINGS_KEDA=auto
+}
+
+# last_line <text>: its last non-empty line.
+last_line() {
+    local line last=""
+    while IFS= read -r line; do [ -z "$line" ] || last="$line"; done <<< "$1"
+    printf '%s' "$last"
+}
+
 # settings_apply <key=value>...: the keys, server-side applied by the
 # admin's field manager; keys another manager set stay.
 settings_apply() {
@@ -152,12 +208,18 @@ done
 [ $# -gt 0 ] || usage "no command"
 CMD="$1"; shift
 
-KEDA_NS=keda PROM_URL="" PROM_CA="" WATCH="" WATCH_SET=false KEDA=true
+KEDA_NS=keda PROM_URL="" PROM_CA="" WATCH="" WATCH_SET=false KEDA=true KEDA_ABSENT=false KEDA_FLAG=""
 case "$CMD" in install|upgrade|move|uninstall)
     while [ $# -gt 0 ]; do
         case "$1" in
             --keda-namespace) [ $# -ge 2 ] || usage "$1 needs a value"; KEDA_NS="$2"; shift 2 ;;
-            --no-keda) [ "$CMD" != move ] || usage "$1 is for install, upgrade and uninstall"; KEDA=false; shift ;;
+            --no-keda) [ "$CMD" != move ] || usage "$1 is for install, upgrade and uninstall"
+                [ "$KEDA_FLAG" != --keda ] || usage "--no-keda and --keda: pass one"
+                KEDA=false; KEDA_FLAG=--no-keda; shift ;;
+            --keda) [ "$CMD" = upgrade ] || usage "$1 is for upgrade"
+                [ "$KEDA_FLAG" != --no-keda ] || usage "--no-keda and --keda: pass one"
+                KEDA=true; KEDA_FLAG=--keda; shift ;;
+            --keda-absent) [ "$CMD" = install ] || usage "$1 is for install; upgrade and uninstall with --no-keda"; KEDA=false; KEDA_ABSENT=true; shift ;;
             --prometheus-url) [ "$CMD" = install ] && [ $# -ge 2 ] || usage "$1 is for install, with a value"; PROM_URL="$2"; shift 2 ;;
             --prometheus-ca) [ "$CMD" = install ] && [ $# -ge 2 ] || usage "$1 is for install, with a file"; PROM_CA="$2"; shift 2 ;;
             --watch-namespaces) [ "$CMD" = install ] && [ $# -ge 2 ] || usage "$1 is for install, with a list"; WATCH="$2"; WATCH_SET=true; shift 2 ;;
@@ -182,9 +244,16 @@ case "$CMD" in
             keda_side
             kv=("prometheusURL=$PROM_URL" "kedaNamespace=$KEDA_NS")
         else
-            $PRINT && note "The install without KEDA: the manifest and the settings. Every model passive, from the workloads labelled scaling-manager.llmd.ai/observe=true, until KEDA is installed"
+            if $KEDA_ABSENT; then
+                $PRINT && note "The install with keda=absent: the manifest and the settings. Every model passive, from the workloads labelled scaling-manager.llmd.ai/observe=true, whether or not KEDA is installed; the controller answers no KEDA call"
+            else
+                $PRINT && note "The install without KEDA: the manifest and the settings. Every model passive, from the workloads labelled scaling-manager.llmd.ai/observe=true, until KEDA is installed"
+            fi
             run kubectl apply --server-side -f "$DIR/scaling-manager.yaml"
             kv=("prometheusURL=$PROM_URL")
+            if $KEDA_ABSENT; then
+                kv+=("keda=absent")
+            fi
         fi
         if [ -n "$PROM_CA" ]; then
             $PRINT || [ -f "$PROM_CA" ] || usage "--prometheus-ca $PROM_CA: no such file"
@@ -196,7 +265,24 @@ case "$CMD" in
         settings_apply "${kv[@]}"
         ;;
     upgrade)
-        if $KEDA; then need scaling-manager.yaml scaling-manager-keda.yaml; else need scaling-manager.yaml; fi
+        need scaling-manager.yaml
+        if [ -z "$KEDA_FLAG" ]; then
+            if $PRINT; then
+                note "upgrade reads keda from the settings before it applies; --print reads nothing: for a keda=absent install, add --no-keda"
+            else
+                settings_keda
+                case "$SETTINGS_KEDA" in
+                    absent)
+                        printf 'scaling-manager-admin.sh: the settings say keda=absent: KEDA%ss side is not applied, as with --no-keda (--keda applies it)\n' "'" >&2
+                        KEDA=false ;;
+                    auto) ;;
+                    *)
+                        printf 'scaling-manager-admin.sh: the settings say keda=%s, neither auto nor absent. Nothing was applied. Fix the setting, or pass --no-keda or --keda\n' "$SETTINGS_KEDA" >&2
+                        exit 1 ;;
+                esac
+            fi
+        fi
+        if $KEDA; then need scaling-manager-keda.yaml; fi
         run kubectl apply --server-side -f "$DIR/scaling-manager.yaml"
         if $KEDA; then keda_side; fi
         ;;

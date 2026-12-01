@@ -30,7 +30,8 @@
 #                         freezes as kueue-controller-down.
 #
 # Everything else — pods, services, configmaps, deployments, replicasets,
-# statefulsets, deployments/scale, jobs, resourcequotas, inferencepools,
+# statefulsets, deployments/scale, horizontalpodautoscalers (list, for the
+# second-owner check with keda=absent), jobs, resourcequotas, inferencepools,
 # scaledobjects, leaderworkersets, servicemonitors, events — is namespaced and works identically
 # through a Role. The grant is read-only apart from Events and Pods: KEDA
 # performs the scaling actuation, so the scaling manager writes nothing to reach a replica
@@ -112,6 +113,12 @@ rules:
   - deployments/scale
   verbs:
   - get
+- apiGroups:
+  - autoscaling
+  resources:
+  - horizontalpodautoscalers
+  verbs:
+  - list
 - apiGroups:
   - batch
   resources:

@@ -15,6 +15,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/config"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/registry"
 )
 
@@ -59,11 +60,56 @@ func (s *state) passiveOnly() bool {
 // passiveOnly holds.
 const passiveOnlyReason = "KEDA is absent and every model is passive (see keda.crd)"
 
+// kedaForcedReason is why the other keda.* checks do not apply on a
+// controller whose keda setting forces the path without KEDA.
+const kedaForcedReason = "the keda setting is absent: the controller does not use KEDA (see keda.crd)"
+
+// kedaForced reports whether the keda setting forces the path without KEDA:
+// the running controller says so (Env.KEDAForcedAbsent), or, in the
+// preflight Job, the settings ConfigMap's keda is absent.
+func (s *state) kedaForced(ctx context.Context) bool {
+	return s.env.KEDAForcedAbsent || s.loadSettings(ctx).set[config.SettingKEDA] == string(config.KEDAModeAbsent)
+}
+
+// kedaUnused reports whether the keda.* checks after keda.crd do not apply,
+// and why: the keda setting forces the path without KEDA, or KEDA is absent
+// and every model is passive.
+func (s *state) kedaUnused(ctx context.Context) (bool, string) {
+	switch {
+	case s.kedaForced(ctx):
+		return true, kedaForcedReason
+	case s.passiveOnly():
+		return true, passiveOnlyReason
+	}
+	return false, ""
+}
+
+// checkKEDAForced is keda.crd on a controller whose keda setting forces the
+// path without KEDA: whether KEDA is served does not matter, so nothing is
+// read. It passes while every model is passive, and fails naming the models
+// the configuration sets active.
+func checkKEDAForced(s *state) []Result {
+	var refused []string
+	if s.env.NoKEDA != nil {
+		_, refused = s.env.NoKEDA()
+	}
+	if len(refused) > 0 {
+		return []Result{{Status: Fail, Detail: "not used: the keda setting is absent, and the configuration sets active " +
+			strings.Join(refused, ", ") + ": nothing scales them and they stay passive",
+			Fix: "set them passive; or set keda to auto, with KEDA installed, and give each workload a ScaledObject with this scaler's trigger"}}
+	}
+	return []Result{{Status: Pass, Detail: "not used: the keda setting is absent, so every model is passive and the controller registers " +
+		"the workloads labelled " + registry.ObserveLabel + "=true, whether or not KEDA is installed; it reads and writes no ScaledObject"}}
+}
+
 // checkKEDACRD: the ScaledObject CRD is installed. On a controller that runs
 // passive without KEDA (Env.NoKEDA), an absent CRD passes while every model
 // is passive, and fails naming the models the configuration sets active.
 func checkKEDACRD(ctx context.Context, s *state) ([]Result, string) {
 	const crd = "scaledobjects.keda.sh"
+	if s.kedaForced(ctx) {
+		return checkKEDAForced(s), ""
+	}
 	obj, err := s.env.Dynamic.Resource(crdGVR).Get(ctx, crd, metav1.GetOptions{})
 	if err != nil {
 		absent, why := readVerdict(err, "CustomResourceDefinition "+crd)
@@ -114,8 +160,8 @@ func servedVersions(obj *unstructured.Unstructured) []string {
 // namespaced one may not list Deployments, so it reads keda-operator by name in
 // the namespace KEDA serves external metrics from.
 func checkKEDAVersion(ctx context.Context, s *state) ([]Result, string) {
-	if s.passiveOnly() {
-		return nil, passiveOnlyReason
+	if unused, why := s.kedaUnused(ctx); unused {
+		return nil, why
 	}
 	var d *appsv1.Deployment
 	list, err := s.env.Kube.AppsV1().Deployments(metav1.NamespaceAll).List(ctx, metav1.ListOptions{LabelSelector: kedaOperatorSelector})
@@ -175,8 +221,8 @@ func checkKEDAVersion(ctx context.Context, s *state) ([]Result, string) {
 // on a mismatch, since it cannot see an edited file; the live policy after the
 // install fails on one.
 func checkKEDANetworkPolicy(ctx context.Context, s *state) ([]Result, string) {
-	if s.passiveOnly() {
-		return nil, passiveOnlyReason
+	if unused, why := s.kedaUnused(ctx); unused {
+		return nil, why
 	}
 	ns := s.env.Namespace
 	keda, kind, why := s.kedaNamespace(ctx)
@@ -317,8 +363,8 @@ func scalerAdmits(np *networkingv1.NetworkPolicy) ([]string, int) {
 // After the install the controller reports a refused handshake as
 // scalerUnreachable in its status ConfigMap, which this reads.
 func checkKEDAMTLS(ctx context.Context, s *state) ([]Result, string) {
-	if s.passiveOnly() {
-		return nil, passiveOnlyReason
+	if unused, why := s.kedaUnused(ctx); unused {
+		return nil, why
 	}
 	ns := s.env.Namespace
 	keda, kind, _ := s.kedaNamespace(ctx)

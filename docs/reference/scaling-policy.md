@@ -317,7 +317,8 @@ data:
 ```
 
 **Without KEDA.** When the KEDA ScaledObject CRD is not served at the
-controller's start, every model is passive, whatever the layers above say,
+controller's start, or the `keda` setting is `absent`
+([configuration](configuration.md#the-settings-configmap)), every model is passive, whatever the layers above say,
 and the controller registers the workloads labelled
 `scaling-manager.llmd.ai/observe=true` (Deployments, and LeaderWorkerSets
 when their CRD is served) in the namespaces it manages, every 30 seconds:
@@ -341,7 +342,25 @@ discovery error (Forbidden, a timeout) is read as KEDA present at start,
 so it never turns a scaling controller passive, and changes nothing while
 it runs. A list of the labelled workloads that fails keeps their entries
 for 30 minutes after their last successful list; after that they expire
-at the registry's 5-minute TTL. Design: [passive mode without
+at the registry's 5-minute TTL.
+
+With `keda` set to `absent` on a cluster that has KEDA, nothing is asked of
+discovery and nothing restarts the controller onto the KEDA path. The
+external scaler refuses every KEDA call (`FailedPrecondition`), so a
+ScaledObject that names it is never registered or read. A labelled workload
+that a ScaledObject also scales has two owners of its replicas: it is not
+registered, and the controller logs it once and records a
+`SecondReplicaOwner` Warning event on the workload. The controller finds
+those from the HPAs KEDA built for them, which needs `list` on
+`horizontalpodautoscalers`. It lists them only in a namespace with a
+labelled workload, so a namespace with none costs no list. A list that
+fails (Forbidden, a timeout) is not read as "no ScaledObject": the namespace registers no new workload until
+the list works, and keeps those registered before for 30 minutes, as on a
+failed list of the workloads; the in-controller preflight's
+`rbac.controller` fails naming the missing grant. A ScaledObject KEDA has built no HPA for is
+not seen: one paused or not reconciled yet, or one whose only trigger is
+this scaler, for which KEDA builds no HPA while the scaler refuses, and so
+does not scale either. Design: [passive mode without
 KEDA](../proposals/passive-without-keda.md).
 
 **What KEDA is told.** It depends on the model's ScaledObject:

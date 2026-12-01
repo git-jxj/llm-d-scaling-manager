@@ -135,7 +135,12 @@ type Env struct {
 	// passive ("namespace/model"). Nil in the preflight Job, which cannot
 	// tell: there an absent CRD fails keda.crd.
 	NoKEDA func() (inForce bool, refused []string)
-	Now    func() time.Time
+	// KEDAForcedAbsent: the running controller's keda setting forces the
+	// path without KEDA (LLMSM_KEDA=absent), whether or not KEDA is served.
+	// keda.crd then reads nothing and judges the models as NoKEDA reports
+	// them, and the other keda.* checks do not apply. Set with NoKEDA.
+	KEDAForcedAbsent bool
+	Now              func() time.Time
 }
 
 // Report is a whole run.

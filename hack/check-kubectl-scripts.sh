@@ -52,9 +52,11 @@ cat > "$CASES" <<'EOF'
 admin install --prometheus-url https://prometheus.monitoring.svc:9090
 admin install --prometheus-url https://prometheus.monitoring.svc:9090 --prometheus-ca prometheus-ca.crt --keda-namespace keda-system --watch-namespaces team-a,team-b
 admin install --prometheus-url https://prometheus.monitoring.svc:9090 --no-keda
+admin install --prometheus-url https://prometheus.monitoring.svc:9090 --keda-absent
 admin upgrade
 admin upgrade --keda-namespace keda-system
 admin upgrade --no-keda
+admin upgrade --keda
 admin move --keda-namespace keda-system
 admin namespaces team-a,team-b
 admin namespaces --all
@@ -106,6 +108,7 @@ for who in admin owner; do
 done
 
 # --- run mode = --print, with nothing but kubectl on PATH --------------------
+SETTINGS_READ="kubectl get configmap scaling-manager-settings -n scaling-manager-system -o 'jsonpath=keda={.data.keda}'"
 n=0 same=0
 while read -r s args; do
     n=$((n + 1))
@@ -114,6 +117,19 @@ while read -r s args; do
     # shellcheck disable=SC2086
     (cd "$DL" && env -i PATH="$STUB" STUB_LOG="$log" "$BASH_BIN" "$(script_of "$s")" $args) > "$WORK/run-$n.out" 2>&1
     rc=$?
+    # The settings read upgrade makes before it applies, with neither
+    # --keda nor --no-keda, is no command --print can show: there it must be
+    # the first call and the only read, and it is left out of the
+    # comparison (hack/check-admin-upgrade-keda.sh checks what it decides).
+    # Every other command makes no such read.
+    reads=$(grep -cxF -- "$SETTINGS_READ" "$log")
+    if [ "$s" = admin ] && [[ "$args" == upgrade* ]] && [[ " $args " != *" --keda "* && " $args " != *" --no-keda "* ]]; then
+        [ "$reads" = 1 ] && [ "$(head -1 "$log")" = "$SETTINGS_READ" ] || bad "$s $args: $reads settings reads, or not first"
+    else
+        [ "$reads" = 0 ] || bad "$s $args: reads the settings ($reads times); only upgrade without --keda or --no-keda does"
+    fi
+    grep -vxF -- "$SETTINGS_READ" "$log" > "$log.applied"
+    mv "$log.applied" "$log"
     # shellcheck disable=SC2086
     want="$(cd "$DL" && "$BASH_BIN" "$(script_of "$s")" --print $args | grep -v '^#' | while IFS= read -r l; do
         rest="$l"
@@ -146,6 +162,9 @@ refuse() {
 refuse "install without --prometheus-url" 2 "$ADMIN" install
 refuse "install with a URL that is not http(s)" 2 "$ADMIN" install --prometheus-url prometheus:9090
 refuse "a KEDA namespace that is not a name" 2 "$ADMIN" upgrade --keda-namespace Keda_NS
+refuse "upgrade with --keda-absent (it is for install)" 2 "$ADMIN" upgrade --keda-absent
+refuse "upgrade with both --keda and --no-keda" 2 "$ADMIN" upgrade --keda --no-keda
+refuse "install with --keda (it is for upgrade)" 2 "$ADMIN" install --prometheus-url https://p:9090 --keda
 refuse "watchNamespaces with a bad name" 2 "$ADMIN" namespaces team-a,Team_B
 refuse "an empty namespace list (--all is explicit)" 2 "$ADMIN" namespaces ""
 refuse "install with an empty --watch-namespaces (leave it out for every namespace)" 2 "$ADMIN" install --prometheus-url https://p:9090 --watch-namespaces ""
@@ -158,7 +177,7 @@ refuse "the owner script never deploys the manager" 2 "$OWNER" install team-a
 refuse "an unknown grant" 2 "$OWNER" grant cluster-admin team-a
 refuse "an owner command without a namespace" 2 "$OWNER" monitor
 LOGF="$WORK/fail.log"; : > "$LOGF"
-(cd "$DL" && env -i PATH="$STUB" STUB_LOG="$LOGF" STUB_FAIL=1 "$BASH_BIN" "$ADMIN" upgrade) > "$WORK/fail.out" 2>&1
+(cd "$DL" && env -i PATH="$STUB" STUB_LOG="$LOGF" STUB_FAIL=1 "$BASH_BIN" "$ADMIN" upgrade --keda) > "$WORK/fail.out" 2>&1
 rc=$?
 if [ "$rc" = 1 ] && [ "$(wc -l < "$LOGF")" = 1 ] && grep -q 'failed: kubectl apply' "$WORK/fail.out"; then
     ok "a failed kubectl stops the script at that command, exit 1"
