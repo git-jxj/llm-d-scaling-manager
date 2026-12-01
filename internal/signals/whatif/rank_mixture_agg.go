@@ -143,6 +143,9 @@ type StepCost struct {
 	SelectScore          float64
 	Class                AggClass
 	RemainderSigmaFitted bool
+	// Structural is the structural level fitted beside the step cost
+	// (RankMixtureOptions.AggStructural); nil where it is off.
+	Structural *AggStructural
 }
 
 // AggClass is the model classes the aggregated fit detected, each from
@@ -743,6 +746,13 @@ func FitRankMixtureAgg(steps []MixtureStep, o RankMixtureOptions) (RankMixture, 
 	}
 	m = best
 	m.Step.SelectScore = bestScore
+	if o.AggStructural != AggStructuralOff {
+		s, err := FitAggStructural(steps, o.AggStructural)
+		if err != nil {
+			return RankMixture{}, RankMixtureFit{}, err
+		}
+		m.Step.Structural = &s
+	}
 	m.Step.Class.Slots = m.Slots
 	m.KVHold, m.RemainderSpread = true, true
 	parts, unid, err := fitZPartsAgg(steps)
@@ -868,16 +878,27 @@ func (rq *RankMixtureFitted) identifiedAgg() *RankMixtureFitted {
 	if r.ServiceProportional {
 		why = append(why, "prefill service not identified (one prompt length)")
 	}
+	if a := r.Aggregated; a != nil && a.Structural != nil && a.Structural.Unidentified != "" {
+		why = append(why, "the structural level not identified: "+a.Structural.Unidentified)
+	}
 	if r.SpreadDefaulted {
 		why = append(why, fmt.Sprintf("fit window under %s: too short for its own checks", r.Window()))
 	}
-	if !(r.FitMean >= MinNLFitMean && r.FitMean <= MaxNLFitMean) {
-		why = append(why, fmt.Sprintf("the fit window's own mean not priced (median ratio %.3g, outside %g-%g)",
-			r.FitMean, MinNLFitMean, MaxNLFitMean))
-	}
-	if !(r.FitP90 >= MinNLFitP90 && r.FitP90 <= MaxNLFitMean) {
-		why = append(why, fmt.Sprintf("the fit window's own p90 not priced (median ratio %.3g, outside %g-%g)",
-			r.FitP90, MinNLFitP90, MaxNLFitMean))
+	switch a := r.Aggregated; {
+	case a != nil && a.Structural != nil && a.Structural.Mode == AggStructuralSpread:
+		// AggStructuralSpread's own checks replace v2agg's on its line.
+		if a.Structural.Unidentified == "" {
+			why = append(why, a.Structural.spreadChecks()...)
+		}
+	default:
+		if !(r.FitMean >= MinNLFitMean && r.FitMean <= MaxNLFitMean) {
+			why = append(why, fmt.Sprintf("the fit window's own mean not priced (median ratio %.3g, outside %g-%g)",
+				r.FitMean, MinNLFitMean, MaxNLFitMean))
+		}
+		if !(r.FitP90 >= MinNLFitP90 && r.FitP90 <= MaxNLFitMean) {
+			why = append(why, fmt.Sprintf("the fit window's own p90 not priced (median ratio %.3g, outside %g-%g)",
+				r.FitP90, MinNLFitP90, MaxNLFitMean))
+		}
 	}
 	if len(why) == 0 {
 		return rq
@@ -912,6 +933,9 @@ type RankMixtureAgg struct {
 	// recorded.
 	RemainderSigmaFitted bool    `json:"remainderSigmaFitted,omitempty"`
 	RemainderSigma       float64 `json:"remainderSigma,omitempty"`
+	// Structural is the structural level where it was asked
+	// (RankMixtureOptions.AggStructural); nil where it is off.
+	Structural *AggStructural `json:"structural,omitempty"`
 }
 
 // aggReport is m's step cost as a report carries it; nil where m is not
@@ -924,7 +948,7 @@ func (m RankMixture) aggReport() *RankMixtureAgg {
 	r := &RankMixtureAgg{B: sc.B, A: sc.A, C: sc.C, InvKV: sc.InvKV, S0Floor: sc.S0Floor, CPT: sc.CPT, Budget: sc.Budget,
 		Service: sc.Service, Output: sc.Output, Spec: sc.Spec, AIdentified: sc.AIdentified, CIdentified: sc.CIdentified, R2: sc.R2,
 		Rows: sc.Rows, SelectScore: sc.SelectScore, Class: sc.Class, Classes: sc.Class.Names(),
-		RemainderSigmaFitted: sc.RemainderSigmaFitted}
+		RemainderSigmaFitted: sc.RemainderSigmaFitted, Structural: sc.Structural}
 	if m.Parts != nil {
 		r.RemainderSigma = m.Parts.Remainder.Sigma
 	}

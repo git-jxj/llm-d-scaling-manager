@@ -375,6 +375,11 @@ type BacktestRequest struct {
 	// rank-mixture, and refused with RankMixtureMinFitWindow, whose minimum
 	// it replaces (the server's default window is not applied to it).
 	RankMixtureIdentSpread bool `json:"rankMixtureIdentSpread,omitempty"`
+	// RankMixtureAggStructural prices the aggregated model at its
+	// structural level (whatif.RankMixtureOptions.AggStructural): "on",
+	// "load" or "spread"; empty or "off" is off, the default. Only with TTFTModel
+	// rank-mixture-agg; a step is priced at its own rate only.
+	RankMixtureAggStructural string `json:"rankMixtureAggStructural,omitempty"`
 	// PrefillSlots is the prefill engine's max-num-seqs, read by
 	// TTFTModel's limited-PS check; 0 not known.
 	PrefillSlots int `json:"prefillSlots,omitempty"`
@@ -1276,6 +1281,11 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 	}
 	if req.RankMixtureIdentSpread && req.TTFTModel != string(whatif.QueueRankMixture) {
 		return nil, InputErrorf("rankMixtureIdentSpread is a rule of ttftModel %q's spread: give it with that model", whatif.QueueRankMixture)
+	}
+	if mode, err := whatif.ParseAggStructuralMode(req.RankMixtureAggStructural); err != nil {
+		return nil, InputErrorf("rankMixtureAggStructural: %v", err)
+	} else if mode != whatif.AggStructuralOff && req.TTFTModel != string(whatif.QueueRankMixtureAgg) {
+		return nil, InputErrorf("rankMixtureAggStructural is a level of ttftModel %q: give it with that model", whatif.QueueRankMixtureAgg)
 	}
 	if req.RankMixtureIdentSpread && req.RankMixtureMinFitWindow != "" {
 		return nil, InputErrorf("rankMixtureIdentSpread fits the spread on a fit window of any length, in place of the minimum " +

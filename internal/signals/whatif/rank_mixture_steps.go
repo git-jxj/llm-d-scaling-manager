@@ -120,7 +120,7 @@ type MixtureRankReading struct {
 // histogram is pooled as the engines' are, and its mean is the mean of the
 // cycles that read one.
 func MixtureStepOf(cycles []MixtureCycle, at time.Time) MixtureStep {
-	out := MixtureStep{At: at}
+	out := MixtureStep{At: at, Cycles: len(cycles)}
 	n := float64(len(cycles))
 	if n == 0 {
 		return out

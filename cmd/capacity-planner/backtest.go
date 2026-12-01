@@ -99,6 +99,10 @@ type backtestFlags struct {
 	// identifiability rule for its spread
 	// (whatifapi.BacktestRequest.RankMixtureIdentSpread).
 	rankMixtureIdentSpread bool
+	// rankMixtureAggStructural is --rank-mixture-agg-structural, the
+	// aggregated model's structural level
+	// (whatifapi.BacktestRequest.RankMixtureAggStructural).
+	rankMixtureAggStructural string
 	// fitWindow is --rank-mixture-min-fit-window and tpotFit
 	// --tpot-dist-min-fit-steps (rank_mixture_fit.go).
 	fitWindow rankMixtureFit
@@ -175,6 +179,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		"(its line where not, as off); off by default")
 	fs.BoolVar(&f.rankMixtureRemainderServer, rankMixtureRemainderServerFlag, false, rankMixtureRemainderServerUsage)
 	fs.BoolVar(&f.rankMixtureIdentSpread, rankMixtureIdentSpreadFlag, false, rankMixtureIdentSpreadUsage)
+	fs.StringVar(&f.rankMixtureAggStructural, rankMixtureAggStructuralFlag, "", rankMixtureAggStructuralUsage)
 	f.fitWindow.registerWindow(fs)
 	f.tpotFit.register(fs)
 	fs.StringVar(&f.experimentalTPOT, experimentalTPOTFlag, "", experimentalTPOTUsage)
@@ -201,6 +206,9 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		return err
 	}
 	if err := f.checkIdentSpread(); err != nil {
+		return err
+	}
+	if err := f.checkAggStructural(); err != nil {
 		return err
 	}
 	tpotModel, err := experimentalTPOTOf(f.experimentalTPOT)
@@ -368,6 +376,7 @@ func (f *backtestFlags) rankMixtureRequest(req *whatifapi.BacktestRequest, fit *
 	req.RankMixtureRemainderServer = f.rankMixtureRemainderServer
 	req.RankMixtureMinFitWindow = f.fitWindow.windowField()
 	req.RankMixtureIdentSpread = f.rankMixtureIdentSpread
+	req.RankMixtureAggStructural = f.rankMixtureAggStructural
 	req.TTFTFallback = f.ttftFallback
 }
 
@@ -856,3 +865,17 @@ const (
 	backtestMean = "mean"
 	backtestP90  = "p90"
 )
+
+// checkAggStructural refuses --rank-mixture-agg-structural, as a usage
+// error, with a value it does not name or without the aggregated model
+// whose level it is.
+func (f *backtestFlags) checkAggStructural() error {
+	mode, err := whatif.ParseAggStructuralMode(f.rankMixtureAggStructural)
+	switch {
+	case err != nil:
+		return usagef("--%s: %v", rankMixtureAggStructuralFlag, err)
+	case mode != whatif.AggStructuralOff && !f.rankMixtureAgg:
+		return usagef("--%s is a level of the aggregated model: give it with --experimental-ttft=v2agg", rankMixtureAggStructuralFlag)
+	}
+	return nil
+}
