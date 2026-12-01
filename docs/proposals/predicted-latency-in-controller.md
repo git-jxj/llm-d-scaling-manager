@@ -343,13 +343,19 @@ it is tracked under #169:
   `internal/signals/whatif` and, where a model adds or drops a signal,
   `whatif.ModelInputs` and `predictionReadReplicaQueries`, in the same
   change. The parity test holds the controller to them.
-- The learned-state snapshot of the v2 fits, so a restart prices at once
-  rather than after the window refills (12 hours for the TTFT model).
+- The v2 window across a restart, so a restart prices at once rather than
+  after the window refills (12 hours for the TTFT model). Built behind
+  `slo-v2-window-evidence`, off from the constructor: the window keeps each
+  closed 5-minute step as the one `whatif.FitStep` the fits read of it, and
+  only its last steps as cycles; one ConfigMap per model stores it
+  (`scaling-manager-model-window-v1-<slot>`, about 326 KiB for a large P/D model's
+  full window, too large to sit beside the `v1` document), and a restart
+  restores it and refits. These are readings, not fits: the evidence row of
+  `shared-evidence-per-consumer-estimates.md`, step 1. Its turn-on evidence
+  is a shadow run scoring the steps' fits against the cycles' per class.
 - v2 figures for active models (`slo-v2-inputs`), and any active sizing
   with them: the turn-on rule below.
 - The #169 modes of the k2, ITL, mu and `V_P` learners for the knees.
-- A cheaper window (histograms as slices, or pooled steps) if fleets of
-  many large P/D models run the v2 models.
 
 ## Entities added
 

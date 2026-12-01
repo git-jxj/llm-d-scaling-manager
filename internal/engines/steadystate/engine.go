@@ -323,6 +323,9 @@ type Engine struct {
 	// learnedState is the learned-state snapshot store's between-cycle state
 	// (learned_state_store.go).
 	learnedState learnedStateStoreState
+	// modelWindowStore is the slo analyzer's v2 window store's between-cycle
+	// state (model_window_store.go).
+	modelWindowStore modelWindowStoreState
 
 	// lastBlockedModels records, keyed identically, every model this engine has
 	// published llmsm_model_scaling_blocked reasons for. Same reason as
@@ -1720,6 +1723,10 @@ func (e *Engine) optimizeV2(
 	// swept, and written after the cycle has learned what it will.
 	e.restoreLearnedState(ctx, e.clock.Now())
 	defer func() { e.writeLearnedState(ctx, e.clock.Now()) }()
+	// The slo analyzer's v2 windows, one ConfigMap per model, the same way;
+	// off, with slo.SwitchV2WindowEvidence off, as from the constructor.
+	e.restoreModelWindows(ctx, e.clock.Now())
+	defer func() { e.writeModelWindows(ctx, e.clock.Now()) }()
 	// What the learners reported this cycle, on every way out of it: the
 	// prune above ran before any Analyze, so no report is of a pruned model.
 	defer e.publishLearnerReports()
