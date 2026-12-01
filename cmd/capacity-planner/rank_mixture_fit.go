@@ -38,10 +38,10 @@ const rankMixtureAggStructuralUsage = "with --experimental-ttft=v2agg, price eac
 const aggTPOTLineFlag = "agg-tpot-line"
 
 // aggTPOTLineUsage is its help.
-const aggTPOTLineUsage = "with --experimental-ttft=v2agg, price an aggregated fleet's mean TPOT where the planner refuses it " +
+const aggTPOTLineUsage = "price an aggregated fleet's mean TPOT where the planner refuses it " +
 	"from the aggregated step cost (fill: ITL = B + A fill + c x, the model's own fit; seq: ITL = B + A n + c x on the running " +
 	"sequences; select: the one with the higher R2 on the fit window), each pod at its share of the step's rate over 1 + its " +
-	"accepted drafts a step; off by default"
+	"accepted drafts a step; off: never; unset, the class table's (select on an aggregated fleet, provisional)"
 
 // rankMixtureIdentSpreadFlag is backtest's flag for v2's identifiability
 // rule for its spread (whatifapi.BacktestRequest.RankMixtureIdentSpread).

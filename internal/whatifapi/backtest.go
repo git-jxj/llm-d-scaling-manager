@@ -381,10 +381,12 @@ type BacktestRequest struct {
 	// rank-mixture-agg; a step is priced at its own rate only.
 	RankMixtureAggStructural string `json:"rankMixtureAggStructural,omitempty"`
 	// AggTPOTLine prices an aggregated fleet's mean TPOT, where the
-	// planner refuses it, from the experimental aggregated TPOT line
-	// (whatif.AggTPOTLine): "fill", "seq" or "select"; empty or "off" is
-	// off, the default. Only with TTFTModel rank-mixture-agg, whose fit
-	// steps and classes it reads (backtest_agg_tpot.go).
+	// planner refuses it, from the aggregated TPOT line
+	// (whatif.AggTPOTLine): "fill", "seq" or "select"; "off" none. Empty
+	// is the class table's (whatif.ModelByClass: select on an aggregated
+	// fleet, provisional) where the table chooses the TPOT model, else
+	// none. It reads the aggregated model's fit steps and classes, fitted
+	// for it where the TTFT is another model's (backtest_agg_tpot.go).
 	AggTPOTLine string `json:"aggTPOTLine,omitempty"`
 	// PrefillSlots is the prefill engine's max-num-seqs, read by
 	// TTFTModel's limited-PS check; 0 not known.
@@ -866,16 +868,14 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 	// test fleet's class earns (whatif.ModelByClass), the TTFT model with
 	// both its modes; its series are the inputs', read with it where the
 	// inputs were resolved by the same table.
-	sel := SelectModelsFor(ClassOfBacktest(&fit.doc, &test.doc, req.TestInputsID == ""), askedTTFT, askedTPOT)
+	sel := SelectModelsForBacktest(ClassOfBacktest(&fit.doc, &test.doc, req.TestInputsID == ""), askedTTFT, askedTPOT)
 	if !sel.TTFT.Asked && sel.TTFT.Model != "" {
 		req.TTFTModel, req.TTFTFallback = sel.TTFT.Model, sel.TTFT.Fallback
 		if sel.TTFT.Model == string(whatif.QueueRankMixtureNLLine) && !sel.TTFT.NoModes {
 			req.RankMixtureKVHold, req.RankMixtureRemainderSpread = true, true
 		}
 	}
-	if !sel.TPOT.Asked && sel.TPOT.Model != "" {
-		req.TPOTModel = sel.TPOT.Model
-	}
+	applyTPOTSelection(&req, sel.TPOT)
 	// The server's switches reach a model the table chose as they reach one
 	// asked: they are read again now that the table has chosen (each fills
 	// only what is unset). A variant the table prices without its modes
@@ -1303,11 +1303,8 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 		return nil, InputErrorf("rankMixtureAggStructural is a level of ttftModel %q: give it with that model", whatif.QueueRankMixtureAgg)
 	}
 	aggTPOTAxis, err := whatif.ParseAggTPOTAxis(req.AggTPOTLine)
-	switch {
-	case err != nil:
+	if err != nil {
 		return nil, InputErrorf("aggTPOTLine: %v", err)
-	case aggTPOTAxis != whatif.AggTPOTOff && req.TTFTModel != string(whatif.QueueRankMixtureAgg):
-		return nil, InputErrorf("aggTPOTLine reads the fit steps and classes of ttftModel %q: give it with that model", whatif.QueueRankMixtureAgg)
 	}
 	if req.RankMixtureIdentSpread && req.RankMixtureMinFitWindow != "" {
 		return nil, InputErrorf("rankMixtureIdentSpread fits the spread on a fit window of any length, in place of the minimum " +
@@ -1360,6 +1357,13 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 	default:
 		return nil, InputErrorf("ttftModel %q, want %q, %q, %q or none", req.TTFTModel, whatif.QueueRankMixture, whatif.QueueRankMixtureNLLine,
 			whatif.QueueRankMixtureAgg)
+	}
+	if aggTPOTAxis != whatif.AggTPOTOff && q.aggTPOT == nil {
+		// The line reads the aggregated model's fit steps and classes, fitted
+		// here where the TTFT is not that model's (the class table's default
+		// for an aggregated fleet prices its TTFT classic).
+		q.aggTPOT = fitAggTPOTAlone(fit, test, fitIdx, q.step, req.PrefillSlots, aggTPOTAxis)
+		q.assumed = append(q.assumed, q.aggTPOT.assumedLine())
 	}
 	switch req.TPOTModel {
 	case "":

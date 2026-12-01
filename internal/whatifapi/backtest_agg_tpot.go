@@ -3,6 +3,7 @@ package whatifapi
 import (
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
@@ -45,6 +46,32 @@ func fitAggTPOT(axis whatif.AggTPOTAxis, rq *rankMixtureQ, steps []whatif.Mixtur
 		l = whatif.AggTPOTLine{Asked: axis, Unidentified: err.Error()}
 	}
 	return &aggTPOTQ{line: l}
+}
+
+// applyTPOTSelection sets on req the TPOT model the class table chose (s),
+// where no flag or request asked for one: the model, and the aggregated
+// TPOT line the entry names (whatif.ClassModels.TPOTAggLine) where req does
+// not state one ("off" keeps it off).
+func applyTPOTSelection(req *BacktestRequest, s whatif.ModelSelection) {
+	if s.Asked || s.Model == "" {
+		return
+	}
+	req.TPOTModel = s.Model
+	if s.AggLine != whatif.AggTPOTOff && req.AggTPOTLine == "" {
+		req.AggTPOTLine = string(s.AggLine)
+	}
+}
+
+// fitAggTPOTAlone is the aggregated TPOT line on axis where the TTFT is not
+// the aggregated model's: the aggregated model's fit steps and classes are
+// fitted for it alone (fitRankMixtureSteps), its TTFT left unpriced.
+func fitAggTPOTAlone(fit, test *inputsEntry, fitIdx []int, step time.Duration, slots int, axis whatif.AggTPOTAxis) *aggTPOTQ {
+	if len(fit.mixture) != len(fit.series) || len(test.mixture) != len(test.series) {
+		return &aggTPOTQ{line: whatif.AggTPOTLine{Asked: axis, Unidentified: "the source did not give the per-rank series"}}
+	}
+	sw := rankMixtureSwitchesOf(BacktestRequest{TTFTModel: string(whatif.QueueRankMixtureAgg), AggregatedEngine: fit.engine.Aggregated})
+	rq, steps, err := fitRankMixtureSteps(fit, fitIdx, step, slots, sw)
+	return fitAggTPOT(axis, rq, steps, err)
 }
 
 // assumedLine is the line's assumed line for the answer.

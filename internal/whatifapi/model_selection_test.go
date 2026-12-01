@@ -84,11 +84,15 @@ func TestSelectModelsFor_TheProvisionalEntryReachesTheAnswer(t *testing.T) {
 	agg := inputsOver(3 * time.Hour)
 	agg.Fleet.Prefill = nil
 	agg.ClassSignals.PrefillRole, agg.ClassSignals.DecodeRole, agg.ClassSignals.PrefillPods = false, domain.RoleBoth, -1
+	aggSel := SelectModelsForBacktest(ClassOfInputs(agg), "", "")
+	assert.True(t, aggSel.Chose(), "a backtest of an aggregated fleet takes the R=agg entry's TPOT")
+	assert.Equal(t, whatif.AggTPOTSelect, aggSel.TPOT.AggLine)
+	assert.Empty(t, aggSel.TTFT.Model, "and no TTFT model")
 	unheld := SelectModelsFor(ClassOfInputs(agg), "", "")
 	assert.True(t, day.Chose())
 	assert.True(t, lab.Chose())
 	assert.False(t, unheld.Chose())
-	assert.Nil(t, unheld.Shown(unheld), "an aggregated fleet is the answer before the table: no models block")
+	assert.Nil(t, unheld.Shown(unheld), "the main view has no aggregated line: an aggregated fleet is the answer before the table")
 	priced := day.Priced("too short", "")
 	require.NotNil(t, day.Shown(priced))
 	assert.Equal(t, priced, *day.Shown(priced))

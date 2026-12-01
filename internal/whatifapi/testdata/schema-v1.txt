@@ -142,6 +142,7 @@ backtest.measured string
 backtest.measuredNote string
 backtest.models object
 backtest.models.tpot object
+backtest.models.tpot.aggLine string
 backtest.models.tpot.asked boolean
 backtest.models.tpot.class string
 backtest.models.tpot.fallback string
@@ -150,6 +151,7 @@ backtest.models.tpot.noModes boolean
 backtest.models.tpot.provisional boolean
 backtest.models.tpot.reason string
 backtest.models.ttft object
+backtest.models.ttft.aggLine string
 backtest.models.ttft.asked boolean
 backtest.models.ttft.class string
 backtest.models.ttft.fallback string
@@ -798,6 +800,7 @@ inputs.measured.ttft[].why string
 inputs.model string
 inputs.models object
 inputs.models.tpot object
+inputs.models.tpot.aggLine string
 inputs.models.tpot.asked boolean
 inputs.models.tpot.class string
 inputs.models.tpot.fallback string
@@ -806,6 +809,7 @@ inputs.models.tpot.noModes boolean
 inputs.models.tpot.provisional boolean
 inputs.models.tpot.reason string
 inputs.models.ttft object
+inputs.models.ttft.aggLine string
 inputs.models.ttft.asked boolean
 inputs.models.ttft.class string
 inputs.models.ttft.fallback string
@@ -1635,6 +1639,7 @@ report.loads array
 report.loads[] string
 report.models object
 report.models.tpot object
+report.models.tpot.aggLine string
 report.models.tpot.asked boolean
 report.models.tpot.class string
 report.models.tpot.fallback string
@@ -1643,6 +1648,7 @@ report.models.tpot.noModes boolean
 report.models.tpot.provisional boolean
 report.models.tpot.reason string
 report.models.ttft object
+report.models.ttft.aggLine string
 report.models.ttft.asked boolean
 report.models.ttft.class string
 report.models.ttft.fallback string

@@ -2,6 +2,7 @@ package whatif
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,7 +31,18 @@ func pdSignals() ClassSignals {
 // Each says its entry is provisional and why.
 func TestModelByClass_TheProvisionalEntry(t *testing.T) {
 	require.NoError(t, ValidateModelTable(ModelByClass))
-	require.Len(t, ModelByClass, 2)
+	require.Len(t, ModelByClass, 3)
+	aggEntry := ModelByClass[2]
+	assert.Equal(t, "R=agg", aggEntry.Cell.String())
+	assert.True(t, aggEntry.Provisional)
+	assert.Equal(t, TPOTRenewalLognormal, aggEntry.TPOT)
+	assert.Equal(t, AggTPOTSelect, aggEntry.TPOTAggLine)
+	assert.Empty(t, aggEntry.TTFT, "no aggregated TTFT model passed")
+	assert.True(t, strings.HasPrefix(aggEntry.Evidence, "provisional: client CV"))
+	bad := append([]ClassModels(nil), ModelByClass...)
+	bad[0].TPOTAggLine = AggTPOTSelect
+	require.Error(t, ValidateModelTable(bad), "the aggregated line on a P/D cell")
+	assert.Len(t, WithoutAggLine(ModelByClass), 2, "a caller without the line reads the P/D entries only")
 	e := ModelByClass[0]
 	assert.Equal(t, "R=pd,L=long", e.Cell.String())
 	assert.True(t, e.Provisional)
@@ -68,9 +80,14 @@ func TestModelByClass_TheProvisionalEntry(t *testing.T) {
 	agg.PrefillRole, agg.DecodeRole = false, domain.RoleBoth
 	at, ap := SelectModels(ClassOf(agg), "", "", ModelByClass)
 	assert.Empty(t, at.Model)
-	assert.Empty(t, ap.Model)
-	assert.False(t, at.Provisional || ap.Provisional)
+	assert.False(t, at.Provisional)
 	assert.Equal(t, "classic: no TTFT model validated for this class", at.Reason)
+	assert.Equal(t, TPOTRenewalLognormal, ap.Model, "the R=agg entry's TPOT, priced with its line")
+	assert.True(t, ap.Provisional)
+	assert.Equal(t, AggTPOTSelect, ap.AggLine)
+	_, wp := SelectModels(ClassOf(agg), "", "", WithoutAggLine(ModelByClass))
+	assert.Empty(t, wp.Model, "without the line the aggregated class is classic")
+	assert.Empty(t, wp.AggLine)
 
 	a := lt.Abstained("too few steps")
 	assert.False(t, a.Provisional || a.NoModes, "an abstained model did not price")

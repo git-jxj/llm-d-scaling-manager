@@ -882,11 +882,8 @@ func (f *backtestFlags) checkAggStructural() error {
 	case mode != whatif.AggStructuralOff && !f.rankMixtureAgg:
 		return usagef("--%s is a level of the aggregated model: give it with --experimental-ttft=v2agg", rankMixtureAggStructuralFlag)
 	}
-	switch axis, err := whatif.ParseAggTPOTAxis(f.aggTPOTLine); {
-	case err != nil:
+	if _, err := whatif.ParseAggTPOTAxis(f.aggTPOTLine); err != nil {
 		return usagef("--%s: %v", aggTPOTLineFlag, err)
-	case axis != whatif.AggTPOTOff && !f.rankMixtureAgg:
-		return usagef("--%s reads the aggregated model's fit: give it with --experimental-ttft=v2agg", aggTPOTLineFlag)
 	}
 	return nil
 }
