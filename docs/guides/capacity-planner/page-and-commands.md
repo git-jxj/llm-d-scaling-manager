@@ -476,8 +476,9 @@ The page asks the day plan again when you switch, and remembers your pick
 in the browser. It works the same where the browser cannot store it.
 
 The replay is not the controller in your cluster. It has no quota, no node
-inventory, no scale targets and no router source, and it uses the default
-variant cost. It starts with nothing learned. The cycles in which it is
+inventory and no router source, and it uses the default variant cost. It
+does file the scale targets the recording holds: each variant's engine
+parameters (batch cap, step budget, ranks). It starts with nothing learned. The cycles in which it is
 learning the ITL line, from the first reading until the line is usable,
 are a warm-up: grey-shaded on the replica charts and named in the tooltip.
 Idle cycles before the first reading are not: there is nothing to learn
