@@ -213,9 +213,17 @@ type cycle struct {
 	fleetInput   float64
 	fleetOutput  float64
 	fleetHitRate float64
-	stableInput  float64
-	stableOutput float64
-	shapeChanged bool
+	// prefillThroughputHitRate is the discount prefill's throughput key, its
+	// mu and the scheduler queue's prefill charge are built with (one rate for
+	// the quotient, prefill_hitrate_symmetry_test.go): the share of the
+	// prompt its engines computed (fleetComputedHitRate), or fleetHitRate
+	// where no prefill row reads the computed tokens. The served bound
+	// (servedBounds) takes it too, so a pod's served rate and its mu are one
+	// length apart from nothing.
+	prefillThroughputHitRate float64
+	stableInput              float64
+	stableOutput             float64
+	shapeChanged             bool
 	// fleetDispersion is the spread of the fleet's output lengths, D =
 	// E[O^2]/E[O]^2 (fleetOutputDispersion): 1 with no reading, while a
 	// shape change is outstanding, or with SwitchKVPerRequestOutputDispersion
@@ -384,6 +392,10 @@ func (c *cycle) observeFleetShape() {
 	// it discounts the prompt length that buckets prefill's throughput key,
 	// and a per-replica figure would split one window between replicas.
 	c.fleetHitRate = fleetPrefixHitRate(c.input.ReplicaMetrics, c.rolesByVariant)
+	c.prefillThroughputHitRate = c.fleetHitRate
+	if h, ok := fleetComputedHitRate(c.input.ReplicaMetrics, c.rolesByVariant); ok {
+		c.prefillThroughputHitRate = h
+	}
 	// The other axis, and the event. The prompt length arriving reads the
 	// switch within a scrape of it, where the output half waits for a
 	// completion; a change on either says the learned figures describe a
@@ -771,7 +783,7 @@ func (c *cycle) priceReplicas(ctx context.Context) ([]capacity.ReplicaCapacity, 
 		}
 	}
 	served := c.tune.servedBounds(rows, c.rolesByVariant, c.cfg.QueueLengthThreshold, c.cfg.KvCacheThreshold, c.fleetOutput,
-		c.stableInput, c.stableOutput, c.fleetHitRate)
+		c.stableInput, c.stableOutput, c.prefillThroughputHitRate)
 	if c.a.muUnreadAtTarget {
 		// The target the floor charges on mu (throughput_floor.go), the
 		// saturation analyzer's own: a per-analyzer override, where set, not
@@ -863,7 +875,7 @@ func (c *cycle) priceReplicas(ctx context.Context) ([]capacity.ReplicaCapacity, 
 		}
 		rc := c.a.computeReplicaCapacity(rm, c.cfg, c.tune, c.input.ModelID, c.input.Namespace, gpuCount,
 			role, c.accelByVariant[rm.VariantName], c.keys, c.fleetOutput, c.stableInput,
-			c.fleetHitRate, priced, served[rm.VariantName], downstreamSaturated, mixed[rm.VariantName],
+			c.prefillThroughputHitRate, priced, served[rm.VariantName], downstreamSaturated, mixed[rm.VariantName],
 			replicaRouting{
 				kvFromInstant: c.tune.kvFromInstant(raw, c.busyNowRoles[domain.CanonicalRole(role)]),
 			}, c.shapeChanging, c.k2ITLBound(rm.VariantName), c.logger)
@@ -1139,7 +1151,7 @@ func (c *cycle) priceDemand(caps []capacity.ReplicaCapacity) demandParts {
 	// output as above, the prompt to what the fleet last knew
 	// (estimateSchedulerQueueDemandAt).
 	queueDemand := estimateSchedulerQueueDemandAt(c.input.SchedulerQueue, queueMetrics,
-		c.rolesByVariant, activeRoles, c.fleetHitRate,
+		c.rolesByVariant, activeRoles, c.prefillThroughputHitRate,
 		queueShape{input: c.stableInput, output: expectedOutput})
 	total += queueDemand.total
 	if c.input.SchedulerQueue != nil {

@@ -38,8 +38,8 @@ var engineSpecificReplicaQueries = []string{
 	registration.QueryKvUsageMean,
 	registration.QueryRequestRate,
 	registration.QueryRunningRequests,
-	// For the TTFT model (ttft_inputs.go): QueueMin is read
-	// (ttftReadReplicaQueries), the rest recorded.
+	// For the TTFT model (ttft_inputs.go): QueueMin and AvgQueueTime are
+	// read (ttftReadReplicaQueries), the rest recorded.
 	registration.QueryPromptTokensBuckets,
 	registration.QueryTTFTBuckets,
 	registration.QueryAvgQueueTime,
@@ -147,9 +147,7 @@ var ttftAgnosticQueries = []string{
 var recordOnlyReplicaQueries = map[string]bool{
 	registration.QueryPromptTokensBuckets: true,
 	registration.QueryTTFTBuckets:         true,
-	registration.QueryAvgQueueTime:        true,
 	registration.QueryQueueTimeBuckets:    true,
-	registration.QueryAvgPrefillTime:      true,
 	registration.QueryTPOTBuckets:         true,
 	// The tokens per iteration: read by the capacity planner only, from the
 	// recording (capacity.ReadStepBudgetBinding). An analyzer that prices
@@ -201,14 +199,21 @@ func TimingQueries() []string {
 
 // ttftReadReplicaQueries are the replica queries above that the TTFT pricing
 // reads: the queue minimum (the prefill observation's busy minutes), the
-// computed-token histogram (the measured prompt spread) and the KV transfer
-// time. A cycle issues them for a namespace with a TTFT target
+// computed-token histogram (the measured prompt spread), the KV transfer
+// time, and the engine's mean queue and prefill time, which the joint
+// window (prefill.JointWindow, on from the slo analyzer's constructor) reads
+// for its queue-free minutes. The saturation analyzer's prefill busy share
+// subtracts the mean queue time wherever it is read, so in a namespace with
+// a TTFT target that bound rests on the measured queue, as on every
+// recording. A cycle issues them for a namespace with a TTFT target
 // (ReadTTFTInputsIn), and while recording; elsewhere nothing reads them and
 // nothing pays for them.
 var ttftReadReplicaQueries = map[string]bool{
 	registration.QueryQueueMin:              true,
 	registration.QueryComputedTokensBuckets: true,
 	registration.QueryAvgKVTransferTime:     true,
+	registration.QueryAvgQueueTime:          true,
+	registration.QueryAvgPrefillTime:        true,
 }
 
 // isScalingQuery is a replica query issued every cycle for every namespace.

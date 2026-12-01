@@ -44,10 +44,11 @@ const SwitchV2Inputs = "slo-v2-inputs"
 func (a *Analyzer) ReadsModelInputs() bool { return a.v2Inputs }
 
 // ReadsRouterProcessing reports whether the v2 TTFT learner reads the
-// router's request-processing histogram (SwitchV2RemainderSpread): the
+// router's request-processing histogram (SwitchV2RemainderSpread, or a
+// model the class table can earn that reads it: keepsProcessing): the
 // engine asks the collector for it only then, and the window keeps it only
 // then, so with the switch off neither its queries nor its memory are paid.
-func (a *Analyzer) ReadsRouterProcessing() bool { return a.v2RemainderSpread }
+func (a *Analyzer) ReadsRouterProcessing() bool { return a.keepsProcessing() }
 
 // modelLearner is one v2 latency learner: its name in the learner
 // vocabulary and the objective it predicts.
@@ -121,7 +122,7 @@ func (a *Analyzer) ObserveModelInputs(in domain.AnalyzerInput, router *domain.Ro
 		if len(c.Missing) > 0 && c.Reason != constants.SLOModelPriced && c.Reason != constants.SLOModelModelLimit {
 			c.Reason = constants.SLOModelSignalMissing
 		}
-		if l.objective == whatif.ObjectiveTTFT && a.v2RemainderSpread && !readsProcessing(router) {
+		if l.objective == whatif.ObjectiveTTFT && a.keepsProcessing() && !readsProcessing(router) {
 			// Reported, not a reason: the spread draws the remainder as its
 			// line without it, and the fit still prices.
 			c.Missing = append(slices.Clone(c.Missing), whatif.InputRouterProcessingHistogram)

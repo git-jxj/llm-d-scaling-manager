@@ -46,8 +46,9 @@ func TestPredictionQueries_AreRecordOnlyOrTTFTReaders(t *testing.T) {
 }
 
 // The budget: what --slo-v2-inputs adds to a namespace's logical replica
-// queries a cycle. Six beside the scaling queries, five beside a TTFT
-// target's (it issues the computed-token histogram already), none beside a
+// queries a cycle. Six beside the scaling queries, three beside a TTFT
+// target's (it issues the computed-token histogram and the mean queue and
+// prefill time already), none beside a
 // recording's, and each listed once.
 func TestPredictionQueries_TheBudget(t *testing.T) {
 	require.Len(t, predictionReadReplicaQueries, 6)
@@ -62,7 +63,7 @@ func TestPredictionQueries_TheBudget(t *testing.T) {
 	}
 	scaling, ttft, record := count(false, false, false), count(false, true, false), count(true, false, false)
 	assert.Equal(t, scaling+len(predictionReadReplicaQueries), count(false, false, true))
-	assert.Equal(t, ttft+len(predictionReadReplicaQueries)-1, count(false, true, true))
+	assert.Equal(t, ttft+len(predictionReadReplicaQueries)-3, count(false, true, true))
 	assert.Equal(t, record, count(true, false, true))
 	assert.Equal(t, record, count(true, true, true))
 }
@@ -139,8 +140,10 @@ func TestPredictionQueries_FailureCountedUnderItsOwnType(t *testing.T) {
 	assert.Zero(t, errorsOfType(t, alone, constants.QueryTypeLearnerRecording))
 
 	withTarget := run(true)
-	assert.Equal(t, float64(len(predictionReadReplicaQueries)-1), errorsOfType(t, withTarget, constants.QueryTypeSLOModelInputs))
-	assert.Equal(t, 3.0, errorsOfType(t, withTarget, constants.QueryTypeTTFTInputs))
+	// Three of them a TTFT target issues anyway: the computed-token
+	// histogram and the mean queue and prefill time.
+	assert.Equal(t, float64(len(predictionReadReplicaQueries)-3), errorsOfType(t, withTarget, constants.QueryTypeSLOModelInputs))
+	assert.Equal(t, 5.0, errorsOfType(t, withTarget, constants.QueryTypeTTFTInputs))
 }
 
 // collectPredicting is collectParsedCycle that also returns the rows the
@@ -254,14 +257,16 @@ func TestClearPredictionOnly_GroupEnginesOnACopy(t *testing.T) {
 	kept := []domain.ReplicaMetrics{row}
 	out := []domain.ReplicaMetrics{row}
 	clearPredictionOnly(out, true)
+	assert.True(t, out[0].AvgPrefillTimeKnown, "a TTFT target reads it anyway")
+	assert.True(t, out[0].GroupEngines[0].AvgQueueTimeKnown, "a TTFT target reads it anyway")
+	assert.NotNil(t, out[0].ComputedTokensBuckets, "a TTFT target reads it anyway")
+	clearPredictionOnly(out, false)
 	assert.False(t, out[0].AvgPrefillTimeKnown)
 	assert.False(t, out[0].GroupEngines[0].AvgPrefillTimeKnown)
 	assert.False(t, out[0].GroupEngines[0].AvgQueueTimeKnown)
 	assert.True(t, out[0].GroupEngines[0].RequestRateKnown, "a scaling field stays")
-	assert.NotNil(t, out[0].ComputedTokensBuckets, "a TTFT target reads it anyway")
-	assert.True(t, kept[0].GroupEngines[0].AvgPrefillTimeKnown, "the kept row was written through")
-	clearPredictionOnly(out, false)
 	assert.Nil(t, out[0].ComputedTokensBuckets)
+	assert.True(t, kept[0].GroupEngines[0].AvgPrefillTimeKnown, "the kept row was written through")
 }
 
 // The router's reading for the v2 models carries the TPOT histogram and the

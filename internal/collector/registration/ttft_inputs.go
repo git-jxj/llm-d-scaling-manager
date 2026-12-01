@@ -8,12 +8,15 @@ import (
 
 // The per-pod series the TTFT model learns from
 // (docs/proposals/analyzer-learner.md, 2.9). They are collected and recorded
-// (domain.ReplicaMetrics, "Recorded for the TTFT model"). Three are read:
+// (domain.ReplicaMetrics, "Recorded for the TTFT model"). Five are read:
 // the saturation analyzer's prefill observation takes QueryQueueMin's busy
 // minutes, and the slo analyzer's TTFT pricing and the what-if CLI take
-// QueryComputedTokensBuckets and QueryAvgKVTransferTime. Those three are
-// issued every cycle in a namespace with a TTFT target (collector
-// ReadTTFTInputsIn); the rest only while recording.
+// QueryComputedTokensBuckets and QueryAvgKVTransferTime; the slo analyzer's
+// joint TTFT window takes QueryAvgQueueTime and QueryAvgPrefillTime for its
+// queue-free minutes, and the saturation analyzer's prefill busy share
+// subtracts QueryAvgQueueTime where it is read. Those five are issued every
+// cycle in a namespace with a TTFT target (collector ReadTTFTInputsIn); the
+// rest only while recording.
 //
 // Each is namespace-scoped like every other replica query, grouped by
 // (model_name, instance, pod) and cut down to the model in Go. A histogram is
