@@ -22,6 +22,22 @@ func maxAccepted(store *capacity.Store, in domain.AnalyzerInput, on bool) whatif
 	}
 }
 
+// speculatesFor is whether each variant of in's model runs an engine whose
+// flags speculate per step, as store's engine params read it
+// (capacity.EngineParams.SpeculatesPerStep), as the saturation analyzer's
+// line reads it: false for a variant with no record. Unlike maxAccepted it
+// is under no switch, since a row of such an engine with no accepted-drafts
+// counter is no per-token reading (itl.BelowBandKeeper.Note).
+func speculatesFor(store *capacity.Store, in domain.AnalyzerInput) func(variant string) bool {
+	return func(variant string) bool {
+		if store == nil {
+			return false
+		}
+		rec := store.Get(in.Namespace, in.ModelID, variant)
+		return rec != nil && rec.EngineParams.SpeculatesPerStep()
+	}
+}
+
 // filedDrafts is each variant's k as the recording last filed it
 // (capacity.KindFileScaleTarget), by namespace, model and variant: the
 // decode series' own pass reads no store.

@@ -32,8 +32,11 @@ import (
 // LearnedState), and a speculating variant's entries in the other unit are
 // neither restored nor lent.
 //
-// The throughput and slo analyzers still read the step time; they keep their
-// own lines.
+// The throughput and slo analyzers still fit their own lines from the step
+// time. The floor below the band is per token everywhere it is kept
+// (itl.BelowBandKeeper.Note, the slo analyzer's and the planner's), so the slo
+// analyzer's floor and its line are in different units on a speculating
+// engine (slo.SwitchTPOTBelowBand).
 
 // SwitchITLPerToken is the replay switch for the correction (ev-shindin/llm-scaling-manager#274): on from
 // the constructor; a replay turns it off (SetSwitchesForReplay), and the ITL

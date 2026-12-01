@@ -38,6 +38,15 @@ import (
 // (saturation.SwitchITLAdaptiveBandFloor) may lower. On the parity test's
 // recordings no floor adapts and the two floors match byte for byte.
 //
+// The floor is per generated token, as the saturation analyzer's line and
+// the planner's are (itl.BelowBandKeeper.Note): a speculating engine's row is
+// divided by 1 + the drafts it accepted, and withheld with no counter. This
+// analyzer's own line is still fitted from step times, so on a speculating
+// engine the floor sits under its intercept and the mean is read from the
+// intercept, per step: the slo line's unit is a gap of its own, not this
+// switch's. Rows over k are withheld only where SwitchSpecAcceptedAtMostK
+// reads k (on in the planner, off from the constructor).
+//
 // A pod unread for itl.DefaultObservationMaxAge is forgotten
 // (noteBelowBandLocked), which assumes the steady gate's time is shorter.
 const SwitchTPOTBelowBand = "slo-tpot-below-band"
@@ -77,7 +86,9 @@ func (a *Analyzer) noteBelowBandLocked(w *modelWindow, in domain.AnalyzerInput, 
 		if kOf != nil {
 			drafts = kOf(rm.VariantName)
 		}
-		w.below.Note(rm, rm.KvUsageForITL(), drafts, now, steady, bottom)
+		step := domain.ITLStep{Speculates: a.engineParams(in.Namespace, in.ModelID, rm.VariantName).SpeculatesPerStep(),
+			MaxAccepted: drafts}
+		w.below.Note(rm, rm.KvUsageForITL(), step, now, steady, bottom)
 	}
 }
 

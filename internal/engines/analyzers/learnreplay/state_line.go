@@ -35,6 +35,11 @@ type lineSamples struct {
 	// analyzer keeps its own by the same admission (itl.BelowBandKeeper,
 	// slo.SwitchTPOTBelowBand).
 	below itl.BelowBandKeeper
+	// speculates is whether a variant's engine flags speculate per step
+	// (speculatesFor), so the keeper withholds a row of it with no
+	// accepted-drafts counter, as the line does; nil reads none as
+	// speculating.
+	speculates func(variant string) bool
 	// maxFill is each variant's highest fill a steady row read, off a ramp
 	// (VariantState.MaxFill).
 	maxFill map[string]float64
@@ -211,7 +216,7 @@ func (l *lineSamples) note(in domain.AnalyzerInput, cycle int, at time.Time, bus
 		s := itl.RowShape(rm)
 		// The ramp gate, and the reading below the band kept by the
 		// admission the slo analyzer runs too (itl.BelowBandKeeper.Note).
-		ramp := l.below.Note(rm, k, drafts, at, steady, bottom)
+		ramp := l.below.Note(rm, k, domain.ITLStep{Speculates: l.speculates != nil && l.speculates(rm.VariantName), MaxAccepted: drafts}, at, steady, bottom)
 		if !ramp && k > l.maxFill[rm.VariantName] {
 			l.maxFill[rm.VariantName] = k
 		}

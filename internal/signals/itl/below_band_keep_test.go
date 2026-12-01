@@ -32,15 +32,15 @@ func TestBelowBandKeeper_KeepsOnlyReadingsOffARampBelowTheBottom(t *testing.T) {
 	}
 	for i := range 8 {
 		at := t0.Add(time.Duration(i) * 15 * time.Second)
-		ramp := b.Note(keepRow("p0", 0.04, 0.010), 0.04, 0, at, s, 0.15)
+		ramp := b.Note(keepRow("p0", 0.04, 0.010), 0.04, domain.ITLStep{}, at, s, 0.15)
 		if want := i < 4; ramp != want {
 			t.Errorf("cycle %d: ramp %v, want %v (the gate's minute)", i, ramp, want)
 		}
-		b.Note(keepRow("p1", 0.20, 0.020), 0.20, 0, at, s, 0.15)
-		b.Note(keepRow("p2", 0, 0.010), 0, 0, at, s, 0.15)
+		b.Note(keepRow("p1", 0.20, 0.020), 0.20, domain.ITLStep{}, at, s, 0.15)
+		b.Note(keepRow("p2", 0, 0.010), 0, domain.ITLStep{}, at, s, 0.15)
 		unread := keepRow("p3", 0.04, 0.010)
 		unread.AvgITLKnown = false
-		b.Note(unread, 0.04, 0, at, s, 0.15)
+		b.Note(unread, 0.04, domain.ITLStep{}, at, s, 0.15)
 	}
 	readings, seqs := b.Evidence("dec").BelowBand()
 	if len(readings) != 4 {
@@ -54,7 +54,7 @@ func TestBelowBandKeeper_KeepsOnlyReadingsOffARampBelowTheBottom(t *testing.T) {
 
 	moved := keepRow("p0", 0.04, 0.010)
 	moved.AvgInputTokens = 2000
-	if !b.Note(moved, 0.04, 0, t0.Add(8*15*time.Second), s, 0.15) {
+	if !b.Note(moved, 0.04, domain.ITLStep{}, t0.Add(8*15*time.Second), s, 0.15) {
 		t.Error("a moved shape: on a ramp")
 	}
 	if readings, _ := b.Evidence("dec").BelowBand(); len(readings) != 4 {
@@ -71,11 +71,11 @@ func TestBelowBandKeeper_ForgetsPodsLastReadBeforeTheCutoff(t *testing.T) {
 	t0 := time.Unix(0, 0)
 	for i := range 8 {
 		at := t0.Add(time.Duration(i) * 15 * time.Second)
-		b.Note(keepRow("gone", 0.04, 0.010), 0.04, 0, at, s, 0.15)
-		b.Note(keepRow("kept", 0.04, 0.010), 0.04, 0, at, s, 0.15)
+		b.Note(keepRow("gone", 0.04, 0.010), 0.04, domain.ITLStep{}, at, s, 0.15)
+		b.Note(keepRow("kept", 0.04, 0.010), 0.04, domain.ITLStep{}, at, s, 0.15)
 	}
 	later := t0.Add(time.Hour)
-	b.Note(keepRow("kept", 0.04, 0.010), 0.04, 0, later, s, 0.15)
+	b.Note(keepRow("kept", 0.04, 0.010), 0.04, domain.ITLStep{}, later, s, 0.15)
 	b.ForgetPodsBefore(later.Add(-time.Minute))
 	if _, ok := b.fills["gone"]; ok {
 		t.Error("a pod last read an hour ago: forgotten")
@@ -96,8 +96,10 @@ func TestBelowBandKeeper_ForgetsPodsLastReadBeforeTheCutoff(t *testing.T) {
 // tokens, so the floor reads 10 ms, not the step's 30. Its sequences are
 // unchanged (RowSequences already reads them per step). A counter over the
 // drafts a step proposes is no count a step produced, and the reading is not
-// kept, as the line withholds it; a row with no counter is kept as read (one
-// token a step).
+// kept, as the line withholds it. So is a row of an engine whose flags
+// speculate with no counter read, or one that is not a number: its step time
+// says nothing of its tokens. A row of an engine that does not speculate is
+// kept as read (one token a step).
 func TestBelowBandKeeper_KeepsTheITLPerToken(t *testing.T) {
 	var b BelowBandKeeper
 	s := Steadiness{For: time.Minute, MaxKDrift: 0.05}
@@ -107,11 +109,14 @@ func TestBelowBandKeeper_KeepsTheITLPerToken(t *testing.T) {
 		rm.SpecAcceptedPerStep, rm.SpecAcceptedPerStepKnown = accepted, true
 		return rm
 	}
+	step := domain.ITLStep{Speculates: true, MaxAccepted: 3}
 	for i := range 14 {
 		at := t0.Add(time.Duration(i) * 15 * time.Second)
-		b.Note(spec("mtp", 2), 0.04, 3, at, s, 0.15)
-		b.Note(spec("over", 3.5), 0.04, 3, at, s, 0.15)
-		b.Note(keepRow("plain", 0.04, 0.030), 0.04, 3, at, s, 0.15)
+		b.Note(spec("mtp", 2), 0.04, step, at, s, 0.15)
+		b.Note(spec("over", 3.5), 0.04, step, at, s, 0.15)
+		b.Note(keepRow("nocounter", 0.04, 0.030), 0.04, step, at, s, 0.15)
+		b.Note(spec("nan", math.NaN()), 0.04, step, at, s, 0.15)
+		b.Note(keepRow("plain", 0.04, 0.030), 0.04, domain.ITLStep{MaxAccepted: 3}, at, s, 0.15)
 	}
 	readings, seqs := b.Evidence("dec").BelowBand()
 	if len(readings) != 20 {

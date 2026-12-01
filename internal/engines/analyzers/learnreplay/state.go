@@ -663,6 +663,12 @@ type shapeSample struct {
 // split, so on it would change nothing the planner computes. It stays off
 // here as in the controller's constructor.
 //
+// saturation.SwitchITLFloorCapsLearnedB is not listed: a learned B above the
+// floor below the band dropped. Scored once on recorded folds under a
+// pre-registration, it failed its rule (it newly refused folds where the
+// dropped B left the floor intercept unread), so it is off here as in the
+// controller's constructor.
+//
 // Two controller switches, on from their constructor, are turned off here:
 //
 //   - saturation.SwitchITLBaselineFromFloor: a decode line with no full fit
@@ -961,6 +967,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 			return rec != nil && rec.EngineParams != nil && rec.EngineParams.Engine == inferenceengine.EngineSGLang
 		}
 		ttft.noteJoint(in, ev.Now, args, sglang)
+		lines.speculates = speculatesFor(r.store, in)
 		lines.note(in, n, ev.Now, busiest, maxAccepted(r.store, in, acceptedAtMostK))
 		for _, rep := range r.sat.LearnerReports()[in.Namespace+"|"+in.ModelID] {
 			if rep.Learner != learn.ITL {

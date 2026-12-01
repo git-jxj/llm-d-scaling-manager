@@ -507,8 +507,16 @@ func TestTracker_TheFloorCapsALearnedB(t *testing.T) {
 	again := NewTracker()
 	floorRun(again, adm, low, start)
 	again.SetBaseline("k", 0.020)
-	if r := again.Observe("k", "v", floorRows(0.35, floorTrue.A, floorTrue.B, start), adm, start.Add(25*15*time.Second)); !r.FloorCappedB {
-		t.Errorf("the cycle that meets a learned 20 ms with a floor: capped %v, want true", r.FloorCappedB)
+	capped := again.Observe("k", "v", floorRows(0.35, floorTrue.A, floorTrue.B, start), adm, start.Add(25*15*time.Second))
+	if !capped.FloorCappedB {
+		t.Errorf("the cycle that meets a learned 20 ms with a floor: capped %v, want true", capped.FloorCappedB)
+	}
+	if capped.BaselineLearned || !capped.PinnedAtFloor {
+		t.Errorf("the capped cycle: learned %v, pinned at the floor %v; want the 20 ms dropped and the line through the floor",
+			capped.BaselineLearned, capped.PinnedAtFloor)
+	}
+	if _, ok := again.Baseline("k"); ok {
+		t.Error("the capped cycle drops the learned 20 ms")
 	}
 	if math.Abs(r.Model.B-floorTrue.B) > 1e-9 || math.Abs(r.Model.A-floorTrue.A) > 1e-9 {
 		t.Errorf("capped: line %+v, want the truth %+v", r.Model, floorTrue)
