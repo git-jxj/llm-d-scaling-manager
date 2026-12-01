@@ -49,11 +49,10 @@ func (a *SaturationAnalyzer) keepAdmittedStartLocked(key string, sample float64)
 	if !a.startKeepsAdmitted || !(sample > 0) {
 		return
 	}
-	kept := append(a.startAdmitted[key], sample)
-	if over := len(kept) - keptStartsMax; over > 0 {
-		kept = slices.Delete(kept, 0, over)
+	a.startAdmitted[key] = append(a.startAdmitted[key], sample)
+	if over := len(a.startAdmitted[key]) - keptStartsMax; over > 0 {
+		a.startAdmitted[key] = slices.Delete(a.startAdmitted[key], 0, over)
 	}
-	a.startAdmitted[key] = kept
 }
 
 // restartAdmittedStartsLocked replaces what key kept with samples, the
