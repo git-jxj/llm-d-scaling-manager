@@ -28,7 +28,7 @@ const {panelLive, panelTrafficCharts, panelLatencyChart, panelLatencyNow, panelP
   panelToggleLine, panelRepLines, panelRepMarks, panelRepShade, panelShadeText, panelAtCountJobs, panelAtCountRead, panelTooltip, panelSaveChoice,
   panelLoadChoice, panelSec, panelControllerSource, panelControllerSetLabel, panelLoadControllerSet, panelSaveControllerSet, panelWantsReplay,
   panelDayOwnController, panelReplayOffered, panelWarmUps, pvDayRequest, pvCtlSet, pvCtlChooser, pvRepChart, pvPlannerVsController, panelSLOFrom,
-  pvSLO} = ctx;
+  pvSLO, pvModels} = ctx;
 const [PANEL_REPLAYED, PANEL_WARMUP_NOTE, PANEL_CONTROLLER_SET_KEY] = ["PANEL_REPLAYED", "PANEL_WARMUP_NOTE", "PANEL_CONTROLLER_SET_KEY"].map(k => vm.runInContext(k, ctx));
 const pvState = vm.runInContext("pv", ctx);
 const PANEL_PRESETS = vm.runInContext("PANEL_PRESETS", ctx);
@@ -557,6 +557,10 @@ try {
   check("the page's SLO without either", pvSLO({policy: {}}).ttftT === 1 && pvSLO({policy: {}}).from === "the page (the policy sets none)");
   check("a policy's objective reads as the policy's", panelSLOFrom({ttft: {seconds: 2}, tpot: {seconds: 0.05, from: "server"}}) === "TTFT the policy, TPOT the server",
     panelSLOFrom({ttft: {seconds: 2}, tpot: {seconds: 0.05, from: "server"}}));
+  // The Why card's models: a model named for its family is not prefixed twice.
+  const mods = pvModels({models: {ttft: {model: "rank-mixture", provisional: true}, tpot: {model: "renewal-lognormal", provisional: true}}});
+  check("models: no family named twice", mods === "TTFT v2 · provisional · TPOT v2 · provisional", mods);
+  check("models: classic on both", pvModels({}) === "TTFT classic · TPOT classic", pvModels({}));
 } catch (e) {
   failures.push("threw: " + (e.stack || e));
 }

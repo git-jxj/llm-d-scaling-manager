@@ -524,7 +524,10 @@ function pvModels(inputs) {
     const m = (sel && sel.model) || (info && info.model);
     return m ? panelModelName(m) + (sel && sel.provisional ? " · provisional" : "") : "classic";
   };
-  return "TTFT " + name("ttft") + " · TPOT " + name("tpot");
+  // A model whose name already names its family ("TPOT v2") is not
+  // prefixed again: the card read "TPOT TPOT v2".
+  const of = (fam, n) => n.startsWith(fam + " ") ? n : fam + " " + n;
+  return of("TTFT", name("ttft")) + " · " + of("TPOT", name("tpot"));
 }
 
 // pvWhy is the "why suggested is not provided" card: per role the reason,
