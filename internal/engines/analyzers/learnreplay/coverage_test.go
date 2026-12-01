@@ -94,9 +94,13 @@ var reviewed = map[reflect.Type]buckets{
 		// TakeDecodePacking does the same for what a TPOT objective made of
 		// each decode variant's k2 (k2_itl_bound.go), which the analyzer
 		// overwrites every analysis and nothing prices from.
+		// StartQuantileSecondsByRole reads the starts kept with
+		// SwitchStartKeepsAdmittedStarts (start_lead.go) for the day plan's
+		// lead: it copies a quantile and changes nothing, and nothing restores
+		// the kept starts.
 		readers: []string{"Name", "Horizons", "BorrowTickGap", "PathCounts", "LearnerReports", "TakeLearnerReports",
 			"ITLReadings", "PricingBatchCap", "ITLOneSided", "ITLBandFloor", "PrefillEstimate", "TakeDecodePacking",
-			"BusiestRankFillFor"},
+			"BusiestRankFillFor", "StartQuantileSecondsByRole"},
 		// WithSettleView hands k2 the engine's settle tracker; the replay hands
 		// it its own, observed from the settle events (settle.go).
 		builders: []string{"WithHorizons", "WithOptimizationInterval", "WithClock", "WithRecorder", "WithSettleView"},
