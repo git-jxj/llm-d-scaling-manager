@@ -18,7 +18,7 @@ import (
 // publishes its figures under the Deployment's own name, passive. The
 // capture finds no HPA and matches the figures by that name.
 func TestCapture_AKEDALessControllersFiguresReachTheDeploymentsVariant(t *testing.T) {
-	_, raw := loadKindSeries(t)
+	raw := loadKindSeries(t)
 	target := raw["kube_horizontalpodautoscaler_info"][0].labels["scaletargetref_name"]
 	// The KEDA-less install: the same controller series, named by the
 	// workload and passive, and no HPA for kube-state-metrics to export.

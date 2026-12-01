@@ -35,7 +35,7 @@ type kindSeries struct {
 
 // loadKindSeries reads the fixture, every namespace label of the model's
 // namespace moved to testNS.
-func loadKindSeries(t *testing.T) (kindSeries, map[string][]scrapedSample) {
+func loadKindSeries(t *testing.T) map[string][]scrapedSample {
 	t.Helper()
 	b, err := os.ReadFile("testdata/kind-controller-series.json")
 	require.NoError(t, err)
@@ -59,7 +59,7 @@ func loadKindSeries(t *testing.T) (kindSeries, map[string][]scrapedSample) {
 			out[name] = append(out[name], scrapedSample{labels: l, value: v})
 		}
 	}
-	return k, out
+	return out
 }
 
 // serveKindSeries answers the capture's queries from the fixture: each
@@ -114,7 +114,7 @@ func serveKindSeries(t *testing.T, srv *promtest.Server, raw map[string][]scrape
 // exports links the two. Matched by name alone, as the capture did before,
 // no cycle has a reading.
 func TestCapture_TheKindControllersFiguresReachTheDeploymentsVariant(t *testing.T) {
-	_, raw := loadKindSeries(t)
+	raw := loadKindSeries(t)
 	srv := promtest.New()
 	defer srv.Close()
 	target, scaler := serveKindSeries(t, srv, raw)
