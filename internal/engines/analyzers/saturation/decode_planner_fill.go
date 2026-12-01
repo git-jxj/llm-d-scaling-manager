@@ -38,10 +38,10 @@ import (
 //     with no TPOT target is bound.
 //
 // The reader is the planner's; the inputs are the controller's own. A
-// data-parallel decode is priced at its busiest rank, as the planner prices
-// it, but on this cycle's ratio; the line is not read below the band, and the
-// fleet's 5-minute shape is priced even while a shape change has mu on the
-// short window.
+// data-parallel decode whose line is read at its busiest rank is priced
+// there, as the planner prices it, but on this cycle's ratio; the line is not
+// read below the band, and the fleet's 5-minute shape is priced even while a
+// shape change has mu on the short window.
 //
 // Never above k1. With no trusted line, or a refusal, the k1/k2 path stands.
 //
@@ -88,10 +88,15 @@ const boundPlannerFill = "planner-fill"
 // (docs/plans/analyzers/k2-capacity-model.md). Nor is a warm-pool bridge,
 // whose KV is the pool engine's.
 //
-// A data-parallel replica is priced at its busiest rank, as the planner
-// prices one (busiestRankCapacity): its KV is divided by this cycle's
-// busiest-to-mean fill ratio (domain.ReplicaMetrics.BusiestRankFillRatio)
-// where one is read, since the busiest rank's step sets the replica's ITL.
+// A data-parallel replica whose line is read at its busiest rank
+// (BusiestRankFillFor, SwitchMoEBusiestRank) is priced there, as the planner
+// prices one (busiestRankCapacity, on VariantState.BusiestRankFill): its KV is
+// divided by this cycle's busiest-to-mean fill ratio
+// (domain.ReplicaMetrics.BusiestRankFillRatio) where one is read, since the
+// fill the line answers is then the busiest rank's. A line read on the mean
+// over the ranks answers a mean fill, which the replica's whole KV holds: its
+// readings already carry the busiest rank's step at that mean, so dividing
+// again would price the busiest rank twice.
 func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTokens float64, params *capacity.EngineParams) int64 {
 	if !c.a.decodeAtPlannerFill || rm.TotalKvCapacityTokens <= 0 {
 		return 0
@@ -123,7 +128,7 @@ func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTok
 	}
 	replicaCap := batchCap.perRank * int64(rm.Ranks())
 	capacityTokens := float64(rm.TotalKvCapacityTokens)
-	if r, ok := rm.BusiestRankFillRatio(); ok && r > 1 {
+	if r, ok := rm.BusiestRankFillRatio(); ok && r > 1 && c.a.BusiestRankFillFor(params) {
 		capacityTokens /= r
 	}
 	fill, ok := plannerFill(c.itlModels[variant], c.cfg, capacityTokens, kvReq, outputTokens,

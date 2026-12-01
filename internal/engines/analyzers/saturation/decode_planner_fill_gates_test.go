@@ -103,11 +103,23 @@ func TestDecodeAtPlannerFill_AnUnparsedCapAndABridgeLeaveTheK2(t *testing.T) {
 	assert.Zero(t, c.decodePlannerCapacity(bridge, 1250, 500, deploymentParams()), "a bridge")
 }
 
-// A data-parallel replica is priced at its busiest rank: two ranks with the
-// busiest at 1.5 times the mean fill hold 376,480 / 1.5 tokens each at the
-// fill, so the replica's figure is two thirds of the even split's.
-func TestDecodeAtPlannerFill_TheBusiestRankPrices(t *testing.T) {
-	c := fillGateCycle(t, map[string]bool{SwitchDecodeAtPlannerFill: true}, domain.RoleDecode, "", true)
+// moeDPParams is a vLLM engine serving a MoE model with expert parallelism
+// over two data-parallel ranks, whose line SwitchMoEBusiestRank reads at the
+// busiest rank.
+func moeDPParams() *capacity.EngineParams {
+	p := deploymentParams()
+	p.DataParallelSize, p.ExpertParallel = 2, true
+	return p
+}
+
+// A data-parallel replica whose line is read at its busiest rank is priced
+// there: two ranks with the busiest at 1.5 times the mean fill hold 376,480 /
+// 1.5 tokens each at the fill, so the replica's figure is two thirds of the
+// even split's, as the planner's busiestRankCapacity prices it. A line read
+// on the mean (SwitchMoEBusiestRank off, as the planner's replay runs, or a
+// dense engine) answers a mean fill, which the whole KV holds, and is not
+// divided again.
+func TestDecodeAtPlannerFill_TheBusiestRankPricesOnlyALineReadThere(t *testing.T) {
 	even := fillGateRow()
 	even.EngineRanks = 2
 	busy := even
@@ -115,10 +127,21 @@ func TestDecodeAtPlannerFill_TheBusiestRankPrices(t *testing.T) {
 	r, ok := busy.BusiestRankFillRatio()
 	require.True(t, ok, "premise: the ratio is read")
 	require.InDelta(t, 1.5, r, 1e-9)
-	evenCap := c.decodePlannerCapacity(even, 1250, 500, deploymentParams())
+
+	atBusiest := fillGateCycle(t, map[string]bool{SwitchDecodeAtPlannerFill: true, SwitchMoEBusiestRank: true},
+		domain.RoleDecode, "", true)
+	require.True(t, atBusiest.a.BusiestRankFillFor(moeDPParams()), "premise: the line is read at the busiest rank")
+	evenCap := atBusiest.decodePlannerCapacity(even, 1250, 500, moeDPParams())
 	require.Positive(t, evenCap)
-	assert.InDelta(t, float64(evenCap)/1.5, float64(c.decodePlannerCapacity(busy, 1250, 500, deploymentParams())), 2,
+	assert.InDelta(t, float64(evenCap)/1.5, float64(atBusiest.decodePlannerCapacity(busy, 1250, 500, moeDPParams())), 2,
 		"the busiest rank's share")
+
+	onMean := fillGateCycle(t, map[string]bool{SwitchDecodeAtPlannerFill: true}, domain.RoleDecode, "", true)
+	require.False(t, onMean.a.BusiestRankFillFor(moeDPParams()), "premise: the line is read on the mean")
+	assert.Equal(t, onMean.decodePlannerCapacity(even, 1250, 500, moeDPParams()),
+		onMean.decodePlannerCapacity(busy, 1250, 500, moeDPParams()), "a mean line: the whole KV")
+	assert.Equal(t, atBusiest.decodePlannerCapacity(even, 1250, 500, deploymentParams()),
+		atBusiest.decodePlannerCapacity(busy, 1250, 500, deploymentParams()), "a dense engine: the whole KV")
 }
 
 // A replica whose batch cap is unread (no engine parameters) is not priced at
