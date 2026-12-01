@@ -38,8 +38,8 @@ var engineSpecificReplicaQueries = []string{
 	registration.QueryKvUsageMean,
 	registration.QueryRequestRate,
 	registration.QueryRunningRequests,
-	// For the TTFT model (ttft_inputs.go): QueueMin is read
-	// (ttftReadReplicaQueries), the rest recorded.
+	// For the TTFT model (ttft_inputs.go): QueueMin and AvgQueueTime are
+	// read (ttftReadReplicaQueries), the rest recorded.
 	registration.QueryPromptTokensBuckets,
 	registration.QueryTTFTBuckets,
 	registration.QueryAvgQueueTime,
@@ -147,9 +147,7 @@ var ttftAgnosticQueries = []string{
 var recordOnlyReplicaQueries = map[string]bool{
 	registration.QueryPromptTokensBuckets: true,
 	registration.QueryTTFTBuckets:         true,
-	registration.QueryAvgQueueTime:        true,
 	registration.QueryQueueTimeBuckets:    true,
-	registration.QueryAvgPrefillTime:      true,
 	registration.QueryTPOTBuckets:         true,
 	// The tokens per iteration: read by the capacity planner only, from the
 	// recording (capacity.ReadStepBudgetBinding). An analyzer that prices
@@ -201,14 +199,21 @@ func TimingQueries() []string {
 
 // ttftReadReplicaQueries are the replica queries above that the TTFT pricing
 // reads: the queue minimum (the prefill observation's busy minutes), the
-// computed-token histogram (the measured prompt spread) and the KV transfer
-// time. A cycle issues them for a namespace with a TTFT target
-// (ReadTTFTInputsIn), and while recording; elsewhere nothing reads them and
-// nothing pays for them.
+// computed-token histogram (the measured prompt spread), the KV transfer
+// time, and the engine's mean queue and prefill time, which the joint
+// window's queue-free minutes (prefill.JointWindow, on from the slo
+// analyzer's constructor) and P1's timings read. A cycle issues them for a
+// namespace with a TTFT target (ReadTTFTInputsIn), and while recording;
+// elsewhere nothing reads them and nothing pays for them. The mean queue and
+// prefill time were record-only, so a controller that recorded nothing never
+// read a queue-free minute (every cycle NoQueueFreeMinutes) while a replay of
+// its recording did.
 var ttftReadReplicaQueries = map[string]bool{
 	registration.QueryQueueMin:              true,
 	registration.QueryComputedTokensBuckets: true,
 	registration.QueryAvgKVTransferTime:     true,
+	registration.QueryAvgQueueTime:          true,
+	registration.QueryAvgPrefillTime:        true,
 }
 
 // isScalingQuery is a replica query issued every cycle for every namespace.
