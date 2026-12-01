@@ -512,7 +512,8 @@ The engine holds the analyzer as `sloAnalyzer`, an interface
   from the constructor; off, they make no API call. The analyzer side is
   `ExportModelWindows` and `RestoreModelWindows` (`model_window_evidence.go`):
   a window is kept as `whatif.FitStep`s plus its last cycles, encoded by
-  `whatif.EncodeFitWindow` (format `v2w1`: packed, gzipped, base64). The
+  `whatif.EncodeFitWindow` (format `v2w2`: packed, gzipped, base64; a
+  window of an older format reads as unreadable and starts again). The
   store wraps it in a `modelWindowDoc` (`version`, `writer`, `model` as
   `namespace|model`, `window`) under the data key `v1` of one of
   `modelWindowSlots` (`slo.ModelMaxWindows`, 16) slots,
