@@ -118,6 +118,16 @@ func Load(flagSet *flag.FlagSet, configFilePath string) (*Config, error) {
 func LoadWithSettings(flagSet *flag.FlagSet, configFilePath string, settings map[string]string) (*Config, error) {
 	cfg := &Config{}
 
+	// A keda value in the settings that is neither auto nor absent stops the
+	// start, as it does from LLMSM_KEDA: falling through to auto would take
+	// the KEDA path on a cluster that serves KEDA, the one the operator
+	// meant to refuse.
+	if v, ok := settings[SettingKEDA]; ok {
+		if _, err := ParseKEDAMode(v); err != nil {
+			return nil, fmt.Errorf("config validation failed: the settings ConfigMap's %s: %w", SettingKEDA, err)
+		}
+	}
+
 	if err := loadConfig(cfg, flagSet, configFilePath, settings); err != nil {
 		return nil, fmt.Errorf("failed to load config: %w", err)
 	}

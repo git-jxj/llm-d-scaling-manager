@@ -187,11 +187,14 @@ case "$CMD" in
             keda_side
             kv=("prometheusURL=$PROM_URL" "kedaNamespace=$KEDA_NS")
         else
-            $PRINT && note "The install without KEDA: the manifest and the settings. Every model passive, from the workloads labelled scaling-manager.llmd.ai/observe=true, until KEDA is installed"
+            if $KEDA_ABSENT; then
+                $PRINT && note "The install with keda=absent: the manifest and the settings. Every model passive, from the workloads labelled scaling-manager.llmd.ai/observe=true, whether or not KEDA is installed; the controller answers no KEDA call"
+            else
+                $PRINT && note "The install without KEDA: the manifest and the settings. Every model passive, from the workloads labelled scaling-manager.llmd.ai/observe=true, until KEDA is installed"
+            fi
             run kubectl apply --server-side -f "$DIR/scaling-manager.yaml"
             kv=("prometheusURL=$PROM_URL")
             if $KEDA_ABSENT; then
-                $PRINT && note "keda=absent: the controller takes the path without KEDA even where KEDA is installed, and answers no KEDA call"
                 kv+=("keda=absent")
             fi
         fi

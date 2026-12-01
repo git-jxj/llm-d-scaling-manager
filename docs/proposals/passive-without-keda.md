@@ -47,7 +47,8 @@ The setting `keda` (settings ConfigMap; `LLMSM_KEDA` in the environment or
 `config.yaml`; read at start) is `auto`, the default, which is section 1,
 or `absent`, which takes this proposal's path on a cluster that serves
 KEDA: passive mode on a cluster whose KEDA scales other things. Any other
-value is rejected; from `LLMSM_KEDA` it stops the start. With `absent`
+value stops the start, from the settings ConfigMap as from `LLMSM_KEDA`,
+since falling back to `auto` would take the KEDA path. With `absent`
 (`config.ResolveKEDA`):
 
 - discovery is not asked, and no `crd.KEDAProber` runs, so nothing

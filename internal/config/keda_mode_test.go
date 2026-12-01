@@ -45,9 +45,9 @@ func TestKEDAMode_Parses(t *testing.T) {
 	}
 }
 
-// A value that is neither auto nor absent is refused: in the environment the
-// controller does not start; in the settings ConfigMap the key is rejected
-// and the next source down applies.
+// A value that is neither auto nor absent is refused, and the controller does
+// not start, from the environment and from the settings ConfigMap alike: a
+// rejected keda falling through to auto would take the KEDA path.
 func TestKEDAMode_InvalidIsRefused(t *testing.T) {
 	t.Setenv("PROMETHEUS_BASE_URL", "https://p:9090")
 	for _, bad := range []string{"off", "Absent", "true", "present"} {
@@ -62,12 +62,11 @@ func TestKEDAMode_InvalidIsRefused(t *testing.T) {
 	if why, ok := rep.Rejected[SettingKEDA]; !ok || !strings.Contains(why, "auto or absent") {
 		t.Fatalf("keda=off in the settings: rejected %v; want keda rejected, naming auto or absent", rep.Rejected)
 	}
-	c, err := LoadWithSettings(nil, "", map[string]string{SettingKEDA: "off"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.KEDAMode() != KEDAModeAuto {
-		t.Fatalf("a rejected keda setting left %q; want the default, auto", c.KEDAMode())
+	for _, bad := range []string{"off", "Absent"} {
+		c, err := LoadWithSettings(nil, "", map[string]string{SettingKEDA: bad})
+		if err == nil || !strings.Contains(err.Error(), SettingKEDA) {
+			t.Errorf("keda=%q in the settings: err %v, mode %q; want a refused start naming %s", bad, err, c.KEDAMode(), SettingKEDA)
+		}
 	}
 }
 

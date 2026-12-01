@@ -72,19 +72,27 @@ func TestWorkloadSource_RefusesAWorkloadAScaledObjectScales(t *testing.T) {
 	}
 }
 
-// The key is namespace/Kind/name: a LeaderWorkerSet of the same name as the
-// Deployment a ScaledObject scales, in another namespace, is not refused.
+// The key is namespace/Kind/name, from the workload, also on a cluster-wide
+// pass: the Deployment a ScaledObject scales is refused, and a
+// LeaderWorkerSet of the same name, or a Deployment of that name in another
+// namespace, is not.
 func TestWorkloadSource_SecondOwnerMatchesNamespaceAndKind(t *testing.T) {
 	r := &workloadReader{objs: map[string][]metav1.PartialObjectMetadata{
 		"LeaderWorkerSetList": {workload("lab", "glm", observed, map[string]string{ModelIDAnnotation: "z/glm"})},
-		"DeploymentList":      {workload("other", "glm", observed, map[string]string{ModelIDAnnotation: "z/glm"})},
+		"DeploymentList": {
+			workload("other", "glm", observed, map[string]string{ModelIDAnnotation: "z/glm"}),
+			workload("prod", "glm", observed, map[string]string{ModelIDAnnotation: "z/glm"}),
+		},
 	}}
 	reg := New(0)
 	s := &WorkloadSource{Reader: r, Registry: reg, AllNamespaces: true, LeaderWorkerSets: true,
 		ScaledObjectTargets: func(context.Context, string) (map[string]string, error) {
-			return map[string]string{"lab/Deployment/glm": "so"}, nil
+			return map[string]string{"lab/Deployment/glm": "so", "prod/Deployment/glm": "so"}, nil
 		}}
 	s.Pass(context.Background())
+	if _, ok := reg.Get("prod", "glm"); ok {
+		t.Error("the Deployment prod/glm, which a ScaledObject scales, is registered on a cluster-wide pass")
+	}
 	if _, ok := reg.Get("lab", "glm"); !ok {
 		t.Error("the LeaderWorkerSet lab/glm is refused for a Deployment's ScaledObject")
 	}

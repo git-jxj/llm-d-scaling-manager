@@ -17,6 +17,7 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/constants"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/controllerstatus"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/registry"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/utils/crd"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/test/e2e/fixtures"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/test/utils"
 )
@@ -82,8 +83,6 @@ var _ = Describe("Passive mode with keda=absent on a cluster with KEDA", Serial,
 		owned.policy(wouldScaleUp, ptr.To(true))
 		owned.create(1, false)
 		owned.register(1, 4, fixtures.WithForeignTrigger(foreign))
-		labelDeployment(owned.deployment(), map[string]string{registry.ObserveLabel: "true"}, map[string]string{
-			registry.ModelIDAnnotation: owned.modelID()})
 		Eventually(func(g Gomega) {
 			hpas, err := k8sClient.AutoscalingV2().HorizontalPodAutoscalers(cfg.LLMDNamespace).List(ctx, metav1.ListOptions{})
 			g.Expect(err).NotTo(HaveOccurred())
@@ -93,6 +92,10 @@ var _ = Describe("Passive mode with keda=absent on a cluster with KEDA", Serial,
 			})
 			g.Expect(found).To(BeTrue(), "KEDA has built no HPA for ScaledObject %s yet", owned.scaledObject())
 		}, 2*time.Minute, 5*time.Second).Should(Succeed())
+		// Labelled only once its HPA is there, so no pass registers it in
+		// between: refused from the start, not registered and forgotten.
+		labelDeployment(owned.deployment(), map[string]string{registry.ObserveLabel: "true"}, map[string]string{
+			registry.ModelIDAnnotation: owned.modelID()})
 	})
 
 	It("logs the forced path once and says so in the controller status", func() {
@@ -141,8 +144,14 @@ var _ = Describe("Passive mode with keda=absent on a cluster with KEDA", Serial,
 		Expect(err).NotTo(HaveOccurred())
 		Expect(logs).NotTo(ContainSubstring("KEDA is installed now"), "the KEDA probe ran with keda=absent")
 		// A probe that fired would end the process, and the new container's
-		// log would not hold the line above: the restart count does.
-		Expect(controllerRestarts()).To(Equal(restarts), "a controller container restarted with keda=absent while KEDA is served")
+		// log would not hold the line above: the restart count does. Held
+		// past a probe interval after the rollout, so a probe had its tick.
+		hold := crd.DefaultKEDAProbeInterval + 30*time.Second - time.Since(since)
+		if hold < 10*time.Second {
+			hold = 10 * time.Second
+		}
+		Consistently(controllerRestarts, hold, 5*time.Second).Should(Equal(restarts),
+			"a controller container restarted with keda=absent while KEDA is served")
 	})
 })
 
@@ -170,16 +179,20 @@ func controllerRestarts() map[string]int32 {
 // cleanup.
 func setControllerEnv(name, value string) {
 	GinkgoHelper()
+	// What it was, read before the change, and the restore registered before
+	// the rollout wait: a rollout that times out still restores it, and no
+	// later spec runs with it.
+	d, err := k8sClient.AppsV1().Deployments(cfg.LLMSMNamespace).Get(ctx, utils.ControllerDeploymentName, metav1.GetOptions{})
+	Expect(err).NotTo(HaveOccurred())
 	var before *corev1.EnvVar
-	updateControllerContainer(func(c *corev1.Container) {
+	for _, c := range d.Spec.Template.Spec.Containers {
+		if c.Name != utils.ControllerContainerName {
+			continue
+		}
 		if i := slices.IndexFunc(c.Env, func(e corev1.EnvVar) bool { return e.Name == name }); i >= 0 {
 			before = c.Env[i].DeepCopy()
-			c.Env[i] = corev1.EnvVar{Name: name, Value: value}
-			return
 		}
-		c.Env = append(c.Env, corev1.EnvVar{Name: name, Value: value})
-	})
-	GinkgoWriter.Printf("KEDA-FORCED-EVIDENCE controller env %s=%s at %s\n", name, value, time.Now().UTC().Format(time.RFC3339))
+	}
 	DeferCleanup(func() {
 		updateControllerContainer(func(c *corev1.Container) {
 			c.Env = slices.DeleteFunc(c.Env, func(e corev1.EnvVar) bool { return e.Name == name })
@@ -188,4 +201,9 @@ func setControllerEnv(name, value string) {
 			}
 		})
 	})
+	updateControllerContainer(func(c *corev1.Container) {
+		c.Env = slices.DeleteFunc(c.Env, func(e corev1.EnvVar) bool { return e.Name == name })
+		c.Env = append(c.Env, corev1.EnvVar{Name: name, Value: value})
+	})
+	GinkgoWriter.Printf("KEDA-FORCED-EVIDENCE controller env %s=%s at %s\n", name, value, time.Now().UTC().Format(time.RFC3339))
 }

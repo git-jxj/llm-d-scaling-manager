@@ -45,6 +45,25 @@ func TestKEDACRD_ForcedAbsent(t *testing.T) {
 		}
 	}
 
+	// The preflight Job has no running controller to ask (no NoKEDA, no
+	// KEDAForcedAbsent): the settings ConfigMap's keda=absent forces it.
+	for _, served := range []bool{true, false} {
+		f := newFixture(t)
+		if !served {
+			f = f.remove("CustomResourceDefinition", "scaledobjects.keda.sh")
+		}
+		f.settings["keda"] = "absent"
+		rep := Run(context.Background(), f.env(t))
+		if r := only(t, rep, "keda.crd"); r.Status != Pass || !strings.Contains(r.Detail, "not used: the keda setting is absent") {
+			t.Errorf("Job, keda=absent in the settings, served %v: keda.crd %s %q, want PASS not used", served, r.Status, r.Detail)
+		}
+		for _, other := range others {
+			if !notApplicable(rep, other) {
+				t.Errorf("Job, keda=absent in the settings: %s ran against KEDA", other)
+			}
+		}
+	}
+
 	f := newFixture(t)
 	env := f.env(t)
 	env.NoKEDA = func() (bool, []string) { return false, nil }

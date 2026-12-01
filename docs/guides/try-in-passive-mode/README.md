@@ -114,7 +114,7 @@ ScaledObject also scales is not registered: the controller logs `two
 owners of its replicas` and records a `SecondReplicaOwner` event on the
 workload. Remove the label, or the ScaledObject. `kedaAbsent` and
 `preflight.keda.crd` (`ok: not used: the keda setting is absent`) say the
-same. To scale later, set `keda` back to `auto`.
+same. To scale later, set `keda` back to `auto` and restart the controller.
 
 **Scaled by hand, or not at all.** Create its ScaledObject as in
 [Register the workloads](../install-in-namespace/#register-the-workloads). Set

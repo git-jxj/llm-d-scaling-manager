@@ -8,8 +8,6 @@ import (
 
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
-	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/config"
 )
 
 // ControllerDeployment is the controller's Deployment.
@@ -80,7 +78,7 @@ func checkControllerRBAC(ctx context.Context, s *state) ([]Result, string) {
 		asks = append(asks, namespacedNeeds...) // namespace "": every namespace
 	}
 	st := s.loadSettings(ctx)
-	if s.env.KEDAForcedAbsent || st.set[config.SettingKEDA] == string(config.KEDAModeAbsent) {
+	if s.kedaForced(ctx) {
 		// The second-owner check of the keda=absent path: without it no
 		// labelled workload is registered (registry.WorkloadSource).
 		hpas := access{verb: "list", group: "autoscaling", resource: "horizontalpodautoscalers"}
