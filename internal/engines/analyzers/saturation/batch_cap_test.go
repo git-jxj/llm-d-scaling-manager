@@ -347,7 +347,7 @@ func TestBatchCap_PrefillLearnsNothing(t *testing.T) {
 	a := NewSaturationAnalyzer(capacity.NewStore())
 	rm := capRow("p0", 120, 1, 3, false)
 	for range 4 {
-		a.observeBatchCap("test-ns", "test-model", domain.RolePrefill, rm, admissionOf(rm), memoryBound(propKv, 0.8), nil, true, logr.Discard())
+		a.observeBatchCap("test-ns", "test-model", domain.RolePrefill, rm, rm.Ranks(), admissionOf(rm), memoryBound(propKv, 0.8), nil, true, logr.Discard())
 	}
 	if len(a.batchCaps) != 0 || len(a.batchCapPlateaus) != 0 {
 		t.Fatalf("a prefill row was learned from")
