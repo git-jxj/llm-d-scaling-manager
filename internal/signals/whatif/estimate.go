@@ -210,24 +210,54 @@ func (t Trend) LoadAt(y float64) (x float64, src EstimateSource, side BoundSide,
 }
 
 // LoadQuantile is the log quantile of the band of a load x read at latency
-// target y (LoadAt), from a latency band of log quantile q: the loads at
-// which the line reads y/e^q (the latency may be e^q higher than the line,
-// so the target is met only up to there) and y*e^q, the latency band
-// carried through the line to the load. The wider side is taken, so the
-// band is two-sided and holds both; a side inside x is none. Where a side
-// reaches no load (the line does not rise, or reads y/e^q at no load above
-// 0) the band is held at EstimateLoadFactorCap.
-func (t Trend) LoadQuantile(x, y, q float64) float64 {
+// target y (LoadAt, whose side is side), from a latency band of log
+// quantile q: the latency band carried through the line to the load. Its
+// low side is the load at which the line reads y/e^q (the latency may be
+// e^q higher than the line, so the target is met only up to there), its
+// high side the load at which it reads y*e^q. A point takes the wider side,
+// so its band is two-sided and holds both. A bound takes only the side it
+// reaches: at least x (the target met at the highest load measured) its low
+// side, at most x (missed at the lowest) its high side, so a target the
+// edge clears by more than the band reads as a bound with no spread, never
+// as a wider band the looser the target. A side the line already clears at
+// x is none. Where a side reaches no load (the line does not rise, or reads
+// y/e^q at no load above 0) the band is held at EstimateLoadFactorCap.
+func (t Trend) LoadQuantile(x, y, q float64, side BoundSide) float64 {
 	capQ := math.Log(EstimateLoadFactorCap)
-	if !(t.Slope > 0) || !(x > 0) || !(q >= 0) {
+	if !(x > 0) || !(y > 0) || !(q >= 0) || math.IsInf(q, 0) {
 		return capQ
 	}
-	lo := (y*math.Exp(-q) - t.Intercept) / t.Slope
-	hi := (y*math.Exp(q) - t.Intercept) / t.Slope
-	if !(lo > 0) {
-		return capQ
+	low := func() float64 {
+		yl := y * math.Exp(-q)
+		if t.line(x) <= yl {
+			return 0
+		}
+		if !(t.Slope > 0) {
+			return capQ
+		}
+		lo := (yl - t.Intercept) / t.Slope
+		if !(lo > 0) {
+			return capQ
+		}
+		return min(capQ, max(math.Log(x/lo), 0))
 	}
-	return min(capQ, max(math.Log(x/lo), math.Log(hi/x), 0))
+	high := func() float64 {
+		yh := y * math.Exp(q)
+		if t.line(x) >= yh {
+			return 0
+		}
+		if !(t.Slope > 0) {
+			return capQ
+		}
+		return min(capQ, max(math.Log((yh-t.Intercept)/t.Slope/x), 0))
+	}
+	switch side {
+	case AtLeast:
+		return low()
+	case AtMost:
+		return high()
+	}
+	return max(low(), high())
 }
 
 // OwnQuantile is the conformal quantile of the line's own leave-one-out

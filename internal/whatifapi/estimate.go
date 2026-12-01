@@ -297,17 +297,20 @@ func (ts *trendSet) limitEstimate(f Figure, family string, q, target float64, pr
 		if why != "" {
 			reasons = append(reasons, why)
 		}
+		// The latency is read inside the measured load, at the target or at
+		// the edge a bound stops at, never past it: the band is the trend's
+		// own (the point row), whatever side the rate's bound is.
 		class := ts.classOf(f, family, prefill)
-		if r, ok := env.EstimateBand(src, side, family, stat, class); ok {
-			e.Band = bandOf(rate, t.LoadQuantile(x, target, r.Q), side, calibrationOf(r, stat), r.Clusters)
+		if r, ok := env.EstimateBand(whatif.EstimateTrend, "", family, stat, class); ok {
+			e.Band = bandOf(rate, t.LoadQuantile(x, target, r.Q, side), side, calibrationOf(r, stat), r.Clusters)
 			reasons = append(reasons, bandNotes(env, r, class)...)
 		} else if oq, ok := t.OwnQuantile(); ok {
-			e.Band = bandOf(rate, t.LoadQuantile(x, target, oq), side, EstimateCalibratedOwnFit, 0)
+			e.Band = bandOf(rate, t.LoadQuantile(x, target, oq, side), side, EstimateCalibratedOwnFit, 0)
 		} else {
 			reasons = append(reasons, noBandWords)
 		}
 		if e.Band != nil {
-			reasons = append(reasons, "the band is the "+name+" band carried through the trend to the rate")
+			reasons = append(reasons, "the band is the "+name+" band carried through the trend to the rate: calibrated on latencies, not itself tested on rates")
 		}
 	}
 	e.Reason = strings.Join(reasons, "; ")
@@ -317,59 +320,105 @@ func (ts *trendSet) limitEstimate(f Figure, family string, q, target float64, pr
 // fleetLimitEstimate is the estimate of the fleet's limit where the model
 // refused it: the lower of the roles' limits, each its own value where the
 // model priced it and its limitEstimate where not, with no operating-point
-// cap (a refused knee leaves none, curveSet.capRefused). Its band is the
-// lower role's, reaching down to the other role's band where that reads
-// lower. nil where the model priced the fleet's limit, or no role reads a
-// value; a role with no value is named in the reason.
+// cap (a refused knee leaves none, curveSet.capRefused). nil where the model
+// priced the fleet's limit, or no role reads a value; a role with no value
+// is named in the reason.
+//
+// The fleet's limit is the lower of the roles', so its side follows theirs
+// (roleLimit.side): at most the lowest of the roles' upper ends (a point's
+// value, an at-most bound's), at least the lowest of their lower ends (a
+// point's value, an at-least bound's). A point where both ends are the lower
+// value, an at-most or at-least bound where only one is, and a point whose
+// band spans both ends where neither is. A role read only as at least its
+// value is never said to bind. The band is the lower role's, on the fleet's
+// side, reaching down to the other role's band where that reads lower.
 func fleetLimitEstimate(fleet Figure, roles []roleLimit) *Estimate {
 	if fleet.Value != nil {
 		return nil
 	}
 	var lower *roleLimit
 	var none []string
+	v, loEnd, hiEnd := math.Inf(1), math.Inf(1), math.Inf(1)
 	for i := range roles {
 		r := &roles[i]
-		v, ok := r.value()
+		rv, ok := r.value()
 		if !ok {
 			none = append(none, r.role)
 			continue
 		}
-		if lower == nil {
-			lower = r
-		} else if lv, _ := lower.value(); v < lv {
-			lower = r
+		if lower == nil || rv < v {
+			lower, v = r, rv
+		}
+		side := r.side()
+		if side != whatif.AtMost {
+			loEnd = min(loEnd, rv)
+		} else {
+			loEnd = 0
+		}
+		if side != whatif.AtLeast {
+			hiEnd = min(hiEnd, rv)
 		}
 	}
 	if lower == nil {
 		return nil
 	}
-	v, _ := lower.value()
-	e := &Estimate{Value: ptr(v), Unit: unitRate, Source: string(whatif.EstimateModel)}
-	reasons := []string{"the model priced no figure", "the lower of the roles' limits: the " + lower.role + " limit binds"}
+	var side whatif.BoundSide
+	switch {
+	case loEnd == v && hiEnd == v:
+	case hiEnd == v:
+		side = whatif.AtMost
+	case loEnd == v:
+		side = whatif.AtLeast
+	}
+	e := &Estimate{Value: ptr(v), Unit: unitRate, Source: string(whatif.EstimateModel), Bound: string(side)}
+	reasons := []string{"the model priced no figure"}
 	if fleet.Refused != nil {
 		e.ModelRefused = fleet.Refused.Reason
 		reasons[0] = "the model refused it (" + fleet.Refused.Reason + ")"
 	}
+	if lower.side() == whatif.AtLeast {
+		reasons = append(reasons, "the lower of the roles' limits is the "+lower.role+" limit's, known only as at least its value: it is not said to bind")
+	} else {
+		reasons = append(reasons, "the lower of the roles' limits: the "+lower.role+" limit binds")
+	}
+	var base *EstimateBand
 	if lower.est != nil {
-		e.Source, e.Bound = lower.est.Source, lower.est.Bound
+		e.Source = lower.est.Source
 		if lower.est.Band != nil {
 			b := *lower.est.Band
-			e.Band = &b
+			base = &b
 		}
 	} else if b := spanBand(lower.f); b != nil {
-		e.Band = b
+		base = b
 		reasons = append(reasons, "the "+lower.role+" limit is the model's own value; the band is its span over V_P and f, not calibrated on held-out figures")
 	} else {
 		reasons = append(reasons, "the "+lower.role+" limit is the model's own value, with no band calibrated on limits")
 	}
-	for i := range roles {
-		r := &roles[i]
-		if r == lower || r.est == nil || r.est.Band == nil {
-			continue
+	e.Band = onSide(base, v, side)
+	switch {
+	case side == whatif.AtMost && lower.side() != whatif.AtMost:
+		reasons = append(reasons, "at most that: another role's limit is known only as at most its value")
+	case side == whatif.AtLeast && lower.side() != whatif.AtLeast:
+		reasons = append(reasons, "at least that: another role's limit is known only as at least its value")
+	case side == "" && (loEnd < v || hiEnd > v):
+		reasons = append(reasons, fmt.Sprintf("neither a point nor a bound: between %s and %s", rateWords(loEnd), rateWords(hiEnd)))
+		if e.Band == nil || e.Band.Lo > loEnd {
+			e.Band = widenedDown(e.Band, v, loEnd, &EstimateBand{Coverage: whatif.EstimateCoverage, Calibration: EstimateCalibratedUntested})
 		}
-		if lo := r.est.Band.Lo; (e.Band != nil && lo < e.Band.Lo) || (e.Band == nil && lo < v) {
-			e.Band = widenedDown(e.Band, v, lo, r.est.Band)
-			reasons = append(reasons, "the band reaches down to the "+r.role+" limit's")
+		if e.Band != nil && !math.IsInf(hiEnd, 1) && (e.Band.Hi == nil || *e.Band.Hi > hiEnd) {
+			e.Band.Hi = ptr(hiEnd)
+		}
+	}
+	if side != whatif.AtMost {
+		for i := range roles {
+			r := &roles[i]
+			if r == lower || r.est == nil || r.est.Band == nil {
+				continue
+			}
+			if lo := r.est.Band.Lo; (e.Band != nil && lo < e.Band.Lo) || (e.Band == nil && lo < v) {
+				e.Band = widenedDown(e.Band, v, lo, r.est.Band)
+				reasons = append(reasons, "the band reaches down to the "+r.role+" limit's")
+			}
 		}
 	}
 	if len(none) > 0 {
@@ -378,6 +427,59 @@ func fleetLimitEstimate(fleet Figure, roles []roleLimit) *Estimate {
 	reasons = append(reasons, "no operating-point cap: a refused knee leaves none")
 	e.Reason = strings.Join(reasons, "; ")
 	return e
+}
+
+// headroomEstimate is the estimate of the headroom at rate where the model
+// refused it: the fleet's limit estimate less the rate, on the same side,
+// its band's ends moved by the rate (no spread: a headroom can be 0 or
+// below, so no share of it is a band). nil where the fleet's limit has no
+// estimate with a value.
+func headroomEstimate(fleet *Estimate, rate float64) *Estimate {
+	if fleet == nil || fleet.Value == nil {
+		return nil
+	}
+	e := &Estimate{Value: ptr(*fleet.Value - rate), Unit: unitRate, Source: fleet.Source, Bound: fleet.Bound,
+		ModelRefused: fleet.ModelRefused,
+		Reason:       "the fleet limit's estimate less the chosen rate, " + rateWords(rate) + "; " + fleet.Reason}
+	if b := fleet.Band; b != nil {
+		out := *b
+		// An at-most bound's band has no low end (its Lo is 0): the limit is
+		// at least 0, so the headroom at least -rate.
+		out.Spread, out.Lo = nil, b.Lo-rate
+		if b.Hi != nil {
+			out.Hi = ptr(*b.Hi - rate)
+		}
+		e.Band = &out
+	}
+	return e
+}
+
+// onSide is band b of value v (nil none) on side: an at-least bound's has
+// no high end, an at-most bound's no low end (0), neither a spread. A point
+// is b as it is.
+func onSide(b *EstimateBand, v float64, side whatif.BoundSide) *EstimateBand {
+	if b == nil {
+		return nil
+	}
+	out := *b
+	switch side {
+	case whatif.AtLeast:
+		out.Hi, out.Spread = nil, nil
+	case whatif.AtMost:
+		out.Lo, out.Spread = 0, nil
+		if out.Hi == nil {
+			out.Hi = ptr(v * out.Factor)
+		}
+	}
+	return &out
+}
+
+// rateWords is a rate in words, "6.74 r/s", "unbounded" past any.
+func rateWords(r float64) string {
+	if math.IsInf(r, 1) {
+		return "unbounded"
+	}
+	return fmt.Sprintf("%.3g r/s", r)
 }
 
 // spanBand is the band of a priced figure f from its span over V_P and f
@@ -403,24 +505,28 @@ func spanBand(f Figure) *EstimateBand {
 
 // widenedDown is band b (nil none) of value v with its low side moved down
 // to lo, the low side of other: a point's band stays two-sided, its factor
-// v/lo, so it holds both; a bound's keeps its one side.
+// v/lo, so it holds both, and keeps its high end; a bound's keeps its one
+// side.
 func widenedDown(b *EstimateBand, v, lo float64, other *EstimateBand) *EstimateBand {
 	out := EstimateBand{Coverage: other.Coverage, Calibration: other.Calibration, Clusters: other.Clusters}
 	if b != nil {
 		out = *b
 	}
-	out.Lo = lo
+	point := b == nil || b.Spread != nil
+	out.Lo = max(lo, 0)
 	if !(lo > 0) {
-		out.Factor, out.Wide, out.Spread = whatif.EstimateLoadFactorCap, true, nil
-		if out.Hi != nil {
-			out.Hi = ptr(v * out.Factor)
-		}
-		return &out
+		out.Factor, out.Wide = whatif.EstimateLoadFactorCap, true
+	} else {
+		out.Factor = max(out.Factor, v/lo)
+		out.Wide = out.Factor > whatif.EstimateWideFactor
 	}
-	out.Factor = max(out.Factor, v/lo)
-	out.Wide = out.Factor > whatif.EstimateWideFactor
-	if b == nil || b.Spread != nil {
+	if point {
 		out.Spread, out.Hi = ptr(out.Factor-1), ptr(v*out.Factor)
+		if b != nil && b.Hi != nil && *b.Hi > *out.Hi {
+			out.Hi = ptr(*b.Hi)
+		}
+	} else if out.Hi != nil {
+		out.Hi = ptr(v * out.Factor)
 	}
 	return &out
 }
@@ -442,6 +548,23 @@ func (r *roleLimit) value() (float64, bool) {
 		return *r.est.Value, true
 	}
 	return 0, false
+}
+
+// side is the side of the role's value: a priced limit is a point, unless
+// it was priced from a lower bound of V_P or at the served work
+// (whatif.VPLowerBound, whatif.KneeAtServedWork), so at least its value, as
+// the page reads it (kneeLowerBound); an estimate is its own bound.
+func (r *roleLimit) side() whatif.BoundSide {
+	if r.f.Value != nil {
+		if slices.Contains(r.f.Flags, string(whatif.VPLowerBound)) || slices.Contains(r.f.Flags, string(whatif.KneeAtServedWork)) {
+			return whatif.AtLeast
+		}
+		return ""
+	}
+	if r.est != nil {
+		return whatif.BoundSide(r.est.Bound)
+	}
+	return ""
 }
 
 // nearKneeWords is the reason of an estimate near the knee.
@@ -651,7 +774,10 @@ func (p *planner) estimate(out *PlanResponse, k Knobs, rate, share float64) {
 // prefill role's from the TTFT trend and the decode role's from the TPOT
 // trend, and the fleet's from the roles' (fleetLimitEstimate), so that a
 // refused limit, and the headroom read off it, still has a figure with a
-// band and the reason. A priced limit carries none. On a fleet with no
+// band and the reason. The headroom the model refused carries the fleet's
+// estimate less the rate (headroomEstimate). A priced limit carries none,
+// and so does the fleet's limit without the cap (withoutHeadroom), which
+// the page reads only where the cap applied. On a fleet with no
 // prefill role the prefill limit is the fleet's TTFT limit, read off the
 // TTFT trend over the decode pods.
 func (p *planner) limitEstimates(ts *trendSet, out *PlanResponse, k Knobs) {
@@ -666,4 +792,7 @@ func (p *planner) limitEstimates(ts *trendSet, out *PlanResponse, k Knobs) {
 		roles = append(roles, roleLimit{role: roleDecode, f: *d, est: d.Estimate})
 	}
 	lim.Fleet.Estimate = fleetLimitEstimate(lim.Fleet.Figure, roles)
+	if lim.Chosen.Headroom.Value == nil {
+		lim.Chosen.Headroom.Estimate = headroomEstimate(lim.Fleet.Estimate, lim.Chosen.Rate)
+	}
 }

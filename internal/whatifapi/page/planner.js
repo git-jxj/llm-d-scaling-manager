@@ -192,7 +192,7 @@ function figPlain(f, fmt) {
   const v = val(f);
   if (v != null && f.estimate && f.estimate.bound && typeof f.estimate.value === "number") return estimatePlain(f.estimate, fmt);
   if (v != null && f.estimate && f.estimate.source === "model-near-knee") return fmt(v) + ", near an uncertain knee: " + estimatePlain(f.estimate, fmt);
-  if (v != null) return fmt(v) + estimateBandPlain(f.estimate);
+  if (v != null) return fmt(v) + estimateBandPlain(f.estimate, fmt);
   if (f && f.estimate && typeof f.estimate.value === "number") return estimatePlain(f.estimate, fmt);
   return "not estimated" + (f && f.refused ? " (" + plainReasonWord(f.refused) + ")" : "");
 }
@@ -203,21 +203,24 @@ const ESTIMATE_SOURCE = {model: "model", trend: "trend fit of the measured steps
 
 // estimateBandPlain is an estimate's band as "±40 %" for a point, or the
 // side a bound's band reaches: "" with none. A "±" is printed only where
-// the band carries a spread, a point's: a bound's band is one-sided. A
-// band too wide to plan on (band.wide) is named so, as a range, and an
-// at-most bound with one is said not to be reliable.
-function estimateBandPlain(e) {
+// the band carries a spread, a point's: a bound's band is one-sided, and a
+// point with no spread (a headroom, which can be 0 or below) is its two
+// ends. A band too wide to plan on (band.wide) is named so, as a range, and
+// an at-most bound with one is said not to be reliable. fmt is the unit's
+// format: seconds for a latency (the default), r/s for a limit.
+function estimateBandPlain(e, fmt = fmtSec) {
   const b = e && e.band;
   if (!b) return "";
   const cov = Math.round(b.coverage * 100) + " %";
   const times = "×" + fmtNum(b.factor);
-  if (e.bound === "atLeast") return " (" + cov + ": at least " + fmtSec(b.lo) + (b.wide ? "; band too wide to plan on" : "") + ")";
+  const hi = typeof b.hi === "number" ? fmt(b.hi) : "unbounded";
+  if (e.bound === "atLeast") return " (" + cov + ": at least " + fmt(b.lo) + (b.wide ? "; band too wide to plan on" : "") + ")";
   if (e.bound === "atMost") {
     if (b.wide) return ", not reliable: held-out figures exceeded such a bound by up to " + times;
-    return " (" + cov + ": at most " + fmtSec(b.hi) + ")";
+    return " (" + cov + ": at most " + hi + ")";
   }
-  if (b.wide) return " (band too wide to plan on: between " + fmtSec(b.lo) + " and " + fmtSec(b.hi) + ")";
-  if (typeof b.spread !== "number") return "";
+  if (b.wide) return " (band too wide to plan on: between " + fmt(b.lo) + " and " + hi + ")";
+  if (typeof b.spread !== "number") return typeof b.hi === "number" ? " (" + cov + ": between " + fmt(b.lo) + " and " + hi + ")" : "";
   return " ±" + Math.round(b.spread * 100) + " %";
 }
 
@@ -226,12 +229,15 @@ function estimateBandPlain(e) {
 // learned)", "≥" or "≤" for a bound.
 function estimatePlain(e, fmt) {
   const sign = e.bound === "atLeast" ? "≥ " : e.bound === "atMost" ? "≤ " : "≈ ";
-  const why = [ESTIMATE_SOURCE[e.source] || e.source];
+  // A refused fleet limit read off a role the model priced is that role's
+  // figure, not the model's for the fleet.
+  const why = [e.source === "model" && e.modelRefused ? "the model's figure for the lower role" : ESTIMATE_SOURCE[e.source] || e.source];
   if (e.modelRefused) why.push("model refused: " + plainReasonWord({reason: e.modelRefused}));
   if (e.band && e.band.calibration === "own-fit") why.push("band from the recording's own steps only");
   if (e.band && e.band.calibration === "untested") why.push("band not yet tested on held-out recordings");
+  if (e.band && e.band.calibration === "span") why.push("band from the model's span over V_P and f, not tested on held-out figures");
   if (!e.band) why.push("no calibrated band");
-  return sign + fmt(e.value) + estimateBandPlain(e) + " (" + why.join("; ") + ")";
+  return sign + fmt(e.value) + estimateBandPlain(e, fmt) + " (" + why.join("; ") + ")";
 }
 
 // figText is figPlain escaped, for HTML.
@@ -1657,11 +1663,15 @@ function renderLimits() {
   const floor = val(p.ttft.line.floor), dv = val(L.decode);
   const floorOver = floor != null && floor > p.ttft.line.target;
   // A target under the model's floor is the user's to set, said neutrally.
-  el("fleet").textContent = fv != null ? fmtRate(fv) : floorOver ?
+  // A refused fleet limit with an estimate shows the estimate as the API
+  // gives it (limits.fleet.estimate), its bound and band in r/s.
+  const fe = fv == null && f.estimate && typeof f.estimate.value === "number" ? f.estimate : null;
+  el("fleet").textContent = fv != null ? fmtRate(fv) : fe ? estimatePlain(fe, fmtRate) : floorOver ?
     `Your ${fmtSec(p.ttft.line.target)} TTFT target is below this model's floor (${fmtSec(floor)}) at any load` : dv != null ? `decode ${fmtRate(dv)}` : "prefill unmeasured";
-  el("fleet").classList.toggle("vsentence", fv == null && floorOver);
+  el("fleet").classList.toggle("vsentence", fv == null && (floorOver || !!fe));
   const notes = [];
-  if (fv == null) {
+  if (fe) notes.push("an estimate: the model refused the fleet's limit (" + plainReasonWord(f.refused) + ")");
+  else if (fv == null) {
     notes.push(floorOver ? "set a realistic target under SLO" :
       dv != null ? "what decode carries alone; prefill's limit is not measured (see the answer panel)" : plainReasonWord(f.refused));
   }
@@ -1672,8 +1682,9 @@ function renderLimits() {
   if (spanPlain(f)) notes.push(spanPlain(f));
   el("fleetn").innerHTML = esc(notes.join("; ")) + (f.flags && f.flags.length ? "<br>" + flagChips(f) : "");
   // The headroom is the API's figure, as it is: the page derives no share of it.
-  const h = val(L.chosen.headroom);
-  el("chosen").innerHTML = h == null ? `You chose ${fmtRate(L.chosen.rate)}: the margin is not known while the limit is not.` :
+  const h = val(L.chosen.headroom), he = L.chosen.headroom && L.chosen.headroom.estimate;
+  el("chosen").innerHTML = h == null && he && typeof he.value === "number" ?
+    `You chose ${fmtRate(L.chosen.rate)}: headroom ${esc(estimatePlain(he, fmtRate))}` : h == null ? `You chose ${fmtRate(L.chosen.rate)}: the margin is not known while the limit is not.` :
     `You chose ${fmtRate(L.chosen.rate)}: <span class="${h >= 0 ? "ok" : "miss"}">headroom ${h >= 0 ? "+" : ""}${fmtRate(h)}` +
     `${h < 0 ? ", the SLO is missed" : ""}</span>`;
 
@@ -1773,6 +1784,9 @@ function barWords(r, ps) {
     const chosen = p.limits.chosen.rate;
     return `${fmtRate(v)} (` + (Math.abs(chosen - opCap) < 1e-6 ? `your chosen rate: ${fmtRate(opCap)})` : `past the safe load ${fmtRate(opCap)})`);
   }
+  // A refused fleet limit with an estimate is the estimate, ahead of what
+  // prefill alone shows: the API read it off both roles.
+  if (r.name === "Fleet" && r.fig && r.fig.estimate && typeof r.fig.estimate.value === "number") return figPlain(r.fig, fmtRate);
   const pk = ps || prefillShown(p && p.ttft.markers);
   const fl = p && val(p.ttft.line.floor), tg = p && p.ttft.line.target;
   return r.name === "Prefill" && pk.value != null ? prefillWords(pk) :

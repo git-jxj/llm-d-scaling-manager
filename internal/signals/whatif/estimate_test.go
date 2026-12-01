@@ -241,17 +241,58 @@ func TestTrend_LoadQuantileCarriesTheBandThroughTheLine(t *testing.T) {
 	q := math.Log(1.2)
 	through0, _, ok := FitTrend([]TrendPoint{{1, 1}, {2, 2}, {3, 3}})
 	require.True(t, ok)
-	assert.InDelta(t, q, through0.LoadQuantile(2.5, 2.5, q), 1e-9, "through the origin the load's band is the latency's")
+	assert.InDelta(t, q, through0.LoadQuantile(2.5, 2.5, q, ""), 1e-9, "through the origin the load's band is the latency's")
 
 	// y = 1 + x: the target 3 is read at 2; 3/1.2 at 1.5 and 3*1.2 at 2.6.
 	offset, _, ok := FitTrend([]TrendPoint{{1, 2}, {2, 3}, {3, 4}})
 	require.True(t, ok)
-	assert.InDelta(t, math.Log(2/1.5), offset.LoadQuantile(2, 3, q), 1e-9, "the wider side, the low one")
+	assert.InDelta(t, math.Log(2/1.5), offset.LoadQuantile(2, 3, q, ""), 1e-9, "the wider side, the low one")
 
 	capQ := math.Log(EstimateLoadFactorCap)
 	flat, _, ok := FitTrend([]TrendPoint{{2, 0.01}, {2, 0.03}})
 	require.True(t, ok)
-	assert.InDelta(t, capQ, flat.LoadQuantile(2, 0.05, q), 1e-12, "a flat line moves no load")
-	assert.InDelta(t, capQ, offset.LoadQuantile(0.2, 1.2, q), 1e-12, "1.2/1.2 is read at no load above 0")
+	assert.InDelta(t, capQ, flat.LoadQuantile(2, 0.05, q, ""), 1e-12, "a flat line moves no load")
+	assert.InDelta(t, capQ, offset.LoadQuantile(0.2, 1.2, q, ""), 1e-12, "1.2/1.2 is read at no load above 0")
 	assert.True(t, EstimateBandWide(capQ))
+}
+
+// A bound's band reaches only its own side, and a looser target never
+// widens it: at least the highest load measured where the edge meets the
+// target, the low side alone, none once the edge clears the target by more
+// than the band; at most the lowest, the high side alone.
+func TestTrend_LoadQuantileOfABoundNeverWidensAsTheTargetLoosens(t *testing.T) {
+	q := math.Log(1.2)
+	// y = 0.005 + 0.001x, measured at x = 1..4: line(4) = 0.009.
+	tr, _, ok := FitTrend([]TrendPoint{{1, 0.006}, {2, 0.007}, {3, 0.008}, {4, 0.009}})
+	require.True(t, ok)
+	prev := math.Inf(1)
+	for _, y := range []float64{0.0091, 0.0095, 0.01, 0.0108, 0.011, 0.02, 0.05} {
+		x, _, side, _, ok := tr.LoadAt(y)
+		require.True(t, ok)
+		require.Equal(t, AtLeast, side, "target %v", y)
+		got := tr.LoadQuantile(x, y, q, side)
+		assert.LessOrEqual(t, got, prev+1e-12, "target %v: the band widened as the target loosened", y)
+		prev = got
+	}
+	assert.InDelta(t, 0, prev, 1e-12, "a target the edge clears by more than the band: no spread")
+	// At 0.01 the low side reads 0.01/1.2 at 3.333: the band is 4/3.333.
+	assert.InDelta(t, math.Log(4/(0.01/1.2/0.001-5)), tr.LoadQuantile(4, 0.01, q, AtLeast), 1e-9)
+
+	// At most the lowest load: 0.0055 is missed at x = 1 (0.006); the high
+	// side reads 0.0066 at 1.6.
+	x, _, side, _, ok := tr.LoadAt(0.0055)
+	require.True(t, ok)
+	require.Equal(t, AtMost, side)
+	assert.InDelta(t, math.Log(1.6), tr.LoadQuantile(x, 0.0055, q, side), 1e-9, "the high side alone")
+	// 0.004 is missed at x = 1 even at the band's low edge (0.006/1.2 = 0.005).
+	assert.InDelta(t, 0, tr.LoadQuantile(1, 0.004, q, AtMost), 1e-12)
+
+	flat, _, ok := FitTrend([]TrendPoint{{2, 0.01}, {2, 0.03}})
+	require.True(t, ok)
+	assert.InDelta(t, 0, flat.LoadQuantile(2, 0.05, q, AtLeast), 1e-12, "a flat line under the target by more than the band: no spread")
+	assert.InDelta(t, math.Log(EstimateLoadFactorCap), flat.LoadQuantile(2, 0.022, q, AtLeast), 1e-12, "a flat line moves no load")
+	nan := Trend{Intercept: math.NaN(), Slope: math.NaN(), Lo: 1, Hi: 2}
+	assert.InDelta(t, math.Log(EstimateLoadFactorCap), nan.LoadQuantile(2, 0.01, q, ""), 1e-12)
+	_, _, _, _, ok = nan.LoadAt(0.01)
+	assert.False(t, ok, "a NaN line reads no load")
 }
