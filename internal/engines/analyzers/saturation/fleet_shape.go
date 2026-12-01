@@ -281,9 +281,27 @@ func fleetPrefixHitRate(replicas []domain.ReplicaMetrics, rolesByVariant map[str
 // count only while both carry one discount
 // (prefill_hitrate_symmetry_test.go).
 func fleetComputedHitRate(replicas []domain.ReplicaMetrics, rolesByVariant map[string]string) (float64, bool) {
+	return computedHitRate(replicas, func(rm domain.ReplicaMetrics) bool {
+		return domain.CanonicalRole(rolesByVariant[rm.VariantName]) == domain.RolePrefill
+	})
+}
+
+// variantComputedHitRate is the computed hit (computedHitRate) of one
+// variant's rows: the discount an aggregated variant's prefill occupancy is
+// read and priced at (readOccupancy, priceAggregated). ok is false where no
+// row of the variant reads both rates.
+func variantComputedHitRate(replicas []domain.ReplicaMetrics, variant string) (float64, bool) {
+	return computedHitRate(replicas, func(rm domain.ReplicaMetrics) bool { return rm.VariantName == variant })
+}
+
+// computedHitRate is the planner's computed hit (whatif.PromptWindow.ComputedHit)
+// over this cycle's rows that keep holds: one less the computed prompt tokens
+// over the whole prompt tokens of the same minute, from the serving rows that
+// read both. ok is false where none does.
+func computedHitRate(replicas []domain.ReplicaMetrics, keep func(domain.ReplicaMetrics) bool) (float64, bool) {
 	rows := make([]domain.ReplicaMetrics, 0, len(replicas))
 	for _, rm := range replicas {
-		if domain.CanonicalRole(rolesByVariant[rm.VariantName]) == domain.RolePrefill {
+		if keep(rm) {
 			rows = append(rows, rm)
 		}
 	}
