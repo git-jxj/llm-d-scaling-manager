@@ -22,9 +22,11 @@ import (
 // (ModelByClass); every other class is classic. An explicit flag or request
 // overrides the table.
 //
-// It is shared so that the controller can read the same table later. The
-// controller does not read it today; when it does, the read goes behind an
-// slo switch its constructor turns off (issue #169).
+// It is shared so that the controller reads the same table: the slo
+// analyzer's v2 learners choose their models here, behind the slo switch
+// slo-class-table, which the controller's constructor turns off (issue
+// #169). Both read the axes the table keys on with one reader
+// (ClassSignals.ReadRoles).
 
 // The class axes, with the class matrix's names: the columns of the
 // per-class validation study's classifier, and L, the fit window, which
@@ -173,6 +175,26 @@ type ClassSignals struct {
 	TierLoad bool
 	// From and To are the window the models fit on.
 	From, To time.Time
+}
+
+// RoleClassAxes is the axes ReadRoles reads: R, N and L. The controller's
+// slo analyzer reads no other, so the table keys on these alone while it
+// reads the table (a test holds that).
+var RoleClassAxes = []string{ClassAxisRoles, ClassAxisPods, ClassAxisFitWindow}
+
+// ReadRoles sets the signals R, N and L are read from: whether a prefill
+// variant is priced (prefillRole), the decode variant's role (""
+// unknown), each role's serving pods at every cycle (-1 at a cycle that
+// did not name the variant; nil none read), and the window the models fit
+// on. The capacity planner reads them off its replayed state, and the
+// controller's slo analyzer off its v2 learners' window, both here, so
+// that the two read a fleet's class the same.
+func (s *ClassSignals) ReadRoles(prefillRole bool, decodeRole string, prefillServing, decodeServing []int, from, to time.Time) {
+	s.PrefillRole, s.DecodeRole, s.From, s.To = prefillRole, decodeRole, from, to
+	s.PrefillPods, s.DecodePods = -1, MedianPods(decodeServing)
+	if prefillRole {
+		s.PrefillPods = MedianPods(prefillServing)
+	}
 }
 
 // moeClassNames maps an engine's MoE class onto the class matrix's M.
@@ -435,9 +457,8 @@ const ProvisionalPrefix = "provisional:"
 // terms wins (R=pd,L=long over R=pd), and of two with as many terms, the
 // one first in the table.
 //
-// It is a package variable so that tests can swap it; a second reader
-// (the controller's slo analyzer, issue #169) copies it rather than
-// sharing it.
+// It is a package variable so that tests can swap it. The controller's slo
+// analyzer reads this same table (its switch slo-class-table, issue #169).
 var ModelByClass = []ClassModels{{
 	Cell: MustClassCell("R=pd,L=long"), TTFT: string(QueueRankMixture), TPOT: TPOTRenewalLognormal, Provisional: true,
 	TTFTFallback: string(QueueRankMixtureNLLine),

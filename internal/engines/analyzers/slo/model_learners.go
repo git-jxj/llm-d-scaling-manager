@@ -167,6 +167,12 @@ type modelWindow struct {
 	// unreadSince is the first cycle of a run whose variant pair or
 	// argument tags did not read (unreadPair), zero while they read.
 	unreadSince time.Time
+	// pods is each cycle's serving pods of the pair and decodeRole the
+	// decode variant's role: what the class reads (SwitchClassTable). Both
+	// unread with the switch off.
+	pods       []rolePods
+	decodeRole string
+
 	// below is the readings below the band the model's cycles kept, each
 	// variant's, for the TPOT mean's floor (SwitchTPOTBelowBand,
 	// noteBelowBandLocked); empty with the switch off. A new window starts
@@ -199,6 +205,9 @@ type ttftLearner struct {
 	prefill  int
 	last     whatif.MixtureWindowFit
 	held     bool
+	// sel is the model fit was chosen and priced by (SwitchClassTable), and
+	// lastSel last's; zero with the switch off.
+	sel, lastSel whatif.ModelSelection
 }
 
 // tpotLearner is the v2 TPOT learner's fit, and the default model's R_q read
@@ -208,6 +217,8 @@ type tpotLearner struct {
 	fittedAt time.Time
 	last     whatif.TPOTWindowFit
 	held     bool
+	// sel and lastSel are as the TTFT learner's.
+	sel, lastSel whatif.ModelSelection
 	// defaultRatio is the default model's R_q at 0.9 and 0.95
 	// (whatif.TPOTRatioFromWindows over the window), 0 where not read.
 	defaultRatio [2]float64
@@ -392,8 +403,11 @@ func (a *Analyzer) observeModelLocked(in domain.AnalyzerInput, router *domain.Ro
 		a.models[key] = w
 	}
 	w.seen, w.observed, w.counts = now, a.cycle, map[learn.Reason]int64{}
+	if a.classTable {
+		w.notePodsLocked(in, now)
+	}
 	a.noteBelowBandLocked(w, in, now)
-	c := whatif.FitCycleAcceptedAtMost(in, ownedRouter(router, a.v2RemainderSpread), now, pv, dv, a.maxAcceptedFor(in.Namespace, in.ModelID))
+	c := whatif.FitCycleAcceptedAtMost(in, ownedRouter(router, a.keepsProcessing()), now, pv, dv, a.maxAcceptedFor(in.Namespace, in.ModelID))
 	if len(c.Mixture.Ranks) == 0 && len(c.Decode.Groups) == 0 && len(c.Decode.Output) == 0 {
 		w.counts[modelIdle]++
 	} else {
@@ -511,13 +525,17 @@ func (a *Analyzer) refitModel(namespace, modelID string, w *modelWindow, now tim
 	cycles, steps, asSteps := slices.Clone(w.cycles), slices.Clone(w.steps), a.v2WindowEvidence
 	pv, dv := w.prefill, w.decode
 	prefillPods := w.lastPrefillPods
+	var sel *modelChoice
+	if a.classTable {
+		sel = choiceOf(whatif.SelectModels(classOf(pv, w.decodeRole, w.pods), "", "", a.modelTable()))
+	}
 	a.mu.Unlock()
 
 	start := time.Now()
 	if asSteps {
 		steps = append(steps, openSteps(cycles, steps)...)
 	}
-	tt, tp, defaultRatio := a.fitModel(namespace, modelID, pv, dv, cycles, steps, asSteps)
+	tt, tp, defaultRatio := a.fitModel(namespace, modelID, pv, dv, cycles, steps, asSteps, sel)
 	cost := time.Since(start)
 
 	a.mu.Lock()
@@ -533,21 +551,28 @@ func (a *Analyzer) refitModel(namespace, modelID string, w *modelWindow, now tim
 	if w.counts != nil {
 		w.counts[modelRefitted]++
 	}
-	w.ttft.last = tt
+	// A class the table holds no model for holds no fit: its figures are the
+	// default model's from this refit on.
+	var ttSel, tpSel whatif.ModelSelection
+	ttNone, tpNone := false, false
+	if sel != nil {
+		ttSel, tpSel, ttNone, tpNone = sel.ttft, sel.tpot, !sel.ttftChose, !sel.tpotChose
+	}
+	w.ttft.last, w.ttft.lastSel = tt, ttSel
 	switch {
 	case tt.Abstained() == "" && a.heldOutPassesFor(tt.HeldOut):
-		w.ttft.fit, w.ttft.fittedAt, w.ttft.prefill, w.ttft.held = tt, now, prefillPods, false
-	case w.ttft.fittedAt.IsZero() || now.Sub(w.ttft.fittedAt) > ModelHoldFor:
-		w.ttft.fit, w.ttft.fittedAt, w.ttft.held = tt, time.Time{}, false
+		w.ttft.fit, w.ttft.fittedAt, w.ttft.prefill, w.ttft.held, w.ttft.sel = tt, now, prefillPods, false, ttSel
+	case ttNone || w.ttft.fittedAt.IsZero() || now.Sub(w.ttft.fittedAt) > ModelHoldFor:
+		w.ttft.fit, w.ttft.fittedAt, w.ttft.held, w.ttft.sel = tt, time.Time{}, false, ttSel
 	default:
 		w.ttft.held = true
 	}
-	w.tpot.last, w.tpot.defaultRatio = tp, defaultRatio
+	w.tpot.last, w.tpot.lastSel, w.tpot.defaultRatio = tp, tpSel, defaultRatio
 	switch {
 	case tp.Abstained == "" && tpotFoldsPass(tp.Fitted.Report, a.v2EmptyGateAbstains):
-		w.tpot.fit, w.tpot.fittedAt, w.tpot.held = tp, now, false
-	case w.tpot.fittedAt.IsZero() || now.Sub(w.tpot.fittedAt) > ModelHoldFor:
-		w.tpot.fit, w.tpot.fittedAt, w.tpot.held = tp, time.Time{}, false
+		w.tpot.fit, w.tpot.fittedAt, w.tpot.held, w.tpot.sel = tp, now, false, tpSel
+	case tpNone || w.tpot.fittedAt.IsZero() || now.Sub(w.tpot.fittedAt) > ModelHoldFor:
+		w.tpot.fit, w.tpot.fittedAt, w.tpot.held, w.tpot.sel = tp, time.Time{}, false, tpSel
 	default:
 		w.tpot.held = true
 	}
@@ -598,13 +623,17 @@ func (a *Analyzer) mixtureSwitches() whatif.RankMixtureSwitches {
 	return sw
 }
 
-// fitModel fits a model's two learners on cycles, the window of the prefill
-// variant pv and the decode variant dv, and reads the default model's R_q
-// from the same window; with asSteps, on the window's steps (FitStepsOf),
-// the default R_q on their anchors' router readings. A panic in a fit core
-// fails the refit, not the controller: it is logged and both fits abstain,
-// so the fits in use are held as after any refit that does not pass.
-func (a *Analyzer) fitModel(namespace, modelID, pv, dv string, cycles []whatif.FitCycle, steps []whatif.FitStep, asSteps bool) (
+// fitModel fits a model's two learners on cycles, a copy of the window of
+// the prefill variant pv and the decode variant dv, and reads the default
+// model's R_q from the same window; with asSteps, on the window's steps
+// (FitStepsOf), the default R_q on their anchors' router readings. With sel
+// (SwitchClassTable), each learner fits the model the class table chose, on
+// the cycles or the steps alike, and sel is left saying how each priced
+// (fitByClass). A panic in a fit core fails the refit, not the controller:
+// it is logged and both fits abstain, so the fits in use are held as after
+// any refit that does not pass.
+func (a *Analyzer) fitModel(namespace, modelID, pv, dv string, cycles []whatif.FitCycle, steps []whatif.FitStep, asSteps bool,
+	sel *modelChoice) (
 	tt whatif.MixtureWindowFit, tp whatif.TPOTWindowFit, defaultRatio [2]float64) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -614,11 +643,19 @@ func (a *Analyzer) fitModel(namespace, modelID, pv, dv string, cycles []whatif.F
 			tt = whatif.MixtureWindowFit{Fitted: whatif.AbstainedRankMixture(why)}
 			tp = whatif.TPOTWindowFit{Abstained: why}
 			defaultRatio = [2]float64{}
+			if sel != nil {
+				sel.ttft, sel.tpot = sel.ttft.Abstained(why), sel.tpot.Abstained(why)
+			}
 		}
 	}()
 	switch {
 	case pv == "":
 		tt = whatif.MixtureWindowFit{Fitted: whatif.AbstainedRankMixture("the model has not one prefill variant")}
+		if sel != nil {
+			sel.ttft = sel.ttft.Abstained(tt.Abstained())
+		}
+	case sel != nil:
+		tt, sel.ttft = a.fitByClass(a.ttftFitOf(cycles, steps, asSteps, a.engineParams(namespace, modelID, pv).PrefillSlots()), sel.ttft)
 	case asSteps:
 		tt = whatif.FitMixtureWindowSteps(steps, a.engineParams(namespace, modelID, pv).PrefillSlots(), modelHeldOutTolerance,
 			a.mixtureSwitches())
@@ -626,15 +663,29 @@ func (a *Analyzer) fitModel(namespace, modelID, pv, dv string, cycles []whatif.F
 		tt = a.fitMixtureWindow(cycles, ModelStep, a.engineParams(namespace, modelID, pv).PrefillSlots(), modelHeldOutTolerance,
 			a.mixtureSwitches())
 	}
+	tpotModel := whatif.TPOTRenewalLognormal
+	if sel != nil {
+		tpotModel = sel.tpot.Model
+	}
 	switch {
 	case dv == "":
 		tp = whatif.TPOTWindowFit{Abstained: "the model has not one decode variant"}
-	case asSteps:
-		slots, spec := a.engineParams(namespace, modelID, dv).DecodeSlots()
-		tp = whatif.FitTPOTWindowSteps(steps, slots, spec, whatif.TPOTRenewalLognormal, 0)
+		if sel != nil {
+			sel.tpot = sel.tpot.Abstained(tp.Abstained)
+		}
+	case tpotModel == "":
+		// The class table chose the classic model: no distribution is fitted.
+		tp = whatif.TPOTWindowFit{Abstained: sel.tpot.Reason}
 	default:
 		slots, spec := a.engineParams(namespace, modelID, dv).DecodeSlots()
-		tp = a.fitTPOTWindow(cycles, ModelStep, slots, spec, whatif.TPOTRenewalLognormal, 0)
+		if asSteps {
+			tp = whatif.FitTPOTWindowSteps(steps, slots, spec, tpotModel, 0)
+		} else {
+			tp = a.fitTPOTWindow(cycles, ModelStep, slots, spec, tpotModel, 0)
+		}
+		if sel != nil {
+			sel.tpot = sel.tpot.Abstained(tp.Abstained)
+		}
 	}
 	var windows []whatif.TPOTWindow
 	if asSteps {
@@ -862,13 +913,17 @@ func (a *Analyzer) ModelPrefillAsk(namespace, modelID string) (ModelPrefillAsk, 
 
 // ModelFit is a model's v2 learners' last refit, as RefitModel returns it:
 // the variant pair the window reads, the serving prefill pods the TTFT fit
-// was taken at, and each fit, passed or not.
+// was taken at, and each fit, passed or not. With SwitchClassTable, TTFTModel
+// and TPOTModel are the models the class table chose for each fit, as they
+// priced, and Class the class they were chosen for; zero without.
 type ModelFit struct {
-	Prefill, Decode string
-	PrefillPods     int
-	Cycles          int
-	TTFT            whatif.MixtureWindowFit
-	TPOT            whatif.TPOTWindowFit
+	Prefill, Decode      string
+	PrefillPods          int
+	Cycles               int
+	TTFT                 whatif.MixtureWindowFit
+	TPOT                 whatif.TPOTWindowFit
+	TTFTModel, TPOTModel whatif.ModelSelection
+	Class                whatif.ModelClass
 }
 
 // RefitModel refits a model's v2 learners now, on the window as it stands,
@@ -886,8 +941,12 @@ func (a *Analyzer) RefitModel(namespace, modelID string) (ModelFit, bool) {
 	a.refitModel(namespace, modelID, w, a.now())
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return ModelFit{Prefill: w.prefill, Decode: w.decode, PrefillPods: w.lastPrefillPods, Cycles: w.cycleCount(),
-		TTFT: w.ttft.last, TPOT: w.tpot.last}, true
+	fit := ModelFit{Prefill: w.prefill, Decode: w.decode, PrefillPods: w.lastPrefillPods, Cycles: w.cycleCount(),
+		TTFT: w.ttft.last, TPOT: w.tpot.last, TTFTModel: w.ttft.lastSel, TPOTModel: w.tpot.lastSel}
+	if a.classTable {
+		fit.Class = classOf(w.prefill, w.decodeRole, w.pods)
+	}
+	return fit, true
 }
 
 // WithModelRefits sets how often the v2 learners refit, ModelRefitEvery

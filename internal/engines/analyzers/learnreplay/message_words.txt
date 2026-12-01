@@ -114,6 +114,7 @@ AggregatedAtCompletions
 AggregatedServiceTimeIncludesDecode
 An
 Analyze
+Analyzer
 Applied
 Applying
 ArgsFingerprint
@@ -289,6 +290,7 @@ LEARNED_STATE_BUCKET_RETENTION
 LEARNED_STATE_EPISODE_GAP
 LEARNED_STATE_SNAPSHOT
 LEARNED_STATE_VARIANT_TIMEOUT
+LLMSM_ANALYZER_SWITCHES
 LLMSM_KEDA_NAMESPACE
 LLMSM_LIMITED_MODE
 LLMSM_LIMITER
@@ -2641,6 +2643,7 @@ p2p
 p90
 p95
 p_d
+package
 packing
 page_size
 panic
@@ -3291,6 +3294,7 @@ series
 seriesPresent
 serve
 served
+served-max
 served-peak
 served-siblings
 servedBound
@@ -3387,6 +3391,7 @@ slo-
 slo-batch-cap-admission
 slo-batch-cap-per-rank
 slo-cap-at-step-budget
+slo-class-table
 slo-itl-files-learner-reports
 slo-itl-forget-reaches-the-line
 slo-itl-idle-needs-evidence
@@ -3609,6 +3614,7 @@ swing
 swingReversals
 swingWindow
 switch
+switches
 system
 t
 t4
@@ -4090,6 +4096,7 @@ xxlong
 yes
 yet
 yield-served
+yield-served-no-derived
 yield-siblings
 yield-stale
 you

@@ -273,7 +273,8 @@ func fleetPrefixHitRate(replicas []domain.ReplicaMetrics, rolesByVariant map[str
 // of 1.07 req/s on pods each completing 2.8 to 3.6 req/s, and a prefill
 // floor of 13 to 23 replicas on a fleet of 5 that served its TTFT. The
 // capacity planner prices prefill on the computed tokens per request
-// (whatif.TokenRow.Uncached), which is this figure.
+// (whatif.PromptWindow.Prompt, over PromptWindowCycles cycles): the same
+// discount, read here over one cycle.
 //
 // The scheduler queue's prefill charge and the served bound take the same
 // rate: the floor divides that charge by mu, and the quotient is a replica

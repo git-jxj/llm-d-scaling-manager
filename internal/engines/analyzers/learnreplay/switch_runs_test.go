@@ -219,6 +219,12 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	slo.SwitchV2NLLine:          nil,
 	slo.SwitchV2KVHold:          nil,
 	slo.SwitchV2RemainderSpread: nil,
+	// The planner's class table in the v2 learners (issue #169): only a
+	// refit of the v2 learners reads it, and its pods only ObserveModelInputs,
+	// which no golden replay calls. No golden moves; its unit tests and the
+	// parity tests hold it (heldBy).
+	slo.SwitchClassTable: nil,
+
 	// The v2 learners' window kept as steps and across a restart
 	// (model_window_evidence.go). Only the v2 learners' window reads it,
 	// and no golden replay observes one. No golden moves; its unit tests
@@ -2448,6 +2454,15 @@ var heldBy = map[string][]heldTest{
 		{"../slo", "TestModelLearners_TheProcessingHistogramIsKeptOnlyForTheSpread"},
 		{"../../../../cmd/capacity-planner", "TestV2Parity_TheNLLineRecipeAgreesOnTheRecording"},
 		{"../../../../cmd/capacity-planner", "TestV2Parity_TheRemainderSpreadReadsTheHistogram"},
+	},
+	// The first two run the switch off and on and assert both; the parity
+	// tests fit both sides of the same recordings with it on, and off as a
+	// negative control.
+	slo.SwitchClassTable: {
+		{"../slo", "TestClassTable_TheLearnersFitTheTablesChain"},
+		{"../slo", "TestClassTable_TheFiguresNameTheModel"},
+		{"../../../../cmd/capacity-planner", "TestClassTableParity_PDWindows"},
+		{"../../../../cmd/capacity-planner", "TestClassTableParity_Goldens"},
 	},
 	// It runs the switch on and off through Analyze and asserts both.
 	saturation.SwitchITLClearsOnNewRevision: {
