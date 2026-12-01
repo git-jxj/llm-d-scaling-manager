@@ -249,6 +249,11 @@ try {
   // The grid: each candidate once, the provided and suggested named.
   const same = panelGridFleets({prefill: 2, decode: 4}, {prefill: 2, decode: 4}, true);
   check("provided = suggested is one row with both names", same[0].labels.join(",") === "provided,suggested" && same.length === 5, JSON.stringify(same));
+  const withPlanner = panelGridFleets({prefill: 5, decode: 11}, {prefill: 5, decode: 5}, true, {prefill: 5, decode: 6});
+  check("the planner's fleet at the SLO is a row of its own beside the controller's", withPlanner.some(x => x.key === "5/6" && x.labels.includes("planner at this SLO")) &&
+    withPlanner.some(x => x.key === "5/5" && x.labels.includes("suggested")), JSON.stringify(withPlanner));
+  const agree = panelGridFleets({prefill: 5, decode: 11}, {prefill: 5, decode: 5}, true, {prefill: 5, decode: 5});
+  check("where they agree it is one row with both names", agree.filter(x => x.key === "5/5").length === 1 && agree.find(x => x.key === "5/5").labels.join(",") === "suggested,planner at this SLO", JSON.stringify(agree));
   const one = panelGridFleets({prefill: 1, decode: 1}, {prefill: 1, decode: 1}, true);
   check("no fleet under one replica", one.every(x => x.fleet.prefill >= 1 && x.fleet.decode >= 1), JSON.stringify(one));
   const row = panelGridRow(same[0], {ttft: {line: {atRate: {figure: {value: 0.5}}}}, tpot: {atRate: {figure: {value: 0.02}}}, limits: {fleet: {value: 3}}}, 4, {});

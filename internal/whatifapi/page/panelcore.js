@@ -971,9 +971,13 @@ function panelWhy(live, role) {
 }
 
 // panelGridFleets is the candidate fleets the grid prices: the provided
-// one, the suggested one, and the suggested one a replica either side of
-// each role, each once.
-function panelGridFleets(provided, suggested, hasPrefill) {
+// one, the suggested one, the planner's at the SLO where the suggested one
+// is the controller's (planner, else null), and the suggested one a
+// replica either side of each role, each once. The planner's is its own
+// row because the controller sizes at the SLO it is configured for, which
+// need not be the one on screen: its fleet can miss a target the planner's
+// meets, and the grid then shows both.
+function panelGridFleets(provided, suggested, hasPrefill, planner) {
   const out = [], seen = new Set();
   const add = (p, d, label) => {
     if (!(d >= 1) || (hasPrefill && !(p >= 1))) return;
@@ -988,11 +992,15 @@ function panelGridFleets(provided, suggested, hasPrefill) {
   const pv = provided || {}, sv = suggested || provided || {};
   add(pv.prefill, pv.decode, "provided");
   add(sv.prefill, sv.decode, "suggested");
+  if (planner) add(planner.prefill, planner.decode, PANEL_GRID_PLANNER);
   if (hasPrefill) { add(sv.prefill - 1, sv.decode); add(sv.prefill + 1, sv.decode); }
   add(sv.prefill, sv.decode - 1);
   add(sv.prefill, sv.decode + 1);
   return out;
 }
+
+// PANEL_GRID_PLANNER labels the planner's fleet at the SLO in the grid.
+const PANEL_GRID_PLANNER = "planner at this SLO";
 
 // panelGridRow is one candidate fleet's row from its plan at the rate:
 // the TTFT and TPOT there with their provenance, the most it serves under
@@ -1333,7 +1341,7 @@ async function panelReadLive(o) {
     return true;
   }
   const rows = [];
-  for (const cand of panelGridFleets(last.provided, last.suggested, o.hasPrefill)) {
+  for (const cand of panelGridFleets(last.provided, last.suggested, o.hasPrefill, live.controller ? last.planner : null)) {
     try {
       const p = await o.ask("POST", "v1/plan", panelGridRequest(o.planBase, cand, last.lambda, o.hasPrefill));
       if (!o.current()) return false;
