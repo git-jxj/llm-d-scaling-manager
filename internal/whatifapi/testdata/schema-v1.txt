@@ -744,6 +744,7 @@ dayPlan.controllerReplay.setLabel string
 dayPlan.controllerReplay.status string
 dayPlan.controllerReplay.through string
 dayPlan.controllerReplay.warmUpCycles number
+dayPlan.controllerReplay.warmUpThrough string
 dayPlan.dayPlanId string
 dayPlan.from string
 dayPlan.gaps object
@@ -1404,9 +1405,11 @@ inputs.policy.router.spreadCycles number
 inputs.policy.router.spreadEven number
 inputs.policy.router.spreadReason string
 inputs.policy.tpot object
+inputs.policy.tpot.from string
 inputs.policy.tpot.seconds number
 inputs.policy.tpot.statistic string
 inputs.policy.ttft object
+inputs.policy.ttft.from string
 inputs.policy.ttft.seconds number
 inputs.policy.ttft.statistic string
 inputs.prefillFLoadCurve boolean
