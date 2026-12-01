@@ -206,11 +206,8 @@ func TimingQueries() []string {
 // subtracts the mean queue time wherever it is read, so in a namespace with
 // a TTFT target that bound rests on the measured queue, as on every
 // recording. A cycle issues them for a namespace with a TTFT target
-// (ReadTTFTInputsIn), and while recording;
-// elsewhere nothing reads them and nothing pays for them. The mean queue and
-// prefill time were record-only, so a controller that recorded nothing never
-// read a queue-free minute (every cycle NoQueueFreeMinutes) while a replay of
-// its recording did.
+// (ReadTTFTInputsIn), and while recording; elsewhere nothing reads them and
+// nothing pays for them.
 var ttftReadReplicaQueries = map[string]bool{
 	registration.QueryQueueMin:              true,
 	registration.QueryComputedTokensBuckets: true,
