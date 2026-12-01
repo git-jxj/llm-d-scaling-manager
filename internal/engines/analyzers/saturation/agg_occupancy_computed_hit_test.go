@@ -4,6 +4,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/go-logr/logr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -176,4 +177,54 @@ func TestOccupancyVariantHit_AWarmPoolRowIsNotTheVariants(t *testing.T) {
 	h, computed := variantComputedHitRate([]domain.ReplicaMetrics{occRow("agg-0", 0.5), warm}, "agg")
 	require.True(t, computed)
 	assert.InDelta(t, 1-occComputed/occPrompt, h, 1e-9)
+}
+
+// The window of prefill readings holds one discount: a variant whose rows
+// stop reading the computed tokens drops the readings taken per computed
+// token, rather than price their median (250/1000) at the GPU hit's prompt
+// of 5000 tokens, five times the prefill steps a request takes.
+func TestNoteOccupancy_AWindowReadAtAnotherDiscountIsDropped(t *testing.T) {
+	a := NewSaturationAnalyzer(capacity.NewStore())
+	note := func(rm domain.ReplicaMetrics) {
+		c := occCycle(rm)
+		c.a = a
+		_, computed := c.occupancyVariantHit("agg")
+		a.noteOccupancyBasis("k", computed)
+		a.noteOccupancy(c.occupancyInput("k", "agg", nil), logr.Discard())
+	}
+	sigma := func() (float64, bool) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return a.aggStateLocked("k").sigma()
+	}
+	for range aggSigmaMinReadings {
+		note(occRow("agg-0", 0.5))
+	}
+	got, ok := sigma()
+	require.True(t, ok, "premise: the window holds its readings")
+	assert.InDelta(t, occPrefillSteps/occComputed, got, 1e-9)
+
+	gpu := occRow("agg-0", 0.5)
+	gpu.PrefillComputedTokenRateKnown = false
+	note(gpu)
+	_, ok = sigma()
+	assert.False(t, ok, "readings per computed token were kept for a cycle priced at the GPU hit")
+	for range aggSigmaMinReadings - 1 {
+		note(gpu)
+	}
+	got, ok = sigma()
+	require.True(t, ok)
+	assert.InDelta(t, occPrefillSteps/(occPrompt*0.5), got, 1e-9)
+}
+
+// Each variant is priced at its own hit: the cycle keeps one per variant.
+func TestOccupancyILeff_EachVariantAtItsOwnHit(t *testing.T) {
+	b := occRow("b-0", 0.5)
+	b.VariantName = "b"
+	b.PrefillComputedTokenRateKnown = false
+	c := occCycle(occRow("agg-0", 0.5), b)
+	s := shape.New(occPrompt, occOutput, 0.5)
+	assert.InDelta(t, occComputed, c.occupancyILeff("agg", s), 1e-6)
+	assert.InDelta(t, occPrompt*0.5, c.occupancyILeff("b", s), 1e-6)
+	assert.InDelta(t, occComputed, c.occupancyILeff("agg", s), 1e-6, "read again from the cycle's memo")
 }

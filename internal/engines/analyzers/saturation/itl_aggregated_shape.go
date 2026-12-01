@@ -261,8 +261,11 @@ type aggState struct {
 	lineG       float64
 	lineSigma   float64
 	lineSigmaOK bool
-	// sigmas is the prefill readings taken at windowG, newest last.
-	sigmas []float64
+	// sigmas is the prefill readings taken at windowG, newest last, each
+	// read at the discount sigmaComputed says (noteOccupancyBasis): the
+	// variant's computed hit, else the GPU hit.
+	sigmas        []float64
+	sigmaComputed bool
 	// refused counts the prefill readings refused since the variant was
 	// first seen: residence under the output's own steps.
 	refused int64
@@ -671,6 +674,25 @@ func readOccupancy(in occupancyInput) occupancyReadings {
 		r.taken = append(r.taken, max((steps-decode)/ilEff, 0))
 	}
 	return r
+}
+
+// noteOccupancyBasis drops key's prefill readings when the discount they were
+// read at is not the one this cycle reads and prices at: computed is whether
+// any row of the variant reads its computed hit (occupancyVariantHit). A
+// variant that loses or gains the computed tokens (a missed scrape, every
+// pod restarting) would otherwise price a median read per computed token at
+// the GPU hit's prompt, or the other way round: with a computed hit of 0.9
+// and a GPU hit of 0.5, five times the prefill steps, or a fifth. Run every
+// cycle the variant is priced by shape, a shape change or not, before the
+// window takes the cycle's readings.
+func (a *SaturationAnalyzer) noteOccupancyBasis(key string, computed bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	st := a.aggStateLocked(key)
+	if st.sigmaComputed != computed {
+		st.sigmas = nil
+		st.sigmaComputed = computed
+	}
 }
 
 // noteOccupancy takes in's variant's prefill readings (readOccupancy) into

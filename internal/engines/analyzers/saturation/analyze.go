@@ -629,6 +629,8 @@ func (c *cycle) fitLines() {
 		if aggOn {
 			gNow = c.aggregatedShapeNow(variant, params)
 			c.a.noteAggregatedShape(variantKey, variant, gNow, itlLogger)
+			_, computed := c.occupancyVariantHit(variant)
+			c.a.noteOccupancyBasis(variantKey, computed)
 			if !c.shapeChanging {
 				c.a.noteOccupancy(c.occupancyInput(variantKey, variant, params), itlLogger)
 			}
