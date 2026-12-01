@@ -34,6 +34,12 @@ const (
 	// its coverage was never tested on held-out recordings
 	// (whatif.EstimateBandRow.HeldOutTested).
 	EstimateCalibratedUntested = "untested"
+	// EstimateCalibratedSpan is a band from a model figure's own span over
+	// V_P and f (Figure.Sensitivity), the band of a limit the model priced
+	// where it sets the fleet's estimate (fleetLimitEstimate): the
+	// figure's sensitivity to its assumed terms, never tested on held-out
+	// figures.
+	EstimateCalibratedSpan = "span"
 )
 
 // trendKey is one trend: a latency family (whatif.EstimateTTFT,
@@ -243,6 +249,201 @@ func (ts *trendSet) estimate(f Figure, family string, q, x float64, xOK bool, pr
 	return e
 }
 
+// limitEstimate is the estimate of a limit f, the rate at which a figure
+// of family at statistic q meets target, on a fleet of prefill and decode
+// pods: nil where the model priced f, whose own value carries no band
+// calibrated on limits; else the source's own trend of that figure
+// inverted at the target (whatif.Trend.LoadAt) over the pods of the role
+// the family's load is per pod of, with the latency band calibrated for
+// the trend's source and class carried through the line to the rate
+// (whatif.Trend.LoadQuantile), or why each source refused. It moves
+// nothing: f stays refused.
+func (ts *trendSet) limitEstimate(f Figure, family string, q, target float64, prefill, decode int) *Estimate {
+	if f.Value != nil {
+		return nil
+	}
+	env := whatif.DefaultEnvelope()
+	stat := whatif.StatisticName(q)
+	name := stat + " " + strings.ToUpper(family)
+	e := &Estimate{Unit: unitRate, Source: EstimateNone}
+	reasons := []string{"the model priced no figure"}
+	if f.Refused != nil {
+		e.ModelRefused = f.Refused.Reason
+		reasons[0] = "the model refused it (" + f.Refused.Reason + ")"
+	}
+	t, ok := ts.trends[trendKey{family, q}]
+	perPod, podsOK := loadPerPod(family, ts.pd, 1, prefill, decode)
+	switch {
+	case !ok:
+		why := ts.why[trendKey{family, q}]
+		if why == "" {
+			why = fmt.Sprintf("the source's %s is not read", name)
+		}
+		reasons = append(reasons, "no trend: "+why)
+	case !podsOK || !(perPod > 0):
+		reasons = append(reasons, "no trend: the fleet has no pod of the role its load is per pod of")
+	case !(target > 0):
+		reasons = append(reasons, "no trend: no "+name+" target to read the rate at")
+	default:
+		x, src, side, why, ok := t.LoadAt(target)
+		if !ok {
+			reasons = append(reasons, "no trend: "+why)
+			break
+		}
+		rate := x / perPod
+		e.Value, e.Source, e.Bound = ptr(rate), string(src), string(side)
+		reasons = append(reasons, fmt.Sprintf("the rate at which the source's own %s trend (%d measured steps against load per pod) reads the target %s",
+			name, t.Points, secondsWords(target)))
+		if why != "" {
+			reasons = append(reasons, why)
+		}
+		class := ts.classOf(f, family, prefill)
+		if r, ok := env.EstimateBand(src, side, family, stat, class); ok {
+			e.Band = bandOf(rate, t.LoadQuantile(x, target, r.Q), side, calibrationOf(r, stat), r.Clusters)
+			reasons = append(reasons, bandNotes(env, r, class)...)
+		} else if oq, ok := t.OwnQuantile(); ok {
+			e.Band = bandOf(rate, t.LoadQuantile(x, target, oq), side, EstimateCalibratedOwnFit, 0)
+		} else {
+			reasons = append(reasons, noBandWords)
+		}
+		if e.Band != nil {
+			reasons = append(reasons, "the band is the "+name+" band carried through the trend to the rate")
+		}
+	}
+	e.Reason = strings.Join(reasons, "; ")
+	return e
+}
+
+// fleetLimitEstimate is the estimate of the fleet's limit where the model
+// refused it: the lower of the roles' limits, each its own value where the
+// model priced it and its limitEstimate where not, with no operating-point
+// cap (a refused knee leaves none, curveSet.capRefused). Its band is the
+// lower role's, reaching down to the other role's band where that reads
+// lower. nil where the model priced the fleet's limit, or no role reads a
+// value; a role with no value is named in the reason.
+func fleetLimitEstimate(fleet Figure, roles []roleLimit) *Estimate {
+	if fleet.Value != nil {
+		return nil
+	}
+	var lower *roleLimit
+	var none []string
+	for i := range roles {
+		r := &roles[i]
+		v, ok := r.value()
+		if !ok {
+			none = append(none, r.role)
+			continue
+		}
+		if lower == nil {
+			lower = r
+		} else if lv, _ := lower.value(); v < lv {
+			lower = r
+		}
+	}
+	if lower == nil {
+		return nil
+	}
+	v, _ := lower.value()
+	e := &Estimate{Value: ptr(v), Unit: unitRate, Source: string(whatif.EstimateModel)}
+	reasons := []string{"the model priced no figure", "the lower of the roles' limits: the " + lower.role + " limit binds"}
+	if fleet.Refused != nil {
+		e.ModelRefused = fleet.Refused.Reason
+		reasons[0] = "the model refused it (" + fleet.Refused.Reason + ")"
+	}
+	if lower.est != nil {
+		e.Source, e.Bound = lower.est.Source, lower.est.Bound
+		if lower.est.Band != nil {
+			b := *lower.est.Band
+			e.Band = &b
+		}
+	} else if b := spanBand(lower.f); b != nil {
+		e.Band = b
+		reasons = append(reasons, "the "+lower.role+" limit is the model's own value; the band is its span over V_P and f, not calibrated on held-out figures")
+	} else {
+		reasons = append(reasons, "the "+lower.role+" limit is the model's own value, with no band calibrated on limits")
+	}
+	for i := range roles {
+		r := &roles[i]
+		if r == lower || r.est == nil || r.est.Band == nil {
+			continue
+		}
+		if lo := r.est.Band.Lo; (e.Band != nil && lo < e.Band.Lo) || (e.Band == nil && lo < v) {
+			e.Band = widenedDown(e.Band, v, lo, r.est.Band)
+			reasons = append(reasons, "the band reaches down to the "+r.role+" limit's")
+		}
+	}
+	if len(none) > 0 {
+		reasons = append(reasons, "no figure for the "+strings.Join(none, " and ")+" limit: the fleet's may be lower")
+	}
+	reasons = append(reasons, "no operating-point cap: a refused knee leaves none")
+	e.Reason = strings.Join(reasons, "; ")
+	return e
+}
+
+// spanBand is the band of a priced figure f from its span over V_P and f
+// (Figure.Sensitivity), two-sided at the wider side's factor so that it
+// holds both; nil where f has no value or no span on either side.
+func spanBand(f Figure) *EstimateBand {
+	s := f.Sensitivity
+	if f.Value == nil || !(*f.Value > 0) || s == nil {
+		return nil
+	}
+	v, factor := *f.Value, 1.0
+	if s.Lo != nil && *s.Lo > 0 {
+		factor = max(factor, v / *s.Lo, *s.Lo/v)
+	}
+	if s.Hi != nil && *s.Hi > 0 {
+		factor = max(factor, v / *s.Hi, *s.Hi/v)
+	}
+	if !(factor > 1) || math.IsInf(factor, 0) {
+		return nil
+	}
+	return bandOf(v, math.Log(factor), "", EstimateCalibratedSpan, 0)
+}
+
+// widenedDown is band b (nil none) of value v with its low side moved down
+// to lo, the low side of other: a point's band stays two-sided, its factor
+// v/lo, so it holds both; a bound's keeps its one side.
+func widenedDown(b *EstimateBand, v, lo float64, other *EstimateBand) *EstimateBand {
+	out := EstimateBand{Coverage: other.Coverage, Calibration: other.Calibration, Clusters: other.Clusters}
+	if b != nil {
+		out = *b
+	}
+	out.Lo = lo
+	if !(lo > 0) {
+		out.Factor, out.Wide, out.Spread = whatif.EstimateLoadFactorCap, true, nil
+		if out.Hi != nil {
+			out.Hi = ptr(v * out.Factor)
+		}
+		return &out
+	}
+	out.Factor = max(out.Factor, v/lo)
+	out.Wide = out.Factor > whatif.EstimateWideFactor
+	if b == nil || b.Spread != nil {
+		out.Spread, out.Hi = ptr(out.Factor-1), ptr(v*out.Factor)
+	}
+	return &out
+}
+
+// roleLimit is one role's limit for fleetLimitEstimate: the model's
+// figure, and its estimate where the model refused it.
+type roleLimit struct {
+	role string
+	f    Figure
+	est  *Estimate
+}
+
+// value is the role's limit: the model's own, else its estimate's.
+func (r *roleLimit) value() (float64, bool) {
+	switch {
+	case r.f.Value != nil:
+		return *r.f.Value, true
+	case r.est != nil && r.est.Value != nil:
+		return *r.est.Value, true
+	}
+	return 0, false
+}
+
 // nearKneeWords is the reason of an estimate near the knee.
 var nearKneeWords = fmt.Sprintf("near an uncertain knee (at %g or more of the knee the model's queue term is not reliable)", whatif.NearKneeShare)
 
@@ -442,4 +643,27 @@ func (p *planner) estimate(out *PlanResponse, k Knobs, rate, share float64) {
 		x, ok := loadPerPod(whatif.EstimateTPOT, ts.pd, rate, k.Prefill, k.Decode)
 		t.AtRate.Figure.Estimate = ts.estimate(t.AtRate.Figure, whatif.EstimateTPOT, k.TPOTPercentile, x, ok, k.Prefill, 0)
 	}
+	p.limitEstimates(ts, out, k)
+}
+
+// limitEstimates sets the estimate of each limit the model refused: a
+// role's from its latency trend at the SLO's target (limitEstimate), the
+// prefill role's from the TTFT trend and the decode role's from the TPOT
+// trend, and the fleet's from the roles' (fleetLimitEstimate), so that a
+// refused limit, and the headroom read off it, still has a figure with a
+// band and the reason. A priced limit carries none. On a fleet with no
+// prefill role the prefill limit is the fleet's TTFT limit, read off the
+// TTFT trend over the decode pods.
+func (p *planner) limitEstimates(ts *trendSet, out *PlanResponse, k Knobs) {
+	sc := p.sc
+	lim := &out.Limits
+	lim.Prefill.Estimate = ts.limitEstimate(lim.Prefill, whatif.EstimateTTFT, k.TTFTPercentile, sc.TTFT.Target, k.Prefill, k.Decode)
+	roles := []roleLimit{{role: rolePrefill, f: lim.Prefill, est: lim.Prefill.Estimate}}
+	if d := lim.Decode; d != nil {
+		if sc.TPOT != nil {
+			d.Estimate = ts.limitEstimate(*d, whatif.EstimateTPOT, k.TPOTPercentile, sc.TPOT.Target, k.Prefill, k.Decode)
+		}
+		roles = append(roles, roleLimit{role: roleDecode, f: *d, est: d.Estimate})
+	}
+	lim.Fleet.Estimate = fleetLimitEstimate(lim.Fleet.Figure, roles)
 }

@@ -191,3 +191,67 @@ func TestEstimateBandWide_AndHeldOutTested(t *testing.T) {
 	assert.False(t, EstimateBandRow{Clusters: MinCalibrationClusters}.HeldOutTested())
 	assert.True(t, EstimateBandRow{Clusters: MinCalibrationClusters + 1}.HeldOutTested())
 }
+
+// The trend inverted at a latency target is the load it reads the target
+// at: a point inside the measured load, at least the highest load where
+// the trend still meets the target there, at most the lowest where it
+// misses it there, and no load where the lowest is 0 and missed.
+func TestTrend_LoadAtInvertsTheTrend(t *testing.T) {
+	tr, _, ok := FitTrend([]TrendPoint{{1, 1}, {2, 2}, {3, 3}})
+	require.True(t, ok)
+	x, src, side, _, ok := tr.LoadAt(2.5)
+	require.True(t, ok)
+	assert.InDelta(t, 2.5, x, 1e-12)
+	assert.Equal(t, EstimateTrend, src)
+	assert.Empty(t, side)
+
+	x, src, side, why, ok := tr.LoadAt(10)
+	require.True(t, ok)
+	assert.InDelta(t, 3, x, 1e-12, "the highest load measured, not extrapolated")
+	assert.Equal(t, EstimateBound, src)
+	assert.Equal(t, AtLeast, side)
+	assert.Contains(t, why, "meets 10 s at the highest load measured")
+
+	x, _, side, _, ok = tr.LoadAt(0.5)
+	require.True(t, ok)
+	assert.InDelta(t, 1, x, 1e-12)
+	assert.Equal(t, AtMost, side)
+
+	flat, _, ok := FitTrend([]TrendPoint{{2, 0.01}, {2, 0.03}})
+	require.True(t, ok)
+	x, _, side, _, ok = flat.LoadAt(0.05)
+	require.True(t, ok, "a flat trend under the target meets it at the load measured")
+	assert.Equal(t, AtLeast, side)
+	assert.InDelta(t, 2, x, 1e-12)
+
+	fromZero, _, ok := FitTrend([]TrendPoint{{0, 5}, {1, 6}})
+	require.True(t, ok)
+	_, _, _, why, ok = fromZero.LoadAt(1)
+	assert.False(t, ok, "missed at a load of 0: no load meets it")
+	assert.Contains(t, why, "misses 1 s at every load measured")
+	_, _, _, _, ok = tr.LoadAt(0)
+	assert.False(t, ok, "no target")
+}
+
+// A latency band carried through the line to the load: the loads at which
+// the line reads the target over and times the band's factor, the wider
+// side taken; a line that does not rise, or a low side that reaches no
+// load, holds the band at EstimateLoadFactorCap.
+func TestTrend_LoadQuantileCarriesTheBandThroughTheLine(t *testing.T) {
+	q := math.Log(1.2)
+	through0, _, ok := FitTrend([]TrendPoint{{1, 1}, {2, 2}, {3, 3}})
+	require.True(t, ok)
+	assert.InDelta(t, q, through0.LoadQuantile(2.5, 2.5, q), 1e-9, "through the origin the load's band is the latency's")
+
+	// y = 1 + x: the target 3 is read at 2; 3/1.2 at 1.5 and 3*1.2 at 2.6.
+	offset, _, ok := FitTrend([]TrendPoint{{1, 2}, {2, 3}, {3, 4}})
+	require.True(t, ok)
+	assert.InDelta(t, math.Log(2/1.5), offset.LoadQuantile(2, 3, q), 1e-9, "the wider side, the low one")
+
+	capQ := math.Log(EstimateLoadFactorCap)
+	flat, _, ok := FitTrend([]TrendPoint{{2, 0.01}, {2, 0.03}})
+	require.True(t, ok)
+	assert.InDelta(t, capQ, flat.LoadQuantile(2, 0.05, q), 1e-12, "a flat line moves no load")
+	assert.InDelta(t, capQ, offset.LoadQuantile(0.2, 1.2, q), 1e-12, "1.2/1.2 is read at no load above 0")
+	assert.True(t, EstimateBandWide(capQ))
+}

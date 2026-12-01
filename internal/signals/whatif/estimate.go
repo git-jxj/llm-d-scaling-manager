@@ -174,6 +174,62 @@ func (t Trend) At(x float64) (v float64, src EstimateSource, side BoundSide, why
 	return v, src, side, why, true
 }
 
+// EstimateLoadFactorCap is the band factor a load read off a trend at a
+// latency target (Trend.LoadAt) is held at where a side of the latency
+// band carried through the line reaches no load (Trend.LoadQuantile): past
+// EstimateWideFactor, so the band reads as too wide to plan on, never as a
+// figure to plan on.
+const EstimateLoadFactorCap = 1000.0
+
+// LoadAt is the load per pod at which the trend reads latency y: the trend
+// inverted, the estimate of a limit (a rate at a latency target) where the
+// model refused it. Inside the measured range it is the line's
+// (EstimateTrend); where the trend still meets y at the highest load
+// measured, at least that load (EstimateBound, AtLeast); where it misses y
+// at the lowest, at most that load (AtMost). ok is false, with why, where y
+// is not a latency above 0 or no load above 0 is left.
+func (t Trend) LoadAt(y float64) (x float64, src EstimateSource, side BoundSide, why string, ok bool) {
+	if !(y > 0) || math.IsInf(y, 0) {
+		return 0, "", "", fmt.Sprintf("a latency target of %.3g s", y), false
+	}
+	switch {
+	case t.line(t.Hi) <= y:
+		x, src, side = t.Hi, EstimateBound, AtLeast
+		why = fmt.Sprintf("the trend meets %.3g s at the highest load measured, %.3g per pod: at least that load", y, t.Hi)
+	case t.line(t.Lo) > y:
+		x, src, side = t.Lo, EstimateBound, AtMost
+		why = fmt.Sprintf("the trend misses %.3g s at the lowest load measured, %.3g per pod: at most that load", y, t.Lo)
+	default:
+		// line(Lo) <= y < line(Hi): the line rises, so Slope > 0.
+		x, src = (y-t.Intercept)/t.Slope, EstimateTrend
+	}
+	if !(x > 0) || math.IsInf(x, 0) {
+		return 0, "", "", fmt.Sprintf("the trend misses %.3g s at every load measured, down to %.3g per pod", y, t.Lo), false
+	}
+	return x, src, side, why, true
+}
+
+// LoadQuantile is the log quantile of the band of a load x read at latency
+// target y (LoadAt), from a latency band of log quantile q: the loads at
+// which the line reads y/e^q (the latency may be e^q higher than the line,
+// so the target is met only up to there) and y*e^q, the latency band
+// carried through the line to the load. The wider side is taken, so the
+// band is two-sided and holds both; a side inside x is none. Where a side
+// reaches no load (the line does not rise, or reads y/e^q at no load above
+// 0) the band is held at EstimateLoadFactorCap.
+func (t Trend) LoadQuantile(x, y, q float64) float64 {
+	capQ := math.Log(EstimateLoadFactorCap)
+	if !(t.Slope > 0) || !(x > 0) || !(q >= 0) {
+		return capQ
+	}
+	lo := (y*math.Exp(-q) - t.Intercept) / t.Slope
+	hi := (y*math.Exp(q) - t.Intercept) / t.Slope
+	if !(lo > 0) {
+		return capQ
+	}
+	return min(capQ, max(math.Log(x/lo), math.Log(hi/x), 0))
+}
+
 // OwnQuantile is the conformal quantile of the line's own leave-one-out
 // scores (ConformalQuantile at EstimateCoverage): the band of a trend no
 // calibration covers. ok is false with too few steps for it.

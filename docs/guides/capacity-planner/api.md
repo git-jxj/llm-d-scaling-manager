@@ -403,9 +403,33 @@ wide to plan on, and the page says so instead of printing the number.
 | `pooled` | A wider pool: the figure's class had fewer than 5 recording clusters. Every shipped band was calibrated on P/D recordings only, so an aggregated figure's band is a P/D pool, and its `reason` says so. |
 | `untested` | A cell of exactly 5 recording clusters: it meets the rule, but no held-out test ever scored it. Today: every TTFT `model` band, and the `atMost` bands of TPOT and of the TTFT p90 and p95. |
 | `own-fit` | The trend's own steps, each left out in turn: no calibration covers it, and it may hold less than it says. |
+| `span` | A limit the model priced, on a fleet limit's estimate: its span over V_P and f (`sensitivity`). It is never tested on held-out figures. |
 
 `clusters` is the number of recording clusters the band was calibrated on.
 Coverage 0.80 means about 1 in 5 measured figures falls outside the band.
+
+#### Limit estimates
+
+A plan's limits the model refused (`limits.prefill`, `limits.decode`,
+`limits.fleet`) carry an `estimate` too, in r/s, so that the maximum rate and
+the headroom read off it still have a figure. A priced limit carries none.
+
+- A role's limit is the rate at which the source's own trend of that role's
+  latency reads the SLO's target, at the SLO's statistic: the TTFT trend for
+  `limits.prefill`, the TPOT trend for `limits.decode`, times the pods the
+  load is per pod of. Inside the measured load it is a point (`trend`). Where
+  the trend still meets the target at the highest load measured, it is a
+  bound from below at that load; where it misses the target at the lowest, a
+  bound from above. The band is the latency band of that trend, carried
+  through the line to the rate: the rates at which the line reads the target
+  divided and multiplied by the latency band's factor, the wider side taken.
+  Where a side reaches no rate (the line does not rise), the factor is held
+  at 1000, `wide`.
+- The fleet's limit is the lower of the roles': a priced role's own value,
+  its band its span (`span`), or a refused role's estimate. The band reaches
+  down to the other role's where that one reads lower. There is no
+  operating-point cap: a refused knee leaves none. `reason` names the role
+  that binds.
 
 ## The size
 
