@@ -745,6 +745,20 @@ func (s *Server) newPlayback(cfg *PlaybackConfig) *playback {
 	return p
 }
 
+// resolveOnASlot is the resolver's Resolve of req on one of the server's
+// input slots, waiting for one until ctx ends.
+func (s *Server) resolveOnASlot(ctx context.Context, req InputsRequest) (*Resolved, error) {
+	for !acquire(s.inputSlots) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+	defer func() { <-s.inputSlots }()
+	return s.resolver.Resolve(ctx, req)
+}
+
 // openSnapshots reads p's recording at every snapshot in one replay where
 // the resolver can (SnapshotResolver), else at its last cycle alone. Each
 // snapshot read is fitted later, by its fit, and kept under the request the
@@ -810,13 +824,22 @@ func (s *Server) openSnapshots(ctx context.Context, p *playback) (snapshotPass, 
 }
 
 // keepSnapshot fits res, the recording read at snapshot cycle, as an
-// inputs request at that cycle is fitted, and keeps it under the request
-// the page sends for it, at the source's version: its id.
+// inputs request at that cycle is fitted (resolveInputs), and keeps it under
+// the request the page sends for it, at the source's version: its id. As
+// there, a model the cycle's fleet class earns and nothing asked is read
+// in: the cycle is read again with it, since its series are read only then.
 func (s *Server) keepSnapshot(ctx context.Context, p *playback, prep preparedInputs, version string, cycle int, res *Resolved) (string, error) {
 	at := prep
 	src := *prep.req.Source
 	src.Cycle = cycle
 	at.req.Source = &src
+	at, again, err := s.classed(at, &res.Inputs)
+	if err == nil && again {
+		res, err = s.resolveOnASlot(ctx, at.req)
+	}
+	if err != nil {
+		return "", fmt.Errorf("snapshot at cycle %d: %w", cycle, err)
+	}
 	body, id, keep, err := s.admitInputs(ctx, at, res)
 	if err != nil {
 		return "", fmt.Errorf("snapshot at cycle %d: %w", cycle, err)
