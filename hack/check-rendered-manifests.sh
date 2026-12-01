@@ -620,10 +620,17 @@ rules: [{apiGroups: [apps], resources: [deployments], verbs: [get]}]
 YAML
 check 'hpa_grants: a wildcard resource or API group reaches HPAs too' \
     'ClusterRole/any:get|Role/group:list' "$(hpa_grants < "$wildcards" | paste -sd'|' -)"
+# The manager role lists HPAs in every install: with LLMSM_KEDA=absent the
+# workload source finds a second owner from the HPAs KEDA built. get and patch
+# stay in the repair role, which only KEDA_HPA_REPAIR=true adds.
 for overlay in cluster-scoped/kubernetes cluster-scoped/openshift namespace-scoped/kubernetes namespace-scoped/openshift; do
+    case "$overlay" in
+        cluster-scoped/*) manager_list="ClusterRole/scaling-manager-manager-role-${wns_suffix}:list" ;;
+        *) manager_list="Role/scaling-manager-manager-role:list" ;;
+    esac
     out="$(render_hpa_repair "$overlay" false)" || out=''
     [ -n "$out" ] || { printf 'FATAL: %s did not render.\n' "$overlay" >&2; exit 1; }
-    check "$overlay: no role grants horizontalpodautoscalers without KEDA_HPA_REPAIR" '' \
+    check "$overlay: without KEDA_HPA_REPAIR the only HPA grant is list, in the manager role" "$manager_list" \
         "$(printf '%s\n' "$out" | hpa_grants)"
     check "$overlay: the repair is off without KEDA_HPA_REPAIR" '' "$(printf '%s\n' "$out" | hpa_switch)"
 
@@ -641,7 +648,8 @@ for overlay in cluster-scoped/kubernetes cluster-scoped/openshift namespace-scop
             want_binding="scaling-manager-keda-hpa-repair-role wns/scaling-manager-controller-manager"
             ;;
     esac
-    check "$overlay: KEDA_HPA_REPAIR=true grants get, list, patch on HPAs, in one role of its own" "$want_grant" \
+    check "$overlay: KEDA_HPA_REPAIR=true grants get, list, patch on HPAs in a role of its own; the manager role keeps list" "$want_grant
+$manager_list" \
         "$(printf '%s\n' "$out" | hpa_grants)"
     check "$overlay: KEDA_HPA_REPAIR=true binds that role to the controller" "$want_binding" "$binding"
     check "$overlay: KEDA_HPA_REPAIR=true turns the repair on in the Deployment" 'true' "$(printf '%s\n' "$out" | hpa_switch)"
