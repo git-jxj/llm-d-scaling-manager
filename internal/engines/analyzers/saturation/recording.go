@@ -466,8 +466,8 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// once the paired scale-up is placed (rolewise_scale_down.go). Off
 		// from the constructor, on in the planner; the optimizer reads it.
 		SwitchRoleWiseScaleDown: &a.roleWiseScaleDown,
-		// Audit row 4 (#169): a decode replica priced at the fill its line
-		// meets the TPOT objective, as the planner prices it
+		// Audit row 4 (#169): a decode replica priced at the fill the
+		// planner's reader answers, at the TPOT objective or the knee
 		// (decode_planner_fill.go). Off from the constructor, on in the planner.
 		SwitchDecodeAtPlannerFill: &a.decodeAtPlannerFill,
 	}

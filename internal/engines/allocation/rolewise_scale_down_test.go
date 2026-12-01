@@ -15,13 +15,19 @@ import (
 // replica priced at 10,000 tokens. roleWise is the request's
 // RoleWiseScaleDown (saturation.SwitchRoleWiseScaleDown).
 func growingPrefillRequest(roleWise bool) ModelScalingRequest {
+	return growingPrefillRequestOn(roleWise, "H200")
+}
+
+// growingPrefillRequestOn is growingPrefillRequest with prefill on
+// accelerator prefillAccel.
+func growingPrefillRequestOn(roleWise bool, prefillAccel string) ModelScalingRequest {
 	r := &satEntryFixture{
 		ModelID:          "m",
 		Namespace:        "ns",
 		RequiredCapacity: 10000,
 		SpareCapacity:    70000,
 		VariantCapacities: []vcFixture{
-			{VariantName: "prefill", Role: domain.RolePrefill, AcceleratorName: "H200", Cost: 8, ReplicaCount: 5, PerReplicaCapacity: 10000},
+			{VariantName: "prefill", Role: domain.RolePrefill, AcceleratorName: prefillAccel, Cost: 8, ReplicaCount: 5, PerReplicaCapacity: 10000},
 			{VariantName: "decode", Role: domain.RoleDecode, AcceleratorName: "H200", Cost: 1, ReplicaCount: 11, PerReplicaCapacity: 10000},
 		},
 		RoleCapacities: map[string]domain.RoleCapacity{
@@ -32,7 +38,7 @@ func growingPrefillRequest(roleWise bool) ModelScalingRequest {
 	return withSatEntry(r, ModelScalingRequest{
 		ModelID: "m", Namespace: "ns", Disaggregated: true, RoleWiseScaleDown: roleWise,
 		VariantStates: []domain.VariantReplicaState{
-			{VariantName: "prefill", Role: domain.RolePrefill, AcceleratorName: "H200", CurrentReplicas: 5, GPUsPerReplica: 1},
+			{VariantName: "prefill", Role: domain.RolePrefill, AcceleratorName: prefillAccel, CurrentReplicas: 5, GPUsPerReplica: 1},
 			{VariantName: "decode", Role: domain.RoleDecode, AcceleratorName: "H200", CurrentReplicas: 11, GPUsPerReplica: 1},
 		},
 	})
@@ -89,4 +95,45 @@ func TestRoleWiseScaleDown_TheGreedyOptimizerToo(t *testing.T) {
 	assert.Equal(t, 4, on["decode"].TargetReplicas)
 	assert.Equal(t, 6, off["prefill"].TargetReplicas)
 	assert.Equal(t, 11, off["decode"].TargetReplicas)
+}
+
+// The shed keeps the role's minReplicas floor, as the scale-down it reuses
+// does: decode at a floor of 6 stops there, not at the 4 its spare pays for.
+func TestRoleWiseScaleDown_KeepsTheFloor(t *testing.T) {
+	floor := 6
+	for name, opt := range map[string]ScalingOptimizer{"cost-aware": NewCostAwareOptimizer(), "greedy": NewGreedyByScoreOptimizer()} {
+		req := growingPrefillRequest(true)
+		req.VariantStates[1].MinReplicas = &floor
+		constraints := []*ResourceConstraints{{Pools: map[string]ResourcePool{"H200": {Limit: 64}}}}
+		dm := decisionMap(opt.Optimize(context.Background(), []ModelScalingRequest{req}, constraints))
+		assert.Equal(t, 6, dm["prefill"].TargetReplicas, name)
+		assert.Equal(t, 6, dm["decode"].TargetReplicas, name+": the floor holds")
+	}
+}
+
+// Both roles asking for replicas: neither is shed, whatever spare either
+// reports, and both grow.
+func TestRoleWiseScaleDown_BothGrowingNothingShed(t *testing.T) {
+	req := growingPrefillRequest(true)
+	dc := req.CompositeSignal.RoleCapacities[domain.RoleDecode]
+	dc.RequiredCapacity = 10000
+	req.CompositeSignal.RoleCapacities[domain.RoleDecode] = dc
+	dm := decisionMap(NewCostAwareOptimizer().Optimize(context.Background(), []ModelScalingRequest{req}, nil))
+	assert.Equal(t, 6, dm["prefill"].TargetReplicas)
+	assert.Equal(t, 12, dm["decode"].TargetReplicas, "decode grows, not shed")
+}
+
+// The GPU budget cuts prefill short (no GPU free on its accelerator): it
+// asked to grow, so it is neither shed nor grown, while decode, which asked
+// for nothing, still sheds, and only prefill is marked GPU-limited.
+func TestRoleWiseScaleDown_GreedyScarcity(t *testing.T) {
+	req := growingPrefillRequestOn(true, "B200")
+	constraints := []*ResourceConstraints{{Pools: map[string]ResourcePool{
+		"H200": {Limit: 64}, "B200": {Limit: 5, Used: 5}}}}
+	dm := decisionMap(NewGreedyByScoreOptimizer().Optimize(context.Background(), []ModelScalingRequest{req}, constraints))
+	require.Contains(t, dm, "prefill")
+	assert.Equal(t, 5, dm["prefill"].TargetReplicas, "no GPU: prefill holds")
+	assert.True(t, dm["prefill"].WasLimited, "prefill is the role the budget held")
+	assert.Equal(t, 4, dm["decode"].TargetReplicas, "decode sheds its spare")
+	assert.False(t, dm["decode"].WasLimited)
 }

@@ -693,12 +693,13 @@ type shapeSample struct {
 // audit rows 3 and 4):
 //
 //   - saturation.SwitchRoleWiseScaleDown: each P/D role's scale-down decided
-//     on its own, as SmallestFleet sizes each role. The planner's replay
-//     runs no optimizer, so nothing here reads it; a controller replay given
-//     these switches does.
+//     on its own, as SmallestFleet sizes each role. No replay runs the
+//     optimizer, this one or a controller replay, so nothing here reads it
+//     and no replay validates it; only an engine-level run does.
 //   - saturation.SwitchDecodeAtPlannerFill: a decode replica priced at the fill
-//     its line meets the TPOT objective (whatif.RateForTPOT), the figure the
-//     planner prices decode at, not at a learned k2 under it.
+//     the planner's reader answers on the controller's inputs
+//     (whatif.RateForTPOT with a TPOT objective, whatif.KneeRate without),
+//     not at a learned k2 under it.
 func PlannerSwitches() map[string]map[string]bool {
 	return map[string]map[string]bool{PackageSaturation: {
 		saturation.SwitchPrefillALowLoadPerRank:       true,

@@ -437,9 +437,10 @@ func scaleDownRoleIterated(
 	scaleDownRolesExcept(ctx, e, variants, targets, states, nil)
 }
 
-// growingRoles is the roles of ps with demand left: the roles a paired
-// scale-up places replicas for. Taken before the scale-up, which zeroes the
-// demand of a role it finishes or finds at its ceiling.
+// growingRoles is the roles of ps with demand left: the roles that ask a
+// paired scale-up for replicas, whether or not it can place them. Taken
+// before the scale-up, which zeroes the demand of a role it finishes or finds
+// at its ceiling.
 func growingRoles(ps RolePairedState, roles []string) map[string]bool {
 	out := make(map[string]bool, len(roles))
 	for _, role := range roles {
@@ -453,8 +454,9 @@ func growingRoles(ps RolePairedState, roles []string) map[string]bool {
 // scaleDownRolesExcept is scaleDownRoleIterated on every role not in skip:
 // the same per-role budget (needsScaleDownForRole,
 // safeRemovalReplicasForRole) and cost order (sortVariantsForScaleDown).
-// With RoleWiseScaleDown, skip is the roles a paired scale-up grew this
-// cycle, so a role is never grown and shed at once.
+// With RoleWiseScaleDown, skip is the roles that asked the paired scale-up
+// for replicas this cycle (growingRoles), so a role is never grown and shed
+// at once, nor shed in a cycle the GPU budget kept it from growing.
 func scaleDownRolesExcept(
 	ctx context.Context,
 	e *NamedAnalyzerResult,

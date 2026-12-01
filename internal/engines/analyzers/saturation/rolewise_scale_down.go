@@ -13,15 +13,28 @@ package saturation
 // On, the scale-up is placed first, as before, and then every role that
 // asked for no replica sheds its spare, by the scale-down the model runs
 // when no role grows (allocation.ModelScalingRequest.RoleWiseScaleDown): the
-// same cost order and the same per-role budget. The sticky scale-down hold
-// still applies to what is published. A role that grows is never shed in
-// the same cycle. The capacity planner sizes each role on its own already
-// (whatifapi.SmallestFleet), so this is the controller taking the planner's
-// rule.
+// same cost order, the same per-role budget and the same minReplicas floor.
+// A role that asked to grow is never shed in the same cycle, whether or not
+// the GPU budget or its ceiling let it grow. The sticky scale-down hold
+// still applies to what is published. The capacity planner sizes each role
+// on its own already (whatifapi.SmallestFleet), so this is the controller
+// taking the planner's rule.
+//
+// The shed reads this cycle's spare. Where the growing role is the
+// bottleneck, the other role's demand may be throttled by it and rise again
+// once the new replicas serve; validate it on a window where prefill bounds
+// a P/D fleet before turning it on.
+//
+// Not every model takes it: one the greedy optimizer's rescale pre-pass
+// handles, or one the utilization share plans, is sized there and never
+// reaches the paired scale-up.
 //
 // The analyzer does not read it: the engine hands it to the optimizer
 // (RoleWiseScaleDown). Off from the constructor, on in the planner
-// (learnreplay.PlannerSwitches), where nothing reads it either.
+// (learnreplay.PlannerSwitches), where nothing reads it either: no replay
+// runs the optimizer, so a learnreplay run cannot validate it. An
+// engine-level run (the kind e2e, or a steadystate test through
+// collectV2ModelRequest and Optimize) can.
 const SwitchRoleWiseScaleDown = "rolewise-scale-down"
 
 // RoleWiseScaleDown reports whether SwitchRoleWiseScaleDown is on: the

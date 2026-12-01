@@ -526,7 +526,8 @@ func (a *SaturationAnalyzer) computeReplicaCapacity(
 	// The planner's figure in place of the k1/k2 one, never above k1
 	// (SwitchDecodeAtPlannerFill). k2 is kept as it was: what the store files
 	// below, and the row's ComputeBoundCapacity, are unchanged.
-	if plannerCapacity > 0 {
+	plannerFill := plannerCapacity > 0
+	if plannerFill {
 		effectiveCapacity = min(k1, plannerCapacity)
 		bound = boundPlannerFill
 	}
@@ -617,6 +618,7 @@ func (a *SaturationAnalyzer) computeReplicaCapacity(
 		PackingBound:                d.packingBound,
 		PackingReason:               d.packingReason,
 		EffectiveCapacity:           effectiveCapacity,
+		PlannerFill:                 plannerFill,
 		ReplicaDemand:               replicaDemand,
 		FromWarmPool:                rm.FromWarmPool,
 		SaturatedThroughput:         saturatedThroughput,

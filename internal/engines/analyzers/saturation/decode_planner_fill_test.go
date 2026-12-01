@@ -62,7 +62,7 @@ func TestDecodeAtPlannerFill_TheFillIsThePlanners(t *testing.T) {
 	require.True(t, ok)
 	assert.InDelta(t, knee.Basis.Fill, fill, 1e-12, "no target: the knee's fill")
 	assert.InDelta(t, 240*1250/376_480.0, fill, 1e-9)
-	// An unread cap is passed as none (decodePlannerCapacityFor): the band's
+	// An unread cap is passed as none (decodePlannerCapacity): the band's
 	// top bounds the replica, not a refusal.
 	fill, ok = plannerFill(line, cfg, 376_480, 1250, 500, math.MaxInt64, 0)
 	require.True(t, ok)

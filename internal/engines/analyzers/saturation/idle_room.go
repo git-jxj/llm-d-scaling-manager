@@ -109,18 +109,26 @@ func idleBandLevel(line float64) float64 {
 
 // pricedIdle reports whether a replica reads idle against what it can do, not
 // only against its cache: replicaIdle, and its busiest rank holding under
-// idleKvUsage of its effective capacity, min(k1, k2).
+// idleKvUsage of min(k1, k2).
 //
 // The cache alone says idle about replicas that are not. A compute-bound
 // replica's limit can sit below 30 % of its cache (prefill-heavy traffic
 // queues at 16 % KV), and one at its k2 with no queue for a minute is busy.
 // A row priced without a cache size has no k1 to measure against and is not
 // idle either.
+//
+// min(k1, k2) even where the planner's fill priced the replica
+// (ReplicaCapacity.PlannerFill, SwitchDecodeAtPlannerFill): the fill is what
+// the replica is sold at, not evidence that one at its k2 is idle.
 func (t tuning) pricedIdle(rm domain.ReplicaMetrics, rc capacity.ReplicaCapacity) bool {
-	if rm.TotalKvCapacityTokens <= 0 || rc.EffectiveCapacity <= 0 || !t.replicaIdle(rm) {
+	bound := rc.EffectiveCapacity
+	if rc.PlannerFill {
+		bound = min(rc.MemoryBoundCapacity, rc.ComputeBoundCapacity)
+	}
+	if rm.TotalKvCapacityTokens <= 0 || bound <= 0 || !t.replicaIdle(rm) {
 		return false
 	}
-	return float64(rm.BusiestRankTokens()) < t.idleKvUsage*float64(rc.EffectiveCapacity)
+	return float64(rm.BusiestRankTokens()) < t.idleKvUsage*float64(bound)
 }
 
 // noteIdleRuns records this cycle's idle readings of the model's decode

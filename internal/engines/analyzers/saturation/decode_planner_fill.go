@@ -11,8 +11,8 @@ import (
 )
 
 // SwitchDecodeAtPlannerFill is the replay switch that prices a decode replica
-// at the fill the capacity planner prices it at, read through the planner's
-// own reader (audit row 4, issue llm-d-incubation/llm-d-scaling-manager#169).
+// at a fill read through the capacity planner's own reader (audit row 4,
+// issue llm-d-incubation/llm-d-scaling-manager#169).
 //
 // Off (as shipped), a decode replica's capacity is min(k1, k2): the memory
 // bound, or the compute bound learned from a saturated reading. k2 is a KV
@@ -24,8 +24,9 @@ import (
 //
 // On, for a decode variant with a line of its own it may be held at
 // (k2ITLDistrust, the rule SwitchK2BatchAtITLTarget reads), a replica's
-// capacity is the KV it holds at the planner's fill (plannerFill), on a
-// whatif.Decode of the variant's line, band, KV per request and batch cap:
+// capacity is the KV it holds at the fill the planner's reader answers
+// (plannerFill), on a whatif.Decode of the variant's line, the policy's band,
+// the fleet's KV per request and output length, and the replica's batch cap:
 //
 //   - with a TPOT objective (slo.tpot, the SLO analyzer listed), the fill
 //     whatif.RateForTPOT answers: the line inverted at the mean TPOT, held to
@@ -36,26 +37,45 @@ import (
 //     batch cap's fill below it, which is where the planner's decode limit
 //     with no TPOT target is bound.
 //
+// The reader is the planner's; the inputs are the controller's own. The
+// planner divides a data-parallel decode's capacity by its busiest rank's
+// share and reads the line below the band; this reads neither, and prices the
+// fleet's 5-minute shape even while a shape change has mu on the short window.
+//
 // Never above k1. With no trusted line, or a refusal, the k1/k2 path stands.
 //
-// k2 itself is not changed: it is computed, recorded, persisted and published
-// as before, and the capacity store keeps min(k1, k2). Only the capacity the
-// replica is priced at this cycle reads the planner's fill.
+// k2 itself is not changed: it is computed, recorded and persisted as before,
+// the capacity store keeps min(k1, k2), and so a variant priced from the store
+// (no live row: parked, scaled to zero, the fallback path, a compatible
+// sibling's clamp) is priced at k2 as before. Only a live replica's capacity
+// this cycle reads the fill, and its row says so (ReplicaCapacity.PlannerFill:
+// "planner-fill" in replica-capacity-summary). The idle-room guard still
+// reads min(k1, k2) (pricedIdle).
 //
 // Off from the constructor, on in the planner (learnreplay.PlannerSwitches),
 // which prices decode from the same reader.
 const SwitchDecodeAtPlannerFill = "decode-at-planner-fill"
 
-// boundPlannerFill is the replica-capacity-decision line's boundBy where
-// SwitchDecodeAtPlannerFill priced the replica.
+// boundPlannerFill is the replica-capacity-decision line's boundBy, and the
+// replica-capacity-summary bound, where SwitchDecodeAtPlannerFill priced the
+// replica.
 const boundPlannerFill = "planner-fill"
 
 // decodePlannerCapacity is the KV, in tokens, a decode replica holds at the
 // planner's fill (SwitchDecodeAtPlannerFill), or 0 where that does not price
-// it: the switch off, not decode, a line it may not be held at, or a fill the
-// reader refuses. kvReq and outputTokens are the fleet's shape, replicaCap
-// the replica's batch cap over its engine ranks.
-func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTokens float64, replicaCap int64) int64 {
+// it: the switch off, not decode, a line it may not be held at, a speculating
+// engine whose line is per step, or a fill the reader refuses. kvReq and
+// outputTokens are the fleet's shape, params the replica's engine.
+//
+// The batch cap is the one the derived k2 is priced at (pricingBatchCap, read
+// without stamping its use) over the replica's engine ranks, held to the
+// batch the step budget runs where either step-budget switch holds the cap
+// (SwitchMuAtStepBudget for the controller's mu, SwitchPlannerCapAtStepBudget
+// for the planner's PricingBatchCap): holding it only lowers the fill. A
+// replica whose cap is unread (no engine parameters) is bounded by the band's
+// top alone, as the derived mu prices it (whatif.DeriveMuAtCap reads a zero
+// cap as none).
+func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTokens float64, params *capacity.EngineParams) int64 {
 	if !c.a.decodeAtPlannerFill || rm.TotalKvCapacityTokens <= 0 {
 		return 0
 	}
@@ -66,9 +86,15 @@ func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTok
 	if why, ok := c.itlDistrust[variant]; !ok || why != "" {
 		return 0
 	}
-	params := engineParamsFor(c.a, c.input.Namespace, c.input.ModelID, variant)
 	if params.SpeculatesPerStep() && !c.a.itlPerToken {
 		return 0
+	}
+	batchCap := c.a.pricingBatchCapFor(c.input.Namespace, c.input.ModelID, variant, params,
+		c.cfg.EnableBatchCapLearning, false)
+	batchCap = atStepBudget(batchCap, params, c.a.muAtStepBudget || c.a.plannerCapAtStepBudget)
+	replicaCap := int64(math.MaxInt64)
+	if batchCap.perRank > 0 {
+		replicaCap = batchCap.perRank * int64(rm.Ranks())
 	}
 	fill, ok := plannerFill(c.itlModels[variant], c.cfg, float64(rm.TotalKvCapacityTokens), kvReq, outputTokens,
 		replicaCap, sloTPOTTarget(c.cfg))
@@ -76,25 +102,6 @@ func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTok
 		return 0
 	}
 	return int64(fill * float64(rm.TotalKvCapacityTokens))
-}
-
-// decodePlannerCapacityFor is decodePlannerCapacity at the batch cap the
-// derived k2 is priced at (pricingBatchCap, read without stamping its use)
-// over the replica's engine ranks. A replica whose cap is unread (no engine
-// parameters) is bounded by the band's top alone, as the derived mu prices it
-// (whatif.DeriveMuAtCap reads a zero cap as none): the planner's reader
-// would otherwise refuse it (NoBatchCap) and leave the k2 to price it.
-func (c *cycle) decodePlannerCapacityFor(rm domain.ReplicaMetrics, kvReq, outputTokens float64, params *capacity.EngineParams) int64 {
-	if !c.a.decodeAtPlannerFill {
-		return 0
-	}
-	batchCap := c.a.pricingBatchCapFor(c.input.Namespace, c.input.ModelID, rm.VariantName, params,
-		c.cfg.EnableBatchCapLearning, false)
-	replicaCap := int64(math.MaxInt64)
-	if batchCap.perRank > 0 {
-		replicaCap = batchCap.perRank * int64(max(rm.Ranks(), 1))
-	}
-	return c.decodePlannerCapacity(rm, kvReq, outputTokens, replicaCap)
 }
 
 // plannerFill is the fill the planner's reader answers for a replica of
