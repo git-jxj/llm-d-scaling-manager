@@ -421,6 +421,85 @@ that today forms readings from minutes at ingestion becomes an estimator over th
     restore the evidence gathered after the forget;
   - the evidence one write behind `v1` restores, and the restore-and-recompute comparison holds.
 
+### Step 2 in cluster: who may read the evidence
+
+On a recording, step 2's evidence arrives in the restore event, and reading it needs no access. In cluster, the
+planner reads it live from the controller's namespace: stage 0 of the
+[async fit](capacity-planner-async-fit.md), behind `--controller-namespace`. This section says who may read what.
+It carries the access analysis of #490, which this proposal and #584 replace. Its citations are at main
+`e6707541`.
+
+**What the planner reads.** Everything sits in the controller's namespace, under names fixed at install:
+
+- `scaling-manager-learned-evidence` (step 1);
+- `scaling-manager-learned-state` (`v1`), for its k2 readings, start samples and forget tombstones only. The
+  planner never prices from the controller's estimates there (section 2);
+- the slo analyzer's v2 windows, `scaling-manager-model-window-v1-0` to `-15` (#584,
+  `internal/engines/steadystate/model_window_store.go`), written only with `slo-v2-window-evidence` on. These are
+  readings too (`whatif.FitStep`), and the planner refits from them as the controller's restore does.
+
+**The controller stays the only writer, in its own namespace.** Each store is one document, or a fixed set of
+slots, not one ConfigMap per workload namespace. So a cluster-scoped install needs no wider rule than a
+namespace-scoped one: get, update and delete stay limited by name (`config/base/rbac/learned-state-role.yaml`,
+`config/base/rbac/model-window-role.yaml`), and only create is unnamed, as today. #490's design, one snapshot per
+managed namespace, would have needed update without a name in a cluster-scoped install; this one does not.
+
+**The planner's identity.**
+
+- Today the planner has no Kubernetes token. The base ServiceAccount and StatefulSet set
+  `automountServiceAccountToken: false` (`config/capacity-planner/base/`); only the OpenShift oauth-proxy container
+  mounts one.
+- The live reader needs the token mounted, in the overlay that sets `--controller-namespace` and in no other.
+- That overlay, `config/capacity-planner/learned-state/` (named in the async fit), adds a Role in the controller's
+  namespace with `get` on the ConfigMaps above by name: the two learned-state ConfigMaps and the 16 window slots. A
+  RoleBinding there names the planner's ServiceAccount in the planner's namespace.
+- No list or watch. The names are known, so the planner gets each one by name and caches it. The base grants
+  nothing, so a lab install reads nothing.
+- Absent or Forbidden is not empty. A ConfigMap the planner may not read, or that does not exist, skips stage 0 for
+  what it would hold, logged once. It is never read as "no evidence".
+
+**A ConfigMap name is not a namespace.** The Role limits the planner by ConfigMap name, and no name says which
+workload namespace it holds. The evidence document holds every variant the controller manages, across namespaces.
+A window slot holds whichever model took it, named by its annotations (`llm-d.ai/model-namespace`,
+`llm-d.ai/model-id`) and by its document's `Model` key. So with the Role, the planner can read every namespace's
+evidence, and the planner does the scoping:
+
+- It drops every variant and window outside `--allowed-namespaces` before it refits anything.
+- It reads a slot's namespace from the document's `Model` key and checks it against the annotations, as the
+  controller's restore does. A slot where the two disagree is skipped.
+- A deployment that needs the wall at the API server, not in the planner, runs a namespace-scoped controller per
+  namespace, each with its own planner Role.
+
+**Users see only namespaces they may read.**
+
+- With `--auth=kubernetes`, the planner already checks a Prometheus source's namespace by SubjectAccessReview:
+  `get` on Pods there (`NamespaceAllowed` and `namespaceResource`, `internal/whatifapi/auth.go`). A figure
+  refitted from evidence runs the same check on the variant's namespace, and `GET /v1/sources` lists only the
+  namespaces that pass.
+- With the OpenShift SAR overlay (`config/capacity-planner/openshift-sar/`), the proxy checks `get` on the
+  planner's own Service and nothing per namespace. There, only `--allowed-namespaces` bounds what is shown: anyone
+  who may open the page sees every allowed namespace. The in-cluster guide must say so.
+
+**What the evidence reveals.** Readings are not credentials, but they describe a workload:
+
+- the v2 window steps carry arrival rates, prompt- and output-length histograms and running sequences
+  (`internal/signals/whatif/fit_steps.go`);
+- the ITL and below-band readings carry fills and running sequences, and the prefill minutes carry rates and
+  prompt lengths;
+- the replica tables carry Pod names.
+
+That is as sensitive as the engine metrics in Prometheus, and gets the same scoping: per namespace, never across.
+Readings reveal more than the fits #490 would have shared, because a fit summarises the load away and a reading
+keeps it. That is why the namespace filter runs before the refit, not on its output.
+
+**Tests**, in step 2's in-cluster PR:
+
+- the overlay renders a Role with `get` by name alone, and the base renders none;
+- a variant or window outside `--allowed-namespaces` is never refitted;
+- a slot whose `Model` key and annotations disagree is skipped;
+- a caller denied a namespace gets no figure for it, and `GET /v1/sources` does not list it;
+- a Forbidden or absent ConfigMap skips stage 0 and logs once; it is not refitted as empty evidence.
+
 ### Staged switches
 
 Each step is behind a switch that is off in the controller's constructor. With the switch off, controller output is
@@ -508,7 +587,9 @@ goldens, and its switch turns the change off.
 - **Storage:** a second ConfigMap with its own budget, about 505 KB for the fleet sized above. Two updates a minute,
   leader-only.
 - **RBAC and install:** the evidence ConfigMap added to the learned-state Role's `resourceNames`, the installer's
-  optional-list text and cleanup, and the frozen-document path on an install whose Role was not upgraded.
+  optional-list text and cleanup, and the frozen-document path on an install whose Role was not upgraded. For step
+  2 in cluster, a planner Role and RoleBinding in the controller's namespace, and the planner's token, both in one
+  overlay alone ([Step 2 in cluster](#step-2-in-cluster-who-may-read-the-evidence)).
 - **Operator docs,** in step 1's and step 1b's PRs:
   - `docs/reference/install-options.md:956`, which says the ITL window is not kept across a restart, becomes false;
   - `docs/reference/configuration.md`: what `LEARNED_STATE_SNAPSHOT` now covers;
