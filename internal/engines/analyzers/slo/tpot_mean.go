@@ -86,8 +86,10 @@ func (a *Analyzer) noteBelowBandLocked(w *modelWindow, in domain.AnalyzerInput, 
 		if kOf != nil {
 			drafts = kOf(rm.VariantName)
 		}
-		step := domain.ITLStep{Speculates: a.engineParams(in.Namespace, in.ModelID, rm.VariantName).SpeculatesPerStep(),
-			MaxAccepted: drafts}
+		// The engine's step as the saturation line reads it, with k only
+		// where kOf reads one (SwitchSpecAcceptedAtMostK).
+		step := a.engineParams(in.Namespace, in.ModelID, rm.VariantName).ITLStep()
+		step.MaxAccepted = drafts
 		w.below.Note(rm, rm.KvUsageForITL(), step, now, steady, bottom)
 	}
 }

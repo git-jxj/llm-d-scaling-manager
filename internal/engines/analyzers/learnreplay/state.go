@@ -967,7 +967,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 			return rec != nil && rec.EngineParams != nil && rec.EngineParams.Engine == inferenceengine.EngineSGLang
 		}
 		ttft.noteJoint(in, ev.Now, args, sglang)
-		lines.speculates = speculatesFor(r.store, in)
+		lines.steps = itlStepsFor(r.store, in)
 		lines.note(in, n, ev.Now, busiest, maxAccepted(r.store, in, acceptedAtMostK))
 		for _, rep := range r.sat.LearnerReports()[in.Namespace+"|"+in.ModelID] {
 			if rep.Learner != learn.ITL {

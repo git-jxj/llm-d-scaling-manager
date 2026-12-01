@@ -1330,7 +1330,8 @@ turns it off; `itl_baseline_floor.go`) the admission sets
   line is: the tracker reads rows already divided by `ITLPerToken`, and the
   planner's and the slo analyzer's keeper (`itl.BelowBandKeeper.Note`)
   divides a speculating engine's row by 1 + the drafts it accepted, and
-  withholds one with no counter or a counter over k.
+  withholds one with no counter, and, where `SwitchSpecAcceptedAtMostK` reads
+  k (the planner; off in the controller), one with a counter over k.
 - **Cap on a learned B.** Under `SwitchITLFloorCapsLearnedB`
   (`saturation-itl-floor-caps-learned-b`, off from the constructor and in the
   planner) a learned B above this cycle's floor is dropped and a full fit

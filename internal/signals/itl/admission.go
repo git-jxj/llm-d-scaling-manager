@@ -171,7 +171,8 @@ type Admission struct {
 	// small fill): a learned B above the floor read this cycle is
 	// contradicted by it. The full fit is not taken, the key's remembered B
 	// is dropped, and the line is pinned through the floor intercept
-	// (floorIntercept) as a key with no learned B is (Reading.FloorCappedB).
+	// (floorIntercept) as a key with no learned B is, or on the default B where
+	// that intercept is unread (Reading.FloorCappedB).
 	// Without a floor this cycle nothing changes. The saturation analyzer
 	// sets it under its own switch.
 	FloorCapsLearnedB bool

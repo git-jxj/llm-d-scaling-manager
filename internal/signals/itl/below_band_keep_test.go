@@ -140,3 +140,20 @@ func TestBelowBandKeeper_KeepsTheITLPerToken(t *testing.T) {
 		t.Errorf("floor %+v (ok %v), want the per-token 10 ms", p, ok)
 	}
 }
+
+// An engine whose ITL is per token already (SGLang, domain.ITLStep.PerToken)
+// is read as it is, whatever counter its row carries: dividing it again
+// would floor its line low by 1 + the drafts it accepted.
+func TestBelowBandKeeper_APerTokenEngineIsNotDividedAgain(t *testing.T) {
+	var b BelowBandKeeper
+	s := Steadiness{For: time.Minute, MaxKDrift: 0.05}
+	t0 := time.Unix(0, 0)
+	rm := keepRow("sgl", 0.04, 0.012)
+	rm.SpecAcceptedPerStep, rm.SpecAcceptedPerStepKnown = 2, true
+	for i := range 14 {
+		b.Note(rm, 0.04, domain.ITLStep{PerToken: true, MaxAccepted: 3}, t0.Add(time.Duration(i)*15*time.Second), s, 0.15)
+	}
+	if p, ok := b.Evidence("dec").BelowBandPoint(math.Inf(1)); !ok || p.ITLSec != 0.012 {
+		t.Errorf("floor %+v (ok %v), want the row's own 12 ms", p, ok)
+	}
+}

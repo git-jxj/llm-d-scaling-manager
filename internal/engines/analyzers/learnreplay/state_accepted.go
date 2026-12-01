@@ -22,19 +22,21 @@ func maxAccepted(store *capacity.Store, in domain.AnalyzerInput, on bool) whatif
 	}
 }
 
-// speculatesFor is whether each variant of in's model runs an engine whose
-// flags speculate per step, as store's engine params read it
-// (capacity.EngineParams.SpeculatesPerStep), as the saturation analyzer's
-// line reads it: false for a variant with no record. Unlike maxAccepted it
-// is under no switch, since a row of such an engine with no accepted-drafts
-// counter is no per-token reading (itl.BelowBandKeeper.Note).
-func speculatesFor(store *capacity.Store, in domain.AnalyzerInput) func(variant string) bool {
-	return func(variant string) bool {
+// itlStepsFor is how each variant of in's model reports its ITL, as store's
+// engine params read it (capacity.EngineParams.ITLStep), the rule the
+// saturation analyzer's line reads: the zero step for a variant with no
+// record. Unlike maxAccepted its speculation is under no switch, since a row
+// of such an engine with no accepted-drafts counter is no per-token reading
+// (itl.BelowBandKeeper.Note); the caller sets MaxAccepted from maxAccepted.
+func itlStepsFor(store *capacity.Store, in domain.AnalyzerInput) func(variant string) domain.ITLStep {
+	return func(variant string) domain.ITLStep {
 		if store == nil {
-			return false
+			return domain.ITLStep{}
 		}
-		rec := store.Get(in.Namespace, in.ModelID, variant)
-		return rec != nil && rec.EngineParams.SpeculatesPerStep()
+		if rec := store.Get(in.Namespace, in.ModelID, variant); rec != nil {
+			return rec.EngineParams.ITLStep()
+		}
+		return domain.ITLStep{}
 	}
 }
 
