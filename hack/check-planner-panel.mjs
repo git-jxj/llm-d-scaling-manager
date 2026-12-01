@@ -27,7 +27,8 @@ const {panelLive, panelTrafficCharts, panelLatencyChart, panelLatencyNow, panelP
   panelSuggestedLabel, panelControllerReplicasNote, panelLineLabel, panelLinesOffered, panelLatLines, panelLineState, panelChoosePreset,
   panelToggleLine, panelRepLines, panelRepMarks, panelRepShade, panelShadeText, panelAtCountJobs, panelAtCountRead, panelTooltip, panelSaveChoice,
   panelLoadChoice, panelSec, panelControllerSource, panelControllerSetLabel, panelLoadControllerSet, panelSaveControllerSet, panelWantsReplay,
-  panelDayOwnController, panelReplayOffered, panelWarmUps, pvDayRequest, pvCtlSet, pvCtlChooser, pvRepChart} = ctx;
+  panelDayOwnController, panelReplayOffered, panelWarmUps, pvDayRequest, pvCtlSet, pvCtlChooser, pvRepChart, pvPlannerVsController, panelSLOFrom,
+  pvSLO} = ctx;
 const [PANEL_REPLAYED, PANEL_WARMUP_NOTE, PANEL_CONTROLLER_SET_KEY] = ["PANEL_REPLAYED", "PANEL_WARMUP_NOTE", "PANEL_CONTROLLER_SET_KEY"].map(k => vm.runInContext(k, ctx));
 const pvState = vm.runInContext("pv", ctx);
 const PANEL_PRESETS = vm.runInContext("PANEL_PRESETS", ctx);
@@ -529,6 +530,25 @@ try {
 
   check("Server-Timing is read by stage", panelTiming(12.4, "resolve;dur=3.2, price;dur=7") === "priced in 12 ms (server: resolve 3 ms, price 7 ms)", panelTiming(12.4, "resolve;dur=3.2, price;dur=7"));
   check("without it the stages are not yet available", /not yet available/.test(panelTiming(12, "")));
+
+  // Planner vs controller: each role at the latest bucket with both, and a
+  // role the planner did not size says so in words, never "≥ -".
+  const pvc = pvPlannerVsController({traffic: [
+    {t: 1, controller: {prefill: 5, decode: 3}, planner: {prefill: 4, decode: 3}},
+    {t: 2, controller: {prefill: 5, decode: 11}, planner: {decode: 3, atLeast: true}}]}, ["prefill", "decode"]);
+  check("planner vs controller: no dash", !/-(;|$)|≥ -/.test(pvc), pvc);
+  check("planner vs controller: prefill from the latest bucket with both", /^prefill: controller 5, planner 4;/.test(pvc), pvc);
+  check("planner vs controller: decode at the latest bucket, the bound kept", /decode: controller 11, planner ≥ 3$/.test(pvc), pvc);
+  const pvNone = pvPlannerVsController({traffic: [{t: 2, controller: {prefill: 17, decode: 11}, planner: {decode: 4, atLeast: true}}]}, ["prefill", "decode"]);
+  check("planner vs controller: a role the planner did not size says why", /prefill: controller 17; the planner reads no prefill limit at this SLO/.test(pvNone) && !/≥ -/.test(pvNone), pvNone);
+
+  // The starting SLO: the policy's, else the server's (serve --ttft-target),
+  // else the page's, and the note says which.
+  const srv = pvSLO({policy: {ttft: {statistic: "p90", seconds: 8, from: "server"}, tpot: {statistic: "mean", seconds: 0.05, from: "server"}}});
+  check("the server's SLO is the start where the policy sets none", srv.ttftT === 8 && srv.ttftStat === "p90" && srv.tpotT === 0.05 && srv.from === "the server", JSON.stringify(srv));
+  check("the page's SLO without either", pvSLO({policy: {}}).ttftT === 1 && pvSLO({policy: {}}).from === "the page (the policy sets none)");
+  check("a policy's objective reads as the policy's", panelSLOFrom({ttft: {seconds: 2}, tpot: {seconds: 0.05, from: "server"}}) === "TTFT the policy, TPOT the server",
+    panelSLOFrom({ttft: {seconds: 2}, tpot: {seconds: 0.05, from: "server"}}));
 } catch (e) {
   failures.push("threw: " + (e.stack || e));
 }

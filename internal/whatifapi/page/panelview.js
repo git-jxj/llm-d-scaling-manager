@@ -544,14 +544,22 @@ function pvWhy(live, inputs) {
 }
 
 // pvPlannerVsController is each role's latest controller and planner
-// suggestion, side by side, at the latest bucket that has both.
+// suggestion, side by side, at the latest bucket that has both for that
+// role; where none has, it says which side has no count and why, never a
+// bare dash.
 function pvPlannerVsController(live, roles) {
-  for (let i = live.traffic.length - 1; i >= 0; i--) {
-    const r = live.traffic[i];
-    if (!r.controller || !r.planner) continue;
-    return roles.map(role => `${role}: controller ${panelCounts(r.controller, role) ?? "-"}, planner ${(r.planner.atLeast ? "≥ " : "") + (panelCounts(r.planner, role) ?? "-")}`).join("; ");
-  }
-  return "no bucket has both";
+  return roles.map(role => {
+    let ctl = null, pl = null;
+    for (let i = live.traffic.length - 1; i >= 0; i--) {
+      const r = live.traffic[i], c = panelCounts(r.controller, role), p = panelCounts(r.planner, role);
+      if (ctl == null && c != null) ctl = {n: c, t: r.t};
+      if (pl == null && p != null) pl = {n: p, atLeast: !!r.planner.atLeast, t: r.t};
+      if (c != null && p != null) return `${role}: controller ${c}, planner ${(r.planner.atLeast ? "≥ " : "") + p}`;
+    }
+    if (ctl == null && pl == null) return `${role}: neither the controller nor the planner sized it in this window`;
+    if (pl == null) return `${role}: controller ${ctl.n}; the planner reads no ${role} limit at this SLO in this window, so it sizes no ${role} count`;
+    return `${role}: planner ${(pl.atLeast ? "≥ " : "") + pl.n}; the controller published no ${role} count in this window`;
+  }).join("; ");
 }
 
 // ---- What if ----
