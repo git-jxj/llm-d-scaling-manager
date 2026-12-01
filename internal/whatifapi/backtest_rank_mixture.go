@@ -471,7 +471,7 @@ func (rq *rankMixtureQ) priceStep(st whatif.MixtureStep, stepSeconds float64, te
 		case !ok || !(level > 0) || !(mean > 0):
 			return nil, RankMixtureCheck{Refused: "the structural level has no serving pod to read at this step"}, false
 		}
-		if s.Mode == whatif.AggStructuralSpread {
+		if s.Mode.OwnSpread() {
 			q, why := s.SpreadQuantiles(st, level, qs...)
 			if why != "" {
 				return nil, RankMixtureCheck{Refused: why}, false

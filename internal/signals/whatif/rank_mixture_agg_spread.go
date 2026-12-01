@@ -74,7 +74,11 @@ func (a AggStructural) spreadDraws(st MixtureStep, level float64) (ts []float64,
 // SpreadQuantiles is AggStructuralSpread's quantiles qs at st, seconds, its
 // mean being level (Level); why is the refusal where st cannot be drawn.
 func (a AggStructural) SpreadQuantiles(st MixtureStep, level float64, qs ...float64) (quantiles []float64, why string) {
-	ts, why := a.spreadDraws(st, level)
+	draw := a.spreadDraws
+	if a.Mode == AggStructuralTail || a.Mode == AggStructuralCPU {
+		draw = a.tailDraws
+	}
+	ts, why := draw(st, level)
 	if why != "" {
 		return nil, why
 	}

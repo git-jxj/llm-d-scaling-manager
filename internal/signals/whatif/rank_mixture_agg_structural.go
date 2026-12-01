@@ -66,6 +66,13 @@ const (
 	// the step's measured spread, and its own fit-window checks in place of
 	// v2agg's.
 	AggStructuralSpread AggStructuralMode = "spread"
+	// AggStructuralTail is AggStructuralOn's level with a tail drawn from
+	// the step's router processing and the engines' own TTFT histogram
+	// (rank_mixture_agg_tail.go), and AggStructuralSpread's own checks.
+	AggStructuralTail AggStructuralMode = "tail"
+	// AggStructuralCPU is AggStructuralTail with a whole-prompt CPU cost
+	// that grows with the pods' request rate in the level.
+	AggStructuralCPU AggStructuralMode = "cpu"
 )
 
 // ParseAggStructuralMode is the mode s names; "off" and "" are off.
@@ -73,10 +80,17 @@ func ParseAggStructuralMode(s string) (AggStructuralMode, error) {
 	switch s {
 	case "", "off":
 		return AggStructuralOff, nil
-	case string(AggStructuralOn), string(AggStructuralLoad), string(AggStructuralSpread):
+	case string(AggStructuralOn), string(AggStructuralLoad), string(AggStructuralSpread), string(AggStructuralTail),
+		string(AggStructuralCPU):
 		return AggStructuralMode(s), nil
 	}
-	return AggStructuralOff, fmt.Errorf("unknown structural level %q: want off, on, load or spread", s)
+	return AggStructuralOff, fmt.Errorf("unknown structural level %q: want off, on, load, spread, tail or cpu", s)
+}
+
+// OwnSpread says the mode prices its own spread, so its own fit-window
+// checks replace v2agg's on v2agg's line (identifiedAgg).
+func (m AggStructuralMode) OwnSpread() bool {
+	return m == AggStructuralSpread || m == AggStructuralTail || m == AggStructuralCPU
 }
 
 // RankMixtureAggStructural is on every TTFT the aggregated model priced at its
@@ -115,10 +129,22 @@ type AggStructural struct {
 	// Rows and Steps are the pod rows and the steps the regression read.
 	Rows  int `json:"rows"`
 	Steps int `json:"steps"`
-	// SelfMean and SelfP90 are AggStructuralSpread's own fit-window checks:
-	// the median, over the fit steps, of its mean over the router's
-	// measured mean and of its p90 over the router's measured p90; 0 in
-	// the other modes.
+	// D is AggStructuralCPU's whole-prompt CPU cost, seconds a token a
+	// request a second of the pod's rate (the level's d z); DOrigin says F
+	// fitted under 0 and was held at 0, d refitted through the origin;
+	// DUnidentified why d is 0 where z did not spread.
+	D             float64 `json:"d,omitempty"`
+	DOrigin       bool    `json:"dOrigin,omitempty"`
+	DUnidentified string  `json:"dUnidentified,omitempty"`
+	// Rest is AggStructuralTail's and AggStructuralCPU's part outside both
+	// clocks in the tail's draws: the fit window's median of the router's
+	// mean less its request processing and the engines' TTFT, seconds,
+	// held at 0 or above.
+	Rest float64 `json:"rest,omitempty"`
+	// SelfMean and SelfP90 are the own fit-window checks of the modes that
+	// price their own spread (OwnSpread): the median, over the fit steps,
+	// of its mean over the router's measured mean and of its p90 over the
+	// router's measured p90; 0 in the other modes.
 	SelfMean float64 `json:"selfMean,omitempty"`
 	SelfP90  float64 `json:"selfP90,omitempty"`
 	// Unidentified is why the level is not identified; empty where it is.
@@ -208,7 +234,22 @@ func (a AggStructural) Level(st MixtureStep) (float64, bool) {
 	if !ok {
 		return 0, false
 	}
-	return a.F0 + a.F1*ratePerPod(st) + a.hopOf(st) + queueMean(st) + tok, true
+	return a.F0 + a.F1*ratePerPod(st) + a.hopOf(st) + queueMean(st) + tok + a.D*cpuLoad(st), true
+}
+
+// cpuLoad is AggStructuralCPU's z at st: its serving pods' request rate
+// times their whole prompt, weighted by rate (tokens a second a pod, the
+// work its API server and front end are asked for); 0 with no serving pod.
+func cpuLoad(st MixtureStep) float64 {
+	var s, w float64
+	for _, r := range aggRowsOf(st, false) {
+		s += r.w * r.w * (r.x[0] + r.x[1])
+		w += r.w
+	}
+	if !(w > 0) {
+		return 0
+	}
+	return s / w
 }
 
 // FitAggStructural fits the structural level in mode on the fit window's
@@ -307,10 +348,30 @@ func FitAggStructural(steps []MixtureStep, mode AggStructuralMode) (AggStructura
 		return a, nil
 	}
 	a.fitFixed(steps)
-	if mode == AggStructuralSpread && a.Unidentified == "" {
+	if mode == AggStructuralTail || mode == AggStructuralCPU {
+		a.Rest = fitRest(steps)
+	}
+	if mode.OwnSpread() && a.Unidentified == "" {
 		a.selfCheck(steps)
 	}
 	return a, nil
+}
+
+// fitRest is the tail's part outside both clocks: the fit window's median,
+// over the steps that read all three, of the router's mean TTFT less its
+// request processing (the hop) and the engines' mean TTFT, held at 0 or
+// above.
+func fitRest(steps []MixtureStep) float64 {
+	var rs []float64
+	for _, st := range steps {
+		if st.RouterMean > 0 && st.PrefillTTFT > 0 && st.RouterProcessingMean > 0 && Finite(st.RouterProcessingMean) {
+			rs = append(rs, st.RouterMean-st.RouterProcessingMean-st.PrefillTTFT)
+		}
+	}
+	if len(rs) == 0 {
+		return 0
+	}
+	return max(medianOf(rs), 0)
 }
 
 // aggCostNames is each cost's name in words, in AggStructural's order.
@@ -335,11 +396,57 @@ func (a *AggStructural) fitFixed(steps []MixtureStep) {
 	if a.Mode == AggStructuralLoad && len(xs) > 2 {
 		a.F1 = max(slope(xs, rs), 0)
 	}
+	if a.Mode == AggStructuralCPU {
+		a.fitCPU(steps)
+		return
+	}
 	adj := make([]float64, len(rs))
 	for i := range rs {
 		adj[i] = rs[i] - a.F1*xs[i]
 	}
 	a.F0 = medianOf(adj)
+}
+
+// fitCPU sets AggStructuralCPU's d and F on the residuals fitFixed reads,
+// r = router mean - hop - queue - token term, against z (cpuLoad): d the
+// least-squares slope of r on z, held at 0 or above, F the median of
+// r - d z. An F under 0 is no latency: F is then 0 and d the least-squares
+// slope through the origin, held at 0 or above. Where z's CV over the fit
+// steps is under MinComputedCV, d is 0 and named.
+func (a *AggStructural) fitCPU(steps []MixtureStep) {
+	var zs, rs []float64
+	for _, st := range steps {
+		tok, ok := a.tokenTerm(st)
+		if !ok || !(st.RouterMean > 0) {
+			continue
+		}
+		zs = append(zs, cpuLoad(st))
+		rs = append(rs, st.RouterMean-a.hopOf(st)-queueMean(st)-tok)
+	}
+	if cv := cvOf(zs); !(cv >= MinComputedCV) {
+		a.D, a.DUnidentified = 0, fmt.Sprintf("the pods' prompt tokens a second did not spread over the fit window (CV %.3g, under %g): no load term", cv, MinComputedCV)
+		a.F0 = medianOf(rs)
+		return
+	}
+	a.D = max(slope(zs, rs), 0)
+	adj := make([]float64, len(rs))
+	for i := range rs {
+		adj[i] = rs[i] - a.D*zs[i]
+	}
+	a.F0 = medianOf(adj)
+	if a.F0 >= 0 {
+		return
+	}
+	var zr, zz float64
+	for i := range zs {
+		zr += zs[i] * rs[i]
+		zz += zs[i] * zs[i]
+	}
+	a.F0, a.DOrigin = 0, true
+	a.D = 0
+	if zz > 0 {
+		a.D = max(zr/zz, 0)
+	}
 }
 
 // slope is the least-squares slope of ys on xs, 0 where xs do not spread.

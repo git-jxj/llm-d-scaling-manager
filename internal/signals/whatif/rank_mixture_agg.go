@@ -885,8 +885,9 @@ func (rq *RankMixtureFitted) identifiedAgg() *RankMixtureFitted {
 		why = append(why, fmt.Sprintf("fit window under %s: too short for its own checks", r.Window()))
 	}
 	switch a := r.Aggregated; {
-	case a != nil && a.Structural != nil && a.Structural.Mode == AggStructuralSpread:
-		// AggStructuralSpread's own checks replace v2agg's on its line.
+	case a != nil && a.Structural != nil && a.Structural.Mode.OwnSpread():
+		// A mode that prices its own spread replaces v2agg's checks on its line
+		// by its own.
 		if a.Structural.Unidentified == "" {
 			why = append(why, a.Structural.spreadChecks()...)
 		}
