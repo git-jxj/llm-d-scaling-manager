@@ -497,6 +497,21 @@ func (p *EngineParams) explicitMaxNumSeqsFlag() int64 {
 	return p.MaxNumSeqs
 }
 
+// MaxNumSeqsUnresolved reports whether a spelling of the batch-cap flag was
+// present and could not be read, so BatchCap's figure is a default standing
+// in for an unknown cap. False for nil params.
+func (p *EngineParams) MaxNumSeqsUnresolved() bool {
+	if p == nil {
+		return false
+	}
+	for _, key := range maxNumSeqsKeys {
+		if slices.Contains(p.Unresolved, key) {
+			return true
+		}
+	}
+	return false
+}
+
 // BatchCap is the most sequences one engine rank runs at once, for pricing:
 // ExplicitMaxNumSeqs when the flags state a cap, and MaxNumSeqs, stated or
 // defaulted, when they do not. Unlike ExplicitMaxNumSeqs it is never 0 for a

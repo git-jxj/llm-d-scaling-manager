@@ -74,20 +74,51 @@ func TestDecodeAtPlannerFill_Gates(t *testing.T) {
 		decodePlannerCapacity(noKV, 1250, 500, deploymentParams()), "no cache size")
 }
 
-// The batch cap the fill is held to is the step budget's where either
-// step-budget switch holds it, as the planner's PricingBatchCap and the
-// derived mu read it: 64 sequences x 1,250 tokens, not the line's 0.6. With
-// both off, as the controller ships, the cap is max_num_seqs, as its mu's.
+// The batch cap the fill is held to is the step budget's, whatever the
+// step-budget switches say: 64 sequences x 1,250 tokens, not the line's 0.6.
+// The fill replaces k2, so it must not sell a batch the scheduler cannot run.
 func TestDecodeAtPlannerFill_HeldToTheStepBudget(t *testing.T) {
 	rm := fillGateRow()
 	const atBudget = 64 * 1250
-	for _, sw := range []string{SwitchPlannerCapAtStepBudget, SwitchMuAtStepBudget} {
-		c := fillGateCycle(t, map[string]bool{SwitchDecodeAtPlannerFill: true, sw: true}, domain.RoleDecode, "", true)
-		assert.InDelta(t, atBudget, c.decodePlannerCapacity(rm, 1250, 500, mtpParams()), 1, sw)
+	for _, sw := range []map[string]bool{
+		{SwitchDecodeAtPlannerFill: true},
+		{SwitchDecodeAtPlannerFill: true, SwitchPlannerCapAtStepBudget: true},
+		{SwitchDecodeAtPlannerFill: true, SwitchMuAtStepBudget: true},
+	} {
+		c := fillGateCycle(t, sw, domain.RoleDecode, "", true)
+		assert.InDelta(t, atBudget, c.decodePlannerCapacity(rm, 1250, 500, mtpParams()), 1, "%v", sw)
 	}
-	off := fillGateCycle(t, map[string]bool{SwitchDecodeAtPlannerFill: true}, domain.RoleDecode, "", true)
-	assert.EqualValues(t, 225_888, off.decodePlannerCapacity(rm, 1250, 500, mtpParams()),
-		"neither switch: the cap is max_num_seqs")
+}
+
+// A cap read as the default where the flag was set and could not be parsed,
+// and a warm-pool bridge, leave the k1/k2 path.
+func TestDecodeAtPlannerFill_AnUnparsedCapAndABridgeLeaveTheK2(t *testing.T) {
+	c := fillGateCycle(t, map[string]bool{SwitchDecodeAtPlannerFill: true}, domain.RoleDecode, "", true)
+	unparsed := deploymentParams()
+	unparsed.Unresolved = []string{"max_num_seqs"}
+	require.True(t, unparsed.MaxNumSeqsUnresolved(), "premise")
+	assert.Zero(t, c.decodePlannerCapacity(fillGateRow(), 1250, 500, unparsed), "an unparsed cap")
+	bridge := fillGateRow()
+	bridge.FromWarmPool = true
+	assert.Zero(t, c.decodePlannerCapacity(bridge, 1250, 500, deploymentParams()), "a bridge")
+}
+
+// A data-parallel replica is priced at its busiest rank: two ranks with the
+// busiest at 1.5 times the mean fill hold 376,480 / 1.5 tokens each at the
+// fill, so the replica's figure is two thirds of the even split's.
+func TestDecodeAtPlannerFill_TheBusiestRankPrices(t *testing.T) {
+	c := fillGateCycle(t, map[string]bool{SwitchDecodeAtPlannerFill: true}, domain.RoleDecode, "", true)
+	even := fillGateRow()
+	even.EngineRanks = 2
+	busy := even
+	busy.MaxRankKvCacheUsage = 1.5 * busy.KvCacheUsage
+	r, ok := busy.BusiestRankFillRatio()
+	require.True(t, ok, "premise: the ratio is read")
+	require.InDelta(t, 1.5, r, 1e-9)
+	evenCap := c.decodePlannerCapacity(even, 1250, 500, deploymentParams())
+	require.Positive(t, evenCap)
+	assert.InDelta(t, float64(evenCap)/1.5, float64(c.decodePlannerCapacity(busy, 1250, 500, deploymentParams())), 2,
+		"the busiest rank's share")
 }
 
 // A replica whose batch cap is unread (no engine parameters) is not priced at
