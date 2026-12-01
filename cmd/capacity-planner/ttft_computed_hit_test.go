@@ -6,7 +6,9 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -313,4 +315,40 @@ func TestTTFT_ComputedHitTheLoadShapeMatchesTheMeasured(t *testing.T) {
 	t.Logf("computed-token hit %.4f; prefill knee measured %.3f, load shape off %.3f, on %.3f r/s", computed, onMeasured, offLoad, onLoad)
 	assert.InDelta(t, offMeasured, onMeasured, 1e-9*offMeasured, "the measured shape does not move")
 	assert.InDelta(t, onMeasured, onLoad, 0.02*onMeasured, "on: the load's shape is the measured one's work")
+}
+
+// The inputs' observed prompt is the whole prompt, the one a plan's stated
+// prompt is and the day plan's buckets read: on a P/D fleet whose prefill
+// pods computed a quarter of it (hitRecording), it is four times the
+// promptTokens term, what they computed. Read as that term, a page that nets
+// it by the observed hit (C = lambda*I*h, U = lambda*I*(1-h)) netted the
+// cache twice, and a plan that states it beside a moved hit priced a
+// sixteenth of the prompt as computed.
+func TestServeInputsObservedPromptIsTheWholePrompt(t *testing.T) {
+	const wholeScale, gpuHit = 4.0, 0.5
+	var gz bytes.Buffer
+	zw := gzip.NewWriter(&gz)
+	_, err := zw.Write(hitRecording(t, wholeScale, gpuHit))
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "hit.jsonl.gz"), gz.Bytes(), 0o644))
+	h := whatifapi.New(whatifapi.Config{Resolver: &servedSources{recordings: dir, warn: io.Discard}, WhatifSchema: "schema-v3"}).Handler()
+	in, body := apiInputs(t, h, "hit.jsonl.gz", "")
+	require.NotNil(t, in.Fleet.Prefill, "a P/D fleet")
+	var computed float64
+	for _, term := range in.Terms {
+		if term.Name == "promptTokens" && term.Value != nil {
+			computed = *term.Value
+		}
+	}
+	require.Positive(t, computed, "the prefill pods' computed prompt: %s", body)
+	require.NotNil(t, in.Observed.PromptTokens.Value, "%s", body)
+	require.NotNil(t, in.Observed.PrefixHitRate, "%s", body)
+	require.NotNil(t, in.Observed.PrefixHitRate.Value, "%s", body)
+	whole, hit := *in.Observed.PromptTokens.Value, *in.Observed.PrefixHitRate.Value
+	t.Logf("observed prompt %.1f at hit %.3f; computed prompt term %.1f", whole, hit, computed)
+	assert.InDelta(t, wholeScale, whole/computed, 0.05*wholeScale, "the whole prompt, not what the prefill pods computed of it")
+	assert.Greater(t, whole*(1-hit), computed, "netted by the hit once, the prompt is not below what the pods computed")
+	assert.Equal(t, whatifapi.BucketOf(whole), in.Observed.PromptBucket)
 }

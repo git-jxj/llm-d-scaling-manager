@@ -87,8 +87,16 @@ func refusedBy(u whatif.Unanswerable) whatifapi.Figure {
 		AssumedTermDecides: u.AssumedTermDecides}}
 }
 
-// observedOf is the traffic the source saw: the prompt the prefill pods
-// computed (else decode's), the output, and the prompt's spread.
+// observedOf is the traffic the source saw: the whole prompt, the hit it
+// was served at, the output, and the prompt's spread.
+//
+// The prompt is the whole one, as a plan's stated prompt is
+// (whatifapi.Mix.PromptTokens, netted by the hit once) and as the day
+// plan's buckets read it: on a P/D fleet what the prefill pods computed is
+// already net of their cache, and beside the hit it would be netted twice.
+// That computed prompt is the promptTokens term. Only where neither the
+// decode rows nor the prefill pods read a whole prompt is it the computed
+// one.
 func observedOf(pv *pricedVariant, pf *pricedFleet) whatifapi.Observed {
 	o := whatifapi.Observed{
 		Rate: refused(reasonNotRecorded, "the replayed state carries no request rate per model; "+
@@ -100,8 +108,11 @@ func observedOf(pv *pricedVariant, pf *pricedFleet) whatifapi.Observed {
 				"so the \"if all traffic were bucket b\" view shows every bucket"}},
 	}
 	prompt := pv.shape.AvgInputTokens
-	if pf.refused == nil && pf.in.PromptTokens > 0 {
-		prompt = pf.in.PromptTokens
+	if !(prompt > 0) && pf.refused == nil {
+		prompt = pf.fleet.Prefill.WholePromptTokens
+		if !(prompt > 0) {
+			prompt = pf.in.PromptTokens
+		}
 	}
 	o.PromptTokens = figure(prompt, "tokens")
 	hit := figure(pv.shape.PrefixHitRate, "")

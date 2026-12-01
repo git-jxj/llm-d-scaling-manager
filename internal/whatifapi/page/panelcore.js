@@ -1154,8 +1154,9 @@ function panelTieLimits(live) {
 // panelTieMix is the plan's mix from the tied quantities: the prompt and
 // the hit only where they were moved off the source's own (touched). A hit
 // nets the prompt the plan states, so a hit moved sends the prompt beside
-// it: on a P/D fleet the observed prompt is what the prefill pods
-// computed, and a hit alone would move no prefill figure.
+// it. The prompt is the whole one (inputs.observed.promptTokens), netted by
+// the hit once, here (C, U) as in the plan; on a P/D fleet what the
+// prefill pods computed is the promptTokens term, and is never I.
 function panelTieMix(mix, tie) {
   if (!tie || !tie.v) return mix;
   if (tie.touched.I || tie.touched.h) mix.promptTokens = Math.max(1, Math.round(tie.v.I));

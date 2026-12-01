@@ -219,9 +219,8 @@ func TestServePlanStatesAPrefixHit(t *testing.T) {
 		assert.Empty(t, apitest.CheckFigures(body))
 		return out
 	}
-	// The hit nets the prompt priced: stated beside a whole prompt. The
-	// observed prompt on a P/D fleet is what the prefill pods computed,
-	// already net of their cache, so a hit alone moves no prefill figure.
+	// The hit nets the prompt priced: stated beside a whole prompt, the
+	// one the inputs observe (observedOf).
 	prompt := *in.Observed.PromptTokens.Value
 	base := at(&whatifapi.Mix{PromptTokens: prompt})
 	stated := min(0.95, observed+0.5)

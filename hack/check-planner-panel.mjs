@@ -28,7 +28,7 @@ const {panelLive, panelTrafficCharts, panelLatencyChart, panelLatencyNow, panelP
   panelToggleLine, panelRepLines, panelRepMarks, panelRepShade, panelShadeText, panelAtCountJobs, panelAtCountRead, panelTooltip, panelSaveChoice,
   panelLoadChoice, panelSec, panelControllerSource, panelControllerSetLabel, panelLoadControllerSet, panelSaveControllerSet, panelWantsReplay,
   panelDayOwnController, panelReplayOffered, panelWarmUps, pvDayRequest, pvCtlSet, pvCtlChooser, pvRepChart, pvPlannerVsController, panelSLOFrom,
-  pvSLO, pvModels} = ctx;
+  pvSLO, pvModels, pvWiStart, pvWiMix} = ctx;
 const [PANEL_REPLAYED, PANEL_WARMUP_NOTE, PANEL_CONTROLLER_SET_KEY] = ["PANEL_REPLAYED", "PANEL_WARMUP_NOTE", "PANEL_CONTROLLER_SET_KEY"].map(k => vm.runInContext(k, ctx));
 const pvState = vm.runInContext("pv", ctx);
 const PANEL_PRESETS = vm.runInContext("PANEL_PRESETS", ctx);
@@ -227,6 +227,22 @@ try {
   const hOnly = panelTieMix({}, {v: u, touched: {h: true}});
   check("a moved hit sends the prompt it nets", hOnly.promptTokens === 5402 && hOnly.prefixHitRate != null, JSON.stringify(hOnly));
   check("an untouched one does not",JSON.stringify(panelTieMix({}, {v: u, touched: {}})) === "{}");
+
+  // The What-if tab on a P/D fleet: I is the whole prompt the inputs observe,
+  // netted by the hit once (C = lambda*I*h, U = lambda*I*(1-h)), as the Live
+  // tab's I is; the prefill pods' computed prompt (the promptTokens term,
+  // already net of their cache) is never I. A moved hit sends the whole
+  // prompt, which the plan nets once.
+  const pdInputs = {fleet: {prefill: {replicas: 5}, decode: {replicas: 11}},
+    observed: {promptTokens: {value: 81730}, prefixHitRate: {value: 0.949}, outputTokens: {value: 400}},
+    terms: [{name: "promptTokens", value: 2703}]};
+  const pdLive = {traffic: [{lambda: 2, I: 81730, h: 0.949, O: 400, provided: {prefill: 5, decode: 11}}]};
+  const wi0 = pvWiStart(pdLive, pdInputs), pdT = panelTied(wi0.v), at = pdLive.traffic[0];
+  check("the What-if I on a P/D fleet is the whole prompt, not the computed one", wi0.v.I === 81730 && wi0.v.h === 0.949, JSON.stringify(wi0.v));
+  check("its C and U are the Live tab's at the live point: the hit netted once",
+    near(pdT.C, at.lambda * at.I * at.h, 1e-9) && near(pdT.U, at.lambda * at.I * (1 - at.h), 1e-9) && pdT.U > at.lambda * 2703, JSON.stringify(pdT));
+  const pdMix = pvWiMix(Object.assign({}, wi0, {v: Object.assign({}, wi0.v, {h: 0.8}), touched: {h: true}}), pdInputs);
+  check("a moved hit on a P/D fleet sends the whole prompt", pdMix.promptTokens === 81730 && pdMix.prefixHitRate === 0.8, JSON.stringify(pdMix));
 
   // The grid: each candidate once, the provided and suggested named.
   const same = panelGridFleets({prefill: 2, decode: 4}, {prefill: 2, decode: 4}, true);
