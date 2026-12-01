@@ -295,4 +295,19 @@ func TestTrend_LoadQuantileOfABoundNeverWidensAsTheTargetLoosens(t *testing.T) {
 	assert.InDelta(t, math.Log(EstimateLoadFactorCap), nan.LoadQuantile(2, 0.01, q, ""), 1e-12)
 	_, _, _, _, ok = nan.LoadAt(0.01)
 	assert.False(t, ok, "a NaN line reads no load")
+
+	capQ := math.Log(EstimateLoadFactorCap)
+	assert.InDelta(t, capQ, tr.LoadQuantile(4, 0.01, math.NaN(), AtLeast), 1e-12, "a NaN band")
+	assert.InDelta(t, capQ, tr.LoadQuantile(4, 0.01, -1, AtLeast), 1e-12, "a negative band")
+	// The low side clamps at the cap: at 0.01 s and a band of 0.01/0.005001
+	// the low end is 0.001 per pod, x/lo 4000, held at the cap.
+	assert.InDelta(t, capQ, tr.LoadQuantile(4, 0.01, math.Log(0.01/0.005001), AtLeast), 1e-12)
+	// A falling trend that meets the target at the highest load measured:
+	// at least that load.
+	fall, _, ok := FitTrend([]TrendPoint{{1, 0.01}, {2, 0.009}, {3, 0.008}})
+	require.True(t, ok)
+	x, _, side, _, ok = fall.LoadAt(0.008)
+	require.True(t, ok)
+	assert.Equal(t, AtLeast, side)
+	assert.InDelta(t, 3, x, 1e-9)
 }

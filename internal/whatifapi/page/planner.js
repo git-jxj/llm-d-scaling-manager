@@ -1684,7 +1684,8 @@ function renderLimits() {
   // The headroom is the API's figure, as it is: the page derives no share of it.
   const h = val(L.chosen.headroom), he = L.chosen.headroom && L.chosen.headroom.estimate;
   el("chosen").innerHTML = h == null && he && typeof he.value === "number" ?
-    `You chose ${fmtRate(L.chosen.rate)}: headroom ${esc(estimatePlain(he, fmtRate))}` : h == null ? `You chose ${fmtRate(L.chosen.rate)}: the margin is not known while the limit is not.` :
+    `You chose ${fmtRate(L.chosen.rate)}: <span class="${he.value >= 0 ? "ok" : "miss"}">estimated headroom ${esc(estimatePlain(he, fmtRate))}` +
+    `${he.value < 0 ? ", the SLO is likely missed" : ""}</span>` : h == null ? `You chose ${fmtRate(L.chosen.rate)}: the margin is not known while the limit is not.` :
     `You chose ${fmtRate(L.chosen.rate)}: <span class="${h >= 0 ? "ok" : "miss"}">headroom ${h >= 0 ? "+" : ""}${fmtRate(h)}` +
     `${h < 0 ? ", the SLO is missed" : ""}</span>`;
 
@@ -1784,9 +1785,10 @@ function barWords(r, ps) {
     const chosen = p.limits.chosen.rate;
     return `${fmtRate(v)} (` + (Math.abs(chosen - opCap) < 1e-6 ? `your chosen rate: ${fmtRate(opCap)})` : `past the safe load ${fmtRate(opCap)})`);
   }
-  // A refused fleet limit with an estimate is the estimate, ahead of what
-  // prefill alone shows: the API read it off both roles.
-  if (r.name === "Fleet" && r.fig && r.fig.estimate && typeof r.fig.estimate.value === "number") return figPlain(r.fig, fmtRate);
+  // A refused limit with an estimate (limits.*.estimate) is the estimate,
+  // ahead of what prefill alone shows: the API read it off the source's own
+  // trends, and the fleet's off both roles.
+  if (r.fig && r.fig.estimate && typeof r.fig.estimate.value === "number") return figPlain(r.fig, fmtRate);
   const pk = ps || prefillShown(p && p.ttft.markers);
   const fl = p && val(p.ttft.line.floor), tg = p && p.ttft.line.target;
   return r.name === "Prefill" && pk.value != null ? prefillWords(pk) :

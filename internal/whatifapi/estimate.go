@@ -285,8 +285,8 @@ func (ts *trendSet) limitEstimate(f Figure, family string, q, target float64, pr
 	case !(target > 0):
 		reasons = append(reasons, "no trend: no "+name+" target to read the rate at")
 	default:
-		x, src, side, why, ok := t.LoadAt(target)
-		if !ok {
+		x, src, side, why, read := t.LoadAt(target)
+		if !read {
 			reasons = append(reasons, "no trend: "+why)
 			break
 		}
@@ -403,7 +403,7 @@ func fleetLimitEstimate(fleet Figure, roles []roleLimit) *Estimate {
 	case side == "" && (loEnd < v || hiEnd > v):
 		reasons = append(reasons, fmt.Sprintf("neither a point nor a bound: between %s and %s", rateWords(loEnd), rateWords(hiEnd)))
 		if e.Band == nil || e.Band.Lo > loEnd {
-			e.Band = widenedDown(e.Band, v, loEnd, &EstimateBand{Coverage: whatif.EstimateCoverage, Calibration: EstimateCalibratedUntested})
+			e.Band = widenedDown(e.Band, v, loEnd, &EstimateBand{Coverage: whatif.EstimateCoverage, Calibration: EstimateCalibratedUntested}, side)
 		}
 		if e.Band != nil && !math.IsInf(hiEnd, 1) && (e.Band.Hi == nil || *e.Band.Hi > hiEnd) {
 			e.Band.Hi = ptr(hiEnd)
@@ -416,7 +416,7 @@ func fleetLimitEstimate(fleet Figure, roles []roleLimit) *Estimate {
 				continue
 			}
 			if lo := r.est.Band.Lo; (e.Band != nil && lo < e.Band.Lo) || (e.Band == nil && lo < v) {
-				e.Band = widenedDown(e.Band, v, lo, r.est.Band)
+				e.Band = widenedDown(e.Band, v, lo, r.est.Band, side)
 				reasons = append(reasons, "the band reaches down to the "+r.role+" limit's")
 			}
 		}
@@ -432,8 +432,10 @@ func fleetLimitEstimate(fleet Figure, roles []roleLimit) *Estimate {
 // headroomEstimate is the estimate of the headroom at rate where the model
 // refused it: the fleet's limit estimate less the rate, on the same side,
 // its band's ends moved by the rate (no spread: a headroom can be 0 or
-// below, so no share of it is a band). nil where the fleet's limit has no
-// estimate with a value.
+// below, so no share of it is a band). Factor and Wide stay the fleet
+// limit's: they say how far the limit may be off, which the page's
+// too-wide test reads. nil where the fleet's limit has no estimate with a
+// value.
 func headroomEstimate(fleet *Estimate, rate float64) *Estimate {
 	if fleet == nil || fleet.Value == nil {
 		return nil
@@ -503,16 +505,17 @@ func spanBand(f Figure) *EstimateBand {
 	return bandOf(v, math.Log(factor), "", EstimateCalibratedSpan, 0)
 }
 
-// widenedDown is band b (nil none) of value v with its low side moved down
-// to lo, the low side of other: a point's band stays two-sided, its factor
-// v/lo, so it holds both, and keeps its high end; a bound's keeps its one
-// side.
-func widenedDown(b *EstimateBand, v, lo float64, other *EstimateBand) *EstimateBand {
+// widenedDown is band b (nil none) of value v on side with its low side
+// moved down to lo, the low side of other. A point's band (side "") stays
+// two-sided, with a spread, its factor at least v/lo, so it holds both, and
+// keeps its high end; a bound's keeps its one side and no spread, whatever
+// band b it starts from.
+func widenedDown(b *EstimateBand, v, lo float64, other *EstimateBand, side whatif.BoundSide) *EstimateBand {
 	out := EstimateBand{Coverage: other.Coverage, Calibration: other.Calibration, Clusters: other.Clusters}
 	if b != nil {
 		out = *b
 	}
-	point := b == nil || b.Spread != nil
+	point := side == ""
 	out.Lo = max(lo, 0)
 	if !(lo > 0) {
 		out.Factor, out.Wide = whatif.EstimateLoadFactorCap, true
@@ -520,13 +523,19 @@ func widenedDown(b *EstimateBand, v, lo float64, other *EstimateBand) *EstimateB
 		out.Factor = max(out.Factor, v/lo)
 		out.Wide = out.Factor > whatif.EstimateWideFactor
 	}
-	if point {
+	switch {
+	case point:
 		out.Spread, out.Hi = ptr(out.Factor-1), ptr(v*out.Factor)
 		if b != nil && b.Hi != nil && *b.Hi > *out.Hi {
 			out.Hi = ptr(*b.Hi)
 		}
-	} else if out.Hi != nil {
-		out.Hi = ptr(v * out.Factor)
+	case side == whatif.AtLeast:
+		out.Spread, out.Hi = nil, nil
+	default:
+		out.Spread = nil
+		if out.Hi != nil {
+			out.Hi = ptr(v * out.Factor)
+		}
 	}
 	return &out
 }
@@ -539,15 +548,23 @@ type roleLimit struct {
 	est  *Estimate
 }
 
-// value is the role's limit: the model's own, else its estimate's.
+// value is the role's limit: the model's own, else its estimate's; none
+// where neither is a finite rate (NaN would pass every comparison below
+// and fail the JSON encoding).
 func (r *roleLimit) value() (float64, bool) {
+	var v float64
 	switch {
 	case r.f.Value != nil:
-		return *r.f.Value, true
+		v = *r.f.Value
 	case r.est != nil && r.est.Value != nil:
-		return *r.est.Value, true
+		v = *r.est.Value
+	default:
+		return 0, false
 	}
-	return 0, false
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, false
+	}
+	return v, true
 }
 
 // side is the side of the role's value: a priced limit is a point, unless
