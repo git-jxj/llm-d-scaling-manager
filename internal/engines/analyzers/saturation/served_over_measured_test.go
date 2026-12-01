@@ -50,7 +50,7 @@ func TestServedOverMeasured_PrefillThroughAnalyze(t *testing.T) {
 	h := newObserveHarness(t, &capacity.EngineParams{Engine: inferenceengine.EngineVLLM})
 	states := []domain.VariantReplicaState{
 		{VariantName: "decode", Role: domain.RoleDecode, AcceleratorName: "H100", CurrentReplicas: 1, GPUsPerReplica: 1},
-		{VariantName: "prefill", Role: domain.RolePrefill, AcceleratorName: "H100", CurrentReplicas: 2, GPUsPerReplica: 1},
+		{VariantName: muPrefill, Role: domain.RolePrefill, AcceleratorName: "H100", CurrentReplicas: 2, GPUsPerReplica: 1},
 	}
 	mu := func(rows []domain.ReplicaMetrics, cycles int) float64 {
 		var res *domain.AnalyzerResult
@@ -61,7 +61,7 @@ func TestServedOverMeasured_PrefillThroughAnalyze(t *testing.T) {
 			h.clock = h.clock.Add(15 * time.Second)
 		}
 		for _, vc := range res.VariantCapacities {
-			if vc.VariantName == "prefill" && vc.ServiceRate != nil {
+			if vc.VariantName == muPrefill && vc.ServiceRate != nil {
 				return vc.ServiceRate.Rate
 			}
 		}
@@ -71,7 +71,7 @@ func TestServedOverMeasured_PrefillThroughAnalyze(t *testing.T) {
 
 	faster := muComputedHitRows()
 	for i := range faster {
-		if faster[i].VariantName != "prefill" {
+		if faster[i].VariantName != muPrefill {
 			continue
 		}
 		faster[i].QueueLength = 0

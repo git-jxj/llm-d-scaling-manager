@@ -22,15 +22,18 @@ const (
 	muPrompt   = 50_000.0
 	muGPUHit   = 0.88
 	muComputed = 1_500.0
+	// muPrefill is the prefill variant's name.
+	muPrefill = "prefill"
 )
 
 // muComputedHitRows is one cycle's rows: a decode pod and two prefill pods,
 // each full and queued past the threshold, so its rate is a saturated
 // reading.
 func muComputedHitRows() []domain.ReplicaMetrics {
-	rows := []domain.ReplicaMetrics{makeReplicaMetrics("decode-0", "decode", 5000, 16000, 0, 4000, 500)}
+	rows := make([]domain.ReplicaMetrics, 0, 3)
+	rows = append(rows, makeReplicaMetrics("decode-0", "decode", 5000, 16000, 0, 4000, 500))
 	for _, pod := range []string{"prefill-0", "prefill-1"} {
-		pre := makeReplicaMetrics(pod, "prefill", 140_000, 160_000, 8, muPrompt, 1)
+		pre := makeReplicaMetrics(pod, muPrefill, 140_000, 160_000, 8, muPrompt, 1)
 		pre.Ready = true
 		pre.AvgInputTokensRecent = muPrompt
 		pre.PrefixCacheHitRate = muGPUHit
@@ -41,7 +44,7 @@ func muComputedHitRows() []domain.ReplicaMetrics {
 	return rows
 }
 
-var muComputedHitRoles = map[string]string{"decode": domain.RoleDecode, "prefill": domain.RolePrefill}
+var muComputedHitRoles = map[string]string{"decode": domain.RoleDecode, muPrefill: domain.RolePrefill}
 
 // The role's computed hit counts every tier, the GPU's alone does not, and
 // decode's rows are not read.
@@ -66,7 +69,7 @@ func TestPrefillMuComputedHit_ServedIsWhatAPodCompletes(t *testing.T) {
 	rows := muComputedHitRows()
 	tune := defaultTuning
 	served := func(hit float64) float64 {
-		return tune.servedBounds(rows, muComputedHitRoles, 5, 0.8, 1, muPrompt, 1, hit)["prefill"].max
+		return tune.servedBounds(rows, muComputedHitRoles, 5, 0.8, 1, muPrompt, 1, hit)[muPrefill].max
 	}
 	hit, ok := fleetComputedHitRate(rows, muComputedHitRoles)
 	require.True(t, ok)
@@ -82,7 +85,7 @@ func TestPrefillMuComputedHit_ThroughAnalyze(t *testing.T) {
 	h := newObserveHarness(t, &capacity.EngineParams{Engine: inferenceengine.EngineVLLM})
 	states := []domain.VariantReplicaState{
 		{VariantName: "decode", Role: domain.RoleDecode, AcceleratorName: "H100", CurrentReplicas: 1, GPUsPerReplica: 1},
-		{VariantName: "prefill", Role: domain.RolePrefill, AcceleratorName: "H100", CurrentReplicas: 2, GPUsPerReplica: 1},
+		{VariantName: muPrefill, Role: domain.RolePrefill, AcceleratorName: "H100", CurrentReplicas: 2, GPUsPerReplica: 1},
 	}
 	var res *domain.AnalyzerResult
 	for range 20 {
@@ -93,7 +96,7 @@ func TestPrefillMuComputedHit_ThroughAnalyze(t *testing.T) {
 	}
 	var mu float64
 	for _, vc := range res.VariantCapacities {
-		if vc.VariantName == "prefill" {
+		if vc.VariantName == muPrefill {
 			require.NotNil(t, vc.ServiceRate, "premise: prefill reports a service rate")
 			mu = vc.ServiceRate.Rate
 		}
