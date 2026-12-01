@@ -286,6 +286,46 @@ const kedaAbsentStatus = "the KEDA ScaledObject CRD was not served at start: eve
 	"A model set active stays passive: install KEDA, and the controller restarts itself on the KEDA path " +
 	"within a minute of the CRD being served; then give the workload a ScaledObject with this scaler's trigger"
 
+// kedaForcedAbsentStatus is the controller status's kedaAbsent when the keda
+// setting forces the path without KEDA.
+const kedaForcedAbsentStatus = "the keda setting is absent (LLMSM_KEDA): every model is passive, " +
+	"registered from the Deployments and LeaderWorkerSets labelled " + registry.ObserveLabel + "=true, whether or not KEDA is installed. " +
+	"The controller reads and writes no ScaledObject and answers no KEDA call, and a labelled workload a ScaledObject also scales " +
+	"is not registered. A model set active stays passive: set keda to auto, with KEDA installed, to scale"
+
+// kedaProber returns the probe that restarts the controller onto the KEDA
+// path once KEDA is served, for a controller that detected it absent at
+// start; nil on the KEDA path, and nil when the keda setting forces the path
+// without KEDA, since there KEDA may well be served and the probe would
+// restart the controller onto the path the setting refuses.
+func kedaProber(p config.KEDAPath, detect func() (bool, error)) *crd.KEDAProber {
+	if !p.Absent || p.Forced {
+		return nil
+	}
+	return &crd.KEDAProber{Detect: detect}
+}
+
+// logKEDAPath logs, once at start, the path ResolveKEDA chose and how.
+func logKEDAPath(logger logr.Logger, p config.KEDAPath) {
+	kv := []any{"kedaAbsent", p.Absent, "how", p.How(), "setting", config.SettingKEDA, "env", config.KEDAModeKey}
+	switch {
+	case p.Forced:
+		logger.Info("KEDA path: absent, forced by the keda setting: every model is passive, and the scaling manager registers the "+
+			"Deployments and LeaderWorkerSets labelled "+registry.ObserveLabel+"=true. Discovery is not asked; no ScaledObject, "+
+			"TriggerAuthentication or KEDA copy of the scaler's certificate is read or written, and the external scaler refuses every KEDA call", kv...)
+	case p.DetectErr != nil:
+		logger.Error(p.DetectErr, "KEDA path: kept, since discovery cannot tell whether KEDA is installed: workloads are discovered when "+
+			"KEDA calls the external scaler", kv...)
+	case p.Absent:
+		logger.Info("KEDA path: absent, detected: the KEDA ScaledObject CRD is not served. Every model is passive, and the scaling "+
+			"manager registers the Deployments and LeaderWorkerSets labelled "+registry.ObserveLabel+"=true. Discovery is asked again "+
+			"every minute; once KEDA is installed the controller restarts itself to scale", kv...)
+	default:
+		logger.Info("KEDA path: present, detected: the KEDA ScaledObject CRD is served, and the scaling manager is discovered by "+
+			"KEDA calling its external scaler", kv...)
+	}
+}
+
 // nolint:gocyclo
 func main() {
 	// `manager preflight check` runs the install's prerequisite checks and
@@ -590,18 +630,10 @@ func main() {
 	// workloads are registered instead (registry.WorkloadSource,
 	// docs/proposals/passive-without-keda.md). Absent only on proof: an error
 	// keeps the KEDA path, so a Forbidden or a timeout never turns a scaling
-	// cluster passive.
-	switch kedaPresent, err := crd.DetectKEDA(restConfig); {
-	case err != nil:
-		setupLog.Error(err, "Cannot tell whether KEDA is installed; keeping the KEDA path: workloads are discovered when KEDA calls the external scaler")
-	case kedaPresent:
-		setupLog.Info("KEDA ScaledObject CRD detected - The scaling manager will be discovered by KEDA calling its external scaler")
-	default:
-		cfg.SetKEDAAbsent(true)
-		setupLog.Info("KEDA ScaledObject CRD not found: every model is passive, and the scaling manager registers the Deployments " +
-			"and LeaderWorkerSets labelled " + registry.ObserveLabel + "=true. Discovery is asked again every minute; " +
-			"once KEDA is installed the controller restarts itself to scale.")
-	}
+	// cluster passive. The keda setting (LLMSM_KEDA=absent) forces the path
+	// without KEDA on a cluster that serves it, and discovery is not asked.
+	kedaPath := cfg.ResolveKEDA(func() (bool, error) { return crd.DetectKEDA(restConfig) })
+	logKEDAPath(setupLog, kedaPath)
 
 	tlsOpts := []func(*tls.Config){
 		func(c *tls.Config) {
@@ -846,7 +878,10 @@ func main() {
 	// What this process read, so the installer can tell a restart is due. The
 	// bootstrap below refreshes it with the settings ConfigMap's live passive.
 	controllerStatus.SetPassiveDefault(cfg.PassiveDefault())
-	if cfg.KEDAAbsent() {
+	switch {
+	case kedaPath.Forced:
+		controllerStatus.SetKEDAAbsent(kedaForcedAbsentStatus)
+	case cfg.KEDAAbsent():
 		controllerStatus.SetKEDAAbsent(kedaAbsentStatus)
 	}
 	if err := mgr.Add(controllerStatus); err != nil {
@@ -1241,8 +1276,11 @@ func main() {
 		// The suggested ScaledObjects for the managed namespaces, which a
 		// person reviews and applies: the listed ones, or with an empty
 		// watchNamespaces those where the controller found an InferencePool
-		// or a registered workload.
-		if err := mgr.Add(&scaleplan.Writer{Client: mgr.GetClient(), Namespace: config.SystemNamespace(),
+		// or a registered workload. Not with keda=absent: a ScaledObject
+		// applied from it would be refused, and its workload with it.
+		if kedaPath.Forced {
+			setupLog.Info("The keda setting is absent: no ScaledObject plan is written", "configMap", scaleplan.ConfigMapName)
+		} else if err := mgr.Add(&scaleplan.Writer{Client: mgr.GetClient(), Namespace: config.SystemNamespace(),
 			Instance: config.SystemNamespace(), Log: ctrl.Log.WithName("scaledobjects-plan"),
 			Managed: func(context.Context) ([]string, error) {
 				return planNamespaces(cfg, ds, registry.Default), nil
@@ -1277,6 +1315,12 @@ func main() {
 		// is a status condition, not only an INFO line per minute.
 		OnReachability: controllerStatus.SetScalerUnreachable,
 	}
+	if kedaPath.Forced {
+		// keda=absent: a ScaledObject naming this scaler (KEDA serving
+		// another autoscaler, or one left from an earlier install) is
+		// refused before it is registered or read.
+		externalScaler.Refuse = scaler.KEDAForcedAbsentRefusal
+	}
 	wirePassive(passiveResolver, passiveComponents{Scaler: externalScaler})
 	// Without leader election this replica is the leader from the start; the
 	// manager's Elected channel says so too, but only after it has started
@@ -1303,7 +1347,8 @@ func main() {
 			os.Exit(1)
 		}
 		if cfg.KEDAAbsent() {
-			setupLog.Info("KEDA is not installed: KEDA's copy of the scaler's client certificate is not written", "kedaNamespace", kedaNS)
+			setupLog.Info("The controller runs without KEDA: KEDA's copy of the scaler's client certificate is not written",
+				"kedaNamespace", kedaNS, "how", kedaPath.How())
 		} else {
 			kedaCopy = &scalertls.KEDACopy{Namespace: kedaNS, SecretName: scalertls.KEDACopySecretName(config.SystemNamespace())}
 		}
@@ -1372,6 +1417,7 @@ func main() {
 			os.Exit(1)
 		}
 		env.ControllerWritesKEDACopy = kedaCopy != nil
+		env.KEDAForcedAbsent = kedaPath.Forced
 		env.NoKEDA = func() (bool, []string) {
 			if !cfg.KEDAAbsent() {
 				return false, nil
@@ -1429,14 +1475,13 @@ func main() {
 	// watched namespace, or, on a cluster-scoped install (the one manifest
 	// included), one cluster-wide LIST per kind, filtered by the managed
 	// namespaces when the watchNamespaces setting names some.
-	if cfg.KEDAAbsent() {
-		// Asked again every minute, on every replica: a KEDA installed
-		// later, or a CRD still being established at start, restarts the
-		// controller on the KEDA path (crd.KEDAProber says why a restart).
-		if err := mgr.Add(&crd.KEDAProber{
-			Detect: func() (bool, error) { return crd.DetectKEDA(restConfig) },
-			Log:    ctrl.Log.WithName("keda-probe"),
-		}); err != nil {
+	// Asked again every minute, on every replica: a KEDA installed later, or
+	// a CRD still being established at start, restarts the controller on the
+	// KEDA path (crd.KEDAProber says why a restart). Not with keda=absent:
+	// KEDA may be served, and the path is forced (kedaProber).
+	if prober := kedaProber(kedaPath, func() (bool, error) { return crd.DetectKEDA(restConfig) }); prober != nil {
+		prober.Log = ctrl.Log.WithName("keda-probe")
+		if err := mgr.Add(prober); err != nil {
 			setupLog.Error(err, "unable to add the KEDA probe to the manager")
 			os.Exit(1)
 		}
@@ -1456,6 +1501,16 @@ func main() {
 		if nsAdmission != nil {
 			source.Manages = cfg.Manages
 		}
+		if kedaPath.Forced {
+			// KEDA may be served: a labelled workload a ScaledObject also
+			// scales is refused, found from the HPAs KEDA built, never by
+			// reading a ScaledObject.
+			reader := mgr.GetAPIReader()
+			source.ScaledObjectTargets = func(ctx context.Context, namespace string) (map[string]string, error) {
+				return hparepair.ScaledObjectTargets(ctx, reader, namespace)
+			}
+			source.Recorder = mgr.GetEventRecorderFor("scaling-manager-workload-source") //nolint:staticcheck // SA1019: core/v1 events; see the configmap reconciler
+		}
 		if err := mgr.Add(source); err != nil {
 			setupLog.Error(err, "unable to add the workload registration source to the manager")
 			os.Exit(1)
@@ -1473,6 +1528,9 @@ func main() {
 	// mean every namespace.
 	switch {
 	case !cfg.KEDAHPARepairEnabled():
+	case kedaPath.Forced:
+		setupLog.Error(nil, "KEDA_HPA_REPAIR is on, but the keda setting is absent: the KEDA HPA repair does not run, "+
+			"since it reads ScaledObjects and writes the HPAs KEDA built. Turn one of the two off")
 	case watchNS != "" && len(readableWatched) == 0:
 		setupLog.Info("KEDA_HPA_REPAIR is on, but no watched namespace is readable: the KEDA HPA repair does not run")
 	default:

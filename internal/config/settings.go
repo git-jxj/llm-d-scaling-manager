@@ -59,6 +59,10 @@ const (
 	// SettingDSetRoleWriter turns the DisaggregatedSet role writer on: the
 	// DSET_ROLE_WRITER advanced key under a settings name. restart.
 	SettingDSetRoleWriter = "dsetRoleWriter"
+	// SettingKEDA is auto (the default: ask discovery whether KEDA's
+	// ScaledObject CRD is served) or absent (take the path without KEDA
+	// even when it is): the LLMSM_KEDA key under a settings name. restart.
+	SettingKEDA = "keda"
 )
 
 // PrometheusCASecret is the Secret holding the CA that signed Prometheus's
@@ -96,6 +100,7 @@ var restartSettingKeys = map[string]string{
 	SettingLogVerbosity:                 "V",
 	SettingDSetRoleWriter:               "DSET_ROLE_WRITER",
 	SettingKEDANamespace:                "LLMSM_KEDA_NAMESPACE",
+	SettingKEDA:                         KEDAModeKey,
 }
 
 // RestartSettingKeys are the settings read only at start, sorted.
@@ -398,6 +403,10 @@ func validateRestartSetting(key, v string) error {
 			if errs := validation.IsDNS1123Label(ns); len(errs) > 0 {
 				return fmt.Errorf("%q is not a namespace name: %s", ns, strings.Join(errs, "; "))
 			}
+		}
+	case SettingKEDA:
+		if _, err := ParseKEDAMode(v); err != nil {
+			return err
 		}
 	case SettingKEDANamespace:
 		if errs := validation.IsDNS1123Label(v); len(errs) > 0 {

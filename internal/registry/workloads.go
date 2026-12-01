@@ -10,9 +10,11 @@ import (
 	"sync"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/tools/record"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -153,6 +155,18 @@ type WorkloadSource struct {
 	LeaderWorkerSets bool
 	// Interval between passes; zero is DefaultWorkloadInterval.
 	Interval time.Duration
+	// ScaledObjectTargets, when set, returns the workloads a ScaledObject
+	// scales in a namespace ("" for every one), keyed namespace/Kind/name,
+	// each to the ScaledObject's name (hparepair.ScaledObjectTargets, which
+	// reads HPAs, never a ScaledObject). A labelled workload among them is
+	// refused, not registered: two owners of its replicas. Set when the keda
+	// setting forces the path without KEDA on a cluster that may serve it.
+	// An error is logged once and the pass registers as without it: it
+	// cannot tell, and the source moves no replica either way.
+	ScaledObjectTargets func(ctx context.Context, namespace string) (map[string]string, error)
+	// Recorder, when set, records a Warning event (SecondReplicaOwner) on a
+	// workload refused for a second owner.
+	Recorder record.EventRecorder
 
 	mu sync.Mutex
 	// owned is every entry this source registered, keyed namespace/name, with
@@ -189,8 +203,9 @@ func (s *WorkloadSource) Start(ctx context.Context) error {
 		interval = DefaultWorkloadInterval
 	}
 	logger := log.FromContext(ctx).WithName("workload-source")
-	logger.Info("KEDA is not installed: Deployments and LeaderWorkerSets labelled "+ObserveLabel+"=true are registered and observed, every model passive",
-		"namespaces", s.Namespaces, "allNamespaces", s.AllNamespaces, "leaderWorkerSets", s.LeaderWorkerSets, "interval", interval)
+	logger.Info("The controller runs without KEDA: Deployments and LeaderWorkerSets labelled "+ObserveLabel+"=true are registered and observed, every model passive",
+		"namespaces", s.Namespaces, "allNamespaces", s.AllNamespaces, "leaderWorkerSets", s.LeaderWorkerSets, "interval", interval,
+		"secondOwnerCheck", s.ScaledObjectTargets != nil)
 	ctx = log.IntoContext(ctx, logger)
 	t := time.NewTicker(interval)
 	defer t.Stop()
@@ -233,6 +248,7 @@ func (s *WorkloadSource) Pass(ctx context.Context) {
 		// listed, registered or not, by problem key; kindOf is the kind
 		// each listed name was first listed as.
 		seen, present, kindOf := map[string]bool{}, map[string]bool{}, map[string]string{}
+		owners := s.scaledObjectTargets(ctx, ns)
 		listed := true
 		for _, k := range kinds {
 			items, err := s.list(ctx, ns, k)
@@ -257,6 +273,10 @@ func (s *WorkloadSource) Pass(ctx context.Context) {
 				}
 				kindOf[id] = k.gvk.Kind
 				present[id] = true
+				if so, owned := owners[items[i].Namespace+"/"+k.gvk.Kind+"/"+items[i].Name]; owned {
+					s.refuseSecondOwner(ctx, id, &items[i], k, so)
+					continue
+				}
 				if s.register(ctx, &items[i], k) {
 					seen[id] = true
 				}
@@ -402,9 +422,57 @@ func (s *WorkloadSource) forgetUnseen(ns string, seen, present map[string]bool) 
 	}
 }
 
+// scaledObjectTargets returns ScaledObjectTargets for ns, nil when it is
+// unset or fails; a failure is logged once per namespace and reason.
+func (s *WorkloadSource) scaledObjectTargets(ctx context.Context, ns string) map[string]string {
+	if s.ScaledObjectTargets == nil {
+		return nil
+	}
+	owners, err := s.ScaledObjectTargets(ctx, ns)
+	id := ns + "/" + secondOwnerCheck
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.listFailed == nil {
+		s.listFailed = map[string]string{}
+	}
+	if err == nil {
+		if _, logged := s.listFailed[id]; logged {
+			delete(s.listFailed, id)
+			log.FromContext(ctx).Info("The HPAs can be listed again: a labelled workload a ScaledObject also scales is refused", "namespace", ns)
+		}
+		return owners
+	}
+	if prev, logged := s.listFailed[id]; !logged || prev != err.Error() {
+		s.listFailed[id] = err.Error()
+		log.FromContext(ctx).Error(err, "Cannot list the HPAs, so cannot tell whether a ScaledObject also scales a labelled workload; "+
+			"they are registered without the check (it needs list on horizontalpodautoscalers)", "namespace", ns)
+	}
+	return nil
+}
+
+// secondOwnerCheck keys the second-owner check's failure in listFailed.
+const secondOwnerCheck = "HorizontalPodAutoscaler"
+
+// refuseSecondOwner refuses a labelled workload that ScaledObject so also
+// scales: it is not registered (an entry registered before is forgotten when
+// the pass ends), and the refusal is logged and recorded as a Warning event
+// on the workload once per change.
+func (s *WorkloadSource) refuseSecondOwner(ctx context.Context, id string, w *metav1.PartialObjectMetadata, k workloadKind, so string) {
+	msg := fmt.Sprintf("ScaledObject %s also scales it: two owners of its replicas. With keda=absent the scaling manager "+
+		"observes only workloads no ScaledObject scales; remove %s from it, or delete the ScaledObject", so, ObserveLabel)
+	if !s.reportProblem(ctx, id, w, k, errors.New(msg)) || s.Recorder == nil {
+		return
+	}
+	ref := &metav1.PartialObjectMetadata{
+		TypeMeta:   metav1.TypeMeta{APIVersion: k.apiVersion, Kind: k.gvk.Kind},
+		ObjectMeta: metav1.ObjectMeta{Namespace: w.Namespace, Name: w.Name, UID: w.UID},
+	}
+	s.Recorder.Event(ref, corev1.EventTypeWarning, constants.K8SEventSecondReplicaOwner, "Not registered: "+msg)
+}
+
 // reportProblem logs a workload's problem, kept under key id, once per change,
-// and once more when it is gone.
-func (s *WorkloadSource) reportProblem(ctx context.Context, id string, w *metav1.PartialObjectMetadata, k workloadKind, problem error) {
+// and once more when it is gone. It reports whether it logged a new problem.
+func (s *WorkloadSource) reportProblem(ctx context.Context, id string, w *metav1.PartialObjectMetadata, k workloadKind, problem error) bool {
 	text := ""
 	if problem != nil {
 		text = problem.Error()
@@ -421,18 +489,19 @@ func (s *WorkloadSource) reportProblem(ctx context.Context, id string, w *metav1
 	}
 	s.mu.Unlock()
 	if prev == text {
-		return
+		return false
 	}
 	logger := log.FromContext(ctx)
 	if text == "" {
 		if had {
-			logger.Info("The labelled workload's annotations are usable again; it is registered",
+			logger.Info("The labelled workload's problem is gone; it is registered",
 				"namespace", w.Namespace, "kind", k.gvk.Kind, "name", w.Name)
 		}
-		return
+		return false
 	}
 	logger.Info("WARNING: a workload labelled "+ObserveLabel+"=true is not registered: "+text,
 		"namespace", w.Namespace, "kind", k.gvk.Kind, "name", w.Name)
+	return true
 }
 
 // listFailure logs a failed list once per namespace, kind and reason, not

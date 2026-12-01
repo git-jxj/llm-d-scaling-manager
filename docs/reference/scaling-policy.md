@@ -317,7 +317,8 @@ data:
 ```
 
 **Without KEDA.** When the KEDA ScaledObject CRD is not served at the
-controller's start, every model is passive, whatever the layers above say,
+controller's start, or the `keda` setting is `absent`
+([configuration](configuration.md#the-settings-configmap)), every model is passive, whatever the layers above say,
 and the controller registers the workloads labelled
 `scaling-manager.llmd.ai/observe=true` (Deployments, and LeaderWorkerSets
 when their CRD is served) in the namespaces it manages, every 30 seconds:
@@ -341,7 +342,18 @@ discovery error (Forbidden, a timeout) is read as KEDA present at start,
 so it never turns a scaling controller passive, and changes nothing while
 it runs. A list of the labelled workloads that fails keeps their entries
 for 30 minutes after their last successful list; after that they expire
-at the registry's 5-minute TTL. Design: [passive mode without
+at the registry's 5-minute TTL.
+
+With `keda` set to `absent` on a cluster that has KEDA, nothing is asked of
+discovery and nothing restarts the controller onto the KEDA path. The
+external scaler refuses every KEDA call (`FailedPrecondition`), so a
+ScaledObject that names it is never registered or read. A labelled workload
+that a ScaledObject also scales has two owners of its replicas: it is not
+registered, and the controller logs it once and records a
+`SecondReplicaOwner` Warning event on the workload. The controller finds
+those from the HPAs KEDA built for them, which needs `list` on
+`horizontalpodautoscalers`; a ScaledObject KEDA has built no HPA for
+(paused, or not reconciled yet) is not seen. Design: [passive mode without
 KEDA](../proposals/passive-without-keda.md).
 
 **What KEDA is told.** It depends on the model's ScaledObject:

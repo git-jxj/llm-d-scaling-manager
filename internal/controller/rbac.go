@@ -80,6 +80,13 @@ package controller
 // keda-hpa-repair-namespaced, which the installer adds only with
 // KEDA_HPA_REPAIR=true. A marker here would put patch on every HPA into the
 // role of every install.
+//
+// list alone is granted: with the keda setting absent (LLMSM_KEDA), the
+// workload source refuses a labelled workload that a ScaledObject also scales,
+// and finds those from the HPAs KEDA built (hparepair.ScaledObjectTargets),
+// so that it never reads a ScaledObject. Read-only, uncached, and only on
+// that path; a Forbidden list registers the workloads without the check.
+// +kubebuilder:rbac:groups=autoscaling,resources=horizontalpodautoscalers,verbs=list
 
 // Kueue quotas, read by the quota limiter when a quota entry sets
 // `kueue.enabled` (internal/kueue.Reader): ClusterQueues carry the nominal

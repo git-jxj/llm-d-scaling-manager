@@ -90,6 +90,9 @@ bash scaling-manager-admin.sh install --prometheus-url https://prometheus.monito
    KEDA's side, and the controller observes the workloads labelled
    `scaling-manager.llmd.ai/observe=true`, every model passive
    ([passive mode without KEDA](../try-in-passive-mode/#3-register-the-models)).
+   On a cluster whose KEDA serves another autoscaler, use `--keda-absent`
+   instead: it is `--no-keda` that also writes the setting `keda=absent`,
+   so the controller stays off KEDA though KEDA is there.
 
    With GitOps, keep the commands, not a copy of the files:
 

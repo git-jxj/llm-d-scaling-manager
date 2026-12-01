@@ -2408,6 +2408,19 @@ opposite themselves and fail, never skip, when `keda.sh/v1alpha1` is served.
 changes nothing is what every other suite checks. CI runs them in the job
 `e2e-tests-no-keda`.
 
+The same path forced on a cluster that has KEDA is in
+`passive_keda_forced_absent_test.go`, labels `passive` and
+`keda-forced-absent`, so it runs with the passive specs on their KEDA
+cluster (`e2e-tests-passive`), and fails, never skips, when KEDA is not
+served. It restarts the controller with `LLMSM_KEDA=absent` and restores
+it after. A labelled model is registered passive with active refused; a
+labelled model that a ScaledObject also scales is refused, with a
+`SecondReplicaOwner` event; KEDA's calls are refused; and the controller
+never logs `KEDA is installed now`. Run it alone with
+`make test-e2e-full E2E_FULL_LABEL_FILTER=keda-forced-absent USE_SIMULATOR=true`
+on a cluster deployed with `SCALER_BACKEND=keda`. Lines starting
+`KEDA-FORCED-EVIDENCE` and `PASSIVE-` are the evidence.
+
 ### Whole-node utilization-share specs (own cluster shape)
 
 Seven specs, label `utilization-share-wholenode`, put a large model whose

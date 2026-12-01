@@ -227,6 +227,10 @@ const (
 	// K8SEventInvalidTriggerMetadata is a Warning on a ScaledObject whose scaling manager
 	// trigger metadata cannot be parsed; the workload is not scaled until fixed.
 	K8SEventInvalidTriggerMetadata = "InvalidTriggerMetadata"
+	// K8SEventSecondReplicaOwner is a Warning on a workload labelled for
+	// registration with no KEDA (registry.ObserveLabel) that a ScaledObject
+	// also scales: two owners of its replicas, so it is not registered.
+	K8SEventSecondReplicaOwner = "SecondReplicaOwner"
 	// Utilization-share transfer Events, on the donor's and the receiver's
 	// scale targets.
 	K8SEventUtilizationShareGiving            = "UtilizationShareGiving"

@@ -15,6 +15,11 @@ $ scaling-manager-admin.sh --print install --prometheus-url https://prometheus.m
 # The install without KEDA: the manifest and the settings. Every model passive, from the workloads labelled scaling-manager.llmd.ai/observe=true, until KEDA is installed
 kubectl apply --server-side -f ./scaling-manager.yaml
 kubectl create configmap scaling-manager-settings -n scaling-manager-system --from-literal=prometheusURL=https://prometheus.monitoring.svc:9090 --dry-run=client -o yaml | kubectl apply --server-side --field-manager=scaling-manager-admin -f -
+$ scaling-manager-admin.sh --print install --prometheus-url https://prometheus.monitoring.svc:9090 --keda-absent
+# The install without KEDA: the manifest and the settings. Every model passive, from the workloads labelled scaling-manager.llmd.ai/observe=true, until KEDA is installed
+kubectl apply --server-side -f ./scaling-manager.yaml
+# keda=absent: the controller takes the path without KEDA even where KEDA is installed, and answers no KEDA call
+kubectl create configmap scaling-manager-settings -n scaling-manager-system --from-literal=prometheusURL=https://prometheus.monitoring.svc:9090 --from-literal=keda=absent --dry-run=client -o yaml | kubectl apply --server-side --field-manager=scaling-manager-admin -f -
 $ scaling-manager-admin.sh --print upgrade
 kubectl apply --server-side -f ./scaling-manager.yaml
 kubectl apply --server-side -n keda -f ./scaling-manager-keda.yaml

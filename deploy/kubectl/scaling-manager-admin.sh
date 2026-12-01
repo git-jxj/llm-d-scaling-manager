@@ -10,7 +10,7 @@
 #
 # Commands:
 #   install --prometheus-url URL [--prometheus-ca FILE] [--keda-namespace NS]
-#           [--watch-namespaces NS,NS] [--no-keda]
+#           [--watch-namespaces NS,NS] [--no-keda | --keda-absent]
 #       Apply scaling-manager.yaml and scaling-manager-keda.yaml, label KEDA's
 #       namespace, write the settings. Passive: nothing is scaled until
 #       `set passive=false`. --no-keda, on a cluster without KEDA, skips
@@ -18,6 +18,10 @@
 #       scaling-manager.llmd.ai/observe=true, every model passive. Once
 #       KEDA is installed the controller restarts itself on the KEDA path
 #       within a minute; run `upgrade` without --no-keda to apply KEDA's side.
+#       --keda-absent is --no-keda for a cluster that HAS KEDA, serving another
+#       autoscaler: it also writes the setting keda=absent, so the controller
+#       stays on the path without KEDA, reads no ScaledObject and answers no
+#       KEDA call. Upgrade and uninstall it with --no-keda.
 #   upgrade [--keda-namespace NS] [--no-keda]
 #       Apply the new release's files. The settings and ScaledObjects stay.
 #   move [--keda-namespace NS]
@@ -152,12 +156,13 @@ done
 [ $# -gt 0 ] || usage "no command"
 CMD="$1"; shift
 
-KEDA_NS=keda PROM_URL="" PROM_CA="" WATCH="" WATCH_SET=false KEDA=true
+KEDA_NS=keda PROM_URL="" PROM_CA="" WATCH="" WATCH_SET=false KEDA=true KEDA_ABSENT=false
 case "$CMD" in install|upgrade|move|uninstall)
     while [ $# -gt 0 ]; do
         case "$1" in
             --keda-namespace) [ $# -ge 2 ] || usage "$1 needs a value"; KEDA_NS="$2"; shift 2 ;;
             --no-keda) [ "$CMD" != move ] || usage "$1 is for install, upgrade and uninstall"; KEDA=false; shift ;;
+            --keda-absent) [ "$CMD" = install ] || usage "$1 is for install; upgrade and uninstall with --no-keda"; KEDA=false; KEDA_ABSENT=true; shift ;;
             --prometheus-url) [ "$CMD" = install ] && [ $# -ge 2 ] || usage "$1 is for install, with a value"; PROM_URL="$2"; shift 2 ;;
             --prometheus-ca) [ "$CMD" = install ] && [ $# -ge 2 ] || usage "$1 is for install, with a file"; PROM_CA="$2"; shift 2 ;;
             --watch-namespaces) [ "$CMD" = install ] && [ $# -ge 2 ] || usage "$1 is for install, with a list"; WATCH="$2"; WATCH_SET=true; shift 2 ;;
@@ -185,6 +190,10 @@ case "$CMD" in
             $PRINT && note "The install without KEDA: the manifest and the settings. Every model passive, from the workloads labelled scaling-manager.llmd.ai/observe=true, until KEDA is installed"
             run kubectl apply --server-side -f "$DIR/scaling-manager.yaml"
             kv=("prometheusURL=$PROM_URL")
+            if $KEDA_ABSENT; then
+                $PRINT && note "keda=absent: the controller takes the path without KEDA even where KEDA is installed, and answers no KEDA call"
+                kv+=("keda=absent")
+            fi
         fi
         if [ -n "$PROM_CA" ]; then
             $PRINT || [ -f "$PROM_CA" ] || usage "--prometheus-ca $PROM_CA: no such file"

@@ -214,26 +214,38 @@ func enableSelfCheck() {
 		return
 	}
 	setArgs := func(args []string) {
-		Eventually(func(g Gomega) {
-			d, err := deps.Get(ctx, utils.ControllerDeploymentName, metav1.GetOptions{})
-			g.Expect(err).NotTo(HaveOccurred())
-			d.Spec.Template.Spec.Containers[i].Args = args
-			_, err = deps.Update(ctx, d, metav1.UpdateOptions{})
-			g.Expect(err).NotTo(HaveOccurred())
-		}, 30*time.Second, time.Second).Should(Succeed())
-		Eventually(func(g Gomega) {
-			d, err := deps.Get(ctx, utils.ControllerDeploymentName, metav1.GetOptions{})
-			g.Expect(err).NotTo(HaveOccurred())
-			want := ptr.Deref(d.Spec.Replicas, 1)
-			g.Expect(d.Status.ObservedGeneration).To(BeNumerically(">=", d.Generation))
-			g.Expect(d.Status.UpdatedReplicas).To(Equal(want))
-			g.Expect(d.Status.ReadyReplicas).To(Equal(want))
-			g.Expect(d.Status.Replicas).To(Equal(want), "old controller pods still running")
-		}, 4*time.Minute, 5*time.Second).Should(Succeed())
+		updateControllerContainer(func(c *corev1.Container) { c.Args = args })
 	}
 	setArgs(append(slices.Clone(original), selfCheckArg))
 	GinkgoWriter.Printf("NO-KEDA-EVIDENCE controller args %v at %s\n", append(slices.Clone(original), selfCheckArg), time.Now().UTC().Format(time.RFC3339))
 	DeferCleanup(func() { setArgs(original) })
+}
+
+// updateControllerContainer applies mutate to the controller container of
+// its Deployment and waits until the rollout is complete, no old pod left.
+func updateControllerContainer(mutate func(c *corev1.Container)) {
+	GinkgoHelper()
+	deps := k8sClient.AppsV1().Deployments(cfg.LLMSMNamespace)
+	Eventually(func(g Gomega) {
+		d, err := deps.Get(ctx, utils.ControllerDeploymentName, metav1.GetOptions{})
+		g.Expect(err).NotTo(HaveOccurred())
+		i := slices.IndexFunc(d.Spec.Template.Spec.Containers, func(c corev1.Container) bool {
+			return c.Name == utils.ControllerContainerName
+		})
+		g.Expect(i).To(BeNumerically(">=", 0), "no %s container in the controller", utils.ControllerContainerName)
+		mutate(&d.Spec.Template.Spec.Containers[i])
+		_, err = deps.Update(ctx, d, metav1.UpdateOptions{})
+		g.Expect(err).NotTo(HaveOccurred())
+	}, 30*time.Second, time.Second).Should(Succeed())
+	Eventually(func(g Gomega) {
+		d, err := deps.Get(ctx, utils.ControllerDeploymentName, metav1.GetOptions{})
+		g.Expect(err).NotTo(HaveOccurred())
+		want := ptr.Deref(d.Spec.Replicas, 1)
+		g.Expect(d.Status.ObservedGeneration).To(BeNumerically(">=", d.Generation))
+		g.Expect(d.Status.UpdatedReplicas).To(Equal(want))
+		g.Expect(d.Status.ReadyReplicas).To(Equal(want))
+		g.Expect(d.Status.Replicas).To(Equal(want), "old controller pods still running")
+	}, 4*time.Minute, 5*time.Second).Should(Succeed())
 }
 
 // preflightStatus reads the in-controller preflight's keda.crd value and

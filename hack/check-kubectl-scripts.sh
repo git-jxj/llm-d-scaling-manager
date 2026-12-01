@@ -52,6 +52,7 @@ cat > "$CASES" <<'EOF'
 admin install --prometheus-url https://prometheus.monitoring.svc:9090
 admin install --prometheus-url https://prometheus.monitoring.svc:9090 --prometheus-ca prometheus-ca.crt --keda-namespace keda-system --watch-namespaces team-a,team-b
 admin install --prometheus-url https://prometheus.monitoring.svc:9090 --no-keda
+admin install --prometheus-url https://prometheus.monitoring.svc:9090 --keda-absent
 admin upgrade
 admin upgrade --keda-namespace keda-system
 admin upgrade --no-keda
@@ -146,6 +147,7 @@ refuse() {
 refuse "install without --prometheus-url" 2 "$ADMIN" install
 refuse "install with a URL that is not http(s)" 2 "$ADMIN" install --prometheus-url prometheus:9090
 refuse "a KEDA namespace that is not a name" 2 "$ADMIN" upgrade --keda-namespace Keda_NS
+refuse "upgrade with --keda-absent (it is for install)" 2 "$ADMIN" upgrade --keda-absent
 refuse "watchNamespaces with a bad name" 2 "$ADMIN" namespaces team-a,Team_B
 refuse "an empty namespace list (--all is explicit)" 2 "$ADMIN" namespaces ""
 refuse "install with an empty --watch-namespaces (leave it out for every namespace)" 2 "$ADMIN" install --prometheus-url https://p:9090 --watch-namespaces ""

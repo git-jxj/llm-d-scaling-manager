@@ -425,6 +425,31 @@ func Backoff(n int, lo, hi time.Duration) time.Duration {
 	return min(wait, hi)
 }
 
+// ScaledObjectTargets lists the HPAs in namespace ("" for every one) and
+// returns the workloads those KEDA built scale, keyed
+// namespace/Kind/name, each to the name of the ScaledObject that owns the HPA.
+// It reads HPAs only, never a ScaledObject: the controller whose keda setting
+// forces the path without KEDA uses it to find a labelled workload that a
+// ScaledObject also scales (registry.WorkloadSource.ScaledObjectTargets).
+// A ScaledObject KEDA has built no HPA for (paused, or not reconciled yet) is
+// not seen. Needs list on horizontalpodautoscalers.
+func ScaledObjectTargets(ctx context.Context, reader client.Reader, namespace string) (map[string]string, error) {
+	var list autoscalingv2.HorizontalPodAutoscalerList
+	if err := reader.List(ctx, &list, client.InNamespace(namespace)); err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for i := range list.Items {
+		hpa := &list.Items[i]
+		owner := scaledObjectOwner(hpa)
+		if owner == nil || hpa.Spec.ScaleTargetRef.Name == "" {
+			continue
+		}
+		out[hpa.Namespace+"/"+hpa.Spec.ScaleTargetRef.Kind+"/"+hpa.Spec.ScaleTargetRef.Name] = owner.Name
+	}
+	return out, nil
+}
+
 // scaledObjectOwner is the HPA's controlling owner when that is a KEDA
 // ScaledObject, else nil.
 func scaledObjectOwner(hpa *autoscalingv2.HorizontalPodAutoscaler) *metav1.OwnerReference {

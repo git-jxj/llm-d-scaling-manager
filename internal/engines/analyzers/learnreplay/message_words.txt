@@ -289,6 +289,7 @@ LEARNED_STATE_BUCKET_RETENTION
 LEARNED_STATE_EPISODE_GAP
 LEARNED_STATE_SNAPSHOT
 LEARNED_STATE_VARIANT_TIMEOUT
+LLMSM_KEDA
 LLMSM_KEDA_NAMESPACE
 LLMSM_LIMITED_MODE
 LLMSM_LIMITER
@@ -1501,6 +1502,7 @@ folds
 for
 forbidden
 force
+forced
 foreign
 foreignTriggers
 forget
@@ -1884,6 +1886,7 @@ kPrice
 kSpread
 kSpreadOverThreshold
 kSpreadThreshold
+keda
 keda-namespace
 kedaNamespace
 keep

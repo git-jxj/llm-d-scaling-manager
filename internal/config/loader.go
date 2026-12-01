@@ -145,6 +145,7 @@ func setLoaderDefaults(v *viper.Viper) {
 	v.SetDefault("WATCH_NAMESPACE", "")
 	v.SetDefault("WATCH_NAMESPACES_LIVE", false)
 	v.SetDefault("LLMSM_KEDA_NAMESPACE", "")
+	v.SetDefault(KEDAModeKey, string(KEDAModeAuto))
 	v.SetDefault("V", 0)
 	v.SetDefault("WEBHOOK_CERT_PATH", "")
 	v.SetDefault("WEBHOOK_CERT_NAME", "tls.crt")
@@ -253,6 +254,7 @@ func loadConfig(cfg *Config, flagSet *flag.FlagSet, configFilePath string, setti
 		kedaHPARepair:        v.GetBool("KEDA_HPA_REPAIR"),
 		dsetRoleWriter:       v.GetBool("DSET_ROLE_WRITER"),
 		kedaNamespace:        v.GetString("LLMSM_KEDA_NAMESPACE"),
+		kedaMode:             KEDAMode(strings.TrimSpace(v.GetString(KEDAModeKey))),
 	}
 
 	cfg.tls = tlsConfig{

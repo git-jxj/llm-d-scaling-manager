@@ -9,7 +9,8 @@
   is kept out of every cluster that runs another autoscaler, or none.
 - **Decision:** when the KEDA ScaledObject CRD is absent, the controller
   registers labelled Deployments and LeaderWorkerSets itself, and every
-  model is passive. When KEDA is present, nothing changes.
+  model is passive. When KEDA is present, nothing changes, unless the
+  `keda` setting forces the path without KEDA (section 1a).
 
 ## 1. When it applies
 
@@ -39,6 +40,39 @@ start in more than one place: whether the scaler serves mutual TLS, and
 whether the controller writes KEDA's copy of the client certificate. A
 switch in place would leave the scaler on plaintext while KEDA dials it
 with the certificate.
+
+## 1a. Forced: the `keda` setting
+
+The setting `keda` (settings ConfigMap; `LLMSM_KEDA` in the environment or
+`config.yaml`; read at start) is `auto`, the default, which is section 1,
+or `absent`, which takes this proposal's path on a cluster that serves
+KEDA: passive mode on a cluster whose KEDA scales other things. Any other
+value is rejected; from `LLMSM_KEDA` it stops the start. With `absent`
+(`config.ResolveKEDA`):
+
+- discovery is not asked, and no `crd.KEDAProber` runs, so nothing
+  restarts the controller onto the KEDA path;
+- the external scaler refuses every call with `FailedPrecondition`
+  (`scaler.Server.Refuse`), before it registers anything or reads a
+  ScaledObject, and logs each ScaledObject once;
+- no ScaledObject, TriggerAuthentication or KEDA copy of the client
+  certificate is read or written; the KEDA HPA repair does not run
+  (`KEDA_HPA_REPAIR` on is logged as an error), and no ScaledObject plan
+  is written;
+- a labelled workload that a ScaledObject also scales is refused, not
+  registered: two owners of its replicas. The source finds them from the
+  HPAs KEDA built, whose controlling owner is a ScaledObject
+  (`hparepair.ScaledObjectTargets`), so it reads HPAs, never a
+  ScaledObject. It logs the refusal once per change and records a
+  `SecondReplicaOwner` Warning event on the workload. A ScaledObject KEDA
+  has built no HPA for is not seen. A failed HPA list is logged once and
+  the pass registers without the check: it cannot tell, and the source
+  moves no replica either way;
+- the start logs `KEDA path: absent, forced by the keda setting`, with
+  `"how": "forced"` (`detected` or `assumed` with `auto`); `kedaAbsent`
+  and the in-controller `keda.crd` (`not used: the keda setting is
+  absent`, read from nothing) say so, and the other `keda.*` checks do
+  not apply.
 
 ## 2. The registration source
 
@@ -139,11 +173,13 @@ there.
 
 ## 5. RBAC
 
-None. The controller's role grants `get`, `list` and `watch` on
+The controller's role grants `get`, `list` and `watch` on
 `deployments` and `leaderworkersets` already
 (`config/base/rbac/manager-clusterrole.yaml`,
 `config/components/tenant-installable/manager-role.yaml`, and the release
-files rendered from them). The source uses `list` only.
+files rendered from them). The source uses `list` only. The forced path's
+second-owner check (section 1a) adds `list` on `horizontalpodautoscalers`
+to the same two roles; it is read only on that path.
 
 ## 6. The install
 
@@ -175,3 +211,13 @@ files rendered from them). The source uses `list` only.
   in-controller preflight fails `keda.crd` while the model is set active,
   and passes it once the model is set passive.
 - The existing e2e suites run with KEDA and cover "nothing changes".
+- Forced (section 1a): unit tests for the setting (an invalid value
+  refused), `ResolveKEDA` forced while the CRD is served and `auto`
+  unchanged, the scaler's refusal, the second-owner refusal and its HPA
+  read, and `keda.crd`. kind e2e with KEDA installed
+  (`test/e2e/passive_keda_forced_absent_test.go`, labels `passive` and
+  `keda-forced-absent`, run with the passive specs): the controller
+  restarted with `LLMSM_KEDA=absent` registers a labelled model passive,
+  refuses a labelled model a ScaledObject also scales with a
+  `SecondReplicaOwner` event, refuses KEDA's calls, and never restarts
+  onto the KEDA path.
