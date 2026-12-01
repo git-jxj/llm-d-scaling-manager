@@ -1,6 +1,15 @@
 Figure object
 Figure.band object
 Figure.band.blocks number
+Figure.band.calibration object
+Figure.band.calibration.calibration string
+Figure.band.calibration.cell string
+Figure.band.calibration.clusters number
+Figure.band.calibration.coverage number
+Figure.band.calibration.figures number
+Figure.band.calibration.heldOutCoverage number
+Figure.band.calibration.logQuantile number
+Figure.band.calibration.statistic string
 Figure.band.hi number
 Figure.band.lo number
 Figure.batchBeyondFit object

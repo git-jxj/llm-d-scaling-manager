@@ -7,6 +7,7 @@ import (
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/learnreplay"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/saturation"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/whatifapi"
 )
 
 // A TPOT's ITL band calibrated per class is a replay switch
@@ -44,13 +45,13 @@ func TestBandConformalSwitch(t *testing.T) {
 			t.Errorf("%s: the switch moved the figure: off %v %v, on %v %v", name, a.Value, a.Flags, b.Value, b.Flags)
 		}
 		c := b.Band.Calibration
-		if c == nil || c.Clusters < 5 || c.Calibration == "" {
+		if c.Clusters < 5 || c.Calibration == "" {
 			t.Fatalf("%s: on: band %+v names no calibrated row", name, *b.Band)
 		}
 		lo, hi := a.Value, a.Value
 		if a.Band != nil {
-			if a.Band.Calibration != nil {
-				t.Errorf("%s: off: band names %+v", name, *a.Band.Calibration)
+			if a.Band.Calibration != (whatifapi.BandCalibration{}) {
+				t.Errorf("%s: off: band names %+v", name, a.Band.Calibration)
 			}
 			lo, hi = a.Band.Lo, a.Band.Hi
 		}
