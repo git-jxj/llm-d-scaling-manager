@@ -45,11 +45,13 @@ func registerSLOModelInputMetrics(registry prometheus.Registerer) error {
 		withInstance(constants.LabelNamespace, constants.LabelModelName, constants.LabelVariantName, constants.LabelStatistic,
 			constants.LabelLearner, constants.LabelModel, constants.LabelSource, constants.LabelProvisional))
 	sloPredictedBand = gauge(constants.LLMSMSLOPredictedBandSeconds,
-		"SLO analyzer, shadow only (switch slo-latency-estimates): the calibrated band around a v2 model's predicted "+
-			"TTFT or TPOT, in seconds, its lower and upper bound, as the capacity planner bands a figure its model "+
-			"priced, and what the band was calibrated on (class, pooled, untested).",
+		"SLO analyzer, shadow only (switches slo-latency-estimates, slo-online-latency): the band around a predicted "+
+			"TTFT or TPOT, in seconds, its lower and upper bound, what the band was calibrated on (class, pooled, "+
+			"untested, own-fit) and why the figure stands (model: a model priced it; anchored: the online learner's "+
+			"measured figure at the running fleet).",
 		withInstance(constants.LabelNamespace, constants.LabelModelName, constants.LabelVariantName, constants.LabelObjective,
-			constants.LabelStatistic, constants.LabelLearner, constants.LabelBound, constants.LabelCalibration))
+			constants.LabelStatistic, constants.LabelLearner, constants.LabelBound, constants.LabelCalibration,
+			constants.LabelReason))
 	sloModelCoverage = gauge(constants.LLMSMSLOModelCoverage,
 		"SLO analyzer, shadow only (switch slo-v2-inputs): 1 for why an objective's v2 latency model stands where it "+
 			"does for a model, 0 for the others: priced, abstained, signal-missing, window-short, model-limit.",

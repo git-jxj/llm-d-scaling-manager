@@ -497,6 +497,14 @@ type shapeSample struct {
 //     the controller still refuses and holds; on there, its report-only v2
 //     figures carry the same band for a priced figure
 //     (llmsm_slo_predicted_band_seconds).
+//   - slo.SwitchOnlineLatency: the slo analyzer's online latency learner,
+//     the same code the controller runs on its live series, run over the
+//     recording's cycles: a TTFT and TPOT at the running fleet every cycle a
+//     router reading stands, and an ask where the analyzer's own model left
+//     a variant no-data (only on the band's upper bound; never a hold or a
+//     scale-down on an anchored or prior-only figure). Off from the
+//     controller's constructor. Nothing the planner answers reads the slo
+//     analyzer's results, so it moves no planner answer.
 //   - slo.SwitchV2NLLine, slo.SwitchV2KVHold and slo.SwitchV2RemainderSpread:
 //     the v2 TTFT learner fits the planner's default TTFT, v2nl-line with
 //     the KV-deferral hold and the remainder spread
@@ -754,6 +762,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		slo.SwitchV2RemainderSpread:         true,
 		slo.SwitchClassTable:                true,
 		slo.SwitchTPOTBelowBand:             true,
+		slo.SwitchOnlineLatency:             true,
 	}}
 }
 

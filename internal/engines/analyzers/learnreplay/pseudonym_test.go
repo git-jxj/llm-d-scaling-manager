@@ -150,8 +150,9 @@ func TestExport_EveryRecordedStringIsClassified(t *testing.T) {
 	// predicted-cached-tokens histogram per producer: its plugin and role.
 	// 173 with a predicted figure's band: its calibration, vocabulary.
 	// 176 with the class table (issue #169): a predicted figure's Model,
-	// Source and Reason, vocabulary.
-	assert.Len(t, values, 176, "string value sites")
+	// Source and Reason, vocabulary. 177 with the band's reason,
+	// vocabulary.
+	assert.Len(t, values, 177, "string value sites")
 	// 51 since learner PR 5c: LearnedState.StartSamples and StartAdmittedAt,
 	// keyed like StartSeconds, and AnalyzerResult.RoleStartSeeded, by role.
 	// 52 since 5d: LearnedState.StartCounted. 53 since ev-shindin/llm-scaling-manager#495's

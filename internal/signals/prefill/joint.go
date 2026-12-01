@@ -242,6 +242,34 @@ func queueFreeWork(rm domain.ReplicaMetrics, s *Settle, now time.Time) (work, rh
 	return work, lambda * work, true
 }
 
+// QueueFreeWork is the joint window's reading of a prefill row, for a reader
+// that keeps its own window (the slo analyzer's online learner): the
+// unshared work S = T/(1 + λT), its utilization ρ = λS and its effective
+// prompt, on a settled serving pod whose engine queue was empty over the
+// minute. ok is false where the window would not read the row.
+func QueueFreeWork(rm domain.ReplicaMetrics, s *Settle, now time.Time, sglang bool) (work, rho, prompt float64, ok bool) {
+	work, rho, ok = queueFreeWork(rm, s, now)
+	if !ok {
+		return 0, 0, 0, false
+	}
+	prompt, ok = effectivePrompt(rm, sglang)
+	return work, rho, prompt, ok
+}
+
+// DecodeBatch is the joint window's reading of a decode row's batch, for a
+// reader that keeps its own window: the mean batch over the minute its ITL is
+// read over (minuteBatch), on a settled serving pod not behind on its batch
+// (decodeAdmitted), with its ITL. ok is false where the window would not read
+// the row.
+func DecodeBatch(rm domain.ReplicaMetrics, s *Settle, now time.Time) (k, itl float64, ok bool) {
+	lambda, ok := decodeAdmitted(rm, s, now)
+	if !ok || !rm.AvgITLKnown || !finitePositive(rm.AvgITL) {
+		return 0, 0, false
+	}
+	k, _, ok = minuteBatch(rm, lambda)
+	return k, rm.AvgITL, ok
+}
+
 // decodeAdmitted is a decode row's completion rate, when the row reads: a
 // settled serving pod with a rate, not behind on its batch (pullWaitingSlack).
 func decodeAdmitted(rm domain.ReplicaMetrics, s *Settle, now time.Time) (float64, bool) {

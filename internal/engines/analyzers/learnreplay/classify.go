@@ -220,6 +220,9 @@ var valueRules = map[string]rule{
 	// The model that priced it, as the class table chose it: a whatif model
 	// name, not the served model (ModelID).
 	"Predicted.Model": {class: classVocab},
+	// Why a predicted figure stands (metrics.SLOPredictionBand.Reason): a
+	// model priced it, or the online learner anchored it.
+	"Band.Reason":     {class: classVocab},
 	"FlowControl":     {class: classVocab},
 	"FreshnessStatus": {class: classVocab}, "Quantity": {class: classVocab}, "Engine": {class: classVocab},
 	"Scope": {class: classVocab}, "Type": {class: classVocab}, "AnalyzerName": {class: classAnalyzer},

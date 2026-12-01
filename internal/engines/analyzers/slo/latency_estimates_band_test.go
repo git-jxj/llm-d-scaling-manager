@@ -104,7 +104,7 @@ func TestLatencyEstimates_TheV2FiguresCarryThePlannersBand(t *testing.T) {
 		require.True(t, ok, p.Objective+"/"+p.Statistic)
 		require.NotNil(t, p.Band, "%s %s %s", p.Objective, p.Statistic, p.Learner)
 		assert.Equal(t, metrics.SLOPredictionBand{Lower: p.Seconds * math.Exp(-cell.q), Upper: p.Seconds * math.Exp(cell.q),
-			Calibration: cell.calibration}, *p.Band, "%s %s %s", p.Objective, p.Statistic, p.Learner)
+			Calibration: cell.calibration, Reason: string(whatif.EstimateModel)}, *p.Band, "%s %s %s", p.Objective, p.Statistic, p.Learner)
 	}
 }
 
