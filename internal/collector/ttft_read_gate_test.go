@@ -76,8 +76,9 @@ func TestTTFTReadQueries_OncePerNamespaceWithATarget(t *testing.T) {
 }
 
 // The budget: what a target adds to a namespace's replica queries a cycle, by
-// engine. Five on vLLM, and on a mixed namespace one more, SGLang's variant
-// of the mean queue time (its queue minimum is a scaling query there). Recording adds to the scaling queries, as ever.
+// engine. Five on vLLM, and on a mixed namespace two more: SGLang's
+// variants of the queue minimum and of the mean queue time. Recording adds
+// to the scaling queries, as ever.
 func TestTTFTReadQueries_TheBudget(t *testing.T) {
 	vllm := []inferenceengine.Engine{inferenceengine.EngineVLLM}
 	sglang := []inferenceengine.Engine{inferenceengine.EngineSGLang}
@@ -277,5 +278,6 @@ func TestTTFTReadQueries_AMixedNamespaceTypesBothVariants(t *testing.T) {
 	sglang := registration.EngineQuery(inferenceengine.EngineSGLang, registration.QueryQueueMin)
 	assert.Contains(t, got, sglang)
 	assert.True(t, strings.Contains(sglang, registration.QueryQueueMin))
-	assert.Len(t, got, 7)
+	assert.Contains(t, got, registration.EngineQuery(inferenceengine.EngineSGLang, registration.QueryAvgQueueTime))
+	assert.Len(t, got, 7, "two engine-specific queries for each engine, and three agnostic")
 }
