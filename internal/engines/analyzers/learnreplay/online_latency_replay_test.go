@@ -220,21 +220,23 @@ func TestOnlineLatency_ReplayCoverage(t *testing.T) {
 // model for the v2 learners). The first four cycles of a-off, and five of
 // the TTFT cycles of b-on and c-on, have no router window of enough
 // requests yet. Only a-off asks (one prefill pod, on an identified model,
-// 8 cycles): b-off and c-on overload, and an anchored queue the delta
+// 2 cycles): b-off, b-on and c-on overload, and an anchored queue the delta
 // cannot explain asks nothing (no count's upper bound meets the target).
 var onlineStaircase = []struct {
 	fixture            string
 	cycles, ttft, tpot int
+	asks               map[string]int
 }{
-	{"ttft-staircase-a-off", 128, 124, 124},
-	{"ttft-staircase-b-off", 289, 289, 289},
-	{"ttft-staircase-b-on", 289, 284, 289},
-	{"ttft-staircase-c-on", 292, 287, 292},
+	{"ttft-staircase-a-off", 128, 124, 124, map[string]int{"ttftAsk=1": 2}},
+	{"ttft-staircase-b-off", 289, 289, 289, nil},
+	{"ttft-staircase-b-on", 289, 284, 289, nil},
+	{"ttft-staircase-c-on", 292, 287, 292, nil},
 }
 
 // On the four staircases the online learner publishes a TTFT and a TPOT on
 // every cycle a router reading of enough requests stands, with the switch
-// on, and nothing with it off.
+// on, and nothing with it off; and it asks only what the table says, so an
+// overloaded staircase asks nothing.
 func TestGoldens_OnlineLatencyOnTheStaircases(t *testing.T) {
 	t.Parallel() // reads the goldens, writes nowhere
 	for _, c := range onlineStaircase {
@@ -246,5 +248,10 @@ func TestGoldens_OnlineLatencyOnTheStaircases(t *testing.T) {
 		assert.Equal(t, c.ttft, on.byLearner["online/ttft"], c.fixture)
 		assert.Equal(t, c.tpot, on.byLearner["online/tpot"], c.fixture)
 		assert.Len(t, on.byLearner, 2, "%s: only the online learner publishes", c.fixture)
+		if c.asks == nil {
+			assert.Empty(t, on.asks, "%s: overloaded, nothing asked", c.fixture)
+		} else {
+			assert.Equal(t, c.asks, on.asks, c.fixture)
+		}
 	}
 }

@@ -1077,7 +1077,10 @@ func (a *Analyzer) evictStale(now time.Time) Evicted {
 	for key, m := range a.online {
 		if now.Sub(m.seen) > a.stateTimeout {
 			delete(a.online, key)
-			ev.Models++
+			// A model whose v2 learners go too is counted once, below.
+			if w, ok := a.models[key]; !ok || now.Sub(w.seen) <= a.stateTimeout {
+				ev.Models++
+			}
 		}
 	}
 	for key, w := range a.models {

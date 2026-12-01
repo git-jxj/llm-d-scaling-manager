@@ -48,7 +48,7 @@ func TestOnlineAnchor_TheLaggedBandHoldsTheNextWindow(t *testing.T) {
 		near.Observe(at, y)
 		far.Observe(at, y)
 	}
-	assert.Less(t, near.Q(0.001), 0.06, "cycle on cycle: the lag of a one-minute mean, about 4 %")
+	assert.Less(t, near.Q(0.001), 0.075, "cycle on cycle: the lag of a one-minute mean, about 4 %, at t for some 3.5 residuals")
 	assert.Greater(t, far.Q(0.001), 0.2, "five minutes on: twenty cycles of 1 %, and more")
 	assert.LessOrEqual(t, len(far.past), anchorMaxPast)
 

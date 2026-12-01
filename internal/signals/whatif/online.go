@@ -45,14 +45,27 @@ type anchorAt struct {
 	m  float64
 }
 
-// anchorMaxPast bounds the means an anchor keeps for its lag: a Lag of five
-// minutes at 15 s cycles keeps 21.
-const anchorMaxPast = 64
+// anchorMaxPast bounds the means an anchor keeps for its lag, and
+// anchorPastStep thins them: one mean kept per Lag/anchorPastStep, so the
+// history spans the lag at any cycle interval (a count alone, at a 1 s
+// cycle, would never reach five minutes back) and 64 cover four lags.
+const (
+	anchorMaxPast  = 64
+	anchorPastStep = 16
+)
 
-// Observe folds y (> 0, finite) read at now into the anchor; any other y
-// changes nothing.
+// anchorMaxLagFactor bounds how stale a lagged mean may be: a reading is
+// scored only against a mean between Lag and twice Lag before it. After a
+// gap (a restart, a run of excluded windows) the latest mean a lag old may
+// be hours old, and the reading's distance from it is not the anchor's
+// one-window-ahead error.
+const anchorMaxLagFactor = 2
+
+// Observe folds y (> 0, finite) read at now into the anchor; any other y,
+// or a now before the last reading (a clock that went back), changes
+// nothing.
 func (a *OnlineAnchor) Observe(now time.Time, y float64) {
-	if !(y > 0) || math.IsInf(y, 0) {
+	if !(y > 0) || math.IsInf(y, 0) || a.n > 0 && now.Before(a.at) {
 		return
 	}
 	ly := math.Log(y)
@@ -96,14 +109,17 @@ func (a *OnlineAnchor) remember(now time.Time) {
 	if a.Lag <= 0 {
 		return
 	}
+	if k := len(a.past); k > 0 && now.Sub(a.past[k-1].at) < a.Lag/anchorPastStep {
+		return
+	}
 	a.past = append(a.past, anchorAt{now, a.m})
 	if len(a.past) > anchorMaxPast {
 		a.past = a.past[len(a.past)-anchorMaxPast:]
 	}
 }
 
-// lagged is the latest mean kept at least Lag before now, and false with
-// none; older ones are dropped.
+// lagged is the latest mean kept at least Lag before now, and true only
+// where it is at most anchorMaxLagFactor·Lag old; older ones are dropped.
 func (a *OnlineAnchor) lagged(now time.Time) (float64, bool) {
 	i := -1
 	for j, p := range a.past {
@@ -114,9 +130,9 @@ func (a *OnlineAnchor) lagged(now time.Time) (float64, bool) {
 	if i < 0 {
 		return 0, false
 	}
-	m := a.past[i].m
+	p := a.past[i]
 	a.past = a.past[i:]
-	return m, true
+	return p.m, now.Sub(p.at) <= anchorMaxLagFactor*a.Lag
 }
 
 // Value is the anchor's estimate, e^m, and false while it is empty.
@@ -133,14 +149,26 @@ func (a OnlineAnchor) Readings() int { return a.n }
 // At is when it last observed.
 func (a OnlineAnchor) At() time.Time { return a.at }
 
-// Q is the anchor's band, in log units, at EstimateCoverage: OnlineZ80
-// times the weighted residual spread, and at least floor. A band read from
-// fewer than three residuals is floor doubled: no spread is read from two.
+// Q is the anchor's band, in log units, at EstimateCoverage: the 80 %
+// quantile of Student's t at the residuals' effective count less one
+// (onlineT80, OnlineZ80 once many are held) times the weighted residual
+// spread, and at least floor. A band read from under three effective
+// residuals, their forgotten weight (a long gap forgets them, however many
+// were read), is floor doubled: no spread is read from two.
 func (a OnlineAnchor) Q(floor float64) float64 {
-	if a.nv < 3 {
+	if a.nv == 0 || a.wv < 3 {
 		return 2 * floor
 	}
-	return max(floor, OnlineZ80*math.Sqrt(a.v))
+	return max(floor, onlineT80(a.wv-1)*math.Sqrt(a.v))
+}
+
+// onlineT80 is Student's t two-sided 80 % quantile at dof degrees of
+// freedom, by the first Cornish-Fisher term (z + (z³+z)/(4·dof)): within
+// 10 % of the exact value from two degrees of freedom and within 0.5 % from
+// ten, and OnlineZ80 in the limit.
+func onlineT80(dof float64) float64 {
+	z := OnlineZ80
+	return z + (z*z*z+z)/(4*dof)
 }
 
 // OnlineLine is a least-squares line y = Intercept + Slope·x fitted with
@@ -149,28 +177,42 @@ func (a OnlineAnchor) Q(floor float64) float64 {
 type OnlineLine struct {
 	Tau time.Duration
 	at  time.Time
-	// The forgotten sums of 1, x, y, x², xy and y².
+	// The forgotten sums of the weights, and of x, y, x², xy and y² by
+	// weight.
 	w, wx, wy, wxx, wxy, wyy float64
-	n                        int
+	// xmin and xmax are the least and greatest x read since the line
+	// started.
+	xmin, xmax float64
+	n          int
 }
 
-// Observe folds the reading (x, y) at now into the line; a reading with x
-// or y not finite, or y at or below 0, changes nothing.
-func (l *OnlineLine) Observe(now time.Time, x, y float64) {
-	if !Finite(x) || !(y > 0) || math.IsInf(y, 0) {
+// Observe folds the reading (x, y) at now into the line at weight 1.
+func (l *OnlineLine) Observe(now time.Time, x, y float64) { l.ObserveWeighted(now, x, y, 1) }
+
+// ObserveWeighted folds the reading (x, y) at now into the line at weight
+// wt: a cycle that reads several pods, or reads a window that overlaps the
+// one before, weighs its readings so that the effective count (NEff) counts
+// independent readings, not rows. A reading with x or y not finite, y at or
+// below 0, wt not positive and finite, or a now before the last reading (a
+// clock that went back), changes nothing.
+func (l *OnlineLine) ObserveWeighted(now time.Time, x, y, wt float64) {
+	if !Finite(x) || !(y > 0) || math.IsInf(y, 0) || !(wt > 0) || math.IsInf(wt, 0) || l.n > 0 && now.Before(l.at) {
 		return
 	}
 	if l.n > 0 {
 		k := forget(l.at, now, l.Tau)
 		l.w, l.wx, l.wy, l.wxx, l.wxy, l.wyy = l.w*k, l.wx*k, l.wy*k, l.wxx*k, l.wxy*k, l.wyy*k
+		l.xmin, l.xmax = min(l.xmin, x), max(l.xmax, x)
+	} else {
+		l.xmin, l.xmax = x, x
 	}
 	l.at = now
-	l.w++
-	l.wx += x
-	l.wy += y
-	l.wxx += x * x
-	l.wxy += x * y
-	l.wyy += y * y
+	l.w += wt
+	l.wx += wt * x
+	l.wy += wt * y
+	l.wxx += wt * x * x
+	l.wxy += wt * x * y
+	l.wyy += wt * y * y
 	l.n++
 }
 
@@ -179,6 +221,8 @@ type OnlineFit struct {
 	// Mean and MeanSE are the weighted mean of y and its standard error;
 	// XMean and XSD the weighted mean and spread of x.
 	Mean, MeanSE, XMean, XSD float64
+	// XMin and XMax are the least and greatest x the line has read.
+	XMin, XMax float64
 	// Intercept, Slope and SlopeSE are the line; set only where Identified.
 	Intercept, Slope, SlopeSE float64
 	// NEff is the effective count of readings held: their forgotten
@@ -200,7 +244,7 @@ func (l OnlineLine) Fit(now time.Time, minEff, minSpread float64) (OnlineFit, bo
 	}
 	k := forget(l.at, now, l.Tau)
 	w, wx, wy, wxx, wxy, wyy := l.w*k, l.wx*k, l.wy*k, l.wxx*k, l.wxy*k, l.wyy*k
-	f := OnlineFit{Mean: wy / w, XMean: wx / w, NEff: w}
+	f := OnlineFit{Mean: wy / w, XMean: wx / w, XMin: l.xmin, XMax: l.xmax, NEff: w}
 	vy := max(0, wyy/w-f.Mean*f.Mean)
 	vx := max(0, wxx/w-f.XMean*f.XMean)
 	f.XSD = math.Sqrt(vx)
@@ -221,6 +265,13 @@ func (l OnlineLine) Fit(now time.Time, minEff, minSpread float64) (OnlineFit, bo
 	}
 	f.Identified = true
 	return f, true
+}
+
+// Covers says x lies inside the range the line learned: within two spreads
+// of its weighted mean, and between the least and greatest x it read (a
+// skewed spread reaches past what was seen on one side), so false for NaN.
+func (f OnlineFit) Covers(x float64) bool {
+	return x >= max(f.XMean-2*f.XSD, f.XMin) && x <= min(f.XMean+2*f.XSD, f.XMax)
 }
 
 // forget is the weight a reading made at from keeps at now under time

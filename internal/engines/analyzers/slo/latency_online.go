@@ -4,7 +4,6 @@ import (
 	"math"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/go-logr/logr"
@@ -43,15 +42,21 @@ import (
 //     times the change in the batch per pod for a TPOT, the processor-sharing
 //     sojourn S/(1 − λS) at the new load per pod less at the current one for
 //     a TTFT. A slope not identified (too few readings, too little batch
-//     spread) is the last identified one, as a prior with its band doubled
-//     (reason slope-prior); with none, no slope is assumed: more pods read at
-//     most the anchor, fewer pods have no upper bound.
+//     spread) is the last identified one within onlineParamTau, as a prior
+//     whose standard error is the slope itself (reason slope-prior); with
+//     none, no slope is assumed: more pods read at most the anchor, fewer
+//     pods have no upper bound.
 //   - Sizing, only where the analyzer's own model left a variant no-data:
 //     the least pod count whose band's upper bound meets the target. A count
 //     below the running one only where every term is identified and the load
 //     per pod asked lies inside the range learned; otherwise a variant the
 //     upper bound meets the target at its running count stays no-data, so
-//     an anchored or prior-only figure never holds or shrinks a fleet.
+//     an anchored or prior-only figure never holds or shrinks a fleet. An
+//     ask stands only on anchors last read on the fleet running now, in a
+//     window no transient excludes, and a count below it only on an
+//     operating point read within a minute;
+//     an aggregated variant both objectives judge is held or shrunk only
+//     where both ask it (jointAsk).
 //
 // Off from the constructor; the planner's replay turns it on
 // (learnreplay.PlannerSwitches), so a replay of a recording runs the same
@@ -83,9 +88,18 @@ const (
 	onlineBandFloor = 0.05
 	// onlineMinEff is the fewest effective readings a slope is identified
 	// from, and onlineMinSpread the least relative spread of x
-	// (prefill.JointWindow's spread rule).
+	// (prefill.JointWindow's spread rule). An effective reading is one
+	// independent minute (onlineCycleShare), whatever the pods and cycles
+	// in it.
 	onlineMinEff    = 10
 	onlineMinSpread = 0.1
+	// onlinePointMaxAge is how old the operating point (the batch per
+	// decode pod, the rate and prompt per prefill pod) may be for a figure
+	// at fewer pods: one reading window. The batch and the rate are read
+	// only from a pod at its batch and with an empty queue, so as load
+	// rises they stop being read and freeze at the light load; a shrink
+	// priced from them would understate the load per pod it asks.
+	onlinePointMaxAge = onlineReadingWindow
 	// onlineMaxAskFactor bounds the pod counts searched, as the prefill ask
 	// does (maxPrefillAskFactor).
 	onlineMaxAskFactor = maxPrefillAskFactor
@@ -95,7 +109,7 @@ const (
 // one names what its delta rests on.
 const (
 	onlineReasonAnchored   = "anchored"
-	onlineReasonModel      = "model"
+	onlineReasonModel      = string(whatif.EstimateModel)
 	onlineReasonSlopePrior = "slope-prior"
 	onlineReasonBound      = "bound"
 )
@@ -117,31 +131,85 @@ type onlineModel struct {
 	batch, lambda whatif.OnlineAnchor
 	// prompt is the operating point's effective prompt.
 	prompt whatif.OnlineAnchor
-	// slopePrior is the last identified β and when.
+	// slopePrior is the last identified β and when; it expires
+	// onlineParamTau after.
 	slopePrior   float64
 	slopePriorAt time.Time
-	// tag is the engines the parameters were learned on: a change forgets
-	// them.
-	tag  string
-	seen time.Time
+	// ttftTag and tpotTag are the engines each role's parameters were
+	// learned on: a change of one forgets that role's (the work, or the
+	// ITL line and its prior). A cycle that resolves no variant of a role
+	// (a rollout, a second variant serving briefly) leaves its tag as it
+	// was.
+	ttftTag, tpotTag string
+	// source is the cycle's reading (onlineSourceRouter, or
+	// onlineSourceEngine with none): the anchors are kept per source, so
+	// an engine's mean never folds into a router's figure, nor the spread
+	// between them into the band.
+	source string
+	// anchorFleet is the running count of each objective's variant when
+	// its anchors last read: an ask stands only where that is still the
+	// running count, never on a figure measured on another fleet.
+	anchorFleet map[string]int
+	seen        time.Time
 }
 
 func newOnlineModel() *onlineModel {
-	m := &onlineModel{anchors: map[string]*whatif.OnlineAnchor{}}
+	m := &onlineModel{anchors: map[string]*whatif.OnlineAnchor{}, anchorFleet: map[string]int{}, source: onlineSourceRouter}
 	m.resetParams()
 	m.batch.Tau, m.lambda.Tau, m.prompt.Tau = onlineAnchorTau, onlineAnchorTau, onlineAnchorTau
 	return m
 }
 
 func (m *onlineModel) resetParams() {
+	m.resetTPOTParams()
+	m.resetTTFTParams()
+}
+
+// resetTPOTParams forgets the decode side's parameters: the ITL line and
+// its prior.
+func (m *onlineModel) resetTPOTParams() {
 	m.itl = whatif.OnlineLine{Tau: onlineParamTau}
-	m.work = whatif.OnlineLine{Tau: onlineParamTau}
-	m.load = whatif.OnlineLine{Tau: onlineParamTau}
 	m.slopePrior, m.slopePriorAt = 0, time.Time{}
 }
 
-func (m *onlineModel) anchor(objective, statistic string) *whatif.OnlineAnchor {
+// resetTTFTParams forgets the prefill side's: its work, on prompt and on
+// load.
+func (m *onlineModel) resetTTFTParams() {
+	m.work = whatif.OnlineLine{Tau: onlineParamTau}
+	m.load = whatif.OnlineLine{Tau: onlineParamTau}
+}
+
+// retag files t, the engines a role's variant runs this cycle, under have,
+// and reports whether it differs from the ones the role's parameters were
+// learned on; an empty t (no variant resolved) changes nothing.
+func retag(have *string, t string) bool {
+	if t == "" || t == *have {
+		return false
+	}
+	changed := *have != ""
+	*have = t
+	return changed
+}
+
+// The sources an anchor reads.
+const (
+	onlineSourceRouter = "router"
+	onlineSourceEngine = "engine"
+)
+
+// anchorKey is the key of the anchor of objective at statistic under the
+// cycle's source: the router's under objective|statistic, the engines'
+// with the source appended.
+func (m *onlineModel) anchorKey(objective, statistic string) string {
 	k := objective + "|" + statistic
+	if m.source != onlineSourceRouter {
+		k += "|" + m.source
+	}
+	return k
+}
+
+func (m *onlineModel) anchor(objective, statistic string) *whatif.OnlineAnchor {
+	k := m.anchorKey(objective, statistic)
 	a := m.anchors[k]
 	if a == nil {
 		a = &whatif.OnlineAnchor{Tau: onlineAnchorTau, Lag: onlineBandLag, VarTau: onlineBandTau}
@@ -158,6 +226,12 @@ type onlineCycle struct {
 	predicted                []metrics.SLOPrediction
 	tpotAsk, ttftAsk         int
 	tpotReason, ttftReason   string
+	// tpotTarget and ttftTarget say each objective has a target, and
+	// tpotRunning and ttftRunning are its variant's running count: an
+	// aggregated variant both objectives judge is held or shrunk only where
+	// both ask it (sizeOnline).
+	tpotTarget, ttftTarget   bool
+	tpotRunning, ttftRunning int
 }
 
 // onlineStat is a statistic the online learner anchors: its name and
@@ -252,7 +326,7 @@ func (a *Analyzer) observeOnline(input domain.AnalyzerInput, fleet fleetReading,
 	if !a.onlineLatency {
 		return nil
 	}
-	out := &onlineCycle{source: "router"}
+	out := &onlineCycle{source: onlineSourceRouter}
 	out.ttftVariant, out.tpotVariant = onlineVariants(fleet)
 	var ttftRows, tpotRows []domain.ReplicaMetrics
 	if out.ttftVariant != "" {
@@ -263,18 +337,19 @@ func (a *Analyzer) observeOnline(input domain.AnalyzerInput, fleet fleetReading,
 	}
 	st := &prefill.Settle{View: a.settleView(), Model: utils.GetNamespacedKey(input.Namespace, input.ModelID)}
 	sglang := out.ttftVariant != "" && a.sglang(input, []string{out.ttftVariant})
-	var tag strings.Builder
-	for _, v := range []string{out.ttftVariant, out.tpotVariant} {
+	tagOf := func(v string) string {
 		for _, vs := range fleet.variants {
-			if vs.VariantName == v {
-				tag.WriteString(vs.AcceleratorName + "|" + a.engineParams(input.Namespace, input.ModelID, v).ArgsTag() + "|")
+			if v != "" && vs.VariantName == v {
+				return vs.AcceleratorName + "|" + a.engineParams(input.Namespace, input.ModelID, v).ArgsTag()
 			}
 		}
+		return ""
 	}
+	ttftTag, tpotTag := tagOf(out.ttftVariant), tagOf(out.tpotVariant)
 	// With no router reading, the engines' means stand for the mean.
 	engine := map[string]float64{}
 	if rl == nil {
-		out.source = "engine"
+		out.source = onlineSourceEngine
 		if v, ok := meanITL(tpotRows); ok {
 			engine[constants.SLOObjectiveTPOT] = v
 		}
@@ -297,40 +372,51 @@ func (a *Analyzer) observeOnline(input domain.AnalyzerInput, fleet fleetReading,
 		m = newOnlineModel()
 		a.online[key] = m
 	}
+	share := onlineCycleShare(m.seen, now)
 	m.seen = now
-	if t := tag.String(); t != "" && t != m.tag {
-		if m.tag != "" {
-			m.resetParams()
-		}
-		m.tag = t
+	m.source = out.source
+	if retag(&m.tpotTag, tpotTag) {
+		m.resetTPOTParams()
 	}
-	// The parameters, from every row that reads.
+	if retag(&m.ttftTag, ttftTag) {
+		m.resetTTFTParams()
+	}
+	// The parameters, from every row that reads. A cycle's rows weigh share
+	// between them: the effective count is of independent minutes, not of
+	// pods times overlapping cycles.
 	var batchSum float64
-	batchN := 0
+	type itlRow struct{ k, itl float64 }
+	var itlRows []itlRow
 	for _, rm := range tpotRows {
 		if k, itlv, ok := prefill.DecodeBatch(rm, st, now); ok {
-			m.itl.Observe(now, k, itlv)
+			itlRows = append(itlRows, itlRow{k, itlv})
 			batchSum += k
-			batchN++
 		}
 	}
-	if batchN > 0 {
-		m.batch.Observe(now, batchSum/float64(batchN))
+	for _, r := range itlRows {
+		m.itl.ObserveWeighted(now, r.k, r.itl, share/float64(len(itlRows)))
+	}
+	if len(itlRows) > 0 {
+		m.batch.Observe(now, batchSum/float64(len(itlRows)))
 	}
 	var lamSum, promptSum float64
-	lamN := 0
+	type workRow struct{ s, lam, p float64 }
+	var workRows []workRow
 	for _, rm := range ttftRows {
 		if s, rho, p, ok := prefill.QueueFreeWork(rm, st, now, sglang); ok && s > 0 {
-			m.work.Observe(now, p, s)
-			m.load.Observe(now, rho/s, s)
+			workRows = append(workRows, workRow{s, rho / s, p})
 			lamSum += rho / s
 			promptSum += p
-			lamN++
 		}
 	}
-	if lamN > 0 {
-		m.lambda.Observe(now, lamSum/float64(lamN))
-		m.prompt.Observe(now, promptSum/float64(lamN))
+	for _, r := range workRows {
+		wt := share / float64(len(workRows))
+		m.work.ObserveWeighted(now, r.p, r.s, wt)
+		m.load.ObserveWeighted(now, r.lam, r.s, wt)
+	}
+	if n := len(workRows); n > 0 {
+		m.lambda.Observe(now, lamSum/float64(n))
+		m.prompt.Observe(now, promptSum/float64(n))
 	}
 	if f, ok := m.itl.Fit(now, onlineMinEff, onlineMinSpread); ok && f.Identified && f.Slope > 0 {
 		m.slopePrior, m.slopePriorAt = f.Slope, now
@@ -345,6 +431,7 @@ func (a *Analyzer) observeOnline(input domain.AnalyzerInput, fleet fleetReading,
 		if variant == "" {
 			continue
 		}
+		read := false
 		for _, s := range onlineStats(objective, slo) {
 			if rl == nil && s.q != 0 {
 				continue
@@ -354,9 +441,11 @@ func (a *Analyzer) observeOnline(input domain.AnalyzerInput, fleet fleetReading,
 				if rl != nil {
 					if v, ok := routerFigure(rl, objective, s); ok {
 						an.Observe(now, v)
+						read = true
 					}
 				} else if v, ok := engine[objective]; ok {
 					an.Observe(now, v)
+					read = true
 				}
 			}
 			v, ok := an.Value()
@@ -369,19 +458,54 @@ func (a *Analyzer) observeOnline(input domain.AnalyzerInput, fleet fleetReading,
 				Band: &metrics.SLOPredictionBand{Lower: v * math.Exp(-q), Upper: v * math.Exp(q),
 					Calibration: whatif.EstimateCalibratedOwnFit, Reason: onlineReasonAnchored}})
 		}
+		if read {
+			m.anchorFleet[objective] = fleet.ready[variant]
+		}
 	}
 
-	// The asks, against each objective's target.
+	// The asks, against each objective's target, only on anchors read on
+	// the fleet running now: a window a transient excludes, or anchors last
+	// read on another count (a scale-up just Ready, its anchors not read
+	// since), ask nothing.
+	asks := func(objective, variant string) bool {
+		return variant != "" && !excluded[objective] && m.anchorFleet[objective] == fleet.ready[variant]
+	}
 	if slo != nil && slo.TPOT != nil && out.tpotVariant != "" {
-		out.tpotAsk, out.tpotReason = m.ask(constants.SLOObjectiveTPOT, onlineStat{constants.SLOStatisticMean, 0},
-			slo.TPOT.Target.Seconds(), fleet.ready[out.tpotVariant], now)
+		out.tpotTarget, out.tpotRunning = true, fleet.ready[out.tpotVariant]
+		if asks(constants.SLOObjectiveTPOT, out.tpotVariant) {
+			out.tpotAsk, out.tpotReason = m.ask(constants.SLOObjectiveTPOT, onlineStat{constants.SLOStatisticMean, 0},
+				slo.TPOT.Target.Seconds(), out.tpotRunning, now)
+		}
 	}
 	if slo != nil && slo.TTFT != nil && out.ttftVariant != "" {
-		p := slo.TTFTPercentile()
-		out.ttftAsk, out.ttftReason = m.ask(constants.SLOObjectiveTTFT, onlineStat{"p" + strconv.Itoa(p), float64(p) / 100},
-			slo.TTFT.Target.Seconds(), fleet.ready[out.ttftVariant], now)
+		out.ttftTarget, out.ttftRunning = true, fleet.ready[out.ttftVariant]
+		if asks(constants.SLOObjectiveTTFT, out.ttftVariant) {
+			p := slo.TTFTPercentile()
+			out.ttftAsk, out.ttftReason = m.ask(constants.SLOObjectiveTTFT, onlineStat{"p" + strconv.Itoa(p), float64(p) / 100},
+				slo.TTFT.Target.Seconds(), out.ttftRunning, now)
+		}
 	}
 	return out
+}
+
+// onlineReadingWindow is the window of a row's reading the parameters fold
+// in: the engines' one-minute means (prefill.DecodeBatch,
+// prefill.QueueFreeWork). Cycles closer together than it read overlapping
+// minutes.
+const onlineReadingWindow = time.Minute
+
+// onlineCycleShare is the weight a cycle at now, the last at last, gives
+// its rows between them: the share of a fresh reading window it adds, so a
+// 15 s cycle over one-minute means weighs a quarter, and the first cycle,
+// or one after a gap, one. A cycle at or before the last adds nothing.
+func onlineCycleShare(last, now time.Time) float64 {
+	if last.IsZero() {
+		return 1
+	}
+	if !now.After(last) {
+		return 0
+	}
+	return min(1, now.Sub(last).Seconds()/onlineReadingWindow.Seconds())
 }
 
 // onlineExcludes says a window excluded for reason (noteTransient) is not
@@ -427,7 +551,7 @@ type onlineFigure struct {
 // at is the figure of objective at statistic s on n pods of the role whose
 // running count is n0. Locked.
 func (m *onlineModel) at(objective string, s onlineStat, n, n0 int, now time.Time) (onlineFigure, bool) {
-	an := m.anchors[objective+"|"+s.name]
+	an := m.anchors[m.anchorKey(objective, s.name)]
 	if an == nil || n < 1 || n0 < 1 {
 		return onlineFigure{}, false
 	}
@@ -440,7 +564,7 @@ func (m *onlineModel) at(objective string, s onlineStat, n, n0 int, now time.Tim
 	// stretches with its mean.
 	ratio := 1.0
 	if s.q != 0 {
-		if mean := m.anchors[objective+"|"+constants.SLOStatisticMean]; mean != nil {
+		if mean := m.anchors[m.anchorKey(objective, constants.SLOStatisticMean)]; mean != nil {
 			if mv, ok := mean.Value(); ok && mv > 0 {
 				ratio = A / mv
 			}
@@ -457,13 +581,23 @@ func (m *onlineModel) at(objective string, s onlineStat, n, n0 int, now time.Tim
 		}
 		return onlineFigure{value: A, lo: A / eq, hi: math.Inf(1), reason: onlineReasonBound}, true
 	}
+	// The operating point the delta starts from: read within a reading
+	// window for fewer pods (a shrink), within the anchor's age for more.
+	point := func(p *whatif.OnlineAnchor) (float64, bool) {
+		v, ok := p.Value()
+		maxAge := onlineAnchorMaxAge
+		if n < n0 {
+			maxAge = onlinePointMaxAge
+		}
+		return v, ok && now.Sub(p.At()) <= maxAge
+	}
 	scale := float64(n0) / float64(n)
 	var dlo, dmid, dhi float64
 	reason := onlineReasonModel
 	inRange := false
 	switch objective {
 	case constants.SLOObjectiveTPOT:
-		k0, ok := m.batch.Value()
+		k0, ok := point(&m.batch)
 		if !ok {
 			return bound()
 		}
@@ -473,9 +607,10 @@ func (m *onlineModel) at(objective string, s onlineStat, n, n0 int, now time.Tim
 		switch {
 		case fitOK && f.Identified:
 			beta, se = max(0, f.Slope), f.SlopeSE
-			k := k0 * scale
-			inRange = k >= f.XMean-2*f.XSD && k <= f.XMean+2*f.XSD
-		case m.slopePrior > 0:
+			inRange = f.Covers(k0 * scale)
+		case m.slopePrior > 0 && now.Sub(m.slopePriorAt) <= onlineParamTau:
+			// The prior's standard error is the slope itself: its band
+			// runs from no slope to 2.28 times it.
 			beta, se, reason = m.slopePrior, m.slopePrior, onlineReasonSlopePrior
 		default:
 			return bound()
@@ -484,7 +619,7 @@ func (m *onlineModel) at(objective string, s onlineStat, n, n0 int, now time.Tim
 		dmid = beta * dk * ratio
 		dlo, dhi = min(b0*dk, b1*dk)*ratio, max(b0*dk, b1*dk)*ratio
 	case constants.SLOObjectiveTTFT:
-		lam0, ok := m.lambda.Value()
+		lam0, ok := point(&m.lambda)
 		if !ok {
 			return bound()
 		}
@@ -494,7 +629,7 @@ func (m *onlineModel) at(objective string, s onlineStat, n, n0 int, now time.Tim
 		}
 		S, se := f.Mean, f.MeanSE
 		if f.Identified {
-			if p, ok := m.prompt.Value(); ok {
+			if p, ok := point(&m.prompt); ok {
 				if v := f.Intercept + f.Slope*p; v > 0 {
 					S = v
 				}
@@ -512,13 +647,22 @@ func (m *onlineModel) at(objective string, s onlineStat, n, n0 int, now time.Tim
 		dmid = delta(S) * ratio
 		dlo, dhi = min(delta(s0), delta(s1))*ratio, max(delta(s0), delta(s1))*ratio
 		if lf, ok := m.load.Fit(now, onlineMinWorkReadings, 0); ok {
-			inRange = lam >= lf.XMean-2*lf.XSD && lam <= lf.XMean+2*lf.XSD && lf.NEff >= onlineMinEff
+			inRange = lf.Covers(lam) && lf.NEff >= onlineMinEff
 		}
 	default:
 		return onlineFigure{}, false
 	}
+	// Where the work's upper end saturates a pod at both loads, its delta
+	// is ∞ − ∞: NaN, which no comparison catches (Go's min and max carry
+	// it through). An upper bound that is not a finite number is none.
 	v := A + dmid
 	lo, hi := max(0, A+dlo)/eq, (A+dhi)*eq
+	if math.IsNaN(lo) {
+		lo = 0
+	}
+	if math.IsNaN(hi) || math.IsInf(hi, 0) {
+		hi = math.Inf(1)
+	}
 	if math.IsNaN(v) || math.IsInf(v, 0) || !(v > 0) {
 		return onlineFigure{value: A, lo: lo, hi: math.Inf(1), reason: reason}, true
 	}
@@ -544,7 +688,9 @@ func (m *onlineModel) ask(objective string, s onlineStat, target float64, n0 int
 	if !ok {
 		return 0, ""
 	}
-	if cur.hi > target {
+	// Every test reads "the upper bound meets the target" (f.hi <= target),
+	// so a NaN bound meets nothing.
+	if !(cur.hi <= target) {
 		for n := n0 + 1; n <= onlineMaxAskFactor*n0; n++ {
 			if f, ok := m.at(objective, s, n, n0, now); ok && f.hi <= target {
 				return n, f.reason
@@ -557,7 +703,7 @@ func (m *onlineModel) ask(objective string, s onlineStat, target float64, n0 int
 	least := 0
 	for n := n0 - 1; n >= 1; n-- {
 		f, ok := m.at(objective, s, n, n0, now)
-		if !ok || f.reason != onlineReasonModel || !f.inRange || f.hi > target {
+		if !ok || f.reason != onlineReasonModel || !f.inRange || !(f.hi <= target) {
 			break
 		}
 		least = n
@@ -587,7 +733,11 @@ func sizeOnline(result *domain.AnalyzerResult, c *onlineCycle, arrival float64) 
 		}
 		prefillRole := domain.CanonicalRole(vc.Role) == domain.RolePrefill
 		if vc.VariantName == c.ttftVariant && !prefillRole {
-			ask = max(ask, c.ttftAsk)
+			if vc.VariantName == c.tpotVariant && c.tpotTarget && c.ttftTarget {
+				ask = jointAsk(c.tpotAsk, c.ttftAsk, c.tpotRunning)
+			} else {
+				ask = max(ask, c.ttftAsk)
+			}
 		}
 		switch {
 		case prefillRole && vc.VariantName == c.ttftVariant && c.ttftAsk > 0 && arrival > 0 && whatif.Finite(arrival):
@@ -607,6 +757,21 @@ func sizeOnline(result *domain.AnalyzerResult, c *onlineCycle, arrival float64) 
 			vc.Utilization = vc.TotalDemand / (float64(vc.ObservedReplicas) * vc.PerReplicaCapacity)
 		}
 	}
+}
+
+// jointAsk is the ask of an aggregated variant, running running, that both
+// objectives judge: the larger where both ask; where only one does, its ask
+// only above the running count. An objective that asks nothing gave no
+// verdict (over target with no count meeting it, or met only on an anchored
+// figure), so the other's ask may grow the fleet but never hold or shrink it.
+func jointAsk(tpot, ttft, running int) int {
+	if tpot > 0 && ttft > 0 {
+		return max(tpot, ttft)
+	}
+	if one := max(tpot, ttft); one > running {
+		return one
+	}
+	return 0
 }
 
 // logOnline is the online learner's line in the cycle log.
