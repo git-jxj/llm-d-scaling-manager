@@ -234,6 +234,11 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	slo.SwitchV2NLLine:          nil,
 	slo.SwitchV2KVHold:          nil,
 	slo.SwitchV2RemainderSpread: nil,
+	// The v2 learners' window kept as steps and across a restart
+	// (model_window_evidence.go). Only the v2 learners' window reads it,
+	// and no golden replay observes one. No golden moves; its unit tests
+	// and the restart sweep hold it (heldBy).
+	slo.SwitchV2WindowEvidence: nil,
 	// The TPOT mean read as the planner reads its own, through the floor
 	// below the band (issue llm-d-incubation/llm-d-scaling-manager#169,
 	// item 3). Only an observed model keeps the readings and publishes the
@@ -2424,6 +2429,15 @@ var heldBy = map[string][]heldTest{
 	slo.SwitchV2StructuralLevel: {
 		{"../slo", "TestModelLearners_TheStructuralLevelSwitchReachesTheFit"},
 		{"../../../signals/whatif", "TestStructuralLevel_MeanIsTheStructuralTTFTsTailIsV2s"},
+	},
+	// The first runs the switch off from the constructor; the others with
+	// it on, against the window of cycles and across a restart.
+	slo.SwitchV2WindowEvidence: {
+		{"../slo", "TestModelWindowEvidence_OffFromTheConstructor"},
+		{"../slo", "TestModelWindowEvidence_FitsAsTheCyclesFit"},
+		{"../slo", "TestModelWindowEvidence_ARestartAtEveryCycleRefitsTheSame"},
+		{".", "TestModelWindowEvidence_ARestartAtEveryCycleOfARecording"},
+		{"../../steadystate", "TestModelWindowStore_SurvivesARestart"},
 	},
 	slo.SwitchV2HeldOutFoldSpread: {
 		{"../slo", "TestModelLearners_TheFoldSpreadSwitchReachesTheFit"},

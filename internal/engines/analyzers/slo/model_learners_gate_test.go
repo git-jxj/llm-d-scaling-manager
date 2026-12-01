@@ -1,6 +1,7 @@
 package slo
 
 import (
+	"maps"
 	"testing"
 	"time"
 
@@ -216,7 +217,20 @@ func TestModelLearners_TheIdentSpreadRuleIsOff(t *testing.T) {
 	for _, name := range ReplaySwitchNames() {
 		every[name] = true
 	}
+	// Both fits, the window's cycles' and (SwitchV2WindowEvidence) its
+	// steps', take a.mixtureSwitches(), so that holds the rule off for
+	// every switch set. The steps fit is not a's own seam, so the refit
+	// below records the cycles fit's switches, with every other switch on.
 	for _, sws := range []map[string]bool{nil, every} {
+		a := New(nil, nil)
+		require.NoError(t, a.SetSwitchesForReplay(sws))
+		sw := a.mixtureSwitches()
+		assert.False(t, sw.IdentSpread, "switches %v", sws)
+		assert.Equal(t, whatif.MinSpreadFitWindow, sw.Options(4).MinSpreadSpan, "switches %v", sws)
+	}
+	asCycles := maps.Clone(every)
+	asCycles[SwitchV2WindowEvidence] = false
+	for _, sws := range []map[string]bool{nil, asCycles} {
 		clk := clocktesting.NewFakePassiveClock(t0)
 		a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
 		asked := emptyGateFits(a)

@@ -112,9 +112,10 @@ func (a *Analyzer) SlopeHoldFor() time.Duration { return a.slopeHoldFor }
 // SwitchKVPerRequestOutputDispersion, SwitchV2Inputs,
 // SwitchV2EmptyGateAbstains, SwitchV2HeldOutFoldSpread, SwitchLatencyEstimates,
 // SwitchV2NLLine, SwitchV2KVHold, SwitchV2RemainderSpread,
-// SwitchTPOTBelowBand, SwitchV2MeasuredShape, SwitchV2FitP90Closure,
-// SwitchV2KVWaitMean, SwitchV2PerRequestSlope, SwitchV2SlowestPod,
-// SwitchV2Structural and SwitchV2StructuralLevel; a name it
+// SwitchV2WindowEvidence, SwitchTPOTBelowBand, SwitchV2MeasuredShape,
+// SwitchV2FitP90Closure, SwitchV2KVWaitMean, SwitchV2PerRequestSlope,
+// SwitchV2SlowestPod, SwitchV2Structural and SwitchV2StructuralLevel; a
+// name it
 // does not know is an error, and sets nothing. Never called on a production
 // path; a test holds that.
 func (a *Analyzer) SetSwitchesForReplay(switches map[string]bool) error {
@@ -278,6 +279,9 @@ func (a *Analyzer) switchFields() map[string]*bool {
 		SwitchV2NLLine:          &a.v2NLLine,
 		SwitchV2KVHold:          &a.v2KVHold,
 		SwitchV2RemainderSpread: &a.v2RemainderSpread,
+		// The v2 windows kept as steps, and across a restart
+		// (model_window_evidence.go). Off from the constructor.
+		SwitchV2WindowEvidence: &a.v2WindowEvidence,
 		// The TPOT mean read as the capacity planner reads it, through the
 		// floor below the band (tpot_mean.go, #169 item 3). Off from the
 		// constructor.
