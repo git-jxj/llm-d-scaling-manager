@@ -244,7 +244,7 @@ func (a *SaturationAnalyzer) computeReplicaCapacity(
 	})
 	// The batch cap the derived k2 is priced at where the flags state none
 	// (batch_cap.go, issue ev-shindin/llm-scaling-manager#399): this row may raise the learned one first.
-	a.observeBatchCap(namespace, modelID, role, rm, adm, k1, engineParams, config.EnableBatchCapLearning, logger)
+	a.observeBatchCap(namespace, modelID, role, rm, routing.pricedRanks(rm), adm, k1, engineParams, config.EnableBatchCapLearning, logger)
 	batchCap := a.pricingBatchCap(namespace, modelID, rm.VariantName, engineParams, config.EnableBatchCapLearning)
 	if a.k2DecodeBudget {
 		// What a decode replica's budget is spent on (decode_budget.go).
@@ -1392,7 +1392,18 @@ const SwitchZeroReplicaDataParallel = "zero-replica-data-parallel"
 // change.
 func (a *SaturationAnalyzer) zeroReplicaRanks(role string, params *capacity.EngineParams,
 	podsPerReplica, gpusPerReplica int) int64 {
-	if !a.zeroReplicaDP || params == nil || params.Engine != inferenceengine.EngineVLLM ||
+	if !a.zeroReplicaDP {
+		return 1
+	}
+	return flagRanks(role, params, podsPerReplica, gpusPerReplica)
+}
+
+// flagRanks is the ranks one pod of a variant runs by its flags, the rule
+// zeroReplicaRanks states, with no switch: a live row with no rank count
+// reads it too (cycle.engineRanks), and that is a fix, not a modelling
+// change the replay switch gates.
+func flagRanks(role string, params *capacity.EngineParams, podsPerReplica, gpusPerReplica int) int64 {
+	if params == nil || params.Engine != inferenceengine.EngineVLLM ||
 		domain.CanonicalRole(role) == domain.RolePrefill {
 		return 1
 	}
@@ -1413,20 +1424,25 @@ func (a *SaturationAnalyzer) zeroReplicaRanks(role string, params *capacity.Engi
 // engineRanks is the engine ranks a live row is priced at, the batch cap
 // and the KV capacity multiplied by it: the count the collector read
 // (domain.ReplicaMetrics.EngineRanks), else the ranks one pod of the variant
-// runs by its flags (zeroReplicaRanks), the rule the variant is priced at
-// with no replica. The count comes from the engine's cache_config_info
-// series, one per rank; an engine that exports none (an older vLLM) left a
-// data-parallel pod at one rank, so its batch cap, and the mu and the k2
-// priced at it, were one rank's: low by up to the data-parallel size, and
-// the fleet ordered that many times the replicas. The capacity planner falls
-// back to --data-parallel-size too (learnreplay). SGLang, a multi-pod replica
-// with no local size stated, and prefill read one rank, as zeroReplicaRanks
-// says why.
+// runs by its flags (flagRanks), the rule the variant is priced at with no
+// replica. A row with no count was read as one rank, so a data-parallel
+// pod's batch cap, and the mu, the k2 and the learned cap priced at it, were
+// one rank's: low by up to the data-parallel size.
+//
+// Where it reaches: the collector reads the count and the KV capacity from
+// one series (vllm:cache_config_info, one per rank), so a live vLLM row with
+// a KV capacity always has a count, and one with neither takes the store
+// fallback (computeReplicaCapacityFallback), which reads no ranks. A row with
+// a KV capacity and no count is a recording captured before the collector
+// read the count, replayed by the capacity planner (learnreplay), or a row
+// another source builds. The planner falls back to --data-parallel-size
+// there too. SGLang, a multi-pod replica with no local size stated, and
+// prefill read one rank, as zeroReplicaRanks says why.
 func (c *cycle) engineRanks(rm domain.ReplicaMetrics, role string, params *capacity.EngineParams) int {
 	if rm.EngineRanks > 0 {
 		return rm.EngineRanks
 	}
-	return int(c.a.zeroReplicaRanks(role, params, c.podsByVariant[rm.VariantName], c.gpusByVariant[rm.VariantName]))
+	return int(flagRanks(role, params, c.podsByVariant[rm.VariantName], c.gpusByVariant[rm.VariantName]))
 }
 
 // pricedRanks is the ranks r prices rm at: r.ranks where the cycle set it,

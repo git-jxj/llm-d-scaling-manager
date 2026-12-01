@@ -44,10 +44,11 @@ func rankCapacity(t *testing.T, ranks int, params *capacity.EngineParams) int64 
 	return 0
 }
 
-// A row whose engine exports no cache_config_info series has no rank count.
-// It is priced at the ranks its flags run on one pod, as the variant is with
-// no replica (zeroReplicaRanks), not at one rank: one rank capped eight
-// ranks' cache at 256 sequences and priced the pod at an eighth of its k2.
+// A row with a KV capacity and no rank count (a recording captured before the
+// collector read the count: the live collector reads both from one series)
+// is priced at the ranks its flags run on one pod, as the variant is with no
+// replica (flagRanks), not at one rank: one rank capped eight ranks' cache
+// at 256 sequences and priced the pod at an eighth of its k2.
 func TestEngineRanks_AMissingCountReadsTheFlags(t *testing.T) {
 	counted := rankCapacity(t, 8, rankParams())
 	require.Positive(t, counted, "premise: the counted pod is priced")
@@ -70,4 +71,26 @@ func TestEngineRanks_AMissingCountStaysOneWhereTheFlagsCannotSay(t *testing.T) {
 	sglang := rankParams()
 	sglang.Engine = inferenceengine.EngineSGLang
 	assert.Equal(t, rankCapacity(t, 1, sglang), rankCapacity(t, 0, sglang), "SGLang")
+}
+
+// The learned batch cap is per rank at the ranks the row is priced at: a
+// plateau of eight ranks holding 16 sequences each with no count was divided
+// by one rank, learned as 128 a rank, and priced at eight times that.
+func TestEngineRanks_AMissingCountLearnsTheCapPerRank(t *testing.T) {
+	learned := func(ranks int) int64 {
+		params := defaultedParams()
+		params.Engine, params.DataParallelSize, params.TensorParallelSize = inferenceengine.EngineVLLM, 8, 1
+		rig := batchCapRig(params, batchCapPolicy, nil)
+		rm := capRow("r0", 16, 8, 3, false)
+		rm.EngineRanks = ranks
+		states := []domain.VariantReplicaState{{VariantName: "v", AcceleratorName: "H200", CurrentReplicas: 1,
+			GPUsPerReplica: 8, PodGPUs: []int{8}}}
+		for range 4 {
+			_, err := rig.analyze([]domain.ReplicaMetrics{rm}, states, 12, propCycle)
+			require.NoError(t, err)
+		}
+		return rig.learnedCap()
+	}
+	require.Equal(t, int64(16), learned(8), "premise: a counted pod learns its cap per rank")
+	assert.Equal(t, int64(16), learned(0), "a pod with no count learned its whole running count as one rank's cap")
 }
