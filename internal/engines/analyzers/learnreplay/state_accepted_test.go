@@ -160,9 +160,11 @@ func TestStatesFrom_LineRowsReadTheStoresK(t *testing.T) {
 	assert.InDelta(t, 100*0.01/4.5, off[0].Sequences, 1e-12, "off: read as it is")
 }
 
-// lines.note hands each variant's k to both of its itl.RowSequences reads: the
-// line row's and the below-band row's. Twelve cycles a fill take each pod off
-// its ramp, where a below-band row is read.
+// lines.note hands each variant's k to both of its readers: the line row's
+// itl.RowSequences and the below-band keeper. Twelve cycles a fill take each
+// pod off its ramp, where a below-band row is read. Over k the line row reads
+// the gauge, and the below-band row is withheld: an accepted count above k
+// leaves no per-token ITL to keep (itl.BelowBandKeeper.Note, perTokenITL).
 func TestLineSamplesNote_ReadsKForBothRows(t *testing.T) {
 	spec := func(fill float64) domain.AnalyzerInput {
 		in := fitRowInput(fill, 210)
@@ -185,13 +187,10 @@ func TestLineSamplesNote_ReadsKForBothRows(t *testing.T) {
 	}
 	line, below := read(func(string) int { return 3 })
 	require.NotEmpty(t, line, "precondition: line rows")
-	require.NotEmpty(t, below, "precondition: below-band rows")
 	for _, n := range line {
 		assert.InDelta(t, 40, n, 1e-9, "the line row: over k 3, the gauge")
 	}
-	for _, n := range below {
-		assert.InDelta(t, 40, n, 1e-9, "the below-band row: over k 3, the gauge")
-	}
+	assert.Empty(t, below, "the below-band row: over k 3, withheld")
 
 	line, below = read(nil)
 	require.NotEmpty(t, line)
