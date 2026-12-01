@@ -327,13 +327,27 @@ try {
   const ctlLine = panelLatLines(cll, "tpot", "p90", panelLineState(panelChoosePreset("all")), {}).find(l => l.key === "controllerLat");
   check("controller latency: drawn at its statistic", ctlLine && ctlLine.pts.some(p => p[1] === 0.03), ctlLine && JSON.stringify(ctlLine.pts.slice(0, 3)));
   check("controller latency: the label says at Running", /at Running/.test(panelLineLabel("controllerLat", cll, "recording")));
+  // The planner priced nothing (no step judged, no figure of its own in any
+  // bucket): the controller's recorded prediction is still drawn, on the
+  // default preset, and its chip says it is the controller's, recorded.
+  const noPlan = JSON.parse(JSON.stringify(ctlLat));
+  for (const b of noPlan.buckets) delete b.needed;
+  const cln = panelLive(noPlan, {steps: []}, {});
+  check("no planner figure: the source has none", cln.latency.length === 0 && cln.traffic.every(r => r.planner == null));
+  const dflt = panelLatLines(cln, "tpot", "p90", panelLineState(null), {});
+  check("no planner figure: the controller's recorded prediction is drawn on the default preset",
+    dflt.some(l => l.key === "controllerLat" && l.pts.some(p => p[1] === 0.03)), JSON.stringify(dflt.map(l => l.key)));
+  check("no planner figure: its chip says controller (recorded)", /controller \(recorded\)/.test(panelLineLabel("controllerLat", cln, "recording")),
+    panelLineLabel("controllerLat", cln, "recording"));
+  check("every preset shows the controller's prediction where it is recorded",
+    Object.keys(PANEL_PRESETS).every(k => panelLineState(panelChoosePreset(k)).controllerLat === "on"));
 
   // The presets and the toggles.
   const act = panelLineState(panelChoosePreset("act"));
   check("act: Running, Planned, measured, at Running, at Planned and the target on",
     ["running", "planned", "measured", "atRunning", "atPlanned", "target"].every(k => act[k] === "on"), JSON.stringify(act));
   check("act: Needed and at Needed on auto", act.needed === "auto" && act.atNeeded === "auto");
-  check("act: the band and the controller's latency off", act.band === "off" && act.controllerLat === "off");
+  check("act: the band off, the controller's latency on", act.band === "off" && act.controllerLat === "on");
   check("act: the planner's figure on auto", act.planner === "auto");
   const chk = panelLineState(panelChoosePreset("check"));
   check("check: measured and predicted at Running, no Planned", chk.measured === "on" && chk.atRunning === "on" && chk.planned === "off" && chk.atPlanned === "off");
