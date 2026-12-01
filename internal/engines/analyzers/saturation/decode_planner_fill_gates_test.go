@@ -90,6 +90,16 @@ func TestDecodeAtPlannerFill_HeldToTheStepBudget(t *testing.T) {
 		"neither switch: the cap is max_num_seqs")
 }
 
+// A replica whose batch cap is unread (no engine parameters) is not priced at
+// the fill: the planner refuses it (NoBatchCap), and the band's top alone
+// would drop the bound a learned k2 carries, so k1/k2 prices it.
+func TestDecodeAtPlannerFill_AnUnreadCapLeavesTheK2(t *testing.T) {
+	c := fillGateCycle(t, map[string]bool{SwitchDecodeAtPlannerFill: true}, domain.RoleDecode, "", true)
+	require.EqualValues(t, 225_888, c.decodePlannerCapacity(fillGateRow(), 1250, 500, deploymentParams()),
+		"premise: with a cap the fill prices it")
+	assert.Zero(t, c.decodePlannerCapacity(fillGateRow(), 1250, 500, nil))
+}
+
 // A replica the planner's fill priced reads idle against min(k1, k2), not
 // against the fill: one at its k2 with no queue is busy, whatever it is sold
 // at. Without PlannerFill the row reads as before.

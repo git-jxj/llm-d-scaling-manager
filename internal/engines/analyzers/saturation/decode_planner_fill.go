@@ -72,9 +72,11 @@ const boundPlannerFill = "planner-fill"
 // batch the step budget runs where either step-budget switch holds the cap
 // (SwitchMuAtStepBudget for the controller's mu, SwitchPlannerCapAtStepBudget
 // for the planner's PricingBatchCap): holding it only lowers the fill. A
-// replica whose cap is unread (no engine parameters) is bounded by the band's
-// top alone, as the derived mu prices it (whatif.DeriveMuAtCap reads a zero
-// cap as none).
+// replica whose cap is unread (no engine parameters) is not priced at the
+// fill: the planner's reader refuses it (whatif.NoBatchCap), and the band's
+// top alone would drop the one bound a learned k2 usually carries, so the
+// k1/k2 path stands. Erring there costs replicas, not the SLO
+// (docs/plans/analyzers/k2-capacity-model.md).
 func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTokens float64, params *capacity.EngineParams) int64 {
 	if !c.a.decodeAtPlannerFill || rm.TotalKvCapacityTokens <= 0 {
 		return 0
@@ -92,10 +94,10 @@ func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTok
 	batchCap := c.a.pricingBatchCapFor(c.input.Namespace, c.input.ModelID, variant, params,
 		c.cfg.EnableBatchCapLearning, false)
 	batchCap = atStepBudget(batchCap, params, c.a.muAtStepBudget || c.a.plannerCapAtStepBudget)
-	replicaCap := int64(math.MaxInt64)
-	if batchCap.perRank > 0 {
-		replicaCap = batchCap.perRank * int64(rm.Ranks())
+	if batchCap.perRank <= 0 {
+		return 0
 	}
+	replicaCap := batchCap.perRank * int64(rm.Ranks())
 	fill, ok := plannerFill(c.itlModels[variant], c.cfg, float64(rm.TotalKvCapacityTokens), kvReq, outputTokens,
 		replicaCap, sloTPOTTarget(c.cfg))
 	if !ok {
