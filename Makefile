@@ -3023,9 +3023,11 @@ benchmark-enable-v2-saturation: ## Enable the scaling manager saturation V2 anal
 	$(MAKE) benchmark-restart-controller BENCHMARK_NAMESPACE=$(BENCHMARK_NAMESPACE)
 
 .PHONY: benchmark-restart-controller
-# The learned-state snapshot is deleted too: with LEARNED_STATE_SNAPSHOT on, a
-# restart restores what the controller learned, the state this target exists to
-# clear. It is deleted with no controller running. During a rolling restart a
+# The learned-state snapshot is deleted too, and the slo analyzer's v2 windows
+# (one ConfigMap per model, label app.kubernetes.io/component=model-window): with
+# LEARNED_STATE_SNAPSHOT on, a restart restores what the controller learned,
+# the state this target exists to clear. They are deleted with no controller
+# running. During a rolling restart a
 # replica that never read it -- an old non-leader taking the lease, or a new
 # pod -- writes it again, and the next leader then restores that.
 benchmark-restart-controller: ## Restart the scaling manager controller to flush learned state (e.g., k2 history between runs)
@@ -3047,6 +3049,7 @@ benchmark-restart-controller: ## Restart the scaling manager controller to flush
 	pods=$$($$K get pods -l "$$selector" -o name); \
 	if [ -n "$$pods" ]; then $$W wait --for=delete $$pods --timeout=$(LLMSM_ROLLOUT_TIMEOUT); fi; \
 	$$K delete configmap scaling-manager-learned-state --ignore-not-found; \
+	$$K delete configmap -l app.kubernetes.io/component=model-window,app.kubernetes.io/part-of=scaling-manager --ignore-not-found; \
 	$$K scale $(LLMSM_CONTROLLER_DEPLOY) --replicas=$$replicas; \
 	$$W rollout status $(LLMSM_CONTROLLER_DEPLOY) --timeout=$(LLMSM_ROLLOUT_TIMEOUT)
 

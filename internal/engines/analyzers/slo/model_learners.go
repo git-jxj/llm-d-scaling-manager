@@ -141,8 +141,12 @@ type modelWindow struct {
 	// starts the window again.
 	prefill, decode         string
 	prefillArgs, decodeArgs string
-	cycles                  []whatif.FitCycle
-	seen                    time.Time
+	// cycles is the window's cycles, in time order; with
+	// SwitchV2WindowEvidence, only those of its last steps, and steps the
+	// steps before them, each cut into one (keepModelCycle).
+	cycles []whatif.FitCycle
+	steps  []whatif.FitStep
+	seen   time.Time
 	// observed is the analyzer cycle (beginCycle) the window was last
 	// observed on: Analyze publishes the v2 figures of a model observed on
 	// its own cycle only.
@@ -397,9 +401,19 @@ func (a *Analyzer) observeModelLocked(in domain.AnalyzerInput, router *domain.Ro
 		// the last one kept is priced only.
 		if n := len(w.cycles); n == 0 || c.At.Sub(w.cycles[n-1].At) >= ModelCycleSpacing {
 			w.counts[modelAdmitted]++
-			w.cycles = append(w.cycles, windowCycle(c))
+			a.keepModelCycle(w, windowCycle(c))
 		}
 	}
+	w.trim(now)
+	a.priceModelLocked(w, in, &c, now)
+	due := !w.fitting && !now.Before(w.refitAt) && (len(w.cycles) > 0 || len(w.steps) > 0)
+	return w, c, due
+}
+
+// trim drops what the window holds from before now less ModelWindow: a
+// cycle, and a step whose anchor is (its last cycle, where the window of
+// cycles drops it).
+func (w *modelWindow) trim(now time.Time) {
 	cut := 0
 	for cut < len(w.cycles) && !w.cycles[cut].At.After(now.Add(-ModelWindow)) {
 		cut++
@@ -408,9 +422,14 @@ func (a *Analyzer) observeModelLocked(in domain.AnalyzerInput, router *domain.Ro
 	if cut > 0 {
 		w.cycles = slices.Delete(w.cycles, 0, cut)
 	}
-	a.priceModelLocked(w, in, &c, now)
-	due := !w.fitting && !now.Before(w.refitAt) && len(w.cycles) > 0
-	return w, c, due
+	cut = 0
+	for cut < len(w.steps) && !w.steps[cut].At.After(now.Add(-ModelWindow)) {
+		cut++
+	}
+	cut = max(cut, len(w.steps)-modelMaxSteps)
+	if cut > 0 {
+		w.steps = slices.Delete(w.steps, 0, cut)
+	}
 }
 
 // unreadPair says the cycle's variant pair or engine argument tags are
@@ -489,13 +508,16 @@ func windowCycle(c whatif.FitCycle) whatif.FitCycle {
 func (a *Analyzer) refitModel(namespace, modelID string, w *modelWindow, now time.Time) {
 	a.mu.Lock()
 	w.fitting = true
-	cycles := slices.Clone(w.cycles)
+	cycles, steps, asSteps := slices.Clone(w.cycles), slices.Clone(w.steps), a.v2WindowEvidence
 	pv, dv := w.prefill, w.decode
 	prefillPods := w.lastPrefillPods
 	a.mu.Unlock()
 
 	start := time.Now()
-	tt, tp, defaultRatio := a.fitModel(namespace, modelID, pv, dv, cycles)
+	if asSteps {
+		steps = append(steps, openSteps(cycles, steps)...)
+	}
+	tt, tp, defaultRatio := a.fitModel(namespace, modelID, pv, dv, cycles, steps, asSteps)
 	cost := time.Since(start)
 
 	a.mu.Lock()
@@ -576,12 +598,13 @@ func (a *Analyzer) mixtureSwitches() whatif.RankMixtureSwitches {
 	return sw
 }
 
-// fitModel fits a model's two learners on cycles, a copy of the window of
-// the prefill variant pv and the decode variant dv, and reads the default
-// model's R_q from the same window. A panic in a fit core fails the refit,
-// not the controller: it is logged and both fits abstain, so the fits in use
-// are held as after any refit that does not pass.
-func (a *Analyzer) fitModel(namespace, modelID, pv, dv string, cycles []whatif.FitCycle) (
+// fitModel fits a model's two learners on cycles, the window of the prefill
+// variant pv and the decode variant dv, and reads the default model's R_q
+// from the same window; with asSteps, on the window's steps (FitStepsOf),
+// the default R_q on their anchors' router readings. A panic in a fit core
+// fails the refit, not the controller: it is logged and both fits abstain,
+// so the fits in use are held as after any refit that does not pass.
+func (a *Analyzer) fitModel(namespace, modelID, pv, dv string, cycles []whatif.FitCycle, steps []whatif.FitStep, asSteps bool) (
 	tt whatif.MixtureWindowFit, tp whatif.TPOTWindowFit, defaultRatio [2]float64) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -593,22 +616,34 @@ func (a *Analyzer) fitModel(namespace, modelID, pv, dv string, cycles []whatif.F
 			defaultRatio = [2]float64{}
 		}
 	}()
-	if pv != "" {
+	switch {
+	case pv == "":
+		tt = whatif.MixtureWindowFit{Fitted: whatif.AbstainedRankMixture("the model has not one prefill variant")}
+	case asSteps:
+		tt = whatif.FitMixtureWindowSteps(steps, a.engineParams(namespace, modelID, pv).PrefillSlots(), modelHeldOutTolerance,
+			a.mixtureSwitches())
+	default:
 		tt = a.fitMixtureWindow(cycles, ModelStep, a.engineParams(namespace, modelID, pv).PrefillSlots(), modelHeldOutTolerance,
 			a.mixtureSwitches())
-	} else {
-		tt = whatif.MixtureWindowFit{Fitted: whatif.AbstainedRankMixture("the model has not one prefill variant")}
 	}
-	if dv != "" {
+	switch {
+	case dv == "":
+		tp = whatif.TPOTWindowFit{Abstained: "the model has not one decode variant"}
+	case asSteps:
+		slots, spec := a.engineParams(namespace, modelID, dv).DecodeSlots()
+		tp = whatif.FitTPOTWindowSteps(steps, slots, spec, whatif.TPOTRenewalLognormal, 0)
+	default:
 		slots, spec := a.engineParams(namespace, modelID, dv).DecodeSlots()
 		tp = a.fitTPOTWindow(cycles, ModelStep, slots, spec, whatif.TPOTRenewalLognormal, 0)
-	} else {
-		tp = whatif.TPOTWindowFit{Abstained: "the model has not one decode variant"}
 	}
 	var windows []whatif.TPOTWindow
-	for i := range cycles {
-		if tw, ok := whatif.TPOTWindowOf(cycles[i].Router); ok {
-			windows = append(windows, tw)
+	if asSteps {
+		windows = whatif.RouterTPOTWindowsOf(steps)
+	} else {
+		for i := range cycles {
+			if tw, ok := whatif.TPOTWindowOf(cycles[i].Router); ok {
+				windows = append(windows, tw)
+			}
 		}
 	}
 	for i, q := range []float64{0.9, 0.95} {
@@ -664,10 +699,40 @@ func (a *Analyzer) priceModelLocked(w *modelWindow, in domain.AnalyzerInput, c *
 
 // span is the time the window's cycles cover.
 func (w *modelWindow) span() time.Duration {
-	if len(w.cycles) < 2 {
+	first, last, ok := w.extent()
+	if !ok {
 		return 0
 	}
-	return w.cycles[len(w.cycles)-1].At.Sub(w.cycles[0].At)
+	return last.Sub(first)
+}
+
+// extent is the window's first and last cycle's times; false with none.
+func (w *modelWindow) extent() (first, last time.Time, ok bool) {
+	switch {
+	case len(w.steps) > 0:
+		first, last = w.steps[0].First, w.steps[len(w.steps)-1].At
+	case len(w.cycles) > 0:
+		first, last = w.cycles[0].At, w.cycles[0].At
+	default:
+		return time.Time{}, time.Time{}, false
+	}
+	if n := len(w.cycles); n > 0 && w.cycles[n-1].At.After(last) {
+		last = w.cycles[n-1].At
+	}
+	return first, last, true
+}
+
+// cycleCount is the cycles the window holds, those its steps were cut from
+// included.
+func (w *modelWindow) cycleCount() int {
+	if len(w.steps) == 0 {
+		return len(w.cycles)
+	}
+	n := 0
+	for i := range w.steps {
+		n += w.steps[i].Cycles
+	}
+	return n + len(cyclesAfter(w.cycles, w.steps[len(w.steps)-1].Start))
 }
 
 // percentileStatistic is the statistic label of the percentile q, a share:
@@ -761,13 +826,10 @@ func (a *Analyzer) noteModelForgottenLocked(namespace, modelID string, w *modelW
 // Callers hold a.mu.
 func (a *Analyzer) modelReportsLocked(namespace, modelID string, w *modelWindow) []learn.Report {
 	key := reportModel(namespace, modelID)
-	var last time.Time
-	if n := len(w.cycles); n > 0 {
-		last = w.cycles[n-1].At
-	}
+	_, last, _ := w.extent()
 	report := func(name, variant, role string, fitted time.Time, held bool) learn.Report {
 		r := learn.Report{Learner: name, Namespace: namespace, ModelID: modelID, Variant: variant, Role: role,
-			Counts: maps.Clone(w.counts), Samples: len(w.cycles), LastAdmitted: last, Writes: w.counts[modelAdmitted],
+			Counts: maps.Clone(w.counts), Samples: w.cycleCount(), LastAdmitted: last, Writes: w.counts[modelAdmitted],
 			Source: modelSourceNone}
 		switch {
 		case fitted.IsZero():
@@ -824,7 +886,7 @@ func (a *Analyzer) RefitModel(namespace, modelID string) (ModelFit, bool) {
 	a.refitModel(namespace, modelID, w, a.now())
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return ModelFit{Prefill: w.prefill, Decode: w.decode, PrefillPods: w.lastPrefillPods, Cycles: len(w.cycles),
+	return ModelFit{Prefill: w.prefill, Decode: w.decode, PrefillPods: w.lastPrefillPods, Cycles: w.cycleCount(),
 		TTFT: w.ttft.last, TPOT: w.tpot.last}, true
 }
 
