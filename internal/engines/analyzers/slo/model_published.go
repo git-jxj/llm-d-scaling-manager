@@ -190,7 +190,8 @@ func predictionBand(on bool, family, statistic string, v float64, pd bool, prefi
 		return nil
 	}
 	lo, hi := whatif.EstimateBounds(v, r.Q, "")
-	return &metrics.SLOPredictionBand{Lower: lo, Upper: hi, Calibration: r.Calibration(statistic)}
+	return &metrics.SLOPredictionBand{Lower: lo, Upper: hi, Calibration: r.Calibration(statistic),
+		Reason: string(whatif.EstimateModel)}
 }
 
 // modelReports is the v2 learners' reports of a model observed this cycle,

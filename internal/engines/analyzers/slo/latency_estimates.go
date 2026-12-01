@@ -16,6 +16,8 @@ package slo
 // ttft-mixture TTFT, the slo learner's TPOT) carry its calibrated band
 // beside them, llmsm_slo_predicted_band_seconds (predictionBand), which
 // nothing sizes on. The refused-figure estimates, which read the source's
-// measured trend, are the planner's only
-// (llm-d-incubation/llm-d-scaling-manager#169).
+// measured trend over the planner's batch window, are the planner's only;
+// the controller's answer where its models refuse is the online learner,
+// which reads the live series every cycle (SwitchOnlineLatency,
+// llm-d-incubation/llm-d-scaling-manager#169).
 const SwitchLatencyEstimates = "slo-latency-estimates"

@@ -53,6 +53,13 @@ const (
 	TPOTDistribution = "tpot-distribution"
 )
 
+// Online is the slo analyzer's online latency learner (slo.SwitchOnlineLatency):
+// the measured figure at the running fleet, anchored, and the load-invariant
+// parameters it extrapolates with, learned every cycle with forgetting. It
+// names the learner a predicted figure is published under; it files no
+// Report, so it is on neither Learners nor Reporters.
+const Online = "online"
+
 // Reporters is every name a Report may carry: Learners, and the two lines
 // forgotten under ITL. It bounds the learner label of the series the Reports
 // set.

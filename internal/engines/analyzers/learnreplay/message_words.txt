@@ -714,6 +714,7 @@ analyzerDefinitions
 analyzerTuning
 analyzerTuning.itlBand
 analyzers
+anchored
 and
 annotation
 annotation_
@@ -2549,6 +2550,7 @@ one-sided
 one-sided-line
 one-token
 ones
+online
 only
 onset
 onsetDecode
@@ -3382,6 +3384,8 @@ slo-itl-waits-after-controller-restart
 slo-kv-per-request-output-dispersion
 slo-latency-estimates
 slo-model
+slo-online
+slo-online-latency
 slo-tpot
 slo-tpot-below-band
 slo-transient
@@ -3429,6 +3433,7 @@ slo.flowControl
 slo.tpot
 sloEntries
 slope
+slope-prior
 slopeAge
 slopeAgeSeconds
 slopeBound
@@ -3727,7 +3732,10 @@ tpot-distribution
 tpot-ratio-censored
 tpot.percentile
 tpot.target
+tpotAsk
+tpotAskReason
 tpotExcluded
+tpotVariant
 trace
 traffic
 transfer
@@ -3751,9 +3759,12 @@ ttft
 ttft-mixture
 ttft.percentile
 ttft.target
+ttftAsk
+ttftAskReason
 ttftExcluded
 ttftModel
 ttftRefused
+ttftVariant
 turn
 turns
 twice

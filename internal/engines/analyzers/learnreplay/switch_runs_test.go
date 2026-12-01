@@ -1563,6 +1563,15 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// prefill is priced; TestGoldens_TTFTSizesPrefillOnTheStaircases holds
 	// what it moves on the staircases, and its unit tests hold it (heldBy).
 	slo.SwitchTTFTSizesPrefill: nil,
+	// llm-d-incubation/llm-d-scaling-manager#169: the online latency learner
+	// (latency_online.go), a figure at the running fleet every cycle and an
+	// ask where the analyzer's own model left a variant no-data. Off from
+	// the constructor, as SwitchTTFTSizesPrefill, so every golden replay
+	// runs it off and off alone from all on moves nothing. On, it moves the
+	// slo analyzer's published figures and results wherever the router
+	// read; TestGoldens_OnlineLatencyOnTheStaircases holds what it publishes
+	// on the staircases, and its unit tests hold it (heldBy).
+	slo.SwitchOnlineLatency: nil,
 	// ev-shindin/llm-scaling-manager#277 prices a resident request at the KV it is measured to hold,
 	// between the prefix-cache hit rate's discount and none. It moves the
 	// derived mu, and the decode demand the floor prices from it, in the two
@@ -2344,6 +2353,17 @@ var heldBy = map[string][]heldTest{
 	},
 	// The first and last run the switch on and off and assert both; the
 	// others hold the constructor's off and the two halves alone.
+	// The first runs the switch off from the constructor and on through
+	// Analyze at light load; the next two hold the sizing to the upper bound
+	// and to no scale-down on a prior or an anchor, each with its negative
+	// control; the golden row replays the staircases off and on.
+	slo.SwitchOnlineLatency: {
+		{"../slo", "TestOnlineLatency_PublishesAtLightLoadOnlyWithTheSwitch"},
+		{"../slo", "TestOnlineLatency_SizesUpOnlyOnTheUpperBound"},
+		{"../slo", "TestOnlineLatency_NeverScalesDownOnAPriorOrAnAnchor"},
+		{"../slo", "TestOnlineLatency_TTFTStretchesByProcessorSharing"},
+		{".", "TestGoldens_OnlineLatencyOnTheStaircases"},
+	},
 	slo.SwitchTTFTSizesPrefill: {
 		{"../slo", "TestTTFT_TheSizesPrefillSwitch"},
 		{"../slo", "TestTTFT_TheSizesPrefillOffFromTheConstructor"},

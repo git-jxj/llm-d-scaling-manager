@@ -217,8 +217,11 @@ var valueRules = map[string]rule{
 	// What a predicted figure's band was calibrated on
 	// (metrics.SLOPredictionBand, whatif.EstimateBandRow.Calibration).
 	"Band.Calibration": {class: classVocab},
-	"FlowControl":      {class: classVocab},
-	"FreshnessStatus":  {class: classVocab}, "Quantity": {class: classVocab}, "Engine": {class: classVocab},
+	// Why a predicted figure stands (metrics.SLOPredictionBand.Reason): a
+	// model priced it, or the online learner anchored it.
+	"Band.Reason":     {class: classVocab},
+	"FlowControl":     {class: classVocab},
+	"FreshnessStatus": {class: classVocab}, "Quantity": {class: classVocab}, "Engine": {class: classVocab},
 	"Scope": {class: classVocab}, "Type": {class: classVocab}, "AnalyzerName": {class: classAnalyzer},
 	"Analyzers.Name": {class: classAnalyzer}, "Analyzers.Type": {class: classAnalyzer},
 	"DefaultPolicy": {class: classVocab}, "Operator": {class: classVocab},

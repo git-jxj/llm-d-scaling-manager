@@ -27,8 +27,10 @@ import (
 // lastAccelerator: a variant forgotten after a move to new hardware would
 // otherwise key its next line under the old card for any cycle whose pods do
 // not resolve one; the TTFT windows (imbalance, decodeTTFT, decodeTerms,
-// prompts, joint); and the v2 latency learners' window and fits (models),
-// where the variant is the pair's prefill or decode variant.
+// prompts, joint); the v2 latency learners' window and fits (models),
+// where the variant is the pair's prefill or decode variant; and the online
+// learner's parameters (online, its anchors kept: they are measured figures,
+// not learned ones).
 //
 // What it keeps: transients, the model's recent fleet history, which is no
 // learned state of the variant; ownSettled (and ownSettle), when each replica
@@ -97,6 +99,13 @@ func (a *Analyzer) forgetVariant(namespace, modelID, variant string) (int, []lea
 			delete(a.joint, k)
 			n++
 		}
+	}
+	// The online learner's parameters are the model's, learned on every
+	// variant that serves it: forgetting one forgets them, the anchors
+	// (measured figures, not learned) kept.
+	if m := a.online[reportModel(namespace, modelID)]; m != nil {
+		m.resetParams()
+		n++
 	}
 	return n, forgotten
 }

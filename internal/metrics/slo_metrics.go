@@ -232,10 +232,13 @@ type SLOPrediction struct {
 }
 
 // SLOPredictionBand is a predicted figure's band: Lower to Upper seconds,
-// and the calibration it rests on (whatif.EstimateBandRow.Calibration).
+// the calibration it rests on (whatif.EstimateBandRow.Calibration), and the
+// reason the figure stands (whatif.EstimateModel for a figure a model
+// priced; "anchored" for the online learner's figure at the running fleet).
 type SLOPredictionBand struct {
 	Lower, Upper float64
 	Calibration  string
+	Reason       string `learnrec:"omitzero"`
 }
 
 // SLOTTFTJointReading is the joint prefill and decode TTFT model of one
@@ -416,7 +419,7 @@ func PublishSLO(snap SLOModelSnapshot, now time.Time) {
 			band := func(bound string, v float64) {
 				set(sloPredictedBand, labels(constants.LabelVariantName, p.Variant, constants.LabelObjective, p.Objective,
 					constants.LabelStatistic, p.Statistic, constants.LabelLearner, p.Learner, constants.LabelBound, bound,
-					constants.LabelCalibration, b.Calibration), v)
+					constants.LabelCalibration, b.Calibration, constants.LabelReason, b.Reason), v)
 			}
 			band(constants.SLOBandLower, b.Lower)
 			band(constants.SLOBandUpper, b.Upper)
