@@ -95,12 +95,17 @@ func worstOf(into, from map[string]float64) map[string]float64 {
 
 // sample is the cycle's ControllerSample, nil where no counted variant
 // carried a reading. X and Y are read only where every counted variant
-// carried them.
+// carried them, and the short reasons and the latency only where every
+// counted variant carried a reading: a variant with none may be the one
+// held short, or the worst.
 func (c *controllerCount) sample() *ControllerSample {
 	if c.read == 0 {
 		return nil
 	}
 	s := c.s
+	if c.read != c.states {
+		s.PrefillShort, s.DecodeShort, s.TTFTSeconds, s.TPOTSeconds = nil, nil, nil, nil
+	}
 	if s.SuggestedRead = c.suggested == c.states; !s.SuggestedRead {
 		s.PrefillSuggested, s.DecodeSuggested = 0, 0
 	}

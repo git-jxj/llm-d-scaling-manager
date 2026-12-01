@@ -146,4 +146,15 @@ func TestSampleOfReadsTheControllersFigures(t *testing.T) {
 		"d2 is not counted, so it does not unread the cycle")
 
 	assert.Nil(t, sampleOf(seriesInput(1), time.Time{}, SeriesVariants{}).Controller, "a source with no controller")
+
+	// A counted variant with no reading at all: its short and its latency
+	// are unknown, so the cycle's are not the others' alone.
+	in.VariantStates[2].Controller = nil
+	none := sampleOf(in, time.Time{}, SeriesVariants{}).Controller
+	require.NotNil(t, none)
+	assert.Nil(t, none.DecodeShort, "d2 read nothing: no short of the decode role")
+	assert.Nil(t, none.TPOTSeconds, "d2 read nothing: no worst latency")
+	assert.Nil(t, none.TTFTSeconds)
+	d1 := sampleOf(in, time.Time{}, SeriesVariants{Prefill: "p1", Decode: "d1"}).Controller
+	assert.Equal(t, map[string]float64{"mean": 0.02}, d1.TPOTSeconds, "d2 is not counted, so its latency stands")
 }
