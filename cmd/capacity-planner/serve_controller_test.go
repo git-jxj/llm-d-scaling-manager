@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/whatifapi"
 )
 
@@ -48,4 +49,14 @@ func TestServeController_ReplaysARecordingWithEitherSet(t *testing.T) {
 	}
 	_, err := src.ReplayController(context.Background(), whatifapi.InputsRequest{Source: &whatifapi.SourceRequest{Kind: whatifapi.SourcePrometheus}}, whatifapi.ControllerAsShipped)
 	assert.Error(t, err)
+}
+
+// A cycle is replayed unbounded where a variant of its model carries no
+// ScaledObject ceiling: a capture that saw no HPA of it. A floor alone of 1
+// is not kept, so a variant with a ceiling and no floor is bounded.
+func TestServeController_UnboundedWhereAVariantHasNoCeiling(t *testing.T) {
+	five := 5
+	assert.False(t, unbounded(domain.AnalyzerInput{VariantStates: []domain.VariantReplicaState{{VariantName: "d", MaxReplicas: &five}}}))
+	assert.True(t, unbounded(domain.AnalyzerInput{VariantStates: []domain.VariantReplicaState{
+		{VariantName: "d", MaxReplicas: &five}, {VariantName: "p"}}}))
 }

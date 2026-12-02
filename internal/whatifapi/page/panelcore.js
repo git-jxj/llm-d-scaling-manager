@@ -1269,7 +1269,7 @@ function panelControllerReplicasNote(live) {
   if (live && live.controller && live.replayed) {
     return "Needed and Planned: the controller replayed over this recording, " + panelControllerSetLabel(live.replay) +
       " (X before the share and limits, Y after); it has no quota, node inventory, scale targets or router source, and uses the default variant cost." +
-      panelWarmUpNote(live) + panelReplayProgress(live.replay) + " The faint line is the planner's at this SLO.";
+      panelWarmUpNote(live) + panelReplayProgress(live.replay) + panelReplayDetail(live.replay) + " The faint line is the planner's at this SLO.";
   }
   const why = live && live.replay && (live.replay.status === "unavailable" || live.replay.status === "failed") && live.replay.detail ?
     " The controller replay: " + live.replay.detail + "." : "";
@@ -1287,6 +1287,15 @@ function panelWarmUpNote(live) {
   if (!r || !(r.warmUpCycles > 0) || !r.warmUpThrough) return "";
   return " Its warm-up (" + r.warmUpCycles + " cycles, through " +
     new Date(r.warmUpThrough).toISOString().slice(11, 16) + " UTC) is before this window: every bucket here is past it.";
+}
+
+// panelReplayDetail is what the server says of a replay that runs or ran
+// to its end (DayControllerReplay.detail): cycles replayed with no
+// ScaledObject floor or ceiling. A failed replay's detail is in
+// panelReplayProgress.
+function panelReplayDetail(replay) {
+  if (!replay || !replay.detail || (replay.status !== "replaying" && replay.status !== "done")) return "";
+  return " The controller replay: " + replay.detail + ".";
 }
 
 // panelReplayProgress says how far the replayed controller has got, where
