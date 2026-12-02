@@ -964,6 +964,7 @@ chunked
 chunked_attention
 chunked_prefill_size
 cited
+cites
 claimed
 claiming
 clamping

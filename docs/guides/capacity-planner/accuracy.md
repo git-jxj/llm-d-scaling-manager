@@ -268,9 +268,10 @@ evidence does. Every other class gets the classic models.
   what it rests on. Both are revisited when the study's remaining parts are
   scored. An aggregated fleet stays classic.
   - `R=pd,L=long` takes `v2` and TPOT `v2`. Where `v2` abstains on the fit,
-    `v2nl-line` without its modes is fitted in its place; where that
-    abstains too, the classic figure and its band price. `models.ttft` names
-    the model that priced, and the reason says which abstained and why.
+    the classic figure and its band price, and the reason says `v2`
+    abstained and why. No other model is fitted in its place: `v2nl-line`
+    without its modes has no verdict of its own on a long window, and on a
+    production P/D day it read TTFT p90 low.
   - `R=pd,L=short` takes `v2nl-line` without its modes: `v2` abstains on
     short windows. Its TPOT stays classic. Both models still need the
     12 h shortest fit window, or a lower `--rank-mixture-min-fit-window`, to

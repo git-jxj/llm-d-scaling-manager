@@ -2,6 +2,7 @@ package whatif
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,8 +25,7 @@ func pdSignals() ClassSignals {
 }
 
 // The table holds two provisional entries. A P/D fleet fitted on a day
-// takes v2 as shipped, with v2nl-line without its modes behind it, and
-// TPOT v2; a P/D fleet on a short lab window takes v2nl-line without its
+// takes v2 as shipped, with no fallback model behind it, and TPOT v2; a P/D fleet on a short lab window takes v2nl-line without its
 // modes and the classic TPOT model; an aggregated fleet stays classic.
 // Each says its entry is provisional and why.
 func TestModelByClass_TheProvisionalEntry(t *testing.T) {
@@ -44,7 +44,7 @@ func TestModelByClass_TheProvisionalEntry(t *testing.T) {
 	assert.Equal(t, string(QueueRankMixture), ttft.Model)
 	assert.True(t, ttft.Provisional)
 	assert.False(t, ttft.NoModes)
-	assert.Equal(t, string(QueueRankMixtureNLLine), ttft.Fallback, "v2nl-line is behind v2")
+	assert.Empty(t, ttft.Fallback, "no model is validated behind v2 on a long window")
 	assert.Equal(t, "v2 for class cell R=pd,L=long ("+why+")", ttft.Reason)
 	assert.Equal(t, TPOTRenewalLognormal, tpot.Model)
 	assert.True(t, tpot.Provisional)
@@ -77,15 +77,47 @@ func TestModelByClass_TheProvisionalEntry(t *testing.T) {
 	assert.Equal(t, "classic: v2nl-line without modes abstained (too few steps)", a.Reason)
 }
 
-// The long entry's chain: v2, then v2nl-line without its modes where v2
-// abstains, then the classic model (and its band) where that abstains too.
-// A model with no fallback goes straight to the classic one.
-func TestModelSelection_FellBack(t *testing.T) {
+// The fallback order on the production P/D class on a long window: where
+// v2 abstains, the classic model and its band price, never v2nl-line
+// without its modes, which holds no verdict of its own there and read the
+// production day's TTFT p90 low (the controller's class-table check of
+// 2026-12-02). No entry names a fallback without citing its own verdict.
+//
+// Negative control: on the parent the entry named v2nl-line, and FellBack
+// priced it ("v2nl-line without modes, after v2 abstained ...").
+func TestModelByClass_ALongPDWindowFallsFromV2ToTheClassicBand(t *testing.T) {
 	ttft, _ := SelectModels(ClassOf(pdSignals()), "", "", ModelByClass)
+	require.Equal(t, string(QueueRankMixture), ttft.Model)
+	fell := ttft.FellBack("non-queue constant negative (a0 -0.116 s)", "")
+	assert.Empty(t, fell.Model, "the classic model and its band, not an unvalidated fallback")
+	assert.False(t, fell.NoModes || fell.Provisional)
+	assert.Equal(t, "classic: v2 abstained (non-queue constant negative (a0 -0.116 s))", fell.Reason)
+	assert.Equal(t, ttft.Abstained("non-queue constant negative (a0 -0.116 s)"), fell)
+	for _, e := range ModelByClass {
+		if e.TTFTFallback != "" {
+			assert.NotEmpty(t, strings.TrimSpace(e.TTFTFallbackEvidence), "%s: a fallback cites its own verdict", e.Cell)
+		}
+	}
+}
+
+// chainEntry is an entry with a chain: v2, then v2nl-line without its
+// modes, each with its verdict cited.
+var chainEntry = ClassModels{Cell: MustClassCell("R=pd"), TTFT: string(QueueRankMixture),
+	TTFTFallback: string(QueueRankMixtureNLLine), Evidence: "test", TTFTFallbackEvidence: "test"}
+
+// An entry's chain: its model, then its fallback without the variant's
+// modes where the model abstains, then the classic model (and its band)
+// where that abstains too. A model with no fallback goes straight to the
+// classic one, and a fallback that cites no verdict of its own on the
+// cell is refused.
+func TestModelSelection_FellBack(t *testing.T) {
+	table := []ClassModels{chainEntry}
+	require.NoError(t, ValidateModelTable(table))
+	ttft, _ := SelectModels(ClassOf(pdSignals()), "", "", table)
+	require.Equal(t, string(QueueRankMixtureNLLine), ttft.Fallback)
 	fell := ttft.FellBack("a0 negative", "")
 	assert.Equal(t, string(QueueRankMixtureNLLine), fell.Model, "the fallback priced")
 	assert.True(t, fell.NoModes)
-	assert.True(t, fell.Provisional)
 	assert.Empty(t, fell.Fallback)
 	assert.Equal(t, "v2nl-line without modes, after v2 abstained (a0 negative); "+ttft.Reason, fell.Reason)
 
@@ -102,6 +134,10 @@ func TestModelSelection_FellBack(t *testing.T) {
 		{Cell: MustClassCell("R=pd"), TTFT: string(QueueRankMixture), TTFTNoModes: true, Evidence: "x"},
 		{Cell: MustClassCell("R=pd"), TTFT: string(QueueRankMixture), TTFTFallback: string(QueueRankMixture), Evidence: "x"},
 		{Cell: MustClassCell("R=pd"), TPOT: TPOTRenewalLognormal, TTFTFallback: string(QueueRankMixtureNLLine), Evidence: "x"},
+		{Cell: MustClassCell("R=pd"), TTFT: string(QueueRankMixture), TTFTFallback: string(QueueRankMixtureNLLine), Evidence: "x"},
+		{Cell: MustClassCell("R=pd"), TTFT: string(QueueRankMixture), TTFTFallback: string(QueueRankMixtureNLLine), Evidence: "x",
+			TTFTFallbackEvidence: " "},
+		{Cell: MustClassCell("R=pd"), TTFT: string(QueueRankMixture), Evidence: "x", TTFTFallbackEvidence: "x"},
 	} {
 		assert.Error(t, ValidateModelTable([]ClassModels{bad}), "%+v", bad)
 	}

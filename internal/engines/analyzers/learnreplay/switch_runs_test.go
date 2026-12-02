@@ -2479,11 +2479,13 @@ var heldBy = map[string][]heldTest{
 		{"../../../../cmd/capacity-planner", "TestV2Parity_TheNLLineRecipeAgreesOnTheRecording"},
 		{"../../../../cmd/capacity-planner", "TestV2Parity_TheRemainderSpreadReadsTheHistogram"},
 	},
-	// The first two run the switch off and on and assert both; the parity
-	// tests fit both sides of the same recordings with it on, and off as a
-	// negative control.
+	// The first and third run the switch off and on and assert both; the
+	// second holds, with it on, that a fallback never replaces a held fit;
+	// the parity tests fit both sides of the same recordings with it on, and
+	// off as a negative control.
 	slo.SwitchClassTable: {
 		{"../slo", "TestClassTable_TheLearnersFitTheTablesChain"},
+		{"../slo", "TestClassTable_AFallbackNeverReplacesAHeldFitOfTheChosenModel"},
 		{"../slo", "TestClassTable_TheFiguresNameTheModel"},
 		{"../../../../cmd/capacity-planner", "TestClassTableParity_PDWindows"},
 		{"../../../../cmd/capacity-planner", "TestClassTableParity_Goldens"},
