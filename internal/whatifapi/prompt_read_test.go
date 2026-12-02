@@ -137,7 +137,7 @@ func TestDayPlan_AnOwnShapeBucketsPromptIsRead(t *testing.T) {
 	r, ok := s.resolver.(*stubResolver)
 	require.True(t, ok)
 	seen := knobsSeen(r)
-	out := shapePlan(t, s, e, shapeTarget(t, e, 2.5), false)
+	out := shapePlan(t, s, e, shapeTarget(t, e), false)
 	own := 0
 	for _, b := range out.Buckets {
 		if b.Needed != nil && b.Shape.Source == shapeOwn && b.Shape.Model != nil {

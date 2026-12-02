@@ -26,7 +26,7 @@ func TestDayPlan_PricesWithTheInputsModelsAsASizeDoes(t *testing.T) {
 	}
 	s := New(Config{Resolver: s0.resolver, WhatifSchema: "schema-v3"})
 	s.inputs.add(e.id, &e)
-	slo := &SLORequest{TTFT: &Objective{Statistic: "p90", Target: f64(shapeTarget(t, &e, 2.5))}}
+	slo := &SLORequest{TTFT: &Objective{Statistic: "p90", Target: f64(shapeTarget(t, &e))}}
 	day := func(req DayPlanRequest) DayPlanResponse {
 		t.Helper()
 		req.InputsID, req.SLO = e.id, slo
