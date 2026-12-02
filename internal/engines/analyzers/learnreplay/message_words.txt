@@ -249,6 +249,7 @@ H200
 HEALTH_PROBE_BIND_ADDRESS
 HPA
 HPA/KEDA
+HPAs
 Health
 HeldByDecodeAdmission
 HeldLine
@@ -458,6 +459,7 @@ REST_CLIENT_TIMEOUT
 ROLE
 R_q
 RankMixtureAbstained
+RankMixtureAggStructural
 RankMixtureFitP90Closed
 RankMixtureKVWaitMean
 RankMixtureLoadExtrapolated
@@ -1949,6 +1951,8 @@ kube_deployment_annotations
 kube_deployment_spec_replicas
 kube_horizontalpodautoscaler_info
 kube_horizontalpodautoscaler_labels
+kube_horizontalpodautoscaler_spec_max_replicas
+kube_horizontalpodautoscaler_spec_min_replicas
 kube_node_labels
 kube_pod_container_info
 kube_pod_container_resource_requests
@@ -3084,6 +3088,7 @@ repeated
 replaced
 replacement
 replay
+replayed
 replica
 replica-capacity-decision
 replica-capacity-skipped
@@ -3877,6 +3882,7 @@ unattributedGPUs
 unavailable
 unbounded
 uncached
+uncached-token
 unchecked
 uncovered
 under
