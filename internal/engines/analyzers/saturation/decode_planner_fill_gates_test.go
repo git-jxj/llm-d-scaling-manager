@@ -112,6 +112,9 @@ func TestDecodeAtPlannerFill_AnUnparsedCapAndABridgeLeaveTheK2(t *testing.T) {
 	unparsed.Unresolved = []string{"max_num_seqs"}
 	require.True(t, unparsed.MaxNumSeqsUnresolved(), "premise")
 	assert.Zero(t, c.decodePlannerCapacity(fillGateRow(), 1250, 500, unparsed), "an unparsed cap")
+	assert.Equal(t, plannerFillPrice{heldBy: boundBatchCapUnresolved}, c.decodePlannerPrice(fillGateRow(), 1250, 500, unparsed),
+		"the decision line says why")
+	assert.Equal(t, plannerFillPrice{}, c.decodePlannerPrice(fillGateRow(), 1250, 500, nil), "an unread cap says nothing")
 	bridge := fillGateRow()
 	bridge.FromWarmPool = true
 	assert.Zero(t, c.decodePlannerCapacity(bridge, 1250, 500, deploymentParams()), "a bridge")

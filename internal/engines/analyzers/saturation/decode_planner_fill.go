@@ -93,6 +93,13 @@ const SwitchDecodeAtPlannerFill = "decode-at-planner-fill"
 // replica.
 const boundPlannerFill = "planner-fill"
 
+// boundBatchCapUnresolved is the replica-capacity-decision line's boundBy
+// where SwitchDecodeAtPlannerFill would have priced the replica and its
+// engine's --max-num-seqs is set and could not be read: the k1/k2 path
+// stands (decodePlannerPrice), and the line says so. The capacity planner
+// prices the same replica at the default and flags it BatchCapUnresolved.
+const boundBatchCapUnresolved = "batch-cap-unresolved"
+
 // boundK2RecentSaturation is the replica-capacity-decision line's boundBy
 // where SwitchDecodeAtPlannerFill would have priced the replica and its
 // variant's recent saturation held it at min(k1, k2) (decodePlannerPrice).
@@ -113,8 +120,11 @@ type plannerFillPrice struct {
 // boundBy=k2-recent-saturation names exactly the replicas it held.
 func (c *cycle) decodePlannerPrice(rm domain.ReplicaMetrics, kvReq, outputTokens float64, params *capacity.EngineParams) plannerFillPrice {
 	tokens := c.decodePlannerCapacity(rm, kvReq, outputTokens, params)
-	if tokens > 0 && c.fillHeld[rm.VariantName] {
+	switch {
+	case tokens > 0 && c.fillHeld[rm.VariantName]:
 		return plannerFillPrice{heldBy: boundK2RecentSaturation}
+	case tokens == 0 && c.fillApplies(rm, params) && c.fillCapUnresolved(rm.VariantName, params):
+		return plannerFillPrice{heldBy: boundBatchCapUnresolved}
 	}
 	return plannerFillPrice{capacity: tokens}
 }
@@ -264,8 +274,11 @@ func fillSaturationHorizon(variantTimeout time.Duration) time.Duration {
 // reader refuses no cap (whatif.NoBatchCap), and the band's top alone would
 // drop the one bound a learned k2 usually carries, so the k1/k2 path stands.
 // Erring there costs replicas, not the SLO
-// (docs/plans/analyzers/k2-capacity-model.md). Nor is a warm-pool bridge,
-// whose KV is the pool engine's.
+// (docs/plans/analyzers/k2-capacity-model.md). An unparsed flag is named on
+// the replica's decision line (boundBy=batch-cap-unresolved); the planner,
+// which always answers, prices the default and flags the figure
+// BatchCapUnresolved, so both say the cap was not read. Nor is a warm-pool
+// bridge, whose KV is the pool engine's.
 //
 // A data-parallel replica whose line is read at its busiest rank
 // (BusiestRankFillFor, SwitchMoEBusiestRank) is priced there, as the planner
@@ -277,30 +290,12 @@ func fillSaturationHorizon(variantTimeout time.Duration) time.Duration {
 // readings already carry the busiest rank's step at that mean, so dividing
 // again would price the busiest rank twice.
 func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTokens float64, params *capacity.EngineParams) int64 {
-	if !c.a.decodeAtPlannerFill || rm.TotalKvCapacityTokens <= 0 {
+	if !c.fillApplies(rm, params) || c.fillCapUnresolved(rm.VariantName, params) {
 		return 0
 	}
 	variant := rm.VariantName
-	if domain.CanonicalRole(c.rolesByVariant[variant]) != domain.RoleDecode {
-		return 0
-	}
-	if why, ok := c.itlDistrust[variant]; !ok || why != "" {
-		return 0
-	}
-	if params.SpeculatesPerStep() && !c.a.itlPerToken {
-		return 0
-	}
-	if rm.FromWarmPool {
-		// A bridge's KV is the pool engine's, its line and cap the variant's.
-		return 0
-	}
 	batchCap := c.a.pricingBatchCapFor(c.input.Namespace, c.input.ModelID, variant, params,
 		c.cfg.EnableBatchCapLearning, false)
-	if batchCap.source == batchCapDefault && params.MaxNumSeqsUnresolved() {
-		// The flag is set and unreadable: the default stands in for a cap
-		// that may be lower.
-		return 0
-	}
 	batchCap = atStepBudget(batchCap, params, true)
 	if batchCap.perRank <= 0 {
 		return 0
@@ -331,6 +326,32 @@ func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTok
 		now = rm.BusiestRankKvUsageForITL()
 	}
 	return int64(fill * capacityTokens * residenceScale(line, now, fill) * scale)
+}
+
+// fillApplies reports whether the planner fill may price rm at all: the
+// switch on, a cache size read, a decode variant on a line it may be held at
+// (k2ITLDistrust), not a per-step line on a speculating engine, and not a
+// warm-pool bridge, whose KV is the pool engine's and its line and cap the
+// variant's.
+func (c *cycle) fillApplies(rm domain.ReplicaMetrics, params *capacity.EngineParams) bool {
+	if !c.a.decodeAtPlannerFill || rm.TotalKvCapacityTokens <= 0 || rm.FromWarmPool {
+		return false
+	}
+	if domain.CanonicalRole(c.rolesByVariant[rm.VariantName]) != domain.RoleDecode {
+		return false
+	}
+	if why, ok := c.itlDistrust[rm.VariantName]; !ok || why != "" {
+		return false
+	}
+	return !params.SpeculatesPerStep() || c.a.itlPerToken
+}
+
+// fillCapUnresolved reports a variant whose batch cap would be the parser's
+// default where the flag is set and could not be read: the default stands in
+// for a cap that may be lower (boundBatchCapUnresolved).
+func (c *cycle) fillCapUnresolved(variant string, params *capacity.EngineParams) bool {
+	bc := c.a.pricingBatchCapFor(c.input.Namespace, c.input.ModelID, variant, params, c.cfg.EnableBatchCapLearning, false)
+	return bc.source == batchCapDefault && params.MaxNumSeqsUnresolved()
 }
 
 // residenceScale is the KV a request holds at the fill it is read at now

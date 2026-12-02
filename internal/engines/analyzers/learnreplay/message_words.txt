@@ -831,6 +831,7 @@ batch-cap-decode-view
 batch-cap-derived-mu
 batch-cap-itl-admission
 batch-cap-learned
+batch-cap-unresolved
 batch-cap-zero-replica
 batch-unheld
 batchCap
