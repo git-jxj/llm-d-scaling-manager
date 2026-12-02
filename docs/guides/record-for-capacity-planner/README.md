@@ -44,11 +44,12 @@ For an operator collecting a window for someone else to plan from.
    `EMPTY:` line names a kube-state-metrics series that came back empty, the
    kube-state-metrics setting that turns it on, and what is lost without it.
 7. **The scaling policy, for a replay on the capacity panel:** the model's
-   entry from the scaling-policy ConfigMap, as a file. The export does not
-   hold it; whoever loads the export passes it to `capture --policy`
+   entry from the scaling-policy ConfigMap, as a file. Set `POLICY_FILE` to
+   it in the describe step: it is packed as `planner-export/policy.yaml`,
+   and the load step passes it to `capture --policy`
    ([Record a day for the replay](#record-a-day-for-the-replay)).
-8. Send `planner-export.tgz`, and the router version, LMCache config and
-   scaling-policy entry beside it.
+8. Send `planner-export.tgz`, and the router version and LMCache config
+   beside it.
 
 ## Record a day for the replay
 
@@ -76,7 +77,8 @@ it with Path 1, or Path 2 and then load it, as below. The replay needs:
    `--engine-args`). The capture reads them only from these flags: what the
    flags leave out, the replay reads as the engine's defaults.
 5. **The SLO**: `--policy <file>`, the model's entry from the
-   scaling-policy ConfigMap. The panel opens at its targets, and the
+   scaling-policy ConfigMap (a Path 2 export carries it as
+   `planner-export/policy.yaml`). The panel opens at its targets, and the
    replayed controller runs at them. Without it, give `serve --ttft-target`
    and `--tpot-target` at replay time.
 6. **kube-state-metrics** (`--kube-state-metrics`). Besides readiness and
@@ -487,11 +489,14 @@ echo "failed=${failed}"
 # A workload is deploy/NAME, lws/NAME (a LeaderWorkerSet), dset/NAME (a DisaggregatedSet: the role whose
 # llm-d.ai/role label is decode, or prefill, on the role or its leader or worker template), or pod/NAME (a leader Pod).
 # ENGINE is vllm or sglang; ENGINE_CONTAINER is the engine's container name.
+# POLICY_FILE, optional, is the model's scaling-policy entry as a file (its SLO, for the capacity panel's replay);
+# it is packed as planner-export/policy.yaml. Leave it empty without one.
 # It stops, and writes no window.txt, when a workload or its container is not found.
 export ENGINE=vllm
 export ENGINE_CONTAINER=vllm
 export DECODE_WORKLOAD=deploy/<decode deployment>
 export PREFILL_WORKLOAD=
+export POLICY_FILE=
 engine_args() {
   obj=$1
   case "${obj}" in dset/*) obj=disaggregatedsets.disaggregatedset.x-k8s.io/${obj#dset/} ;; esac
@@ -512,9 +517,10 @@ engine_args() {
     "(or, for a DisaggregatedSet, no role labelled llm-d.ai/role=$2)" >&2; return 1; }
   echo "${out}"
 }
-rm -f planner-export/window.txt
+rm -f planner-export/window.txt planner-export/policy.yaml
 (
   [ -n "${DECODE_WORKLOAD}" ] || { echo "set DECODE_WORKLOAD" >&2; exit 1; }
+  if [ -n "${POLICY_FILE}" ]; then cp "${POLICY_FILE}" planner-export/policy.yaml || exit 1; fi
   decode_args=$(engine_args "${DECODE_WORKLOAD}" decode) || exit 1
   prefill_args=
   if [ -n "${PREFILL_WORKLOAD}" ]; then prefill_args=$(engine_args "${PREFILL_WORKLOAD}" prefill) || exit 1; fi
@@ -658,10 +664,13 @@ while IFS='=' read -r k v; do
   case "${k}" in NAMESPACE|FROM|TO|FROM_ISO|TO_ISO|CAPTURE_FROM|ENGINE|DECODE_ARGS|PREFILL_ARGS) export "${k}=${v}" ;; esac
 done < planner-export/window.txt
 [ -n "${PREFILL_ARGS:-}" ] || unset PREFILL_ARGS
+unset POLICY
+if [ -f planner-export/policy.yaml ]; then export POLICY=planner-export/policy.yaml; fi
 case "${FROM}:${TO}:${CAPTURE_FROM}" in *[!0-9:]*|:*|*::*|*:) echo "STOP: FROM, TO and CAPTURE_FROM in window.txt must be Unix seconds" ;; esac
 case "${ENGINE}" in vllm|sglang) ;; *) echo "STOP: ENGINE in window.txt must be vllm or sglang" ;; esac
 echo "namespace ${NAMESPACE}, engine ${ENGINE}, decode arguments: ${DECODE_ARGS}"
 echo "prefill arguments: ${PREFILL_ARGS-none, prefill takes the decode arguments}"
+echo "scaling policy: ${POLICY-none in the export}"
 
 # Writes TSDB blocks.
 ${PROMTOOL} tsdb create-blocks-from openmetrics planner-export.om planner-tsdb
@@ -679,9 +688,10 @@ until curl -sf http://127.0.0.1:9091/-/ready >/dev/null; do sleep 1; done
 # Then capture as in the first path, against the local copy, from 5 minutes into the export.
 # Each role is priced with its own engine arguments: DECODE_ARGS, and PREFILL_ARGS when window.txt has them.
 # With no PREFILL_ARGS line or an empty one (an older export wrote one empty), prefill takes DECODE_ARGS.
+# The export's scaling policy, where it holds one, is the capture's --policy.
 bin/capacity-planner capture --prometheus http://127.0.0.1:9091 --namespace "${NAMESPACE}" --kube-state-metrics \
   --from "${CAPTURE_FROM}" --to "${TO}" --engine "${ENGINE}" --engine-args "${DECODE_ARGS}" \
-  ${PREFILL_ARGS+--prefill-engine-args "${PREFILL_ARGS}"} \
+  ${PREFILL_ARGS+--prefill-engine-args "${PREFILL_ARGS}"} ${POLICY+--policy "${POLICY}"} \
   -o run.capture.jsonl.gz
 ```
 <!-- guide:load end -->
