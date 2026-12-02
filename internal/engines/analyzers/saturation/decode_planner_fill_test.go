@@ -157,7 +157,8 @@ func TestDecodeAtPlannerFill_ThroughAnalyze(t *testing.T) {
 	assert.InDelta(t, 240*1250*0.026/(0.008+0.04*knee), on.PerReplicaCapacity, 1,
 		"on, the operating point's fill prices v at today's residence")
 	assert.Equal(t, []string{boundPlannerFill, boundPlannerFill, boundPlannerFill}, bounds)
-	assert.Equal(t, off.K2Source, on.K2Source, "k2 is the same learned figure")
+	assert.Equal(t, boundPlannerFill, on.K2Source, "the variant names the fill that priced it, not the k2 under it")
+	assert.NotEqual(t, boundPlannerFill, off.K2Source, "off: the k2 prices v")
 	require.NotNil(t, offRec)
 	require.NotNil(t, onRec)
 	assert.Equal(t, offRec.EffectiveCapacity, onRec.EffectiveCapacity, "the store keeps min(k1, k2) either way")

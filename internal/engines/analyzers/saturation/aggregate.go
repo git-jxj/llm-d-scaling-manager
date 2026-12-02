@@ -247,7 +247,13 @@ func (a *SaturationAnalyzer) aggregateByVariant(
 				packing[vs.VariantName] = *p
 			}
 			k2Age, hasK2Age = row.K2WriteAge, row.K2WriteAgeKnown
-			if k2DoesNotBind(row) {
+			switch {
+			case row.PlannerFill:
+				// The planner's fill priced the replica (SwitchDecodeAtPlannerFill),
+				// not its k2 and not k1: neither the k2's source nor
+				// k1-bound names the price, and no k2 window ages it.
+				k2Source, k2Age, hasK2Age = boundPlannerFill, 0, false
+			case k2DoesNotBind(row):
 				k2Source, k2Age, hasK2Age = k2SourceK1Bound, 0, false
 			}
 		}
