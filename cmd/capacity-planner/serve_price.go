@@ -74,6 +74,8 @@ type servedSources struct {
 	// on a source whose policy sets none (withServerSLO); nil when not
 	// given.
 	sloTTFT, sloTPOT *whatifapi.PolicyObjective
+	// states is the replays kept (serve_states.go).
+	states stateCache
 }
 
 // apiError is a CLI error as the API's: a usage or input error is the
@@ -160,7 +162,13 @@ func (s *servedSources) resolveAt(ctx context.Context, req whatifapi.InputsReque
 	if also != nil {
 		f.snapshotPick, f.serveSelfCheck = also, false
 	}
-	st, err := f.stateOf(ctx, name, data)
+	key := s.stateKey(ctx, &f, src, data)
+	if key != "" {
+		// Kept, the replay serves a later resolve with a model too.
+		want := seriesWantAll
+		f.readSeries = &want
+	}
+	st, err := s.statesOf(ctx, key, name, &f, data)
 	if err != nil {
 		return nil, nil, hidePath(apiError(err), hide, info.Name)
 	}
@@ -199,6 +207,7 @@ func (s *servedSources) resolveAt(ctx context.Context, req whatifapi.InputsReque
 	if cerr := data.unchanged(); cerr != nil {
 		return nil, nil, hidePath(apiError(cerr), hide, info.Name)
 	}
+	s.keepStates(key, &f, st, data)
 	if err == nil && uploaded && s.maxUploadWeight > 0 && res.Bytes > s.maxUploadWeight {
 		return nil, nil, whatifapi.TooLargeError{Err: fmt.Errorf("%s: loaded, it takes an estimated %s of memory, more than this server keeps for loaded sources "+
 			"(--inputs-cache-size %s): load a shorter recording, or ask whoever runs the planner to raise --inputs-cache-size",
