@@ -738,6 +738,23 @@ type shapeSample struct {
 //     decode on hours of the staircase and three-pods recordings the planner
 //     refused, and no check yet says those figures do not read under what
 //     was measured.
+//
+// Two controller switches take the planner's rules, on here and off from the
+// controller's constructor (issue llm-d-incubation/llm-d-scaling-manager#169,
+// audit rows 3 and 4):
+//
+//   - saturation.SwitchRoleWiseScaleDown: each P/D role's scale-down decided
+//     on its own, as SmallestFleet sizes each role, at most half the spare a
+//     cycle (analyzerTuning.plannerRules.shedFraction). No replay runs the
+//     optimizer, this one or a controller replay, so nothing here reads it
+//     and no replay validates it; only an engine-level run does.
+//   - saturation.SwitchDecodeAtPlannerFill: a decode replica priced at the fill
+//     the planner's reader answers on the controller's inputs
+//     (whatif.RateForTPOT with a TPOT objective, whatif.KneeRate without),
+//     not at a learned k2 under it, once decode has read no saturation for
+//     analyzerTuning.plannerRules.recentSaturation (30 minutes by default);
+//     until then at the k2. On here, so the replay holds the fill on the
+//     same reading.
 func PlannerSwitches() map[string]map[string]bool {
 	return map[string]map[string]bool{PackageSaturation: {
 		saturation.SwitchPrefillALowLoadPerRank:       true,
@@ -763,6 +780,8 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchStartKeepsAdmittedStarts:     true,
 		saturation.SwitchITLBaselineFromFloor:         false,
 		saturation.SwitchITLFloorBaselineHeld:         false,
+		saturation.SwitchRoleWiseScaleDown:            true,
+		saturation.SwitchDecodeAtPlannerFill:          true,
 	}, PackageSLO: {
 		slo.SwitchTTFTHopUnqueued:           true,
 		slo.SwitchTTFTDecodeSpeculatingHeld: true,

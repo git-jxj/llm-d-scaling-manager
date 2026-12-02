@@ -2025,6 +2025,17 @@ arrivals rather than a standing backlog.
 | `minRequests` | `2` | (0, 1e6] | The least growth, in requests, that counts. You cannot set `0`: zero means unset and takes the default `2`. |
 | `fraction` | `0.10` | (0, 1) | The least growth, as a share of the earlier queue, that counts. Lower reacts to slower growth, and to more noise. |
 
+#### `analyzerTuning.plannerRules`: bounds on the planner's sizing rules
+
+**The controller does not read these keys as it ships.** They bound two
+sizing rules the capacity planner uses, which the controller has behind
+switches that are off. A replay that turns the switches on reads them.
+
+| Key | Default | Range | What it does |
+|-----|---------|-------|--------------|
+| `recentSaturation` | `30m` | 1m to 24h | Decode is priced at the planner's fill only after it has gone this long without a saturation reading. A reading is saturated when a Ready decode replica's busiest-rank queue is at or over `queueLengthThreshold`, or its preemption rate is above zero. Until then each replica is priced at its k1/k2 capacity, and its `replica-capacity-decision` line says `boundBy=k2-recent-saturation`. Longer is safer. |
+| `shedFraction` | `0.5` | (0, 1] | While one P/D role grows, the other role may release spare replicas in the same cycle. This is the largest share of that spare it releases per cycle: `ceil(spare × shedFraction)`, and at least one replica. `1` releases the whole spare at once. The `minReplicas` floor and the sticky scale-down hold still apply. A cycle in which no role grows releases the whole spare, as before. |
+
 #### `loadImbalance`: the load-imbalance diagnostic
 
 The diagnostic behind `llmsm_load_imbalanced` and the `LLMSMLoadImbalanced` alert.

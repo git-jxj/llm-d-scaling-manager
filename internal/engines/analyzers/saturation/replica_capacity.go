@@ -89,6 +89,11 @@ func (a *SaturationAnalyzer) computeReplicaCapacity(
 	// itlBound is the fill at which the variant's ITL line reaches the TPOT
 	// objective, the bound on its k2 (k2ITLBound).
 	itlBound itlBatchBound,
+	// planner is what SwitchDecodeAtPlannerFill made of the replica
+	// (decodePlannerPrice): the KV it holds at the planner's fill, 0 where
+	// that does not price it, and the boundBy of a guard that held it at
+	// k1/k2.
+	planner plannerFillPrice,
 	logger logr.Logger,
 ) *capacity.ReplicaCapacity {
 	if rm.TotalKvCapacityTokens <= 0 {
@@ -519,6 +524,19 @@ func (a *SaturationAnalyzer) computeReplicaCapacity(
 		effectiveCapacity = k2
 		bound = "k2-compute"
 	}
+	// The planner's figure in place of the k1/k2 one, never above k1
+	// (SwitchDecodeAtPlannerFill). k2 is kept as it was: what the store files
+	// below, and the row's ComputeBoundCapacity, are unchanged.
+	// A guard that held the replica at k1/k2 (k2-recent-saturation) changes
+	// only the boundBy, so the line says why the fill did not price it.
+	pricedAtFill := planner.capacity > 0
+	switch {
+	case pricedAtFill:
+		effectiveCapacity = min(k1, planner.capacity)
+		bound = boundPlannerFill
+	case planner.heldBy != "":
+		bound = planner.heldBy
+	}
 	// Per-replica, per-cycle diagnostics: two lines per replica per optimize
 	// cycle, the highest-volume logging in the controller, so they sit at
 	// perReplicaLogLevel, one above the shipped verbosity (replica_log.go).
@@ -606,6 +624,7 @@ func (a *SaturationAnalyzer) computeReplicaCapacity(
 		PackingBound:                d.packingBound,
 		PackingReason:               d.packingReason,
 		EffectiveCapacity:           effectiveCapacity,
+		PlannerFill:                 pricedAtFill,
 		ReplicaDemand:               replicaDemand,
 		FromWarmPool:                rm.FromWarmPool,
 		SaturatedThroughput:         saturatedThroughput,

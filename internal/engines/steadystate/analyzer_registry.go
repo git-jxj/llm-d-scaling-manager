@@ -235,6 +235,21 @@ type saturationCapabilities struct {
 	// packing hands over what a TPOT objective made of each decode
 	// variant's k2 (reportDecodePacking).
 	packing decodePackingTaker
+	// roleWise says whether the optimizer decides each role's scale-down on
+	// its own (saturation.SwitchRoleWiseScaleDown).
+	roleWise roleWiseScaleDowner
+}
+
+// roleWiseScaleDown is the saturation analyzer's SwitchRoleWiseScaleDown,
+// false for an analyzer without it.
+func (c saturationCapabilities) roleWiseScaleDown() bool {
+	return c.roleWise != nil && c.roleWise.RoleWiseScaleDown()
+}
+
+// roleWiseScaleDowner is the part of the saturation analyzer the optimizer's
+// request needs (collectV2ModelRequest).
+type roleWiseScaleDowner interface {
+	RoleWiseScaleDown() bool
 }
 
 // saturationCapabilitiesOf resolves a's capabilities. The one place the
@@ -248,6 +263,7 @@ func saturationCapabilitiesOf(a domain.Analyzer) saturationCapabilities {
 	c.learned, _ = a.(learnedStater)
 	c.recorded, _ = a.(saturationRecorded)
 	c.packing, _ = a.(decodePackingTaker)
+	c.roleWise, _ = a.(roleWiseScaleDowner)
 	return c
 }
 
@@ -315,6 +331,7 @@ var (
 	_ saturationRecorded    = (*saturation.SaturationAnalyzer)(nil)
 	_ learnerReporter       = (*saturation.SaturationAnalyzer)(nil)
 	_ decodePackingTaker    = (*saturation.SaturationAnalyzer)(nil)
+	_ roleWiseScaleDowner   = (*saturation.SaturationAnalyzer)(nil)
 	_ learnerReporter       = (*slo.Analyzer)(nil)
 	_ learnerReporter       = (*throughput.ThroughputAnalyzer)(nil)
 	_ presenceNoter         = (*throughput.ThroughputAnalyzer)(nil)

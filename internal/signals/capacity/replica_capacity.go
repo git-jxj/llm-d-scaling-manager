@@ -43,10 +43,17 @@ type ReplicaCapacity struct {
 	// PackingReason says why, and K2Unbounded is the k2 before the bound,
 	// set only with PackingBound. Diagnostics: published per variant as
 	// llmsm_decode_packing_bound and llmsm_decode_packing_k2_tokens.
-	PackingBound      string
-	PackingReason     string
-	K2Unbounded       int64
-	EffectiveCapacity int64 // min(k1, k2)
+	PackingBound  string
+	PackingReason string
+	K2Unbounded   int64
+	// EffectiveCapacity is min(k1, k2), or, with PlannerFill, the KV the
+	// replica holds at the capacity planner's fill, never above k1.
+	EffectiveCapacity int64
+	// PlannerFill says EffectiveCapacity is the planner's fill rather than
+	// min(k1, k2) (the saturation analyzer's decode-at-planner-fill switch).
+	// A reader that asks what the k1/k2 bound alone says reads
+	// min(MemoryBoundCapacity, ComputeBoundCapacity) then.
+	PlannerFill bool
 	// ReplicaDemand is the replica's resident KV tokens — TokensInUse on the main
 	// path, kvCacheUsage * effectiveCapacity on the fallback path — plus the
 	// role-aware waiting-queue footprint: queueLength * avgInputTokens for

@@ -212,6 +212,7 @@ type modelWork struct {
 	remaining float64              // fair-share priority metric (negative = fully satisfied)
 	targets   map[string]int       // variant name → target replicas (ALL variants)
 	limited   gpuLimitTracker      // variants the GPU budget cut short (see applyGPULimitAttribution)
+	growing   map[string]bool      // roles with demand before the fair share (growingRoles)
 }
 
 // maxShareWeight bounds a model's weight in the fair share and in rescale, so
@@ -356,6 +357,11 @@ func (o *GreedyByScoreOptimizer) Optimize(
 	for _, w := range scaleUpWork {
 		stateMap := buildStateMap(w.req.VariantStates)
 		vcMap := buildCapacityMap(w.records)
+		if w.req.RoleWiseScaleDown {
+			// The roles that asked for nothing shed their spare, once every
+			// model's scale-up is placed (saturation.SwitchRoleWiseScaleDown).
+			scaleDownRolesExcept(ctx, w.e, w.records, w.targets, stateMap, w.growing, w.req.roleWiseShedFraction())
+		}
 		decisions := buildDecisionsWithOptimizer(w.req, stateMap, vcMap, w.targets, "greedy-by-score")
 		o.attributeGPULimits(decisions, w.limited, constraints)
 		logger.V(logging.DEBUG).Info("Greedy-by-score optimizer decisions (scale-up)",
@@ -446,6 +452,7 @@ func (o *GreedyByScoreOptimizer) buildScaleUpWork(req ModelScalingRequest, recor
 		remaining: fsv,
 		targets:   initTargets(req.VariantStates),
 		limited:   make(gpuLimitTracker),
+		growing:   growingRoles(ps, roles),
 	}
 }
 

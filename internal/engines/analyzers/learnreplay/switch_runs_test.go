@@ -1492,6 +1492,14 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// from all on moves nothing the goldens read: it adds RoleSplitDemand,
 	// which only the share planner reads. Its unit tests hold it (heldBy).
 	saturation.SwitchShareSplitCappedBacklog: nil,
+	// Issue llm-d-incubation/llm-d-scaling-manager#169, audit rows 3 and 4:
+	// a role's scale-down decided on its own (the optimizer reads it, and
+	// no golden replay runs the optimizer), and decode priced at its TPOT
+	// fill. Both off from the constructor, so every golden replay runs them
+	// off, and off alone from all on moves nothing. Their unit tests hold
+	// them (heldBy).
+	saturation.SwitchRoleWiseScaleDown:   nil,
+	saturation.SwitchDecodeAtPlannerFill: nil,
 	// llm-d-incubation/llm-d-scaling-manager#302 holds the derived mu, and
 	// the planner's batch cap, to the batch the step budget runs: both off
 	// from the constructor, so every golden replay runs them off, and off
@@ -1889,6 +1897,25 @@ var heldBy = map[string][]heldTest{
 		{"../../../signals/capacity", "TestStepTokens_PromptsOverTheBudgetBindOnAnAggregatedPod"},
 		{"../../../signals/capacity", "TestStepTokens_PromptsBindPastTheIterationsLastBound"},
 		{"../../../signals/capacity", "TestStepTokens_ConcurrentPromptsUnderTheBudgetReadDoesNotBind"},
+	},
+	// Issue llm-d-incubation/llm-d-scaling-manager#169, audit row 3: off
+	// from the constructor, and the optimizers run it on and off.
+	saturation.SwitchRoleWiseScaleDown: {
+		{"../saturation", "TestRoleWiseSwitches_OffFromTheConstructor"},
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../../allocation", "TestRoleWiseScaleDown_DecodeReleasesWhilePrefillGrows"},
+		{"../../allocation", "TestRoleWiseScaleDown_OffTheCouplingHoldsDecode"},
+		{"../../allocation", "TestRoleWiseScaleDown_AGrowingRoleIsNotShed"},
+		{"../../allocation", "TestRoleWiseScaleDown_TheGreedyOptimizerToo"},
+	},
+	// Audit row 4: off from the constructor, and the fill and the price run
+	// on and off.
+	saturation.SwitchDecodeAtPlannerFill: {
+		{"../saturation", "TestRoleWiseSwitches_OffFromTheConstructor"},
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../saturation", "TestDecodeAtPlannerFill_TheFillIsThePlanners"},
+		{"../saturation", "TestDecodeAtPlannerFill_ThroughAnalyze"},
+		{"../saturation", "TestDecodeAtPlannerFill_OnlyDecode"},
 	},
 	// llm-d-incubation/llm-d-scaling-manager#312: off from the constructor,
 	// and the reading, the planner's rows and its price run on and off.
