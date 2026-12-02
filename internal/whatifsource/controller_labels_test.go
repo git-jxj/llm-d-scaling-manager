@@ -199,7 +199,7 @@ func TestControllerQuery_ReadsTheSeriesTheControllerExports(t *testing.T) {
 	v := constants.LabelVariantName + "=" + labelsVariant
 	want := map[string]map[string]float64{
 		constants.LLMSMReplicasSuggested:       {v: 7},
-		constants.LLMSMReplicasProvided:        {v: 4},
+		constants.LLMSMReplicasProvided:        {constants.LabelMode + "=" + constants.ReplicasModePassive + "," + v: 4},
 		constants.LLMSMReplicasShort:           {constants.LabelReason + "=" + constants.ReplicasShortReasonQuota + "," + v: 3},
 		constants.LLMSMSLOPredictedTTFTSeconds: {constants.LabelStatistic + "=p90," + v: 0.8},
 		constants.LLMSMSLOPredictedTPOTSeconds: {constants.LabelStatistic + "=mean," + v: 0.03},

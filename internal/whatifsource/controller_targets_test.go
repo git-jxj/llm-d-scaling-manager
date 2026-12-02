@@ -297,7 +297,7 @@ func TestScalerTargets_AStepWithoutTheHPATakesTheLatest(t *testing.T) {
 	opts := Options{Prometheus: apiFor(t, srv), Namespace: testNS, From: t0, To: to, Step: 15 * time.Second, KubeStateMetrics: true}
 	targets, n, err := scalerTargetsOf(context.Background(), newWindowAPI(opts.Prometheus, t0, to, opts.Step, 0, nil), opts)
 	require.NoError(t, err)
-	assert.Equal(t, 2, n, "two range queries: the HPAs' labels and their targets")
+	assert.Equal(t, 4, n, "four range queries: the HPAs' labels, their targets and their two bounds")
 	for at := t0; !at.After(to); at = at.Add(15 * time.Second) {
 		got, ok := targets.of(model.TimeFromUnixNano(at.UnixNano()), "q-llmsm")
 		require.True(t, ok, at)
@@ -306,3 +306,61 @@ func TestScalerTargets_AStepWithoutTheHPATakesTheLatest(t *testing.T) {
 	_, ok := targets.of(model.TimeFromUnixNano(t0.UnixNano()), "r-llmsm")
 	assert.False(t, ok)
 }
+
+// The replica bounds of the HPA KEDA makes of the variant's ScaledObject
+// reach the variant on every cycle: the floor and ceiling the controller
+// applied, read from minReplicaCount and maxReplicaCount, which the
+// replayed controller applies in turn. Without them a ScaledObject held at
+// min = max = 2 replays at the analyzers' ask of 1 while the controller
+// recorded 2 (the first shadow run: 20 of 508 cycles matched). A minimum
+// of 1 is not kept (KEDA writes 1 for 0, 1 or none); a refused bound is
+// flagged, not read as none. The queries are spelled out, not taken from
+// KSMQueries, so the test reads the series the capture must ask for.
+func TestCapture_TheHPAsReplicaBoundsReachTheVariant(t *testing.T) {
+	minQ := `kube_horizontalpodautoscaler_spec_min_replicas{namespace="` + testNS + `"}`
+	maxQ := `kube_horizontalpodautoscaler_spec_max_replicas{namespace="` + testNS + `"}`
+	for _, tc := range []struct {
+		name             string
+		min, max         float64
+		fail             bool
+		wantMin, wantMax *int
+		wantFlag         string
+	}{
+		{name: "min = max = 2", min: 2, max: 2, wantMin: intPtr(2), wantMax: intPtr(2)},
+		{name: "a minimum of 1 says nothing", min: 1, max: 5, wantMax: intPtr(5)},
+		{name: "refused", min: 2, max: 2, fail: true, wantFlag: "the HPAs' replica bounds could not be read"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := loadKindSeries(t)
+			srv := promtest.New()
+			defer srv.Close()
+			target, _ := serveKindSeries(t, srv, raw)
+			hpa := raw["kube_horizontalpodautoscaler_info"][0].labels["horizontalpodautoscaler"]
+			labels := map[string]string{constants.LabelNamespace: testNS, "horizontalpodautoscaler": hpa}
+			srv.Set(minQ, promtest.Const(labels, tc.min))
+			srv.Set(maxQ, promtest.Const(labels, tc.max))
+			if tc.fail {
+				srv.Fail(minQ, "forbidden")
+			}
+			opts := Options{Prometheus: apiFor(t, srv), Namespace: testNS, From: t0, To: t0.Add(2 * 15 * time.Second),
+				Step: 15 * time.Second, KubeStateMetrics: true}
+			d, sum := capture(t, opts)
+			require.Len(t, d.cycles, 3)
+			for i, c := range d.cycles {
+				require.Len(t, c.Input.VariantStates, 1)
+				s := c.Input.VariantStates[0]
+				require.Equal(t, target, s.VariantName)
+				assert.Equal(t, tc.wantMin, s.MinReplicas, "cycle %d: the floor", i)
+				assert.Equal(t, tc.wantMax, s.MaxReplicas, "cycle %d: the ceiling", i)
+			}
+			flagged := false
+			for _, f := range sum.Flags {
+				flagged = flagged || strings.Contains(f, "replica bounds could not be read")
+			}
+			assert.Equal(t, tc.wantFlag != "", flagged, "flags: %q", sum.Flags)
+		})
+	}
+}
+
+// intPtr is a pointer to n.
+func intPtr(n int) *int { return &n }

@@ -486,6 +486,20 @@ Idle cycles before the first reading are not: there is nothing to learn
 from them. A bucket the replay has not reached yet has no Needed or
 Planned.
 
+The replay floors and caps each variant at its ScaledObject's
+`minReplicaCount` and `maxReplicaCount`, as the controller does. It reads
+them from the HPA that KEDA makes of the ScaledObject
+(`kube_horizontalpodautoscaler_spec_min_replicas` and `_max_replicas`).
+Where the recording has no bounds, the variant is replayed unbounded. That
+happens with no kube-state-metrics, with a KEDA-less workload (its bounds
+are annotations), and with a recording made before v0.14.0. A minimum of
+1 is never kept, because KEDA writes 1 for 0, 1 and none.
+
+A recording without the controller's series replays every model active,
+with the sticky scale-down hold. A recording with them replays a model as
+passive, with no hold, where the controller published it in mode
+`passive`.
+
 The two sets often draw the same line. On days bound by the KV cache, the
 switches the sets differ in rarely move X or Y.
 

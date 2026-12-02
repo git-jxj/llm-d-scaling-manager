@@ -41,15 +41,21 @@ type labelIs struct{ label, value string }
 // controllerRead is how each of ControllerSeries is read: the label beside
 // variant_name it is read by ("" for none), a matcher of its own beyond the
 // namespace's, and a label it is summed over (after the most any controller
-// instance published of each).
+// instance published of each). byOptional keeps a sample without the by
+// label, read as label "".
 var controllerRead = map[string]struct {
-	by    string
-	match []labelIs
-	sum   string
+	by         string
+	byOptional bool
+	match      []labelIs
+	sum        string
 }{
 	// The analyzers' own X: learner ttft-mixture is what they would ask on
 	// the v2 TTFT model, a would-be figure beside it.
 	constants.LLMSMReplicasSuggested: {match: []labelIs{{constants.LabelLearner, ""}}},
+	// Y, by mode: whether the controller applied it (active) or only
+	// published it (passive, shadow). A controller that labels no mode is
+	// still read.
+	constants.LLMSMReplicasProvided: {by: constants.LabelMode, byOptional: true},
 	// A reason quota is short once per quota entry that bounds the variant.
 	constants.LLMSMReplicasShort:           {by: constants.LabelReason, sum: constants.LabelLimiterName},
 	constants.LLMSMSLOPredictedTTFTSeconds: {by: constants.LabelStatistic, match: []labelIs{{constants.LabelLearner, learn.SLO}}},
@@ -107,8 +113,8 @@ func ControllerQuery(namespace, series string) string {
 type controllerReadings struct {
 	series []learnreplay.CaptureSeries
 	at     map[model.Time]map[string]*domain.ControllerReading
-	// targets is the scale target of each ScaledObject's HPA, read only
-	// where the controller published something (scalerTargetsOf).
+	// targets is the scale target of each ScaledObject's HPA, and its
+	// replica bounds (scalerTargetsOf).
 	targets scalerTargets
 }
 
@@ -150,7 +156,8 @@ func checkController(ctx context.Context, opts Options, maxSamples int) (control
 			out.series = append(out.series, cs)
 			continue
 		}
-		by := model.LabelName(controllerRead[name].by)
+		read := controllerRead[name]
+		by := model.LabelName(read.by)
 		for at, vec := range byTime {
 			for _, s := range vec {
 				v := float64(s.Value)
@@ -160,7 +167,7 @@ func checkController(ctx context.Context, opts Options, maxSamples int) (control
 				}
 				label := ""
 				if by != "" {
-					if label = string(s.Metric[by]); label == "" {
+					if label = string(s.Metric[by]); label == "" && !read.byOptional {
 						continue
 					}
 				}
@@ -171,15 +178,15 @@ func checkController(ctx context.Context, opts Options, maxSamples int) (control
 		}
 		out.series = append(out.series, cs)
 	}
-	queries := len(ControllerSeries)
-	if len(out.at) > 0 {
-		targets, n, err := scalerTargetsOf(ctx, api, opts)
-		if err != nil {
-			return out, 0, 0, err
-		}
-		out.targets, queries = targets, queries+n
+	// The HPAs are read whether or not the controller published: their
+	// replica bounds are the variants' floor and ceiling the replayed
+	// controller applies (setReplicaBounds).
+	targets, n, err := scalerTargetsOf(ctx, api, opts)
+	if err != nil {
+		return out, 0, 0, err
 	}
-	return out, queries, api.held(), nil
+	out.targets = targets
+	return out, len(ControllerSeries) + n, api.held(), nil
 }
 
 // setReading records one sample of series, read by label, on r, and says
@@ -189,7 +196,17 @@ func setReading(r *domain.ControllerReading, series, label string, v float64) bo
 	case constants.LLMSMReplicasSuggested:
 		r.Suggested, r.SuggestedSet = int(math.Round(v)), true
 	case constants.LLMSMReplicasProvided:
-		r.Provided, r.ProvidedSet = int(math.Round(v)), true
+		// Two modes at one step (the variant changed mode inside the
+		// lookback) keep the most published, as the query does across
+		// controller instances, and the passive mode: a step the controller
+		// held the model passive at any point applied nothing.
+		if n := int(math.Round(v)); !r.ProvidedSet || n > r.Provided {
+			r.Provided = n
+		}
+		r.ProvidedSet = true
+		if label != "" && (r.Mode == "" || label == constants.ReplicasModePassive) {
+			r.Mode = label
+		}
 	case constants.LLMSMReplicasShort:
 		if !(v > 0) {
 			return false
@@ -232,8 +249,12 @@ const (
 	matchedByName = "name"
 )
 
-// scaleTarget is the workload an HPA scales, as kube-state-metrics shows it.
-type scaleTarget struct{ kind, name string }
+// scaleTarget is the workload an HPA scales, as kube-state-metrics shows it,
+// and the HPA's replica bounds at the step (nil where none was read).
+type scaleTarget struct {
+	kind, name string
+	min, max   *int
+}
 
 // scalerTargets is the scale target of each ScaledObject's HPA as
 // kube-state-metrics showed it: at each step, and the latest of the window
@@ -246,6 +267,10 @@ type scalerTargets struct {
 	// partOfWhy says why no HPA's part-of label could be read, where
 	// kube_horizontalpodautoscaler_labels was refused.
 	partOfWhy string
+	// boundsWhy says why the HPAs' replica bounds could not be read, where
+	// kube_horizontalpodautoscaler_spec_min_replicas or _max_replicas was
+	// refused: the cycles then carry no floor or ceiling.
+	boundsWhy string
 }
 
 // of is the scale target of scaler's HPA at at.
@@ -295,6 +320,11 @@ func scalerTargetsOf(ctx context.Context, api *windowAPI, opts Options) (scalerT
 		return scalerTargets{why: "kube_horizontalpodautoscaler_info could not be read: " + err.Error()}, 2, nil
 	}
 	out := scalerTargets{at: map[model.Time]map[string]scaleTarget{}, latest: map[string]scaleTarget{}, partOfWhy: partOfWhy}
+	mins, maxs, boundsWhy, err := hpaBounds(ctx, api, k)
+	if err != nil {
+		return scalerTargets{}, 0, err
+	}
+	out.boundsWhy = boundsWhy
 	for _, at := range slices.Sorted(maps.Keys(info)) {
 		for _, s := range info[at] {
 			hpa := string(s.Metric["horizontalpodautoscaler"])
@@ -304,7 +334,8 @@ func scalerTargetsOf(ctx context.Context, api *windowAPI, opts Options) (scalerT
 					continue
 				}
 			}
-			t := scaleTarget{kind: string(s.Metric["scaletargetref_kind"]), name: string(s.Metric["scaletargetref_name"])}
+			t := scaleTarget{kind: string(s.Metric["scaletargetref_kind"]), name: string(s.Metric["scaletargetref_name"]),
+				min: mins[at][hpa], max: maxs[at][hpa]}
 			if t.name == "" {
 				continue
 			}
@@ -314,7 +345,56 @@ func scalerTargetsOf(ctx context.Context, api *windowAPI, opts Options) (scalerT
 			out.at[at][so], out.latest[so] = t, t
 		}
 	}
-	return out, 2, nil
+	return out, 4, nil
+}
+
+// hpaBounds reads each HPA's spec.minReplicas and spec.maxReplicas over the
+// window, by step and HPA name. KEDA writes them from the ScaledObject's
+// minReplicaCount and maxReplicaCount, which the controller reads as the
+// variant's floor and ceiling; a past window shows the HPA's copy only.
+//
+// A minimum of 1 is not kept: KEDA writes 1 for a minReplicaCount of 0, 1 or
+// none (an HPA cannot hold 0), so it does not say which, and the floor is
+// left unset as it was before any was read. A ceiling is kept as read: KEDA
+// writes its default, 100, for a ScaledObject that sets none, and so does
+// the controller. A refused query is said in why, never read as no bound.
+func hpaBounds(ctx context.Context, api *windowAPI, k KSM) (mins, maxs map[model.Time]map[string]*int, why string, err error) {
+	read := func(q string, keep func(int) bool) (map[model.Time]map[string]*int, error) {
+		byTime, _, err := api.fetch(ctx, q)
+		if err != nil {
+			return nil, err
+		}
+		out := map[model.Time]map[string]*int{}
+		for at, vec := range byTime {
+			for _, s := range vec {
+				v := float64(s.Value)
+				hpa := string(s.Metric["horizontalpodautoscaler"])
+				if hpa == "" || !finite(v) || v < 0 {
+					continue
+				}
+				n := int(math.Round(v))
+				if !keep(n) {
+					continue
+				}
+				if out[at] == nil {
+					out[at] = map[string]*int{}
+				}
+				out[at][hpa] = &n
+			}
+		}
+		return out, nil
+	}
+	mins, err = read(k.HPAMinReplicas, func(n int) bool { return n > 1 })
+	if err == nil {
+		maxs, err = read(k.HPAMaxReplicas, func(n int) bool { return n > 0 })
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, nil, "", ctx.Err()
+		}
+		return nil, nil, "the HPAs' replica bounds could not be read: " + err.Error(), nil
+	}
+	return mins, maxs, "", nil
 }
 
 // matchedReading is one step's reading of a name the controller published
@@ -420,6 +500,39 @@ func setControllerReadings(cycles []stepCycle, c controllerReadings, variants []
 		}
 	}
 	return matched
+}
+
+// setReplicaBounds stamps each captured cycle's variant states with the
+// replica bounds of the HPA that scales the variant at the cycle's step
+// (domain.VariantReplicaState.MinReplicas, MaxReplicas), as the controller
+// reads them from the variant's ScaledObject: the replayed controller's
+// optimizer floors and caps the variant at them. A step at which
+// kube-state-metrics showed the HPA no bound leaves the variant unbounded:
+// the latest bound of the window is not carried to it, since an HPA gone is
+// a ScaledObject gone. Two ScaledObjects on one variant keep the first by
+// name. It returns the caveat to flag, "" for none.
+func setReplicaBounds(cycles []stepCycle, targets scalerTargets) string {
+	for i := range cycles {
+		at := targets.at[model.TimeFromUnixNano(cycles[i].at.UnixNano())]
+		if len(at) == 0 {
+			continue
+		}
+		byVariant := map[string]scaleTarget{}
+		for _, so := range slices.Sorted(maps.Keys(at)) {
+			if t := at[so]; t.min != nil || t.max != nil {
+				if _, ok := byVariant[t.name]; !ok {
+					byVariant[t.name] = t
+				}
+			}
+		}
+		states := cycles[i].cycle.Input.VariantStates
+		for j := range states {
+			if t, ok := byVariant[states[j].VariantName]; ok {
+				states[j].MinReplicas, states[j].MaxReplicas = t.min, t.max
+			}
+		}
+	}
+	return targets.boundsWhy
 }
 
 // ControllerVariantsText is the lines the capture prints of how each name
