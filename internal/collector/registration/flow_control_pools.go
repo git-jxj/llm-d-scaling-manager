@@ -59,7 +59,7 @@ const (
 // (router_layout.go): a prefill-phase EPP's queue holds the same request
 // once more.
 var flowControlWaitBuckets = `sum by (model_name, target_model_name, le) (` +
-	eppDecodePhaseRate("llm_d_epp_flow_control_request_queue_duration_seconds_bucket", `,outcome="Dispatched"`, FlowControlWindow) + `)`
+	eppDecodePhaseRate("llm_d_epp_flow_control_request_queue_duration_seconds_bucket", `,outcome="Dispatched"`) + `)`
 
 // The per-pool series: a role-scoped EPP's pool is its own, so they are
 // kept apart by pool in every layout (router_layout.go).

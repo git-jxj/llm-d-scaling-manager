@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -31,11 +32,10 @@ const (
 // layoutSeries is one input series: a counter rising at rate a second, or
 // a gauge holding value.
 type layoutSeries struct {
-	series  string
-	rate    float64
-	gauge   bool
-	value   float64
-	comment string
+	series string
+	rate   float64
+	gauge  bool
+	value  float64
 }
 
 func (s layoutSeries) values() string {
@@ -89,22 +89,15 @@ func epp(ns, job, pod, model string, rate, outTokens float64, streamed bool) []l
 	}
 }
 
-// coordinator is one coordinator replica's request counter for model.
-func coordinator(ns, pod, model string, rate float64) layoutSeries {
-	return layoutSeries{series: fmt.Sprintf(`llm_d_coordinator_request_total{namespace=%q,job="coordinator",pod=%q,model_name=%q}`, ns, pod, model), rate: rate}
-}
-
-func join(groups ...[]layoutSeries) []layoutSeries {
-	var out []layoutSeries
-	for _, g := range groups {
-		out = append(out, g...)
-	}
-	return out
+// coordinator is one coordinator replica's request counter for model m.
+func coordinator(ns, pod string, rate float64) layoutSeries {
+	return layoutSeries{series: fmt.Sprintf(`llm_d_coordinator_request_total{namespace=%q,job="coordinator",pod=%q,model_name="m"}`, ns, pod), rate: rate}
 }
 
 // modelSamples is the expected samples of the per-model queries for one
-// model, at a true request rate of rate and TTFT sum rate ttftSum.
-func modelSamples(ns, model string, rate, ttftSum, le1 float64) []layoutExpect {
+// model, at a true request rate of rate and TTFT sum rate ttftSum: none of
+// the model's requests read as a one-token output.
+func modelSamples(ns, model string, rate, ttftSum float64) []layoutExpect {
 	m := fmt.Sprintf(`{model_name=%q,target_model_name=%q}`, model, model)
 	b := func(le string) string {
 		return fmt.Sprintf(`{le=%q,model_name=%q,target_model_name=%q}`, le, model, model)
@@ -113,7 +106,7 @@ func modelSamples(ns, model string, rate, ttftSum, le1 float64) []layoutExpect {
 		{QueryModelArrivalRate, map[string]float64{fmt.Sprintf(`{namespace=%q,target_model_name=%q}`, ns, model): rate}},
 		{QuerySLORouterTTFTCount, map[string]float64{m: rate}},
 		{QuerySLORouterTTFTSum, map[string]float64{m: ttftSum}},
-		{QuerySLORouterOutputTokenBuckets, map[string]float64{b("1"): le1, b("+Inf"): rate}},
+		{QuerySLORouterOutputTokenBuckets, map[string]float64{b("1"): 0, b("+Inf"): rate}},
 		{QueryFlowControlWaitBuckets, map[string]float64{b("+Inf"): rate}},
 	}
 }
@@ -149,51 +142,51 @@ var routerLayouts = []routerLayout{{
 	ns:     "single",
 	about:  "one EPP, one replica: the baseline, read as before",
 	series: epp("single", "epp", "epp-0", "m", 4, 100, true),
-	expect: append(modelSamples("single", "m", 4, 2, 0), processing(4)),
+	expect: append(modelSamples("single", "m", 4, 2), processing(4)),
 }, {
 	ns:    "ha",
 	about: "one EPP, three replicas: two active-active, one standby exporting zeros",
-	series: join(epp("ha", "epp", "epp-0", "m", 2, 100, true), epp("ha", "epp", "epp-1", "m", 2, 100, true),
+	series: slices.Concat(epp("ha", "epp", "epp-0", "m", 2, 100, true), epp("ha", "epp", "epp-1", "m", 2, 100, true),
 		epp("ha", "epp", "epp-2", "m", 0, 100, true)),
-	expect: append(modelSamples("ha", "m", 4, 2, 0), processing(4)),
+	expect: append(modelSamples("ha", "m", 4, 2), processing(4)),
 }, {
 	ns:     "pools",
 	about:  "two InferencePools, each its own EPP and model: never summed across models",
-	series: join(epp("pools", "epp-a", "epp-a-0", "a", 3, 100, true), epp("pools", "epp-b", "epp-b-0", "b", 1, 100, true)),
-	expect: append(mergeSamples(modelSamples("pools", "a", 3, 1.5, 0), modelSamples("pools", "b", 1, 0.5, 0)),
+	series: slices.Concat(epp("pools", "epp-a", "epp-a-0", "a", 3, 100, true), epp("pools", "epp-b", "epp-b-0", "b", 1, 100, true)),
+	expect: append(mergeSamples(modelSamples("pools", "a", 3, 1.5), modelSamples("pools", "b", 1, 0.5)),
 		// The processing series carry no model: the namespace's, as before.
 		processing(4)),
 }, {
 	ns: "split",
 	about: "a coordinator (two replicas) in front of a prefill EPP and a decode EPP (two replicas each), " +
 		"and a stale EPP of an earlier generation: each request counted once",
-	series: join(
-		[]layoutSeries{coordinator("split", "coordinator-0", "m", 2), coordinator("split", "coordinator-1", "m", 2)},
+	series: slices.Concat(
+		[]layoutSeries{coordinator("split", "coordinator-0", 2), coordinator("split", "coordinator-1", 2)},
 		epp("split", "epp-prefill", "epp-prefill-0", "m", 2, 1, false), epp("split", "epp-prefill", "epp-prefill-1", "m", 2, 1, false),
 		epp("split", "epp-decode", "epp-decode-0", "m", 2, 100, true), epp("split", "epp-decode", "epp-decode-1", "m", 2, 100, true),
 		epp("split", "epp-old", "epp-old-0", "m", 0, 100, true)),
-	expect: append(modelSamples("split", "m", 4, 2, 0), processing(4)),
+	expect: append(modelSamples("split", "m", 4, 2), processing(4)),
 }, {
 	ns:    "coordttft",
 	about: "the split layout with a coordinator that exports the client's TTFT: the TTFT is the coordinator's",
-	series: join(
-		[]layoutSeries{coordinator("coordttft", "coordinator-0", "m", 4),
+	series: slices.Concat(
+		[]layoutSeries{coordinator("coordttft", "coordinator-0", 4),
 			{series: `llm_d_coordinator_request_ttft_seconds_count{namespace="coordttft",job="coordinator",pod="coordinator-0",model_name="m"}`, rate: 4},
 			{series: `llm_d_coordinator_request_ttft_seconds_sum{namespace="coordttft",job="coordinator",pod="coordinator-0",model_name="m"}`, rate: 10}},
 		epp("coordttft", "epp-prefill", "epp-prefill-0", "m", 4, 1, false),
 		epp("coordttft", "epp-decode", "epp-decode-0", "m", 4, 100, true)),
-	expect: append(modelSamples("coordttft", "m", 4, 10, 0), processing(4)),
+	expect: append(modelSamples("coordttft", "m", 4, 10), processing(4)),
 }, {
 	ns:    "coordidle",
 	about: "a coordinator that serves nothing beside an EPP that serves the model: the EPP's",
-	series: join([]layoutSeries{coordinator("coordidle", "coordinator-0", "m", 0)},
+	series: slices.Concat([]layoutSeries{coordinator("coordidle", "coordinator-0", 0)},
 		epp("coordidle", "epp", "epp-0", "m", 4, 100, true)),
-	expect: append(modelSamples("coordidle", "m", 4, 2, 0), processing(4)),
+	expect: append(modelSamples("coordidle", "m", 4, 2), processing(4)),
 }, {
 	ns: "oneepp",
 	about: "a coordinator in front of one EPP that runs both phases' profiles: the request rate is the coordinator's; " +
 		"the EPP's per-request series cannot be split by phase and keep one observation per phase",
-	series: join([]layoutSeries{coordinator("oneepp", "coordinator-0", "m", 4)},
+	series: slices.Concat([]layoutSeries{coordinator("oneepp", "coordinator-0", 4)},
 		epp("oneepp", "epp", "epp-0", "m", 4, 1, false), epp("oneepp", "epp", "epp-1", "m", 4, 100, true)),
 	expect: []layoutExpect{
 		{QueryModelArrivalRate, map[string]float64{`{namespace="oneepp",target_model_name="m"}`: 4}},

@@ -17,7 +17,7 @@ import (
 func TestRouterDetailQueries(t *testing.T) {
 	perModel := func(metric string) string {
 		return `sum by (model_name, target_model_name, le) ((rate(` + metric + `{namespace="ns"}[5m])` +
-			` unless on (namespace, job) ` + strings.ReplaceAll(prefillPhaseEPPs("5m"), "{{.namespace}}", "ns") + `))`
+			` unless on (namespace, job) ` + strings.ReplaceAll(prefillPhaseEPPs(), "{{.namespace}}", "ns") + `))`
 	}
 	want := map[string]string{
 		QuerySLORouterInputTokenBuckets:  perModel("llm_d_epp_request_input_tokens_bucket"),

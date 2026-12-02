@@ -136,15 +136,15 @@ var (
 	sloRouterTTFTCount   = routerTTFT("count", "model_name", "target_model_name")
 
 	sloRouterProcessingBuckets = `sum by (le) (` +
-		eppDecodePhaseRate("llm_d_epp_request_processing_duration_seconds_bucket", "", SLORouterWindow) + `)`
+		eppDecodePhaseRate("llm_d_epp_request_processing_duration_seconds_bucket", "") + `)`
 	sloRouterProcessingSum = `sum(` +
-		eppDecodePhaseRate("llm_d_epp_request_processing_duration_seconds_sum", "", SLORouterWindow) + `)`
+		eppDecodePhaseRate("llm_d_epp_request_processing_duration_seconds_sum", "") + `)`
 	sloRouterProcessingCount = `sum(` +
-		eppDecodePhaseRate("llm_d_epp_request_processing_duration_seconds_count", "", SLORouterWindow) + `)`
+		eppDecodePhaseRate("llm_d_epp_request_processing_duration_seconds_count", "") + `)`
 	sloRouterRenderSum = `sum(` +
-		eppDecodePhaseRate("llm_d_epp_token_producer_render_duration_seconds_sum", "", SLORouterWindow) + `)`
+		eppDecodePhaseRate("llm_d_epp_token_producer_render_duration_seconds_sum", "") + `)`
 	sloRouterRenderCount = `sum(` +
-		eppDecodePhaseRate("llm_d_epp_token_producer_render_duration_seconds_count", "", SLORouterWindow) + `)`
+		eppDecodePhaseRate("llm_d_epp_token_producer_render_duration_seconds_count", "") + `)`
 
 	// The router's per-request token histograms (llm-d router v1.0.0, labels
 	// model_name, target_model_name, fairness_id and priority), summed over
@@ -162,14 +162,14 @@ func routerTTFT(suffix string, by ...string) string {
 	present := coordinatorRate("llm_d_coordinator_request_ttft_seconds_count", "", SLORouterWindow,
 		"model_name", "target_model_name") + ` > 0`
 	epp := `sum by (` + strings.Join(by, ", ") + `) (` +
-		eppDecodePhaseRate("llm_d_epp_request_ttft_seconds_"+suffix, `,streaming="true"`, SLORouterWindow) + `)`
+		eppDecodePhaseRate("llm_d_epp_request_ttft_seconds_"+suffix, `,streaming="true"`) + `)`
 	return preferCoordinator([]string{"model_name", "target_model_name"}, coord, present, epp)
 }
 
 // routerTokenBuckets is a per-request token histogram's bucket rates per
 // model, from the decode-phase EPPs.
 func routerTokenBuckets(metric string) string {
-	return `sum by (model_name, target_model_name, le) (` + eppDecodePhaseRate(metric, "", SLORouterWindow) + `)`
+	return `sum by (model_name, target_model_name, le) (` + eppDecodePhaseRate(metric, "") + `)`
 }
 
 const (

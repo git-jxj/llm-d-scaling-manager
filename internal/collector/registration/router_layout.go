@@ -97,25 +97,26 @@ func preferCoordinator(on []string, coord, present, epp string) string {
 }
 
 // prefillPhaseEPPs is the EPPs (namespace, job) of a coordinated
-// namespace that serve prefill-phase calls only, over window: at most one
-// output token a request, while another EPP in the namespace reports more.
-// See the rules above.
-func prefillPhaseEPPs(window string) string {
+// namespace that serve prefill-phase calls only, over SLORouterWindow: at
+// most one output token a request, while another EPP in the namespace
+// reports more. See the rules above.
+func prefillPhaseEPPs() string {
 	out := func(suffix string) string {
 		return `sum by (namespace, job) (rate(llm_d_epp_request_output_tokens_` + suffix +
-			`{namespace="{{.namespace}}"}[` + window + `]))`
+			`{namespace="{{.namespace}}"}[` + SLORouterWindow + `]))`
 	}
 	return `((` + out("sum") + ` <= ` + out("count") + `)` +
 		` and on (namespace) (count by (namespace) (` + out("sum") + ` > ` + out("count") + `))` +
 		` and on (namespace) (sum by (namespace) (rate(` + coordinatorRequestTotal +
-		`{namespace="{{.namespace}}"}[` + window + `])) > 0))`
+		`{namespace="{{.namespace}}"}[` + SLORouterWindow + `])) > 0))`
 }
 
-// eppDecodePhaseRate is the rate over window of an EPP per-request series,
-// selected by metric and matchers (comma-led), without the EPPs that serve
-// prefill-phase calls only (prefillPhaseEPPs). Outside a coordinated
-// namespace it is the plain rate.
-func eppDecodePhaseRate(metric, matchers, window string) string {
-	return `(rate(` + metric + `{namespace="{{.namespace}}"` + matchers + `}[` + window + `])` +
-		` unless on (namespace, job) ` + prefillPhaseEPPs(window) + `)`
+// eppDecodePhaseRate is the rate over SLORouterWindow (the router latency's
+// window, and the flow-control queries', FlowControlWindow) of an EPP
+// per-request series, selected by metric and matchers (comma-led), without
+// the EPPs that serve prefill-phase calls only (prefillPhaseEPPs). Outside
+// a coordinated namespace it is the plain rate.
+func eppDecodePhaseRate(metric, matchers string) string {
+	return `(rate(` + metric + `{namespace="{{.namespace}}"` + matchers + `}[` + SLORouterWindow + `])` +
+		` unless on (namespace, job) ` + prefillPhaseEPPs() + `)`
 }
