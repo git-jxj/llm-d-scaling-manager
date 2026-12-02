@@ -71,14 +71,17 @@ func TestClassTable_OffFromTheConstructor(t *testing.T) {
 }
 
 // On a P/D fleet over a long window (R=pd,L=long), the learners fit what
-// the planner's table earns it: v2 as shipped first, and where it abstains
-// the variant without its modes in its place (the chain), and TPOT v2; the
-// pick says so in the planner's words, provisional. A short window
-// (R=pd,L=short) fits the variant without its modes alone, and the classic
-// TPOT: no distribution is fitted, and the fit in use is dropped, not held.
+// the planner's table earns it: v2 as shipped, and TPOT v2; where v2
+// abstains, no other model is fitted (the entry names no fallback), the
+// fit in use is held as without the switch, and the pick says v2
+// abstained, in the planner's words. A short window (R=pd,L=short) fits
+// the variant without its modes alone, and the classic TPOT: no
+// distribution is fitted, and the fit in use is dropped, not held.
 //
-// Negative control: off, the same window fits the slo switches' recipe
-// (modelMixtureSwitches) once, and picks nothing.
+// Negative controls: on the parent the long window fitted v2 and then the
+// variant without its modes, which replaced the fit in use; off, the same
+// window fits the slo switches' recipe (modelMixtureSwitches) once, and
+// picks nothing.
 func TestClassTable_TheLearnersFitTheTablesChain(t *testing.T) {
 	t0 := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	v2 := modelMixtureSwitches
@@ -87,16 +90,16 @@ func TestClassTable_TheLearnersFitTheTablesChain(t *testing.T) {
 
 	a, asked, tpots := classTableOn(t)
 	w := classWindow("p", t0, 12*time.Hour+5*time.Minute)
+	held := w.ttft.fit
 	a.refitModel("ns", "m", w, t0)
-	assert.Equal(t, []whatif.RankMixtureSwitches{v2, noModes}, *asked, "v2, then the variant without its modes")
+	assert.Equal(t, []whatif.RankMixtureSwitches{v2}, *asked, "v2 alone: no model is validated behind it")
 	assert.Equal(t, []string{whatif.TPOTRenewalLognormal}, *tpots)
 	sel := w.ttft.lastSel
-	assert.Equal(t, string(whatif.QueueRankMixtureNLLine), sel.Model)
-	assert.True(t, sel.NoModes && sel.Provisional)
-	assert.True(t, strings.HasPrefix(sel.Reason, "v2nl-line without modes, after v2 abstained (stub: v2 abstains); v2 for class cell R=pd,L=long ("+
-		whatif.ProvisionalPrefix), sel.Reason)
-	assert.Equal(t, sel, w.ttft.sel, "the fit in use is the fallback's")
-	assert.Equal(t, t0, w.ttft.fittedAt)
+	assert.Empty(t, sel.Model, "v2 abstained: the classic figure")
+	assert.Equal(t, "classic: v2 abstained (stub: v2 abstains)", sel.Reason)
+	assert.True(t, w.ttft.held, "the fit in use is held, as without the switch")
+	assert.Equal(t, held, w.ttft.fit)
+	assert.Equal(t, t0.Add(-time.Minute), w.ttft.fittedAt)
 	assert.Equal(t, whatif.TPOTRenewalLognormal, w.tpot.sel.Model)
 	assert.True(t, w.tpot.sel.Provisional)
 
@@ -117,6 +120,58 @@ func TestClassTable_TheLearnersFitTheTablesChain(t *testing.T) {
 	assert.Equal(t, []string{whatif.TPOTRenewalLognormal}, *tpots)
 	assert.Zero(t, w.ttft.sel)
 	assert.Zero(t, w.tpot.sel)
+}
+
+// chainModels is a test's table whose P/D entry names a fallback, each
+// model with its verdict cited.
+var chainModels = []whatif.ClassModels{{Cell: whatif.MustClassCell("R=pd"), TTFT: string(whatif.QueueRankMixture),
+	TTFTFallback: string(whatif.QueueRankMixtureNLLine), Evidence: "test", TTFTFallbackEvidence: "test"}}
+
+// Where the chosen model abstains and its fallback prices, the chosen
+// model's fit in use is held for ModelHoldFor, as without the switch: the
+// fallback replaces it only once that fit is older, and replaces a fit of
+// another model at once. The fallback's fit, once in use, names itself in
+// the planner's words.
+//
+// Negative control: on the parent the fallback replaced the held fit at the
+// first refit, as on the client day's 18 steps where v2nl-line without its
+// modes read TTFT p90 low in place of the held v2 fit.
+func TestClassTable_AFallbackNeverReplacesAHeldFitOfTheChosenModel(t *testing.T) {
+	t0 := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	v2 := modelMixtureSwitches
+	noModes := modelMixtureSwitches
+	noModes.NLLine = true
+
+	a, asked, _ := classTableOn(t)
+	a.classModels = chainModels
+	w := classWindow("p", t0, 13*time.Hour)
+	chosen, _ := whatif.SelectModels(classOf("p", w.decodeRole, w.pods), "", "", chainModels)
+	require.Equal(t, string(whatif.QueueRankMixture), chosen.Model)
+	w.ttft.sel = chosen
+	held := w.ttft.fit
+	a.refitModel("ns", "m", w, t0)
+	assert.Equal(t, []whatif.RankMixtureSwitches{v2, noModes}, *asked, "the chain is fitted")
+	assert.True(t, w.ttft.held, "the chosen model's fit in use is held")
+	assert.Equal(t, held, w.ttft.fit)
+	assert.Equal(t, chosen, w.ttft.sel)
+	assert.Equal(t, t0.Add(-time.Minute), w.ttft.fittedAt)
+	assert.Equal(t, string(whatif.QueueRankMixtureNLLine), w.ttft.lastSel.Model, "the last refit's outcome is the fallback's")
+
+	later := t0.Add(ModelHoldFor)
+	a.refitModel("ns", "m", w, later)
+	assert.False(t, w.ttft.held, "past the hold the fallback replaces it")
+	assert.Equal(t, later, w.ttft.fittedAt)
+	assert.Equal(t, string(whatif.QueueRankMixtureNLLine), w.ttft.sel.Model)
+	assert.True(t, w.ttft.sel.NoModes)
+	assert.True(t, strings.HasPrefix(w.ttft.sel.Reason, "v2nl-line without modes, after v2 abstained (stub: v2 abstains)"), w.ttft.sel.Reason)
+
+	a, _, _ = classTableOn(t)
+	a.classModels = chainModels
+	w = classWindow("p", t0, 13*time.Hour)
+	a.refitModel("ns", "m", w, t0)
+	assert.False(t, w.ttft.held, "a fit of another model is replaced at once")
+	assert.Equal(t, t0, w.ttft.fittedAt)
+	assert.Equal(t, string(whatif.QueueRankMixtureNLLine), w.ttft.sel.Model)
 }
 
 // A class the table holds no model for fits none, and the fits in use are

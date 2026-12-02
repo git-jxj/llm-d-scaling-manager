@@ -343,7 +343,7 @@ func ParseEnvelope(raw []byte) (Envelope, error) {
 	}
 	for i, r := range e.EstimateBands {
 		switch {
-		case !slices.Contains([]EstimateSource{EstimateModel, EstimateTrend, EstimateBound, EstimateNearKnee}, r.Source):
+		case !slices.Contains([]EstimateSource{EstimateModel, EstimateTrend, EstimateBound, EstimateNearKnee, EstimateITLBand}, r.Source):
 			return Envelope{}, fmt.Errorf("envelope: estimate band %d: source %q", i, r.Source)
 		case r.Source == EstimateBound && r.Bound == "" || (r.Source == EstimateModel || r.Source == EstimateTrend) && r.Bound != "":
 			return Envelope{}, fmt.Errorf("envelope: estimate band %d: a bound names its side, and only a bound", i)
@@ -351,10 +351,21 @@ func ParseEnvelope(raw []byte) (Envelope, error) {
 			return Envelope{}, fmt.Errorf("envelope: estimate band %d: a near-knee band is the value's or its floor's, from below", i)
 		case (r.Axis == "") != (r.Value == ""):
 			return Envelope{}, fmt.Errorf("envelope: estimate band %d: an axis names its value, and a value its axis", i)
+		case r.Cell != "" && r.Axis != "":
+			return Envelope{}, fmt.Errorf("envelope: estimate band %d: a row names an axis or a cell, not both", i)
+		case r.Source == EstimateITLBand && (r.Axis != "" || r.Bound != "" || r.Family != EstimateTPOT):
+			return Envelope{}, fmt.Errorf("envelope: estimate band %d: an ITL band is a TPOT's, of a cell or pooled, with no side", i)
+		case !(r.HeldOutCoverage >= 0 && r.HeldOutCoverage < 1):
+			return Envelope{}, fmt.Errorf("envelope: estimate band %d: held-out coverage %g, want [0, 1)", i, r.HeldOutCoverage)
 		case r.Family != EstimateTTFT && r.Family != EstimateTPOT:
 			return Envelope{}, fmt.Errorf("envelope: estimate band %d: family %q", i, r.Family)
 		case !(r.Q >= 0) || math.IsInf(r.Q, 0) || !(r.Coverage > 0 && r.Coverage < 1) || r.Figures < 1:
 			return Envelope{}, fmt.Errorf("envelope: estimate band %d: a quantile at least 0, a coverage in (0, 1) and figures are required", i)
+		}
+		if r.Cell != "" {
+			if _, err := ParseClassCell(r.Cell); err != nil {
+				return Envelope{}, fmt.Errorf("envelope: estimate band %d: %w", i, err)
+			}
 		}
 	}
 	return e, nil

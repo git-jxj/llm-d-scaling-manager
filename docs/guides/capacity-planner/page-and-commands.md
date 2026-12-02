@@ -354,7 +354,9 @@ one line is drawn: at Running = Planned you see the line at Running only.
 
 - **Check the model**: measured against the prediction at Running.
 - **Act on it** (the default): Running, Planned, measured, the prediction at
-  Running and at Planned, and the target. Needed, and the latency at Needed,
+  Running and at Planned, the controller's prediction where the source
+  records it (even where the planner prices nothing), and the target.
+  Needed, and the latency at Needed,
   show by themselves where Needed is above Planned: where the share or the
   limits cut it.
 - **Everything**: every line.
@@ -415,6 +417,8 @@ until it does, it says those are not yet available.
 Replay mode plays one recording back as if it were happening now. The Live
 tab then shows what the planner would have shown at each moment of it, and
 the What-if tab prices against the planner as it stood at that moment.
+The task, start to end, is [Replay a recorded day](replay-a-recording.md).
+Without `--replay` the panel is in live mode, the default.
 
 1. Start the server with `--replay` and the recording's file name in
    `--recordings`:
@@ -476,13 +480,28 @@ The page asks the day plan again when you switch, and remembers your pick
 in the browser. It works the same where the browser cannot store it.
 
 The replay is not the controller in your cluster. It has no quota, no node
-inventory, no scale targets and no router source, and it uses the default
-variant cost. It starts with nothing learned. The cycles in which it is
+inventory and no router source, and it uses the default variant cost. It
+does file the scale targets the recording holds: each variant's engine
+parameters (batch cap, step budget, ranks). It starts with nothing learned. The cycles in which it is
 learning the ITL line, from the first reading until the line is usable,
 are a warm-up: grey-shaded on the replica charts and named in the tooltip.
 Idle cycles before the first reading are not: there is nothing to learn
 from them. A bucket the replay has not reached yet has no Needed or
 Planned.
+
+The replay floors and caps each variant at its ScaledObject's
+`minReplicaCount` and `maxReplicaCount`, as the controller does. It reads
+them from the HPA that KEDA makes of the ScaledObject
+(`kube_horizontalpodautoscaler_spec_min_replicas` and `_max_replicas`).
+Where the recording has no bounds, the variant is replayed unbounded. That
+happens with no kube-state-metrics, with a KEDA-less workload (its bounds
+are annotations), and with a recording made before v0.14.0. A minimum of
+1 is never kept, because KEDA writes 1 for 0, 1 and none.
+
+A recording without the controller's series replays every model active,
+with the sticky scale-down hold. A recording with them replays a model as
+passive, with no hold, where the controller published it in mode
+`passive`.
 
 The two sets often draw the same line. On days bound by the KV cache, the
 switches the sets differ in rarely move X or Y.
@@ -781,7 +800,14 @@ In a cluster, add both to the StatefulSet's `args`
   aggregated fleet (pods in the `both` role) the same way, as if every
   request asked for `ttftModel` `rank-mixture-agg`
   ([how it reads](accuracy.md#the-aggregated-model---experimental-ttftv2agg)).
-  It prices the tables only, and it has no score yet.
+  It prices the tables only, and it has no score yet. Two `backtest` flags
+  go with it. `--rank-mixture-agg-structural=on|load|spread|tail|cpu`
+  prices each step's mean at the structural level; it is off by default and
+  needs `=v2agg`. `--agg-tpot-line=fill|seq|select|off` prices the
+  aggregated fleet's mean TPOT where the planner refuses it. Unset, it
+  takes the class table's choice, `select` on an aggregated fleet,
+  provisionally
+  ([how both read](accuracy.md#the-aggregated-model---experimental-ttftv2agg)).
 - **The variant's modes.** `--rank-mixture-kv-hold` and
   `--rank-mixture-remainder-spread`, with `=v2nl-line`, turn the variant's
   two modes on for every check and source, as on `backtest`. Give them

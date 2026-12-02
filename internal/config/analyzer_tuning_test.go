@@ -21,6 +21,7 @@ analyzerTuning:
   admission: {maxTokensOverCompletions: 1.2, siblingMuTolerance: 0.9}
   floorTrust: {lagFraction: 0.4, trustFraction: 0.9}
   backlogGrowth: {minRequests: 3, fraction: 0.2}
+  plannerRules: {recentSaturation: 45m, shedFraction: 0.25}
 loadImbalance: {idleKvUsage: 0.25, idleAfterReady: 3m, sustainFor: 4m, clearAfter: 90s}
 `
 	if unknown := UnknownScalingPolicyKeys(entry); len(unknown) != 0 {
@@ -40,6 +41,7 @@ loadImbalance: {idleKvUsage: 0.25, idleAfterReady: 3m, sustainFor: 4m, clearAfte
 		Admission:     AdmissionTuning{MaxTokensOverCompletions: 1.2, SiblingMuTolerance: 0.9},
 		FloorTrust:    FloorTrustTuning{LagFraction: 0.4, TrustFraction: 0.9},
 		BacklogGrowth: BacklogGrowthTuning{MinRequests: 3, Fraction: 0.2},
+		PlannerRules:  PlannerRulesTuning{RecentSaturation: PolicyDuration(45 * time.Minute), ShedFraction: 0.25},
 	}
 	if r := p.AnalyzerTuning.ITLBand.CapMaxPreemptionRate; r == nil || *r != 0 {
 		t.Errorf("capMaxPreemptionRate = %v, want an explicit 0", r)
@@ -85,6 +87,8 @@ func TestAnalyzerTuningValidateRanges(t *testing.T) {
 		"analyzerTuning.floorTrust.trustFraction":           func(p *ScalingPolicy) { p.AnalyzerTuning.FloorTrust.TrustFraction = 1.2 },
 		"analyzerTuning.backlogGrowth.minRequests":          func(p *ScalingPolicy) { p.AnalyzerTuning.BacklogGrowth.MinRequests = -1 },
 		"analyzerTuning.backlogGrowth.fraction":             func(p *ScalingPolicy) { p.AnalyzerTuning.BacklogGrowth.Fraction = 1 },
+		"analyzerTuning.plannerRules.recentSaturation":      func(p *ScalingPolicy) { p.AnalyzerTuning.PlannerRules.RecentSaturation = d(59 * time.Second) },
+		"analyzerTuning.plannerRules.shedFraction":          func(p *ScalingPolicy) { p.AnalyzerTuning.PlannerRules.ShedFraction = 1.01 },
 		"loadImbalance.idleKvUsage":                         func(p *ScalingPolicy) { p.LoadImbalance.IdleKvUsage = 1 },
 		"loadImbalance.idleAfterReady":                      func(p *ScalingPolicy) { p.LoadImbalance.IdleAfterReady = d(30 * time.Second) },
 		"loadImbalance.sustainFor":                          func(p *ScalingPolicy) { p.LoadImbalance.SustainFor = d(30 * time.Second) },
@@ -124,6 +128,7 @@ func TestAnalyzerTuningValidateRanges(t *testing.T) {
 			Admission:     AdmissionTuning{MaxTokensOverCompletions: 1, SiblingMuTolerance: 1},
 			FloorTrust:    FloorTrustTuning{LagFraction: 0.01, TrustFraction: 1},
 			BacklogGrowth: BacklogGrowthTuning{MinRequests: 0.5, Fraction: 0.99},
+			PlannerRules:  PlannerRulesTuning{RecentSaturation: MaxTuningDuration, ShedFraction: 1},
 		},
 		LoadImbalance: LoadImbalance{IdleKvUsage: 0.79, IdleAfterReady: MinImbalanceWindow, SustainFor: MinImbalanceWindow,
 			ClearAfter: PolicyDuration(time.Second)},
@@ -313,6 +318,7 @@ func TestAnalyzerTuningClearsNonFiniteNumbers(t *testing.T) {
 		"analyzerTuning.admission.maxTokensOverCompletions", "analyzerTuning.admission.siblingMuTolerance",
 		"analyzerTuning.floorTrust.lagFraction", "analyzerTuning.floorTrust.trustFraction",
 		"analyzerTuning.backlogGrowth.minRequests", "analyzerTuning.backlogGrowth.fraction",
+		"analyzerTuning.plannerRules.shedFraction",
 		"loadImbalance.idleKvUsage",
 	}
 	for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
@@ -324,6 +330,7 @@ func TestAnalyzerTuningClearsNonFiniteNumbers(t *testing.T) {
 				Admission:     AdmissionTuning{MaxTokensOverCompletions: v, SiblingMuTolerance: v},
 				FloorTrust:    FloorTrustTuning{LagFraction: v, TrustFraction: v},
 				BacklogGrowth: BacklogGrowthTuning{MinRequests: v, Fraction: v},
+				PlannerRules:  PlannerRulesTuning{ShedFraction: v},
 			},
 			LoadImbalance: LoadImbalance{IdleKvUsage: v},
 		}
@@ -344,5 +351,23 @@ func TestAnalyzerTuningClearsNonFiniteNumbers(t *testing.T) {
 		if err := p.ValidateEntry(); err != nil {
 			t.Errorf("%v: entry rejected after reset: %v", v, err)
 		}
+	}
+}
+
+// The planner-rules accessors read the default where the policy is nil or
+// leaves the key unset, and the entry's value where it sets one.
+func TestPlannerRulesAccessors(t *testing.T) {
+	var none *ScalingPolicy
+	if none.PlannerFillRecentSaturation() != 30*time.Minute || none.RoleWiseShedFraction() != 0.5 {
+		t.Errorf("nil policy: %v, %v", none.PlannerFillRecentSaturation(), none.RoleWiseShedFraction())
+	}
+	empty := &ScalingPolicy{}
+	if empty.PlannerFillRecentSaturation() != 30*time.Minute || empty.RoleWiseShedFraction() != 0.5 {
+		t.Errorf("empty policy: %v, %v", empty.PlannerFillRecentSaturation(), empty.RoleWiseShedFraction())
+	}
+	set := &ScalingPolicy{AnalyzerTuning: AnalyzerTuning{PlannerRules: PlannerRulesTuning{
+		RecentSaturation: PolicyDuration(time.Hour), ShedFraction: 1}}}
+	if set.PlannerFillRecentSaturation() != time.Hour || set.RoleWiseShedFraction() != 1 {
+		t.Errorf("set policy: %v, %v", set.PlannerFillRecentSaturation(), set.RoleWiseShedFraction())
 	}
 }

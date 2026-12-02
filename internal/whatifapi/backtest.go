@@ -379,6 +379,61 @@ type BacktestRequest struct {
 	// window under 12h is flagged RankMixtureShortFitWindow. Only with a
 	// TTFTModel.
 	RankMixtureMinFitWindow string `json:"rankMixtureMinFitWindow,omitempty"`
+	// RankMixtureMeasuredShape draws v2's non-queue part from its measured
+	// parts at v2's fitted level, so each step's mean is unchanged and only
+	// its shape moves (whatif.RankMixtureSwitches.MeasuredShape);
+	// RankMixtureFitP90Closure closes the fit window's own p90 gap after
+	// the spread's bisection, a0 floored at the window's measured fixed
+	// latency (whatif.RankMixtureSwitches.FitP90Closure). Each is off by
+	// default (the slo analyzer's slo-v2-measured-shape and
+	// slo-v2-fit-p90-closure in learnreplay.PlannerSwitches); only with
+	// TTFTModel rank-mixture. Every TTFT priced with one is flagged
+	// RankMixtureMeasuredShape or RankMixtureFitP90Closed.
+	RankMixtureMeasuredShape bool `json:"rankMixtureMeasuredShape,omitempty"`
+	RankMixtureFitP90Closure bool `json:"rankMixtureFitP90Closure,omitempty"`
+	// RankMixtureKVWaitMean fits v2's KV-deferral wait to the measured
+	// queue-time mean and the 0.3 s edge in place of the two edges
+	// (whatif.RankMixtureSwitches.KVWaitMean). Off by default (the slo
+	// analyzer's slo-v2-kv-wait-mean in learnreplay.PlannerSwitches); only
+	// with TTFTModel rank-mixture. Every TTFT priced with it is flagged
+	// RankMixtureKVWaitMean.
+	RankMixtureKVWaitMean bool `json:"rankMixtureKVWaitMean,omitempty"`
+	// RankMixturePerRequestSlope moves each request's v2 non-queue part with
+	// its own prompt at the slope read within the fit window's steps, the
+	// between-step slope setting the level only
+	// (whatif.RankMixtureSwitches.PerRequestSlope); RankMixtureSlowestPod
+	// reads v2's quantiles at the slowest pod (whatif.RankMixtureSwitches
+	// SlowestPod). Each is off by default (the slo analyzer's
+	// slo-v2-per-request-slope and slo-v2-slowest-pod in
+	// learnreplay.PlannerSwitches); only with TTFTModel rank-mixture. Every
+	// TTFT priced with one is flagged RankMixturePerRequestSlope or
+	// RankMixtureSlowestPod.
+	RankMixturePerRequestSlope bool `json:"rankMixturePerRequestSlope,omitempty"`
+	RankMixtureSlowestPod      bool `json:"rankMixtureSlowestPod,omitempty"`
+	// RankMixtureStructural prices v2 as the structural TTFT: the fixed
+	// latency, the router's hop, the step's measured engine queue and each
+	// token tier's cost (uncached, device-cached, host-cached) fitted across
+	// the prefill pods within each step, gated on its n_eff
+	// (whatif.RankMixtureSwitches.Structural). Off by default (the slo
+	// analyzer's slo-v2-structural in learnreplay.PlannerSwitches); only with
+	// TTFTModel rank-mixture, and not with RankMixtureMeasuredShape,
+	// RankMixtureKVWaitMean or RankMixturePerRequestSlope, which change parts
+	// it replaces. Every TTFT priced with it is flagged
+	// RankMixtureStructural.
+	RankMixtureStructural bool `json:"rankMixtureStructural,omitempty"`
+	// RankMixtureStructuralLevel prices v2 with each step's mean moved onto
+	// the structural TTFT's level (RankMixtureStructural's fit, on the same
+	// window) and each quantile by the same ratio, so every quantile over
+	// the mean is v2's (whatif.RankMixtureSwitches.StructuralLevel). Absent,
+	// it is on (whatif.DefaultPlannerStructuralLevel, provisional: client
+	// CV) with TTFTModel rank-mixture, the P/D model, where no tail switch
+	// but RankMixtureSlowestPod is asked for, and off otherwise; on by
+	// default, a fit window the structural TTFT cannot be fitted on is
+	// priced by v2 alone, and the answer says why. True asks for it: only
+	// with TTFTModel rank-mixture, and with no tail switch but
+	// RankMixtureSlowestPod. False turns it off. Every TTFT priced with it
+	// is flagged RankMixtureStructuralLevel.
+	RankMixtureStructuralLevel *bool `json:"rankMixtureStructuralLevel,omitempty"`
 	// RankMixtureIdentSpread fits v2's spread under the identifiability
 	// rule in place of the minimum fit window
 	// (whatif.RankMixtureSwitches.IdentSpread): on any window, floored at
@@ -388,6 +443,19 @@ type BacktestRequest struct {
 	// rank-mixture, and refused with RankMixtureMinFitWindow, whose minimum
 	// it replaces (the server's default window is not applied to it).
 	RankMixtureIdentSpread bool `json:"rankMixtureIdentSpread,omitempty"`
+	// RankMixtureAggStructural prices the aggregated model at its
+	// structural level (whatif.RankMixtureOptions.AggStructural): "on",
+	// "load" or "spread"; empty or "off" is off, the default. Only with TTFTModel
+	// rank-mixture-agg; a step is priced at its own rate only.
+	RankMixtureAggStructural string `json:"rankMixtureAggStructural,omitempty"`
+	// AggTPOTLine prices an aggregated fleet's mean TPOT, where the
+	// planner refuses it, from the aggregated TPOT line
+	// (whatif.AggTPOTLine): "fill", "seq" or "select"; "off" none. Empty
+	// is the class table's (whatif.ModelByClass: select on an aggregated
+	// fleet, provisional) where the table chooses the TPOT model, else
+	// none. It reads the aggregated model's fit steps and classes, fitted
+	// for it where the TTFT is another model's (backtest_agg_tpot.go).
+	AggTPOTLine string `json:"aggTPOTLine,omitempty"`
 	// PrefillSlots is the prefill engine's max-num-seqs, read by
 	// TTFTModel's limited-PS check; 0 not known.
 	PrefillSlots int `json:"prefillSlots,omitempty"`
@@ -464,6 +532,9 @@ type BacktestResponse struct {
 	// RankMixture is the experimental TTFT model's fit, where the request
 	// asked for it (BacktestRequest.TTFTModel).
 	RankMixture *RankMixtureReport `json:"rankMixture,omitempty"`
+	// AggTPOTLine is the experimental aggregated TPOT line's fit, where the
+	// request asked for it (BacktestRequest.AggTPOTLine).
+	AggTPOTLine *whatif.AggTPOTLine `json:"aggTPOTLine,omitempty"`
 	// TPOTDistribution is the experimental TPOT distribution's fit and its
 	// score at the histogram's resolution, where the request asked for it
 	// (BacktestRequest.TPOTModel).
@@ -545,6 +616,9 @@ type BacktestStep struct {
 	// TPOTDist is the experimental TPOT distribution at the step, where
 	// the request asked for it.
 	TPOTDist *TPOTDistCheck `json:"tpotDistribution,omitempty"`
+	// AggTPOT is the experimental aggregated TPOT line at the step, where
+	// the request asked for it (BacktestRequest.AggTPOTLine).
+	AggTPOT *AggTPOTCheck `json:"aggTPOT,omitempty"`
 	// TTFTBurst says the step's window is a burst (burstIn) against a
 	// prefill knee priced from a lower bound of V_P, and not against
 	// decode's knee: the true prefill knee may be far higher, so the step is
@@ -876,16 +950,14 @@ func (s *Server) backtest(ctx context.Context, req BacktestRequest) (*BacktestRe
 	// test fleet's class earns (whatif.ModelByClass), the TTFT model with
 	// both its modes; its series are the inputs', read with it where the
 	// inputs were resolved by the same table.
-	sel := SelectModelsFor(ClassOfBacktest(&fit.doc, &test.doc, req.TestInputsID == ""), askedTTFT, askedTPOT)
+	sel := SelectModelsForBacktest(ClassOfBacktest(&fit.doc, &test.doc, req.TestInputsID == ""), askedTTFT, askedTPOT)
 	if !sel.TTFT.Asked && sel.TTFT.Model != "" {
 		req.TTFTModel, req.TTFTFallback = sel.TTFT.Model, sel.TTFT.Fallback
 		if sel.TTFT.Model == string(whatif.QueueRankMixtureNLLine) && !sel.TTFT.NoModes {
 			req.RankMixtureKVHold, req.RankMixtureRemainderSpread = true, true
 		}
 	}
-	if !sel.TPOT.Asked && sel.TPOT.Model != "" {
-		req.TPOTModel = sel.TPOT.Model
-	}
+	applyTPOTSelection(&req, sel.TPOT)
 	// The server's switches reach a model the table chose as they reach one
 	// asked: they are read again now that the table has chosen (each fills
 	// only what is unset). A variant the table prices without its modes
@@ -1153,6 +1225,9 @@ type backtestQuestion struct {
 	// tpotDist is the experimental TPOT distribution fitted on the fit
 	// window, nil unless the request asked for it.
 	tpotDist *tpotDistQ
+	// aggTPOT is the experimental aggregated TPOT line fitted on the fit
+	// window, nil unless the request asked for it.
+	aggTPOT *aggTPOTQ
 	// load is the split by load, nil unless the request asked one.
 	load *loadSplit
 	// fitIndices is the fit's cycles the backtest fitted on, and estimates
@@ -1323,12 +1398,43 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 	if err := checkRemainderServer(req.RankMixtureRemainderServer, req.RankMixtureRemainderSpread, req.TTFTModel); err != nil {
 		return nil, err
 	}
+	if (req.RankMixtureMeasuredShape || req.RankMixtureFitP90Closure || req.RankMixtureKVWaitMean || req.RankMixturePerRequestSlope ||
+		req.RankMixtureSlowestPod || req.RankMixtureStructural || levelAsked(req)) &&
+		req.TTFTModel != string(whatif.QueueRankMixture) {
+		return nil, InputErrorf("rankMixtureMeasuredShape, rankMixtureFitP90Closure, rankMixtureKVWaitMean, "+
+			"rankMixturePerRequestSlope, rankMixtureSlowestPod, rankMixtureStructural and rankMixtureStructuralLevel change "+
+			"v2's tail: give them with ttftModel %q", whatif.QueueRankMixture)
+	}
+	if levelAsked(req) && (req.RankMixtureMeasuredShape || req.RankMixtureFitP90Closure || req.RankMixtureKVWaitMean ||
+		req.RankMixturePerRequestSlope || req.RankMixtureStructural) {
+		return nil, InputErrorf("rankMixtureStructuralLevel reads v2's own shape, which rankMixtureMeasuredShape, " +
+			"rankMixtureFitP90Closure, rankMixtureKVWaitMean and rankMixturePerRequestSlope change and rankMixtureStructural " +
+			"replaces: give it alone, or with rankMixtureSlowestPod")
+	}
+	if req.RankMixtureStructural && (req.RankMixtureMeasuredShape || req.RankMixtureKVWaitMean || req.RankMixturePerRequestSlope) {
+		return nil, InputErrorf("rankMixtureStructural replaces v2's a0, prompt slope and KV-deferral wait, which " +
+			"rankMixtureMeasuredShape, rankMixtureKVWaitMean and rankMixturePerRequestSlope change: give it alone, or with " +
+			"rankMixtureFitP90Closure or rankMixtureSlowestPod")
+	}
 	if req.RankMixtureIdentSpread && req.TTFTModel != string(whatif.QueueRankMixture) {
 		return nil, InputErrorf("rankMixtureIdentSpread is a rule of ttftModel %q's spread: give it with that model", whatif.QueueRankMixture)
+	}
+	if mode, err := whatif.ParseAggStructuralMode(req.RankMixtureAggStructural); err != nil {
+		return nil, InputErrorf("rankMixtureAggStructural: %v", err)
+	} else if mode != whatif.AggStructuralOff && req.TTFTModel != string(whatif.QueueRankMixtureAgg) {
+		return nil, InputErrorf("rankMixtureAggStructural is a level of ttftModel %q: give it with that model", whatif.QueueRankMixtureAgg)
+	}
+	aggTPOTAxis, err := whatif.ParseAggTPOTAxis(req.AggTPOTLine)
+	if err != nil {
+		return nil, InputErrorf("aggTPOTLine: %v", err)
 	}
 	if req.RankMixtureIdentSpread && req.RankMixtureMinFitWindow != "" {
 		return nil, InputErrorf("rankMixtureIdentSpread fits the spread on a fit window of any length, in place of the minimum " +
 			"rankMixtureMinFitWindow sets: give one")
+	}
+	if req.RankMixtureIdentSpread && (req.RankMixtureStructural || req.RankMixtureFitP90Closure) {
+		return nil, InputErrorf("rankMixtureIdentSpread rules v2's spread, which rankMixtureStructural replaces and " +
+			"rankMixtureFitP90Closure solves for again on the fit window: give it without either")
 	}
 	switch req.TTFTModel {
 	case "":
@@ -1343,19 +1449,27 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 		case len(test.mixture) != len(test.series):
 			q.mixture = abstainedMixture("the test source did not give the per-rank series")
 		default:
-			fitted, ferr := fitRankMixture(fit, fitIdx, q.step, req.PrefillSlots, sw)
+			fitted, fitSteps, ferr := fitRankMixtureLevelled(fit, fitIdx, q.step, req.PrefillSlots, sw)
+			if aggTPOTAxis != whatif.AggTPOTOff {
+				q.aggTPOT = fitAggTPOT(aggTPOTAxis, fitted, fitSteps, ferr)
+			}
 			if ferr != nil {
 				q.mixture = abstainedMixture(ferr.Error())
 			} else {
 				q.mixture = fitted.identified().withHitAtCount(fit, fitIdx)
 			}
 		}
+		if aggTPOTAxis != whatif.AggTPOTOff {
+			if q.aggTPOT == nil {
+				q.aggTPOT = &aggTPOTQ{line: whatif.AggTPOTLine{Asked: aggTPOTAxis, Unidentified: q.mixture.report.Abstained}}
+			}
+			q.assumed = append(q.assumed, q.aggTPOT.assumedLine())
+		}
 		q.mixture.report.Model = string(sw.model())
 		if f := req.TTFTFallback; q.mixture.report.Abstained != "" && f != "" && f != req.TTFTModel && len(test.mixture) == len(test.series) {
 			// The table's chain: the fallback, without the variant's modes,
 			// in the place of the model that abstained.
-			fw := sw
-			fw.nlLine, fw.agg, fw.kvHold, fw.remainderSpread, fw.remainderServer = f == string(whatif.QueueRankMixtureNLLine), f == string(whatif.QueueRankMixtureAgg), false, false, false
+			fw := sw.fallback(f)
 			from, why := q.mixture.report.Model, q.mixture.report.Abstained
 			if fitted, ferr := fitRankMixture(fit, fitIdx, q.step, req.PrefillSlots, fw); ferr != nil {
 				q.mixture = abstainedMixture(ferr.Error())
@@ -1368,6 +1482,13 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 	default:
 		return nil, InputErrorf("ttftModel %q, want %q, %q, %q or none", req.TTFTModel, whatif.QueueRankMixture, whatif.QueueRankMixtureNLLine,
 			whatif.QueueRankMixtureAgg)
+	}
+	if aggTPOTAxis != whatif.AggTPOTOff && q.aggTPOT == nil {
+		// The line reads the aggregated model's fit steps and classes, fitted
+		// here where the TTFT is not that model's (the class table's default
+		// for an aggregated fleet prices its TTFT classic).
+		q.aggTPOT = fitAggTPOTAlone(fit, test, fitIdx, q.step, req.PrefillSlots, aggTPOTAxis)
+		q.assumed = append(q.assumed, q.aggTPOT.assumedLine())
 	}
 	switch req.TPOTModel {
 	case "":
@@ -1683,6 +1804,10 @@ func (q *backtestQuestion) finish(out *BacktestResponse) {
 		out.TPOTDistribution = &r
 		out.Notes = append(out.Notes, q.tpotDist.note())
 	}
+	if q.aggTPOT != nil {
+		l := q.aggTPOT.line
+		out.AggTPOTLine = &l
+	}
 	out.BacktestID = contentID("backtest", struct {
 		Fit, Test    string
 		Cutoff       time.Time
@@ -1702,6 +1827,12 @@ func (q *backtestQuestion) finish(out *BacktestResponse) {
 	if q.tpotDist != nil {
 		out.BacktestID = contentID("backtest", struct{ ID, TPOTModel, Assumed, Abstained string }{out.BacktestID, q.tpotDist.report.Model,
 			q.tpotDist.report.Assumed, q.tpotDist.report.Abstained})
+	}
+	if q.aggTPOT != nil {
+		out.BacktestID = contentID("backtest", struct {
+			ID   string
+			Line whatif.AggTPOTLine
+		}{out.BacktestID, q.aggTPOT.line})
 	}
 	if q.load != nil {
 		out.BacktestID = contentID("backtest", struct {
@@ -1845,6 +1976,9 @@ func (q *backtestQuestion) stepOf(p *predictor, st stepOf, changes []time.Time, 
 	}
 	if q.mixture != nil {
 		q.priceMixture(&pred, &out, st)
+	}
+	if q.aggTPOT != nil && p.aggregated {
+		q.priceAggTPOT(&pred, &out, st)
 	}
 	if q.tpotDist != nil {
 		q.priceTPOTDist(&pred, &out, st)

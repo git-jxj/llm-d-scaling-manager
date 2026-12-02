@@ -22,9 +22,19 @@ const FLAG_WORDS = {
   LimitedPSHeavyTraffic: ["A prefill rank's utilization is above 0.9, where the limited processor sharing approximation is not taken to hold.", "fewer requests a rank, or more ranks"],
   RelaxationLong: ["The busiest prefill rank takes more than a tenth of the step to settle, so the step's rate is not one it ran at steadily.", "a longer step, or a lighter load"],
   KVDeferralOutside: ["The ranks' utilization is outside the range the KV-deferral wait was fitted over.", "a fit window that covers this load"],
+  RankMixtureMeasuredShape: ["The experimental TTFT model drew its non-queue part's shape from the measured parts (the prefill engine's pre-queue overhead, the decode engine's first token and the router's remainder) at its own fitted level, so the step's mean is unchanged and only its spread moved (--rank-mixture-measured-shape). Not validated.", "a scored check of the measured shape"],
+  RankMixtureFitP90Closed: ["The experimental TTFT model closed its fit window's own p90 gap after calibrating its spread, with its constant floored at the fixed latency the window measures outside the prefill queue (--rank-mixture-fit-p90-closure). Not validated.", "a scored check of the p90 closure"],
+  RankMixturePerRequestSlope: ["The experimental TTFT model moved each request's non-queue part with its own prompt at the slope its fit window's steps show within them, not at the slope between steps, which sets only the level, so the step's mean is unchanged (--rank-mixture-per-request-slope). Not validated.", "a scored check of the per-request slope"],
+  RankMixtureSlowestPod: ["The experimental TTFT model read its p90 and p95 at the slowest pod, by how far its fit window measured that pod's TTFT above the pool, not over the pooled pods; the mean is unchanged (--rank-mixture-slowest-pod). Not validated.", "a scored check of the slowest-pod read"],
+  RankMixtureStructural: ["The experimental TTFT model priced the TTFT as a fixed latency, the router's hop, the step's measured engine queue and a cost for each uncached, device-cached and host-cached token, the costs fitted across the prefill pods within each step, in place of its constant, its prompt slope and its KV-deferral wait (--rank-mixture-structural). Not validated.", "a scored check of the structural TTFT"],
+  RankMixtureStructuralLevel: ["The experimental TTFT model moved its mean onto the structural TTFT level (a fixed latency, the router hop, the step measured engine queue and a cost for each uncached, device-cached and host-cached token, fitted across the prefill pods within each step), and each quantile by the same ratio, so its quantiles over the mean are its own (--rank-mixture-structural-level, on by default in v2 backtests). Provisional: client CV, confirmation pending.", "a scored check of the structural level"],
+  RankMixtureStructuralHeld: ["The structural TTFT held a per-token cost at the value of the fit in use, because its fit window did not vary that tier's tokens enough between pods to fit it (learner replay only: the planner's backtest holds no cost).", "a fit window whose pods differ more in that tier's tokens"],
+  RankMixtureKVWaitMean: ["The experimental TTFT model fitted its KV-deferral wait to the engines' measured mean queue time and the share waiting over 0.3 s, in place of the 0.3 s and 1 s edges alone (--rank-mixture-kv-wait-mean). Not validated.", "a scored check of the KV-wait mean"],
   RankMixtureSpreadUnidentified: ["The experimental TTFT model's self-check folds did not solve for its spread, so it was priced at a spread of 1 instead of abstaining (--rank-mixture-ident-spread).", "a fit window whose loads identify the spread"],
   RankMixtureLoadExtrapolated: ["The experimental TTFT model priced this step at a rate above the highest rate its fit window was fitted at: priced all the same, past the loads the fit saw.", "a fit window that reaches this load"],
   AggregatedAtCompletions: ["The aggregated model priced this step at what the pods completed, because the step read no router arrival rate: a load past the knee reads there as one at about the knee, and is not refused.", "a recording with the router's arrival rate"],
+  AggregatedTPOTLine: ["Priced with the experimental aggregated TPOT line (--agg-tpot-line): the aggregated pods' step time read from their own ITL against the KV fill or the running sequences and the prefill tokens a step, at each pod's share of the rate, over one plus its accepted drafts a step. Off by default and never validated, so the figure is outside the validated region.", "nothing: drop --agg-tpot-line for the planner's own mean TPOT"],
+  RankMixtureAggStructural: ["Priced with the aggregated model's experimental structural level (--rank-mixture-agg-structural): a fixed latency plus the step's measured router processing and engine queue plus seconds a prompt token, fitted across the pods within each step. Off by default and never validated, so the figure is outside the validated region.", "nothing: drop --rank-mixture-agg-structural for the aggregated model's own level"],
   RemainderRestPastFit: ["Most of the router's remainder is a part no series measures, and this rate is past the fit window's top: that part is a line read over the fit window's loads only.", "a fit window that covers this load"],
   TPOTDistribution: ["Priced with the experimental per-request TPOT distribution (--experimental-tpot=v2): lognormal around the planner's mean TPOT, spread by the decode replicas' differences and by how few speculative steps a short request takes. Not validated, so every figure reads outside the validated region.", "a validated run of the model"],
   TPOTDistributionShortFit: ["The experimental TPOT distribution was fitted on fewer than 24 five-minute steps, because the minimum was lowered (--tpot-dist-min-fit-steps): its renewal coefficient and self-check folds read fewer steps than the default asks.", "a fit window of two hours or more"],
@@ -190,7 +200,7 @@ function figPlain(f, fmt) {
   const v = val(f);
   if (v != null && f.estimate && f.estimate.bound && typeof f.estimate.value === "number") return estimatePlain(f.estimate, fmt);
   if (v != null && f.estimate && f.estimate.source === "model-near-knee") return fmt(v) + ", near an uncertain knee: " + estimatePlain(f.estimate, fmt);
-  if (v != null) return fmt(v) + estimateBandPlain(f.estimate);
+  if (v != null) return fmt(v) + estimateBandPlain(f.estimate, fmt);
   if (f && f.estimate && typeof f.estimate.value === "number") return estimatePlain(f.estimate, fmt);
   return "not estimated" + (f && f.refused ? " (" + plainReasonWord(f.refused) + ")" : "");
 }
@@ -201,21 +211,24 @@ const ESTIMATE_SOURCE = {model: "model", trend: "trend fit of the measured steps
 
 // estimateBandPlain is an estimate's band as "±40 %" for a point, or the
 // side a bound's band reaches: "" with none. A "±" is printed only where
-// the band carries a spread, a point's: a bound's band is one-sided. A
-// band too wide to plan on (band.wide) is named so, as a range, and an
-// at-most bound with one is said not to be reliable.
-function estimateBandPlain(e) {
+// the band carries a spread, a point's: a bound's band is one-sided, and a
+// point with no spread (a headroom, which can be 0 or below) is its two
+// ends. A band too wide to plan on (band.wide) is named so, as a range, and
+// an at-most bound with one is said not to be reliable. fmt is the unit's
+// format: seconds for a latency (the default), r/s for a limit.
+function estimateBandPlain(e, fmt = fmtSec) {
   const b = e && e.band;
   if (!b) return "";
   const cov = Math.round(b.coverage * 100) + " %";
   const times = "×" + fmtNum(b.factor);
-  if (e.bound === "atLeast") return " (" + cov + ": at least " + fmtSec(b.lo) + (b.wide ? "; band too wide to plan on" : "") + ")";
+  const hi = typeof b.hi === "number" ? fmt(b.hi) : "unbounded";
+  if (e.bound === "atLeast") return " (" + cov + ": at least " + fmt(b.lo) + (b.wide ? "; band too wide to plan on" : "") + ")";
   if (e.bound === "atMost") {
     if (b.wide) return ", not reliable: held-out figures exceeded such a bound by up to " + times;
-    return " (" + cov + ": at most " + fmtSec(b.hi) + ")";
+    return " (" + cov + ": at most " + hi + ")";
   }
-  if (b.wide) return " (band too wide to plan on: between " + fmtSec(b.lo) + " and " + fmtSec(b.hi) + ")";
-  if (typeof b.spread !== "number") return "";
+  if (b.wide) return " (band too wide to plan on: between " + fmt(b.lo) + " and " + hi + ")";
+  if (typeof b.spread !== "number") return typeof b.hi === "number" ? " (" + cov + ": between " + fmt(b.lo) + " and " + hi + ")" : "";
   return " ±" + Math.round(b.spread * 100) + " %";
 }
 
@@ -224,12 +237,15 @@ function estimateBandPlain(e) {
 // learned)", "≥" or "≤" for a bound.
 function estimatePlain(e, fmt) {
   const sign = e.bound === "atLeast" ? "≥ " : e.bound === "atMost" ? "≤ " : "≈ ";
-  const why = [ESTIMATE_SOURCE[e.source] || e.source];
+  // A refused fleet limit read off a role the model priced is that role's
+  // figure, not the model's for the fleet.
+  const why = [e.source === "model" && e.modelRefused ? "the model's figure for the lower role" : ESTIMATE_SOURCE[e.source] || e.source];
   if (e.modelRefused) why.push("model refused: " + plainReasonWord({reason: e.modelRefused}));
   if (e.band && e.band.calibration === "own-fit") why.push("band from the recording's own steps only");
   if (e.band && e.band.calibration === "untested") why.push("band not yet tested on held-out recordings");
+  if (e.band && e.band.calibration === "span") why.push("band from the model's span over V_P and f, not tested on held-out figures");
   if (!e.band) why.push("no calibrated band");
-  return sign + fmt(e.value) + estimateBandPlain(e) + " (" + why.join("; ") + ")";
+  return sign + fmt(e.value) + estimateBandPlain(e, fmt) + " (" + why.join("; ") + ")";
 }
 
 // figText is figPlain escaped, for HTML.
@@ -321,7 +337,7 @@ async function start() {
   }
   // A server in replay mode (replay.js) plays its recording back: the page
   // follows its cursor, and loads no other source.
-  if (typeof replayStart === "function" && await replayStart(replayPage())) return;
+  if (typeof replayStart === "function" && await replayStart(replayPage(), s)) return;
   // The page opens on a Prometheus window, the last hour ending now; a
   // server with recordings alone opens on its first.
   let kind = s.prometheus ? "prometheus" : s.recordings.length ? "recording" : "";
@@ -1658,11 +1674,15 @@ function renderLimits() {
   const floor = val(p.ttft.line.floor), dv = val(L.decode);
   const floorOver = floor != null && floor > p.ttft.line.target;
   // A target under the model's floor is the user's to set, said neutrally.
-  el("fleet").textContent = fv != null ? fmtRate(fv) : floorOver ?
+  // A refused fleet limit with an estimate shows the estimate as the API
+  // gives it (limits.fleet.estimate), its bound and band in r/s.
+  const fe = fv == null && f.estimate && typeof f.estimate.value === "number" ? f.estimate : null;
+  el("fleet").textContent = fv != null ? fmtRate(fv) : fe ? estimatePlain(fe, fmtRate) : floorOver ?
     `Your ${fmtSec(p.ttft.line.target)} TTFT target is below this model's floor (${fmtSec(floor)}) at any load` : dv != null ? `decode ${fmtRate(dv)}` : "prefill unmeasured";
-  el("fleet").classList.toggle("vsentence", fv == null && floorOver);
+  el("fleet").classList.toggle("vsentence", fv == null && (floorOver || !!fe));
   const notes = [];
-  if (fv == null) {
+  if (fe) notes.push("an estimate: the model refused the fleet's limit (" + plainReasonWord(f.refused) + ")");
+  else if (fv == null) {
     notes.push(floorOver ? "set a realistic target under SLO" :
       dv != null ? "what decode carries alone; prefill's limit is not measured (see the answer panel)" : plainReasonWord(f.refused));
   }
@@ -1673,8 +1693,10 @@ function renderLimits() {
   if (spanPlain(f)) notes.push(spanPlain(f));
   el("fleetn").innerHTML = esc(notes.join("; ")) + (f.flags && f.flags.length ? "<br>" + flagChips(f) : "");
   // The headroom is the API's figure, as it is: the page derives no share of it.
-  const h = val(L.chosen.headroom);
-  el("chosen").innerHTML = h == null ? `You chose ${fmtRate(L.chosen.rate)}: the margin is not known while the limit is not.` :
+  const h = val(L.chosen.headroom), he = L.chosen.headroom && L.chosen.headroom.estimate;
+  el("chosen").innerHTML = h == null && he && typeof he.value === "number" ?
+    `You chose ${fmtRate(L.chosen.rate)}: <span class="${he.value >= 0 ? "ok" : "miss"}">estimated headroom ${esc(estimatePlain(he, fmtRate))}` +
+    `${he.value < 0 ? ", the SLO is likely missed" : ""}</span>` : h == null ? `You chose ${fmtRate(L.chosen.rate)}: the margin is not known while the limit is not.` :
     `You chose ${fmtRate(L.chosen.rate)}: <span class="${h >= 0 ? "ok" : "miss"}">headroom ${h >= 0 ? "+" : ""}${fmtRate(h)}` +
     `${h < 0 ? ", the SLO is missed" : ""}</span>`;
 
@@ -1774,6 +1796,10 @@ function barWords(r, ps) {
     const chosen = p.limits.chosen.rate;
     return `${fmtRate(v)} (` + (Math.abs(chosen - opCap) < 1e-6 ? `your chosen rate: ${fmtRate(opCap)})` : `past the safe load ${fmtRate(opCap)})`);
   }
+  // A refused limit with an estimate (limits.*.estimate) is the estimate,
+  // ahead of what prefill alone shows: the API read it off the source's own
+  // trends, and the fleet's off both roles.
+  if (r.fig && r.fig.estimate && typeof r.fig.estimate.value === "number") return figPlain(r.fig, fmtRate);
   const pk = ps || prefillShown(p && p.ttft.markers);
   const fl = p && val(p.ttft.line.floor), tg = p && p.ttft.line.target;
   return r.name === "Prefill" && pk.value != null ? prefillWords(pk) :
@@ -1933,9 +1959,21 @@ function provisionalNote(key) {
 // TPOT_CAP is the TPOT figure's caption, as the page is served.
 const TPOT_CAP = "Time per output token on the decode replicas, for the mix.";
 
+// tpotCapNote is what the TPOT caption says of its model, " " before it. A
+// mean where the class chose TPOT v2 is the classic model's, since TPOT v2
+// prices the percentiles alone: it says so, as the Live panel does
+// (PANEL_CLASSIC_MEAN), and not the provisional reason of a model that did
+// not price it.
+function tpotCapNote(t) {
+  if (!(t && t.model)) return modelsReason("tpot") ? " " + modelsReason("tpot") : "";
+  const sel = state.inputs && state.inputs.models && state.inputs.models.tpot;
+  if (!t.model.priced && t.statistic === "mean" && sel && typeof PANEL_TPOT_V2 !== "undefined" && PANEL_TPOT_V2[sel.model]) return ` Model: ${PANEL_CLASSIC_MEAN}.`;
+  return " " + tpotModelNote(t.model) + provisionalNote("tpot");
+}
+
 function renderTPOT() {
   const p = state.plan, t = p.tpot;
-  el("tpotcap").textContent = TPOT_CAP + (t && t.model ? " " + tpotModelNote(t.model) + provisionalNote("tpot") : modelsReason("tpot") ? " " + modelsReason("tpot") : "");
+  el("tpotcap").textContent = TPOT_CAP + tpotCapNote(t);
   if (!t) {
     el("tpottitle").textContent = "TPOT";
     el("tpotchart").innerHTML = "";

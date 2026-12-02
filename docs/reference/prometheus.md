@@ -1114,6 +1114,19 @@ sum by (exported_namespace, model_name) (llmsm_replicas_short{mode="shadow", rea
 sum by (exported_namespace, model_name) (llmsm_replicas_borrowed{mode="shadow"})
 ```
 
+Y fits the quota on every cycle, all modes together: the share hands the
+spare GPUs to one variant at a time. To check that over a window, sum Y
+within each scrape first, then take the peak (here for replicas of one GPU
+each):
+
+```promql
+max_over_time(sum(llmsm_replicas_provided)[1h:15s])
+```
+
+Summing each variant's own `max_over_time` instead can read above the
+quota: when the share moves a spare replica from one variant to another
+inside the window, both maxima count it.
+
 Quota pools that cannot hold every model's suggestion:
 
 ```promql
@@ -1567,9 +1580,19 @@ model reads all of them `0`, including the two marked "on every answer":
 | `RankMixtureShortFitWindow` | Capacity planner only, with `RankMixtureTTFT`: the experimental model (v2 or v2nl-line) was fitted on a window shorter than 12 hours because `--rank-mixture-min-fit-window` (`rankMixtureMinFitWindow`) lowered the minimum, or because `backtest --rank-mixture-ident-spread` replaced it. The window's own checks read fewer hours and loads than the default asks. |
 | `RankMixtureSpreadUnidentified` | Capacity planner only, `backtest --rank-mixture-ident-spread` with `--experimental-ttft=v2`: the self-check folds did not solve for the spread, so the TTFT is priced at a spread of 1 instead of abstaining. |
 | `RankMixtureLoadExtrapolated` | Capacity planner only, `backtest --rank-mixture-ident-spread`: the TTFT was priced at a rate above the highest rate the fit window was fitted at. It is priced all the same, past the loads the fit saw. |
+| `RankMixtureMeasuredShape` | Capacity planner only, `backtest --rank-mixture-measured-shape` with `--experimental-ttft=v2`: the non-queue part's shape was drawn from its measured parts (the prefill engine's pre-queue overhead, the decode engine's first token and the router's remainder) at v2's fitted level, so each step's mean is v2's and only the shape moved. Off by default. |
+| `RankMixtureFitP90Closed` | Capacity planner only, `backtest --rank-mixture-fit-p90-closure` with `--experimental-ttft=v2`: the fit window's own p90 gap was closed after the spread's calibration, and `a0` was floored at the fixed latency the window measures outside the prefill queue (the prefill engine's pre-queue overhead plus the router's hop). Off by default. |
+| `RankMixtureKVWaitMean` | Capacity planner only, `backtest --rank-mixture-kv-wait-mean` with `--experimental-ttft=v2`: the KV-deferral wait was fitted to the engines' measured mean queue time and the share waiting over 0.3 s, in place of the 0.3 s and 1 s edges. Off by default. |
+| `RankMixturePerRequestSlope` | Capacity planner only, `backtest --rank-mixture-per-request-slope` with `--experimental-ttft=v2`: each request's prompt moved its non-queue part at the slope the fit window's steps show within them (the router TTFT's spread against the step's prompt histogram), and the between-step slope set the level only, so each step's mean is v2's. Off by default. |
+| `RankMixtureSlowestPod` | Capacity planner only, `backtest --rank-mixture-slowest-pod` with `--experimental-ttft=v2`: the TTFT's p90 and p95 were read at the slowest pod, by the excess the fit window's per-pod TTFT measures over the pool, not over the pooled mixture; the mean is the pool's. Off by default. |
+| `RankMixtureStructural` | Capacity planner only, `backtest --rank-mixture-structural` with `--experimental-ttft=v2`: the TTFT was priced as a fixed latency, the router's hop, the step's measured engine queue and a cost for each uncached, device-cached and host-cached token, the costs fitted across the prefill pods within each step, in place of v2's constant, prompt slope and KV-deferral wait. Off by default. |
+| `RankMixtureStructuralHeld` | Learner replay only, with `slo-v2-structural` or `slo-v2-structural-level` refitting with a fit in use: a per-token cost was held at the fit in use's value, because the fit window's pods did not vary that tier's tokens enough to fit it (n_eff under 500). The planner's backtest fits from nothing and holds no cost. |
+| `RankMixtureStructuralLevel` | Capacity planner only, `backtest --rank-mixture-structural-level` with `--experimental-ttft=v2`: the TTFT's mean was moved onto the structural TTFT's level (its fixed latency, the router's hop, the step's measured engine queue and each token tier's cost), and each quantile by the same ratio, so each quantile over the mean is v2's own. On by default in `backtest` for `--experimental-ttft=v2` (provisional: client CV, confirmation pending on two new client days; never in fleet pricing), where no other tail switch but `--rank-mixture-slowest-pod` is given; `--rank-mixture-structural-level=false` turns it off. The controller does not use it. |
+| `RankMixtureAggStructural` | Capacity planner only, `backtest --rank-mixture-agg-structural` with `--experimental-ttft=v2agg`: the aggregated model priced the step's mean at its structural level (a fixed latency, the step's measured router processing and engine queue, and a cost a token fitted across the pods within each step), in the mode the flag names. Off by default. The controller does not use it. |
 | `LimitedPSHeavyTraffic` | Capacity planner only, with `RankMixtureTTFT`: a prefill rank's utilization is above 0.9, where the limited processor sharing approximation is not taken to hold. |
 | `RelaxationLong` | Capacity planner only, with `RankMixtureTTFT`: the busiest prefill rank relaxes over more than a tenth of the step, so the step's rate is not one the rank settled at. |
 | `KVDeferralOutside` | Capacity planner only, with `RankMixtureTTFT`: the ranks' utilization is outside the range the KV-deferral wait was fitted over. |
+| `AggregatedTPOTLine` | Capacity planner only, a backtest on an aggregated fleet: the mean TPOT the planner refused was priced from the aggregated TPOT line (`--agg-tpot-line`, or the class table's `select` on an aggregated fleet, provisional). The controller does not use it. |
 | `TPOTDistribution` | Capacity planner only, `backtest --experimental-tpot=v2`: the TPOT percentile was priced by the experimental per-request TPOT distribution around the planner's mean TPOT. Always outside the validated region. |
 | `TPOTDistributionShortFit` | Capacity planner only, with `TPOTDistribution`: the experimental TPOT distribution was fitted on fewer than 24 five-minute steps because `--tpot-dist-min-fit-steps` (`tpotDistMinFitSteps`) lowered the minimum. Its renewal coefficient and self-check folds read fewer steps than the default asks. |
 | `TPOTDistributionAbstained` | Capacity planner only, `backtest --experimental-tpot=v2`: the experimental distribution did not price. `--max-num-seqs` is not read, sequences would wait for a decode slot, the fit window holds under two hours of steps with the router's TPOT histogram and the output lengths, or the spread ends at its bound. The percentile is the planner's own; the answer's `tpotDistribution.abstained` says why. |
@@ -1661,12 +1684,13 @@ whether the window spans 12 hours. The controller reads these over its own
 have passed, and on a fleet whose pod count changed more than 13 hours ago
 it can read other median pods than the planner, which reads the whole
 recording. A prefill/decode fleet on a long window
-fits the rank mixture as shipped and, where it abstains, its NL-line variant
-without its modes; on a short window the variant without its modes; and the
+fits the rank mixture as shipped, and nothing in its place where it
+abstains; on a short window the NL-line variant without its modes; and the
 TPOT distribution on a long window only. Every other class fits no v2 model:
 its figures are the default model's alone, and a fit in use is dropped, not
 held. A model the table chose that abstains holds the fit in use, under the
-model that priced it, for up to an hour, as without the switch. Each v2 figure then names the model that priced it in `model`
+model that priced it, for up to an hour, as without the switch; a fallback
+model, on an entry that names one, never replaces a fit so held. Each v2 figure then names the model that priced it in `model`
 (`rank-mixture`, `rank-mixture-nl-line`, `renewal-lognormal`), its source in
 `source` (`model`: the controller never prices a trend), and
 `provisional="true"` where the table's entry rests on development evidence,

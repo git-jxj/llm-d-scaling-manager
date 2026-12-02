@@ -203,6 +203,11 @@ type cycle struct {
 	// (domain.VariantReplicaState.StartSeedSeconds); nil when none is.
 	startSeedByVariant map[string]float64
 	decodeSaturated    bool
+	// fillHeld is the decode variants SwitchDecodeAtPlannerFill's guard
+	// holds at k1/k2 this cycle: a saturation reading within the policy's
+	// recent-saturation window (recentDecodeSaturation). Nil with the switch
+	// off.
+	fillHeld map[string]bool
 	// busyNowRoles is the roles with a Ready replica busy NOW by its
 	// instant KV (rolesBusyNow). A sibling idle now is charged its instant
 	// KV, not its one-minute peak, while its role is in it.
@@ -375,6 +380,8 @@ func (a *SaturationAnalyzer) newCycle(
 		roleSaturated(input.ReplicaMetrics, c.rolesByVariant, domain.RoleDecode,
 			cfg.QueueLengthThreshold, cfg.KvCacheThreshold))
 	// Decided over every row before any is priced, for the same reason.
+	c.fillHeld = a.recentDecodeSaturation(input.Namespace, input.ModelID, input.ReplicaMetrics,
+		c.rolesByVariant, cfg)
 	c.busyNowRoles = c.tune.rolesBusyNow(input.ReplicaMetrics, c.rolesByVariant)
 
 	return c
@@ -608,8 +615,9 @@ func (c *cycle) fitLines() {
 			CapMaxPreemptionRate: c.cfg.ITLCapPreemptionRate(), Steady: c.tune.steadiness(),
 			SlopeHoldFor: c.a.Horizons().BucketRetention, Args: windowArgs(params),
 			TierHysteresis: c.a.tierHysteresisOn(), BaselineFromFloor: c.a.baselineFromFloorOn(),
-			HoldsFloorBaseline: c.a.floorBaselineHeldOn(), HoldsSteadySlope: c.a.itlHoldSteadySlope,
-			RowWeighted: c.a.itlLineRowWeighted}
+			HoldsFloorBaseline: c.a.floorBaselineHeldOn(), FloorCapsLearnedB: c.a.floorCapsLearnedBOn(),
+			HoldsSteadySlope: c.a.itlHoldSteadySlope,
+			RowWeighted:      c.a.itlLineRowWeighted}
 		// When each replica's settle began: the engine's settle tracker
 		// (itl_settle.go).
 		c.a.itlSettleAdmission(&adm, c.input.Namespace, c.input.ModelID)
@@ -890,7 +898,7 @@ func (c *cycle) priceReplicas(ctx context.Context) ([]capacity.ReplicaCapacity, 
 			replicaRouting{
 				kvFromInstant: c.tune.kvFromInstant(raw, c.busyNowRoles[domain.CanonicalRole(role)]),
 				ranks:         c.engineRanks(rm, role, engineParams),
-			}, c.shapeChanging, c.k2ITLBound(rm.VariantName), c.logger)
+			}, c.shapeChanging, c.k2ITLBound(rm.VariantName), c.decodePlannerPrice(rm, fleetShape.KVreq, fleetShape.AvgOutputTokens, engineParams), c.logger)
 		if rc != nil {
 			// A derived figure inherits the borrowed-ness of the line it came
 			// from. Set here rather than threaded through

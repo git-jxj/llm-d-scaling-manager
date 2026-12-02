@@ -4,7 +4,6 @@ import (
 	"github.com/go-logr/logr"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
-	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/inferenceengine"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/logging"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/capacity"
 )
@@ -32,12 +31,18 @@ import (
 // LearnedState), and a speculating variant's entries in the other unit are
 // neither restored nor lent.
 //
-// The throughput and slo analyzers still read the step time; they keep their
-// own lines.
+// The throughput and slo analyzers still fit their own lines from the step
+// time. The floor below the band is per token everywhere it is kept
+// (itl.BelowBandKeeper.Note, the slo analyzer's and the planner's), so the slo
+// analyzer's floor and its line are in different units on a speculating
+// engine (slo.SwitchTPOTBelowBand).
 
 // SwitchITLPerToken is the replay switch for the correction (ev-shindin/llm-scaling-manager#274): on from
 // the constructor; a replay turns it off (SetSwitchesForReplay), and the ITL
-// line is fitted from the step time, as before.
+// line is fitted from the step time, as before. The floor the planner and the
+// slo analyzer keep below the band stays per token with it off
+// (itl.BelowBandKeeper.Note), so such a replay reads that floor under a
+// speculating engine's line.
 const SwitchITLPerToken = "itl-per-accepted-token"
 
 // itlWithheldReasons counts, for one cycle of one variant, the readings
@@ -52,13 +57,10 @@ type itlWithheldReasons struct {
 	maxSeen     float64
 }
 
-// itlStepOf is how the engine params runs reports its ITL (domain.ITLStep).
+// itlStepOf is how the engine params runs reports its ITL
+// (capacity.EngineParams.ITLStep).
 func itlStepOf(params *capacity.EngineParams) domain.ITLStep {
-	return domain.ITLStep{
-		PerToken:    params != nil && params.Engine == inferenceengine.EngineSGLang,
-		Speculates:  params.SpeculatesPerStep(),
-		MaxAccepted: params.SpeculativeTokens(),
-	}
+	return params.ITLStep()
 }
 
 // itlRows is rows with variant's read per token (domain.ReplicaMetrics.

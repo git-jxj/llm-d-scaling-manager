@@ -41,7 +41,7 @@ function fake() {
 const ctx = vm.createContext({document: fake(), window: fake(), location: {hash: ""}, localStorage: fake(), fetch: fake(),
   AbortController, DOMException, setTimeout, clearTimeout, setInterval, clearInterval, URLSearchParams, performance, console});
 for (const f of files) vm.runInContext(fs.readFileSync(f, "utf8"), ctx, {filename: f});
-const {figPlain, estimatePlain, estimateBandPlain, fmtSec} = ctx;
+const {figPlain, estimatePlain, estimateBandPlain, fmtSec, fmtRate} = ctx;
 
 let passed = 0;
 const failures = [];
@@ -97,6 +97,46 @@ try {
   check("with no band and no ±", /no calibrated band/.test(k) && !/±/.test(k), k);
   const kf = figPlain({value: 1.82, floor: 0.93, estimate: knee}, fmtSec);
   check("a priced near-knee figure is the bound, not its own value", kf.startsWith("≥ 930 ms") && /near an uncertain knee/.test(kf) && !/1\.82/.test(kf) && !/±/.test(kf), kf);
+
+  // A limit's estimate (limits.*.estimate) is in r/s, its band too: never
+  // seconds, never "refused" for an open end.
+  const lim = {value: 6.74, unit: "r/s", source: "bound", bound: "atLeast", modelRefused: "PinnedDefaultB",
+    band: {lo: 5.2, factor: 1.3, coverage: 0.8, calibration: "class", clusters: 4}};
+  const lp = figPlain({refused: {reason: "PinnedDefaultB"}, estimate: lim}, fmtRate);
+  check("a refused limit is its bound in r/s", lp.startsWith("≥ 6.74 r/s"), lp);
+  check("its band is in r/s, not seconds", /at least 5\.20 r\/s/.test(lp) && !/ ms|\d s\b/.test(lp), lp);
+  const widePoint = {value: 4.4, unit: "r/s", source: "trend", band: {lo: 0.0044, factor: 1000, spread: 999, wide: true, coverage: 0.8, calibration: "class"}};
+  const wp = estimatePlain(widePoint, fmtRate);
+  check("a wide rate band with no high end says unbounded, not refused", /between 0\.00 r\/s and unbounded/.test(wp) && !/refused/.test(wp), wp);
+  const fleet = {value: 18.8, unit: "r/s", source: "model", modelRefused: "PinnedDefaultB",
+    band: {lo: 13, hi: 27.2, factor: 1.446, spread: 0.446, coverage: 0.8, calibration: "span"}};
+  const fp = estimatePlain(fleet, fmtRate);
+  check("a fleet estimate off a priced role names it so", /the model's figure for the lower role/.test(fp) && !/\(model;/.test(fp), fp);
+  check("a span band says it is not tested", /span over V_P and f, not tested/.test(fp), fp);
+  const head = {value: -1.5, unit: "r/s", source: "trend", modelRefused: "PinnedDefaultB",
+    band: {lo: -3, hi: 0.5, factor: 1.25, coverage: 0.8, calibration: "class"}};
+  const hp = estimatePlain(head, fmtRate);
+  check("a headroom estimate is its two ends, no ±", /between -3\.00 r\/s and 0\.50 r\/s/.test(hp) && !/±/.test(hp), hp);
+  // The Answer tab's TPOT caption (tpotCapNote). Where the class chose TPOT
+  // v2 and the statistic is the mean, TPOT v2 did not price it: the caption
+  // names the classic mean, as the Live panel does, and not the provisional
+  // reason of the model that did not price it.
+  const {tpotCapNote} = ctx;
+  const pageState = vm.runInContext("state", ctx);
+  const CLASSIC_MEAN = vm.runInContext("PANEL_CLASSIC_MEAN", ctx);
+  const v2Reason = "TPOT v2: earned by the class (pd, long window), provisional";
+  pageState.inputs = {models: {tpot: {model: "renewal-lognormal", reason: v2Reason, provisional: true}}};
+  const notPriced = {label: "TPOT v2", priced: false, notPriced: "the model prices p90 and p95, not mean"};
+  const meanCap = tpotCapNote({statistic: "mean", model: notPriced});
+  check("a TPOT mean where the class chose v2 names the classic mean", meanCap === ` Model: ${CLASSIC_MEAN}.`, meanCap);
+  check("and not the provisional v2 reason", !meanCap.includes(v2Reason) && !/not used here/.test(meanCap), meanCap);
+  const p90Cap = tpotCapNote({statistic: "p90", model: {label: "TPOT v2", priced: true}});
+  check("a TPOT p90 priced by v2 keeps its model and the provisional reason", p90Cap.includes("TPOT v2") && p90Cap.includes(v2Reason), p90Cap);
+  pageState.inputs = {models: {tpot: {model: "classic", reason: "classic: the class table"}}};
+  const classicCap = tpotCapNote({statistic: "mean", model: notPriced});
+  check("a class that chose no TPOT v2 keeps the model's own note", /not used here/.test(classicCap) && !classicCap.includes(CLASSIC_MEAN), classicCap);
+  check("no model on the plan: the inputs' reason alone", tpotCapNote(null) === " Model: classic: the class table.", tpotCapNote(null));
+  pageState.inputs = null;
 } catch (e) {
   failures.push("threw: " + (e.stack || e));
 }

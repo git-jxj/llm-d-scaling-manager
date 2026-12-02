@@ -164,7 +164,7 @@ func TestControllerQuery(t *testing.T) {
 	}
 	for series, want := range map[string]string{
 		constants.LLMSMReplicasSuggested: `max by (variant_name) (` + sel("llmsm_replicas_suggested", `, learner=""`) + `)`,
-		constants.LLMSMReplicasProvided:  `max by (variant_name) (` + sel("llmsm_replicas_provided", "") + `)`,
+		constants.LLMSMReplicasProvided:  `max by (variant_name, mode) (` + sel("llmsm_replicas_provided", "") + `)`,
 		constants.LLMSMReplicasShort: `sum by (variant_name, reason) (max by (variant_name, reason, limiter_name) (` +
 			sel("llmsm_replicas_short", "") + `))`,
 		constants.LLMSMSLOPredictedTTFTSeconds: `max by (variant_name, statistic) (` + sel("llmsm_slo_predicted_ttft_seconds", `, learner="slo"`) + `)`,

@@ -160,8 +160,10 @@ func (rs LineResamples) TierChanges() int {
 // which the tracker would hold the slope (priced at the held A) or fit
 // nothing at all.
 //
-// With fewer than two cycles, or a line at a tier with no fit to rerun
-// (held or borrowed), there is nothing to resample and Drawn is 0.
+// With fewer than two cycles, or no stratum of more cycles than a Block
+// (each would be drawn whole, the same every time), or a line at a tier
+// with no fit to rerun (held or borrowed), there is nothing to resample and
+// Drawn is 0.
 // Resampling with Block or Resamples below 1 draws nothing too.
 func BootstrapLines(readings itl.KeyReadings, fit Refit, r Resampling) LineResamples {
 	all, steady := readings.All, readings.Steady
@@ -216,7 +218,11 @@ type resampler struct {
 }
 
 // newResampler is a resampler of the two windows, nil with fewer than two
-// cycles to draw.
+// cycles to draw, or where no stratum holds more cycles than a block: a
+// stratum of at most a block is drawn whole from its first cycle every time
+// (drawStratum), so every resample would be the same draw, and its band one
+// of no width (issue llm-d-incubation/llm-d-scaling-manager#558: the one or
+// two cycles a window holds of a fleet of more pods than it holds readings).
 func newResampler(all, steady []itl.Observation, block int) *resampler {
 	cycles := cyclesOf(all, steady)
 	if len(cycles) < 2 {
@@ -231,6 +237,9 @@ func newResampler(all, steady []itl.Observation, block int) *resampler {
 			rs.otherCycles = append(rs.otherCycles, c)
 			rs.wantOther += len(c.all)
 		}
+	}
+	if len(rs.steadyCycles) <= block && len(rs.otherCycles) <= block {
+		return nil
 	}
 	rs.picked = make([]cycle, 0, len(cycles)+block)
 	rs.all = make([]itl.Observation, 0, len(all)+block*4)

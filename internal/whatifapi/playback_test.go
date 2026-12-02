@@ -306,6 +306,23 @@ func TestPlaybackIsAbsentOutOfReplayMode(t *testing.T) {
 	assert.True(t, strings.Contains(raw, "--replay"), raw)
 }
 
+// GET /v1/sources says whether the server plays back, so the page asks the
+// cursor only in replay mode: live mode, the default, never meets the 404.
+func TestSourcesSayWhetherTheServerPlaysBack(t *testing.T) {
+	var live, played SourcesResponse
+	rec := get(New(Config{Resolver: &stubResolver{}}).Handler(), "/v1/sources", "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &live))
+	assert.False(t, live.Replay, "live mode")
+	assert.NotContains(t, rec.Body.String(), `"replay"`, "live mode writes no replay key")
+
+	s := New(Config{Resolver: &stubResolver{}, Playback: &PlaybackConfig{Source: "day.jsonl.gz"}})
+	rec = get(s.Handler(), "/v1/sources", "")
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &played))
+	assert.True(t, played.Replay, "replay mode: %s", rec.Body.String())
+}
+
 func TestPlaybackWarmsUntilTheRecordingIsRead(t *testing.T) {
 	f := &fakePlayback{wall: time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)}
 	s := New(Config{Resolver: &stubResolver{}, Playback: &PlaybackConfig{Source: "day.jsonl.gz", Now: f.now}})

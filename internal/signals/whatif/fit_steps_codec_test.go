@@ -24,7 +24,8 @@ func codecCycle(at time.Time) FitCycle {
 			Computed: map[float64]float64{512: 1, inf: 3.3}, Prompt: map[float64]float64{1024: 2, inf: 3.3},
 			Queue: map[float64]float64{0.1: 3, inf: 3.3}, PrefillTTFTHist: map[float64]float64{0.1: 1, inf: 2},
 			RouterProcessingHist: map[float64]float64{0.01: 3, inf: 3.3}, RouterProcessingMean: 0.004, PrefillTTFT: 0.03,
-			DecodeTTFT: 0.01, RouterRenderMean: 0.002, EvenWithinRows: 1, Aggregated: true},
+			DecodeTTFT: 0.01, RouterRenderMean: 0.002, EvenWithinRows: 1, Aggregated: true,
+			TokenRows: []TokenRow{{Rate: 1.1, Engine: 0.025, Uncached: 900, Device: 400, Host: 200}}},
 		Decode: DecodeCycle{At: at, Output: map[float64]float64{256: 2, inf: 3.1}, Groups: []DecodeGroup{{Rate: 1.5, TokenTime: 0.03,
 			Accepted: 1.2, AcceptedKnown: true}, {Rate: 1.6, TokenTime: 0.031}}, MeanRunning: 12, MostRunning: 15, RanksReported: 2,
 			EngineTPOT: []domain.LatencyBucket{{UpperBound: 0.05, Rate: 3}}}}
@@ -45,6 +46,7 @@ func TestFitWindowEvidence_ReadsBackAsKept(t *testing.T) {
 	assert.Equal(t, t0, c.At)
 	assert.Nil(t, c.Mixture.DecodeTTFTHist, "nil stays nil")
 	assert.Equal(t, -1.0, c.Mixture.Ranks[0].QueueTime)
+	assert.Equal(t, codecCycle(t0).Mixture.TokenRows, c.Mixture.TokenRows, "the structural TTFT's token rows are kept")
 	assert.True(t, reflect.DeepEqual(c, KeptFitCycle(c)), "a kept cycle keeps")
 
 	steps := FitStepsOf(cycles, 5*time.Minute)
@@ -56,6 +58,7 @@ func TestFitWindowEvidence_ReadsBackAsKept(t *testing.T) {
 	assert.Equal(t, MixtureStepFitted, steps[0].MixtureSkip)
 	assert.True(t, steps[0].Mixture.Aggregated, "the step's pods are aggregated, as its cycles'")
 	assert.True(t, steps[0].Mixture.ArrivalKnown, "the step's arrival rate is kept")
+	assert.NotEmpty(t, steps[0].Mixture.TokenRows, "the step's token rows are kept")
 	assert.True(t, steps[0].TPOTOK)
 
 	ev, err := EncodeFitWindow(steps, cycles[20:])

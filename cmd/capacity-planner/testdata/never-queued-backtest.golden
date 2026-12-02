@@ -37,7 +37,7 @@ TTFT mean       0       -       -        0          -             -            -
 TTFT p50        0       -       -        0          -             -            - 15 refused NoPrefillCapacity
 TTFT p90        0       -       -        0          -             -            - 15 refused NoPrefillCapacity, 5 fewRequests
 TTFT p95        0       -       -        0          -             -            - 15 refused NoPrefillCapacity, 11 fewRequests
-TPOT mean      15    0.98    100%        0      1.02x         1.11x            - 
+TPOT mean      15    0.98    100%        0      1.02x         1.11x         100% 
 TPOT p50        0       -       -        0          -             -            - 15 unresolvable (15 in the measured bucket)
 TPOT p90        0       -       -        0          -             -            - 5 fewRequests, 10 unresolvable (10 in the measured bucket)
 TPOT p95        0       -       -        0          -             -            - 11 fewRequests, 4 unresolvable (4 in the measured bucket)

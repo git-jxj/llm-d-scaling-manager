@@ -108,7 +108,7 @@ func costCycles(n int, processing bool) []whatif.FitCycle {
 		for range 4 {
 			c.Decode.Groups = append(c.Decode.Groups, whatif.DecodeGroup{Rate: rate / 4, TokenTime: 0.03})
 		}
-		out[i] = windowCycle(c)
+		out[i] = windowCycle(c, false)
 	}
 	return out
 }

@@ -160,9 +160,19 @@
             "value": 0.003092083529416704,
             "unit": "s",
             "band": {
-              "lo": 0.003080287952168365,
-              "hi": 0.003110041903703028,
-              "blocks": 6
+              "lo": 0.0020383141794255498,
+              "hi": 0.004699876350472647,
+              "blocks": 6,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "statistic": "mean",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "class"
+              }
             },
             "kappa": 0.5773529783844402,
             "basis": {

@@ -6,6 +6,8 @@ import (
 	"io"
 	"time"
 
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/learnreplay"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/slo"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/whatifapi"
 )
@@ -18,6 +20,134 @@ import (
 // RankMixtureMinFitWindow) or, where the CLI fits the model itself, onto
 // whatifapi.TTFTModelOptions.
 
+// rankMixtureMeasuredShapeFlag and the rest are backtest's flags for v2's
+// seven tail switches (whatifapi.BacktestRequest RankMixtureMeasuredShape
+// to RankMixtureStructuralLevel); each but the last takes its default from
+// the planner's switches (learnreplay.PlannerSwitches:
+// slo.SwitchV2MeasuredShape to slo.SwitchV2Structural), the last from
+// whatif.DefaultPlannerStructuralLevel.
+const (
+	rankMixtureMeasuredShapeFlag   = "rank-mixture-measured-shape"
+	rankMixtureFitP90ClosureFlag   = "rank-mixture-fit-p90-closure"
+	rankMixtureKVWaitMeanFlag      = "rank-mixture-kv-wait-mean"
+	rankMixturePerRequestSlopeFlag = "rank-mixture-per-request-slope"
+	rankMixtureSlowestPodFlag      = "rank-mixture-slowest-pod"
+	rankMixtureStructuralFlag      = "rank-mixture-structural"
+	rankMixtureStructuralLevelFlag = "rank-mixture-structural-level"
+)
+
+// rankMixtureMeasuredShapeUsage and the rest are their help.
+const (
+	rankMixtureMeasuredShapeUsage = "with --experimental-ttft=v2, draw the non-queue part's shape from its measured parts, as " +
+		"v2nl-line draws them, at v2's fitted level: each step's mean is unchanged and only its shape moves; every TTFT is " +
+		"flagged RankMixtureMeasuredShape; off by default"
+	rankMixtureFitP90ClosureUsage = "with --experimental-ttft=v2, close the fit window's own p90 gap after the spread's bisection, " +
+		"a0 floored at the fixed latency the window measures outside the prefill queue (the prefill engine's pre-queue overhead " +
+		"plus the router's hop); every TTFT is flagged RankMixtureFitP90Closed; off by default"
+	rankMixtureKVWaitMeanUsage = "with --experimental-ttft=v2, fit the KV-deferral wait to the engines' measured queue-time mean " +
+		"and the 0.3 s edge in place of the 0.3 s and 1 s edges; every TTFT is flagged RankMixtureKVWaitMean; off by default"
+	rankMixturePerRequestSlopeUsage = "with --experimental-ttft=v2, move each request's non-queue part with its own prompt at the " +
+		"slope the fit window's steps show within them (the router TTFT's spread against the step's prompt histogram), the " +
+		"between-step slope setting the level only, so each step's mean is unchanged; every TTFT is flagged " +
+		"RankMixturePerRequestSlope; off by default"
+	rankMixtureSlowestPodUsage = "with --experimental-ttft=v2, read the TTFT's p90 and p95 at the slowest pod, by the excess the " +
+		"fit window's per-pod TTFT measures over the pool, not over the pooled mixture; the mean is unchanged; every TTFT is " +
+		"flagged RankMixtureSlowestPod; off by default"
+	rankMixtureStructuralUsage = "with --experimental-ttft=v2, price the TTFT as the fixed latency, the router's hop, the step's " +
+		"measured engine queue and each token tier's cost (uncached, device-cached, host-cached), the costs fitted across the " +
+		"prefill pods within each step and each fitted only where its n_eff over the fit window is 500 or more, in place of v2's " +
+		"a0, prompt slope and KV-deferral wait; not with --rank-mixture-measured-shape, --rank-mixture-kv-wait-mean or " +
+		"--rank-mixture-per-request-slope; every TTFT is flagged RankMixtureStructural; off by default"
+	rankMixtureStructuralLevelUsage = "with --experimental-ttft=v2, move each step's mean onto the structural TTFT's level (as " +
+		"--rank-mixture-structural fits it, on the same window) and each quantile by the same ratio, so every quantile over the " +
+		"mean is v2's; every TTFT is flagged RankMixtureStructuralLevel; on by default with --experimental-ttft=v2 (provisional: " +
+		"client CV, backtests only), where no other tail switch but --rank-mixture-slowest-pod is given, and v2 alone where the fit window cannot " +
+		"fit the structural TTFT; asked for, only alone or with --rank-mixture-slowest-pod; =false turns it off"
+)
+
+// rankMixtureTail is v2's tail switches as one command was given them.
+// structuralLevel is nil where --rank-mixture-structural-level was not
+// given: the API's default then holds (whatifapi.BacktestRequest
+// RankMixtureStructuralLevel).
+type rankMixtureTail struct {
+	measuredShape, fitP90Closure, kvWaitMean bool
+	perRequestSlope, slowestPod, structural  bool
+	structuralLevel                          *bool
+}
+
+// levelAsked says --rank-mixture-structural-level was given true.
+func (r rankMixtureTail) levelAsked() bool {
+	return r.structuralLevel != nil && *r.structuralLevel
+}
+
+// register registers the seven, each at its default in the planner's
+// switches.
+func (r *rankMixtureTail) register(fs *flag.FlagSet) {
+	on := learnreplay.PlannerSwitches()[learnreplay.PackageSLO]
+	fs.BoolVar(&r.measuredShape, rankMixtureMeasuredShapeFlag, on[slo.SwitchV2MeasuredShape], rankMixtureMeasuredShapeUsage)
+	fs.BoolVar(&r.fitP90Closure, rankMixtureFitP90ClosureFlag, on[slo.SwitchV2FitP90Closure], rankMixtureFitP90ClosureUsage)
+	fs.BoolVar(&r.kvWaitMean, rankMixtureKVWaitMeanFlag, on[slo.SwitchV2KVWaitMean], rankMixtureKVWaitMeanUsage)
+	fs.BoolVar(&r.perRequestSlope, rankMixturePerRequestSlopeFlag, on[slo.SwitchV2PerRequestSlope], rankMixturePerRequestSlopeUsage)
+	fs.BoolVar(&r.slowestPod, rankMixtureSlowestPodFlag, on[slo.SwitchV2SlowestPod], rankMixtureSlowestPodUsage)
+	fs.BoolVar(&r.structural, rankMixtureStructuralFlag, on[slo.SwitchV2Structural], rankMixtureStructuralUsage)
+	// The level's default is the backtest's (whatif.DefaultPlannerStructuralLevel),
+	// not the replay's: the planner's fleet pricing leaves it off.
+	fs.Var(optionalBool{&r.structuralLevel, whatif.DefaultPlannerStructuralLevel}, rankMixtureStructuralLevelFlag,
+		rankMixtureStructuralLevelUsage)
+}
+
+// check refuses any, as a usage error, without the model whose tail it
+// changes (v2, not its variant), and the structural TTFT with a switch that
+// changes a part it replaces (the measured shape, the KV-wait mean, the
+// per-request slope), and the structural TTFT's level, where it was asked
+// for, with any but the slowest pod (each other changes or replaces the v2
+// shape it reads). The level's default is not refused: it holds only where
+// it applies (whatifapi.BacktestRequest.RankMixtureStructuralLevel).
+func (r rankMixtureTail) check(rankMixture, nlLine bool) error {
+	if (r.measuredShape || r.fitP90Closure || r.kvWaitMean || r.perRequestSlope || r.slowestPod || r.structural ||
+		r.levelAsked()) && (!rankMixture || nlLine) {
+		return usagef("--%s, --%s, --%s, --%s, --%s, --%s and --%s change v2's tail: give them with --experimental-ttft=v2",
+			rankMixtureMeasuredShapeFlag, rankMixtureFitP90ClosureFlag, rankMixtureKVWaitMeanFlag, rankMixturePerRequestSlopeFlag,
+			rankMixtureSlowestPodFlag, rankMixtureStructuralFlag, rankMixtureStructuralLevelFlag)
+	}
+	if r.levelAsked() && (r.measuredShape || r.fitP90Closure || r.kvWaitMean || r.perRequestSlope || r.structural) {
+		return usagef("--%s reads v2's own shape, which --%s, --%s, --%s and --%s change and --%s replaces: give it alone, "+
+			"or with --%s", rankMixtureStructuralLevelFlag, rankMixtureMeasuredShapeFlag, rankMixtureFitP90ClosureFlag,
+			rankMixtureKVWaitMeanFlag, rankMixturePerRequestSlopeFlag, rankMixtureStructuralFlag, rankMixtureSlowestPodFlag)
+	}
+	if r.structural && (r.measuredShape || r.kvWaitMean || r.perRequestSlope) {
+		return usagef("--%s replaces v2's a0, prompt slope and KV-deferral wait, which --%s, --%s and --%s change: give it "+
+			"alone, or with --%s or --%s", rankMixtureStructuralFlag, rankMixtureMeasuredShapeFlag, rankMixtureKVWaitMeanFlag,
+			rankMixturePerRequestSlopeFlag, rankMixtureFitP90ClosureFlag, rankMixtureSlowestPodFlag)
+	}
+	return nil
+}
+
+// rankMixtureAggStructuralFlag is backtest's flag for the aggregated
+// model's structural level
+// (whatifapi.BacktestRequest.RankMixtureAggStructural).
+const rankMixtureAggStructuralFlag = "rank-mixture-agg-structural"
+
+// rankMixtureAggStructuralUsage is its help.
+const rankMixtureAggStructuralUsage = "with --experimental-ttft=v2agg, price each step's mean at the structural level (on: " +
+	"fixed latency + the step's measured router processing and engine queue + seconds a token fitted across the pods within " +
+	"each step; load: also a CPU-load cost and a fixed latency that rises with the rate a pod), every quantile moved by the " +
+	"same ratio; spread: on's level with the quantiles drawn from the step's own prompt, computed-token, router-processing " +
+	"and queue histograms, and its own fit-window checks in place of v2agg's; tail: on's level with the quantiles drawn from " +
+	"the step's router-processing and the pods' own engine TTFT histograms, comonotone, and spread's checks; cpu: tail with " +
+	"a whole-prompt CPU cost that grows with the pods' request rate in the level; a step is priced at its own pods only; " +
+	"off by default"
+
+// aggTPOTLineFlag is backtest's flag for the experimental aggregated TPOT
+// line (whatifapi.BacktestRequest.AggTPOTLine).
+const aggTPOTLineFlag = "agg-tpot-line"
+
+// aggTPOTLineUsage is its help.
+const aggTPOTLineUsage = "price an aggregated fleet's mean TPOT where the planner refuses it " +
+	"from the aggregated step cost (fill: ITL = B + A fill + c x, the model's own fit; seq: ITL = B + A n + c x on the running " +
+	"sequences; select: the one with the higher R2 on the fit window), each pod at its share of the step's rate over 1 + its " +
+	"accepted drafts a step; off: never; unset, the class table's (select on an aggregated fleet, provisional)"
+
 // rankMixtureIdentSpreadFlag is backtest's flag for v2's identifiability
 // rule for its spread (whatifapi.BacktestRequest.RankMixtureIdentSpread).
 const rankMixtureIdentSpreadFlag = "rank-mixture-ident-spread"
@@ -26,7 +156,8 @@ const rankMixtureIdentSpreadFlag = "rank-mixture-ident-spread"
 const rankMixtureIdentSpreadUsage = "with --experimental-ttft=v2, fit the spread on any fit window, floored at 1, in place of the " +
 	"12-hour minimum; where the self-check folds do not solve for it, price at 1, flagged RankMixtureSpreadUnidentified, and do " +
 	"not abstain for it; a TTFT priced above the fit window's rates is flagged RankMixtureLoadExtrapolated; refused with " +
-	"--rank-mixture-min-fit-window, whose minimum it replaces; off by default"
+	"--rank-mixture-min-fit-window, whose minimum it replaces, and with --rank-mixture-structural, which has no spread, or " +
+	"--rank-mixture-fit-p90-closure, which solves for the spread again; off by default"
 
 // rankMixtureMinFitWindowFlag is the shortest fit window's flag.
 const rankMixtureMinFitWindowFlag = "rank-mixture-min-fit-window"

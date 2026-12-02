@@ -166,6 +166,16 @@ type Admission struct {
 	// arguments, ends it. Without it, as before, a cycle with no floor pins
 	// the default. The saturation analyzer sets it under its own switch.
 	HoldsFloorBaseline bool
+	// FloorCapsLearnedB, with BaselineFromFloor, reads the floor below the
+	// band as the bound on B it is (each reading there is B plus A times its
+	// small fill): a learned B above the floor read this cycle is
+	// contradicted by it. The full fit is not taken, the key's remembered B
+	// is dropped, and the line is pinned through the floor intercept
+	// (floorIntercept) as a key with no learned B is, or on the default B where
+	// that intercept is unread (Reading.FloorCappedB).
+	// Without a floor this cycle nothing changes. The saturation analyzer
+	// sets it under its own switch.
+	FloorCapsLearnedB bool
 	// TierHysteresis latches the key's tier: the full fit is taken at the
 	// set values (DefaultMinSamples, DefaultMinKSpread), kept down to the
 	// clear values (DefaultClearMinSamples, DefaultClearKSpread), and within

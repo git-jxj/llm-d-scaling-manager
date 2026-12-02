@@ -154,6 +154,14 @@ type SaturationAnalyzer struct {
 	// (rememberDecodeSaturation); swept by EvictStaleHistory beside the
 	// history, one time.Time per model that ever saturated.
 	decodeSaturatedAt map[string]time.Time
+	// decodeFillSaturatedAt is, per namespace|model|variant, the last cycle a
+	// Ready replica of a decode variant read saturated for
+	// SwitchDecodeAtPlannerFill's guard: its busiest rank's queue at or over
+	// the queue threshold, or a preemption rate above zero
+	// (recentDecodeSaturation). Written only with the switch on; swept by
+	// EvictStaleHistory past the longest window a policy may set
+	// (fillSaturationHorizon).
+	decodeFillSaturatedAt map[string]time.Time
 	// hotRankHeld is, per namespace|model, the replicas the hot-rank hold
 	// kept last cycle (hotRankPods), so a busiest rank hovering at k1 does
 	// not turn it on and off every cycle. Deleted the cycle no replica is
@@ -554,6 +562,13 @@ type SaturationAnalyzer struct {
 	// constructor, on in the planner (learnreplay.PlannerSwitches), and never
 	// read here (the planner reads the step-budget class).
 	stepBudgetPromptReading bool
+	// roleWiseScaleDown is SwitchRoleWiseScaleDown (rolewise_scale_down.go):
+	// off from the constructor, on in the planner. The analyzer does not
+	// read it; the engine hands it to the optimizer.
+	roleWiseScaleDown bool
+	// decodeAtPlannerFill is SwitchDecodeAtPlannerFill (decode_planner_fill.go): off
+	// from the constructor, on in the planner.
+	decodeAtPlannerFill bool
 	// prefillFBusyMinutes is SwitchPrefillFBusyMinutes, and
 	// itlHoldSteadySlope SwitchITLHoldSteadySlope: off from the
 	// constructor, planner-only (learnreplay.PlannerSwitches).
@@ -583,6 +598,10 @@ type SaturationAnalyzer struct {
 	// constructor, planner-only; the analyzer accepts it for the planner's
 	// replay (learnreplay.StatesFrom reads it) and reads it nowhere.
 	itlBandIntercept bool
+	// itlBandConformal is SwitchITLBandConformal: off from the
+	// constructor, planner-only; the analyzer accepts it for the planner's
+	// replay (learnreplay.StatesFrom reads it) and reads it nowhere.
+	itlBandConformal bool
 	// tpotRatioCensored is SwitchTPOTRatioCensored: off from the
 	// constructor, and never read here (the planner reads R_q).
 	tpotRatioCensored bool
@@ -663,6 +682,10 @@ type SaturationAnalyzer struct {
 	// llm-d-incubation/llm-d-scaling-manager#333, itl_baseline_floor.go): on
 	// from the constructor; a replay turns it off (SetSwitchesForReplay).
 	itlFloorBaselineHeld bool
+	// itlFloorCapsLearnedB is SwitchITLFloorCapsLearnedB
+	// (itl_baseline_floor.go): off from the constructor, and off in the
+	// capacity planner.
+	itlFloorCapsLearnedB bool
 	// itlOneSidedAtCap is SwitchITLOneSidedAtCap (issue ev-shindin/llm-scaling-manager#467,
 	// itl_one_sided.go): on from the constructor; a replay turns it off
 	// (SetSwitchesForReplay).
@@ -866,6 +889,7 @@ func NewSaturationAnalyzer(store *capacity.Store) *SaturationAnalyzer {
 		throughputMuChoice:     make(map[string]*muChoice),
 		capacityStore:          store,
 		decodeSaturatedAt:      make(map[string]time.Time),
+		decodeFillSaturatedAt:  make(map[string]time.Time),
 		hotRankHeld:            make(map[string]hotRankMemo),
 		decodeOwing:            make(map[string]*decodeOwingMemo),
 		k2Settle:               make(map[string]*settleMemo),
@@ -1548,6 +1572,13 @@ func (a *SaturationAnalyzer) evictStaleHistory() Evicted {
 	for key, at := range a.decodeSaturatedAt {
 		if now.Sub(at) > variantTimeout {
 			delete(a.decodeSaturatedAt, key)
+			evicted.DecodeSaturation++
+		}
+	}
+	fillHorizon := fillSaturationHorizon(variantTimeout)
+	for key, at := range a.decodeFillSaturatedAt {
+		if now.Sub(at) > fillHorizon {
+			delete(a.decodeFillSaturatedAt, key)
 			evicted.DecodeSaturation++
 		}
 	}

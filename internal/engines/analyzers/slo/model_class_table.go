@@ -14,8 +14,10 @@ import (
 // (whatif.ClassSignals.ReadRoles), and fits the models the planner's table
 // earns that class, by the planner's own choice (whatif.SelectModels) and
 // chain: the TTFT model, its fallback without the variant's modes where it
-// abstains (whatif.ModelSelection.FellBack), and the classic figure past
-// both; the TPOT model, or the classic one. A class the table holds no
+// abstains (whatif.ModelSelection.FellBack; an entry that names one), and
+// the classic figure past both; the TPOT model, or the classic one. A
+// chosen model that abstains holds its fit in use for ModelHoldFor, as
+// without the switch, and no fallback replaces a fit so held. A class the table holds no
 // model for fits no v2 model: its figures are the default model's alone.
 // The figures published name the model that priced and the table's reason
 // (modelPredictions), so the controller and the planner pick the same model
@@ -37,15 +39,31 @@ const SwitchClassTable = "slo-class-table"
 // modelChoice is the models the class table chose at one refit
 // (whatif.SelectModels), and, once fitted, how each priced: ttftChose and
 // tpotChose say the table chose a model before the fit, which a fit that
-// abstains leaves true.
+// abstains leaves true. ttftFirst is the TTFT choice before the fit.
 type modelChoice struct {
 	ttft, tpot           whatif.ModelSelection
 	ttftChose, tpotChose bool
+	ttftFirst            whatif.ModelSelection
 }
 
 // choiceOf is the choice of the models the table chose, before fitting.
 func choiceOf(ttft, tpot whatif.ModelSelection) *modelChoice {
-	return &modelChoice{ttft: ttft, tpot: tpot, ttftChose: ttft.Model != "", tpotChose: tpot.Model != ""}
+	return &modelChoice{ttft: ttft, tpot: tpot, ttftChose: ttft.Model != "", tpotChose: tpot.Model != "", ttftFirst: ttft}
+}
+
+// fellBack says the TTFT model the table chose abstained and its fallback
+// priced in its place (whatif.ModelSelection.FellBack).
+func (c *modelChoice) fellBack() bool {
+	return c.ttftFirst.Fallback != "" && c.ttft.Model == c.ttftFirst.Fallback
+}
+
+// holdsChosen says the fit in use is the model first's own, the table's
+// choice before a fit, fitted no more than ModelHoldFor before now: where
+// that model abstains, it is held as without the switch, and a fallback
+// that priced does not replace it.
+func (l *ttftLearner) holdsChosen(first whatif.ModelSelection, now time.Time) bool {
+	return first.Model != "" && !l.fittedAt.IsZero() && now.Sub(l.fittedAt) <= ModelHoldFor &&
+		l.sel.Model == first.Model && l.sel.NoModes == first.NoModes
 }
 
 // rolePods is one cycle's serving pods of the window's prefill and decode
@@ -125,7 +143,9 @@ func (a *Analyzer) modelTable() []whatif.ClassModels {
 	if a.classModels != nil {
 		return a.classModels
 	}
-	return whatif.ModelByClass
+	// The analyzer has no aggregated TPOT line: an entry that prices its
+	// TPOT through one is not this table's (whatif.WithoutAggLine).
+	return whatif.WithoutAggLine(whatif.ModelByClass)
 }
 
 // tableSwitches is the TTFT learner's fit switches for the model sel chose:

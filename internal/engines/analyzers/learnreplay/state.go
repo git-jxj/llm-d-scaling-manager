@@ -326,6 +326,10 @@ type VariantState struct {
 	// BandIntercept says the bands carry the pinned line's intercept error
 	// (saturation.SwitchITLBandIntercept, whatif.Refit.DrawB).
 	BandIntercept bool
+	// BandConformal says a TPOT's ITL band is widened by its class's
+	// calibrated row (saturation.SwitchITLBandConformal,
+	// whatif.Envelope.CalibrateITLBand).
+	BandConformal bool
 	// MaxFill is the highest KV fill a steady reading of the variant's
 	// replicas read up to the cycle (the fill its line reads, fillForITL), 0
 	// with none: under the line's least fill (itl.DefaultMinObservableK), no
@@ -382,6 +386,10 @@ type shapeSample struct {
 //   - saturation.SwitchITLBandIntercept: a bootstrap band carries the
 //     pinned ITL line's intercept error, holds its figure and is widened
 //     for few blocks of cycles; no point figure moves, only bands.
+//   - saturation.SwitchITLBandConformal: a TPOT's ITL band is widened by
+//     the conformal quantile calibrated for the fleet's class cell on
+//     held-out recordings (issue llm-d-incubation/llm-d-scaling-manager#558);
+//     no point figure moves, only bands.
 //   - saturation.SwitchPrefillFPooledMinutes: f from consecutive minutes
 //     pooled to prefill.MinRequestsPerPodMinute requests a pod, where a
 //     minute alone carries fewer (a fleet of long prompts), in place of no
@@ -700,6 +708,12 @@ type shapeSample struct {
 // split, so on it would change nothing the planner computes. It stays off
 // here as in the controller's constructor.
 //
+// saturation.SwitchITLFloorCapsLearnedB is not listed: a learned B above the
+// floor below the band dropped. Scored once on recorded folds under a
+// pre-registration, it failed its rule (it newly refused folds where the
+// dropped B left the floor intercept unread), so it is off here as in the
+// controller's constructor.
+//
 // Two controller switches, on from their constructor, are turned off here:
 //
 //   - saturation.SwitchITLBaselineFromFloor: a decode line with no full fit
@@ -724,6 +738,23 @@ type shapeSample struct {
 //     decode on hours of the staircase and three-pods recordings the planner
 //     refused, and no check yet says those figures do not read under what
 //     was measured.
+//
+// Two controller switches take the planner's rules, on here and off from the
+// controller's constructor (issue llm-d-incubation/llm-d-scaling-manager#169,
+// audit rows 3 and 4):
+//
+//   - saturation.SwitchRoleWiseScaleDown: each P/D role's scale-down decided
+//     on its own, as SmallestFleet sizes each role, at most half the spare a
+//     cycle (analyzerTuning.plannerRules.shedFraction). No replay runs the
+//     optimizer, this one or a controller replay, so nothing here reads it
+//     and no replay validates it; only an engine-level run does.
+//   - saturation.SwitchDecodeAtPlannerFill: a decode replica priced at the fill
+//     the planner's reader answers on the controller's inputs
+//     (whatif.RateForTPOT with a TPOT objective, whatif.KneeRate without),
+//     not at a learned k2 under it, once decode has read no saturation for
+//     analyzerTuning.plannerRules.recentSaturation (30 minutes by default);
+//     until then at the k2. On here, so the replay holds the fill on the
+//     same reading.
 func PlannerSwitches() map[string]map[string]bool {
 	return map[string]map[string]bool{PackageSaturation: {
 		saturation.SwitchPrefillALowLoadPerRank:       true,
@@ -741,6 +772,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchBacktestStepOutputDispersion: true,
 		saturation.SwitchQueueDrainFluidAfterStart:    true,
 		saturation.SwitchITLBandIntercept:             true,
+		saturation.SwitchITLBandConformal:             true,
 		saturation.SwitchITLSequenceAxis:              false,
 		saturation.SwitchITLAggregatedPrefillShare:    false,
 		saturation.SwitchITLLineRowWeighted:           false,
@@ -748,6 +780,8 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchStartKeepsAdmittedStarts:     true,
 		saturation.SwitchITLBaselineFromFloor:         false,
 		saturation.SwitchITLFloorBaselineHeld:         false,
+		saturation.SwitchRoleWiseScaleDown:            true,
+		saturation.SwitchDecodeAtPlannerFill:          true,
 	}, PackageSLO: {
 		slo.SwitchTTFTHopUnqueued:           true,
 		slo.SwitchTTFTDecodeSpeculatingHeld: true,
@@ -756,13 +790,30 @@ func PlannerSwitches() map[string]map[string]bool {
 		slo.SwitchTTFTImbalanceAcrossCounts: whatif.DefaultPlannerImbalanceAcrossCounts,
 		slo.SwitchV2EmptyGateAbstains:       true,
 		slo.SwitchV2HeldOutFoldSpread:       whatif.DefaultRankMixtureHeldOutFoldSpread,
-		slo.SwitchLatencyEstimates:          true,
-		slo.SwitchV2NLLine:                  true,
-		slo.SwitchV2KVHold:                  true,
-		slo.SwitchV2RemainderSpread:         true,
-		slo.SwitchClassTable:                true,
-		slo.SwitchTPOTBelowBand:             true,
-		slo.SwitchOnlineLatency:             true,
+		// v2's tail switches, off: six have passed no scored check. The
+		// seventh, the structural TTFT's level, is on by default in the
+		// planner's backtests only (whatif.DefaultPlannerStructuralLevel,
+		// provisional: client CV), never here: its level is a step's
+		// measured queue, so fleet pricing at any other load refuses with it
+		// (whatif TestStructuralLevel_FleetPricingRefusesAnUnmeasuredLoad).
+		// The planner's backtest --rank-mixture-measured-shape,
+		// --rank-mixture-fit-p90-closure, --rank-mixture-kv-wait-mean,
+		// --rank-mixture-per-request-slope, --rank-mixture-slowest-pod and
+		// --rank-mixture-structural take their defaults from here.
+		slo.SwitchV2MeasuredShape:   false,
+		slo.SwitchV2FitP90Closure:   false,
+		slo.SwitchV2KVWaitMean:      false,
+		slo.SwitchV2PerRequestSlope: false,
+		slo.SwitchV2SlowestPod:      false,
+		slo.SwitchV2Structural:      false,
+		slo.SwitchV2StructuralLevel: false,
+		slo.SwitchLatencyEstimates:  true,
+		slo.SwitchV2NLLine:          true,
+		slo.SwitchV2KVHold:          true,
+		slo.SwitchV2RemainderSpread: true,
+		slo.SwitchClassTable:        true,
+		slo.SwitchTPOTBelowBand:     true,
+		slo.SwitchOnlineLatency:     true,
 	}}
 }
 
@@ -915,6 +966,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	// Read once: the switches are set before the replay starts.
 	lineAtFloor := opts.Switches[PackageSaturation][saturation.SwitchITLLineAtFloor]
 	bandIntercept := opts.Switches[PackageSaturation][saturation.SwitchITLBandIntercept]
+	bandConformal := opts.Switches[PackageSaturation][saturation.SwitchITLBandConformal]
 	censored := opts.Switches[PackageSaturation][saturation.SwitchTPOTRatioCensored]
 	residence := opts.Switches[PackageSaturation][saturation.SwitchDecodeResidencePull]
 	burst := opts.Switches[PackageSaturation][saturation.SwitchDecodeBurstFill]
@@ -1000,6 +1052,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 			return rec != nil && rec.EngineParams != nil && rec.EngineParams.Engine == inferenceengine.EngineSGLang
 		}
 		ttft.noteJoint(in, ev.Now, args, sglang)
+		lines.steps = itlStepsFor(r.store, in)
 		lines.note(in, n, ev.Now, busiest, maxAccepted(r.store, in, acceptedAtMostK))
 		for _, rep := range r.sat.LearnerReports()[in.Namespace+"|"+in.ModelID] {
 			if rep.Learner != learn.ITL {
@@ -1087,6 +1140,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 		st.Variants[i].SequenceLine = lines.sequenceLineOf(st.Variants[i].Variant, seqAxis, rowWeighted)
 		st.Variants[i].liftToFloor(lineAtFloor && st.disaggregated())
 		st.Variants[i].BandIntercept = bandIntercept
+		st.Variants[i].BandConformal = bandConformal
 	}
 	var out map[int]*State
 	if len(snaps) > 0 {
@@ -1114,6 +1168,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 			s.Variants[i].SequenceLine = sn.sequences[s.Variants[i].Variant]
 			s.Variants[i].liftToFloor(lineAtFloor && s.disaggregated())
 			s.Variants[i].BandIntercept = bandIntercept
+			s.Variants[i].BandConformal = bandConformal
 		}
 		out[c] = s
 	}

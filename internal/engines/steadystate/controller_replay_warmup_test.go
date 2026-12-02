@@ -37,6 +37,9 @@ func warmUpOf(t *testing.T, name string) (cycles int, warm []int, firstOffered, 
 		for _, s := range c.Restored {
 			r.Restore(s)
 		}
+		for _, d := range c.Filed {
+			r.FileScaleTarget(c.At, d)
+		}
 		got, err := r.Step(context.Background(), c.At, c.Input)
 		if err != nil {
 			t.Fatal(err)

@@ -132,6 +132,138 @@ changed, and there is no compatibility path. Reinstall.
 3. Install from this tree and re-create what you need. Learned state, tuned
    policy, labels on namespaces and ScaledObject addresses are not carried over.
 
+### Upgrading from v0.13.1 to v0.14.0
+
+[Upgrade](#upgrade) as for any release. The settings, the scaling policy,
+the alerts and the ScaledObjects carry over, and `make workload-patch` need
+not be run again. Read the items marked **Action required** first.
+
+#### Action required
+
+- **A new permission: `list` on `horizontalpodautoscalers`.** The
+  controller's ClusterRole and its namespaced Role gain it. The controller
+  uses it only with the `keda` setting `absent`, to refuse a labelled
+  workload that a ScaledObject also scales; without it, that path registers
+  nothing new in the namespace. `make check-prereqs` does not report a new
+  rule in a role that exists, so where a cluster admin set up the
+  prerequisites (`make setup-prereqs` or `smt admin-setup`), they run it
+  again once, before the upgrade. An install made with cluster rights
+  (`make deploy-scaling-manager` as a cluster admin) and the one-manifest
+  install (`scaling-manager-admin.sh upgrade`) apply it themselves.
+- **The one-manifest install: the ClusterTriggerAuthentication moved** from
+  `scaling-manager.yaml` to `scaling-manager-keda.yaml`, so the main manifest
+  holds no KEDA object and applies on a cluster without KEDA.
+  `scaling-manager-admin.sh upgrade` applies both files, so it needs nothing
+  more. If you apply the files with `kubectl` yourself, apply
+  `scaling-manager-keda.yaml` too, in KEDA's namespace, and delete with it
+  when you uninstall: `kubectl delete -f scaling-manager.yaml` alone now
+  leaves the ClusterTriggerAuthentication behind. `make deploy-scaling-manager`
+  and `smt` installs are unchanged.
+- **Capacity-planner JSON.** A TTFT priced from a V_P known only as a lower
+  bound is no longer called an upper bound. If you read the planner's JSON
+  or text output:
+  - `figure.upperBound` (TTFT, `e2eMeanSum`, concurrency) and
+    `selfCheck.*.upperBound` are deprecated and never set: read the
+    `VPLowerBound` flag.
+  - `fromConcurrency.lowerBound` and `maxAtSLO.lowerBound` are no longer set
+    for these TTFTs; a knee's `lowerBound` is unchanged.
+  - The backtest's unscored key `upperBound` is now `vpLowerBound`, with
+    `summary.*.vpLowerBound` counting them, and `selfCheck.*.vpLowerBound`
+    and `vpLowerBoundUnder` beside it. A new self-check rule,
+    `ttft-vp-lower-bound-under`, fails the TTFT where more than half of 6
+    or more such figures read under the measured one.
+  - The text marks change: "at most, over target" is now "over target, V_P a
+    lower bound", the at-replicas mark `UB` is now `LV`, and "<=" and "at
+    most" are gone.
+- **Recordings move forward only.** A learner recording or a capture made
+  with v0.14.0 can hold series an older planner does not know: the router's
+  per-endpoint series, the model config and GPU memory, and the optional
+  engine and router histograms. A v0.13.1 `capacity-planner` refuses such a
+  recording with an unknown-field error. Read it with the v0.14.0 planner,
+  which reads every older recording.
+
+#### The controller sizes some fleets differently
+
+These fixes are on by default, with no switch to turn them off.
+
+- **Prefill on fleets with a KV offload tier or a KV connector.** Prefill's
+  service rate now counts the share of each prompt the prefill engines
+  actually computed, not the GPU prefix-cache hit alone. Such fleets were
+  ordered up to about four times the prefill replicas they needed, so expect
+  fewer. The learned prefill service rate is learned again after the
+  upgrade.
+- **Aggregated variants on the same fleets** correct their service rate for
+  prefill at that computed share too. It read high there, and for replicas
+  that report no prompt length, so such a variant can now ask for more
+  replicas.
+- **vLLM data-parallel replicas with no rank count** in their metrics are
+  priced at the ranks their flags run, not at one rank.
+- **Namespaces with a TTFT target** read the engines' mean queue and prefill
+  time every cycle: 2 more Prometheus queries a namespace, 3 where vLLM and
+  SGLang are mixed. The prefill busy-share bound now subtracts the measured
+  queue time, as it already did while a learner recording ran, so prefill
+  sizes in those namespaces can move.
+- **The scale-down hold refuses a figure that is not a number.** A NaN or
+  infinite demand, capacity or threshold no longer holds a lower published
+  replica count; the fresh target stands.
+
+#### Also new, nothing to do
+
+- **Passive mode without KEDA.** A cluster with no KEDA can now run the
+  controller passive, with the workloads registered by label, and the `keda`
+  setting (`LLMSM_KEDA`) forces that path where KEDA is installed
+  ([Watch your models without KEDA](../well-lit-paths/passive-without-keda/)).
+- **The capacity panel** (`/panel`) draws the controller's replicas and
+  predicted latency beside the planner's, live by default
+  ([See the controller and the planner on one page](../well-lit-paths/capacity-panel/)).
+  It matches a KEDA-scaled variant to the controller's figures through
+  kube-state-metrics' `kube_horizontalpodautoscaler_info`.
+- **Analyzer switches at start.** `LLMSM_ANALYZER_SWITCHES` sets named
+  analyzer switches when the controller starts, for shadow runs that compare
+  the controller with the planner. Empty by default; every switch new in
+  this release is off in the controller
+  ([analyzer switches](configuration-advanced.md#switches-added-in-v0140)).
+- **New series and labels, empty unless a switch is on.**
+  `llmsm_slo_predicted_band_seconds` is new.
+  `llmsm_slo_predicted_ttft_seconds` and `llmsm_slo_predicted_tpot_seconds`
+  gain the labels `model`, `source` and `provisional`, and
+  `llmsm_config_info` gains `analyzer_switches`
+  ([SLO analyzer v2 latency models](prometheus.md#slo-analyzer-v2-latency-models)).
+  A query that groups by every label sees the new ones.
+- **A new optional Role**, `model-window-role` and its RoleBinding, lets the
+  controller keep each model's v2 latency window in a ConfigMap across a
+  restart. Nothing uses it while its switch (`slo-v2-window-evidence`) is
+  off, as it ships, and `make check-prereqs` reports it as optional.
+- **Recording options, off by default**: `--learner-recording-timings` and
+  `--learner-recording-router-detail` on the controller,
+  `--record-engine-detail` and `--record-router-detail` on the capture.
+
+#### Capacity planner answers can move
+
+- **P/D fleets are priced with the model their class earns.** The planner
+  picks its TTFT and TPOT percentile models from a per-class table. A P/D
+  fleet fitted on 12 hours or more is priced with TTFT v2 and TPOT v2, one on
+  a shorter window with TTFT v2nl-line, both marked provisional. Every other
+  class is priced as before. `--experimental-ttft=off` and
+  `--experimental-tpot=off` give the classic models back
+  ([which model prices](../guides/capacity-planner/accuracy.md#which-model-prices-by-the-fleets-class)).
+- **Every latency figure has an estimate.** Where the model refuses a TTFT
+  or TPOT, the answer gives an estimate, its source and a band. The planner's
+  own figures and sizes do not change. Backtest requests take
+  `"estimates": false` to leave them out.
+- **Bands are wider**: the bootstrap bands now include the ITL line's
+  intercept error.
+- **The v2 held-out score** is now truly out of sample, so it can read lower.
+- **The day plan's lead** waits on the 90th percentile of the role's starts
+  plus the controller's interval, so a plan holds replicas longer ahead of a
+  rise. `--lead` is unchanged.
+
+#### From a v0.14.0 pre-release
+
+A v0.14.0 pre-release controller run with `slo-v2-window-evidence` on wrote
+its v2 windows in an older format. The release reads such a window as
+unreadable and starts it again, as with no ConfigMap. Nothing to do.
+
 ### Upgrading from v0.13.0 to v0.13.1
 
 [Upgrade](#upgrade) as for any release. An existing install is unchanged: the

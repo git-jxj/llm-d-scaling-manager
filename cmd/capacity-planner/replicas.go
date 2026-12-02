@@ -212,12 +212,12 @@ func replicasAt(pv pricedVariant, fleet *pricedFleet, ttft *ttftQuestion, query 
 		slo.Rate = pv.band(slo.Rate, on(func(s whatif.DecodeSLO) whatif.Result { return s.Rate }))
 	}
 	slo.Rate = pv.qualify(slo.Rate)
-	slo.MeanTPOT = pv.withLoopGain(pv.qualify(pv.band(slo.MeanTPOT, on(func(s whatif.DecodeSLO) whatif.Result { return s.MeanTPOT }))), rate)
+	slo.MeanTPOT = pv.withLoopGain(pv.qualify(pv.calibrateTPOT(pv.band(slo.MeanTPOT, on(func(s whatif.DecodeSLO) whatif.Result { return s.MeanTPOT })), 0)), rate)
 	if at != nil {
 		slo.Rate, slo.MeanTPOT = at.onRate(at.onDecode(slo.Rate)), at.onDecode(slo.MeanTPOT)
 	}
 	if slo.PercentileTPOT != nil {
-		p := pv.band(slo.PercentileTPOT, on(func(s whatif.DecodeSLO) whatif.Result { return s.PercentileTPOT }))
+		p := pv.calibrateTPOT(pv.band(slo.PercentileTPOT, on(func(s whatif.DecodeSLO) whatif.Result { return s.PercentileTPOT })), targetPercentile(query))
 		p = onHostBound(p, pv, r)
 		slo.PercentileTPOT = pv.withLoopGain(pv.qualify(onRatio(p, r.ratio, pv.tpotFlags(r, true))), rate)
 		if at != nil {

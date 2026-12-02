@@ -484,3 +484,100 @@ func TestBelowBandByCount(t *testing.T) {
 		t.Errorf("no floor: %g %+v, want none", least, byCount)
 	}
 }
+
+// A learned B above the floor read below the band is contradicted by it
+// (FloorCapsLearnedB): every reading there is B plus A times its fill. The
+// key drops it and pins through the floor intercept, which on readings of a
+// true line is its B. A learned B under the floor is kept, and without the
+// admission a learned B above the floor stands, as before.
+func TestTracker_TheFloorCapsALearnedB(t *testing.T) {
+	start := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	low := func(int) float64 { return 0.05 }
+	adm := Admission{BaselineFromFloor: true, FloorCapsLearnedB: true}
+
+	high := NewTracker()
+	high.SetBaseline("k", 0.020)
+	// The first cycle that reads a floor drops the B (FloorCappedB on that
+	// reading); every later one pins through the floor.
+	r := floorRun(high, adm, low, start)
+	if r.BaselineLearned || !r.PinnedAtFloor {
+		t.Errorf("a learned 20 ms over a %.4f s floor: learned %v, pinned at the floor %v; want it dropped, at the floor",
+			r.Floor, r.BaselineLearned, r.PinnedAtFloor)
+	}
+	again := NewTracker()
+	floorRun(again, adm, low, start)
+	again.SetBaseline("k", 0.020)
+	capped := again.Observe("k", "v", floorRows(0.35, floorTrue.A, floorTrue.B, start), adm, start.Add(25*15*time.Second))
+	if !capped.FloorCappedB {
+		t.Errorf("the cycle that meets a learned 20 ms with a floor: capped %v, want true", capped.FloorCappedB)
+	}
+	if capped.BaselineLearned || !capped.PinnedAtFloor {
+		t.Errorf("the capped cycle: learned %v, pinned at the floor %v; want the 20 ms dropped and the line through the floor",
+			capped.BaselineLearned, capped.PinnedAtFloor)
+	}
+	if _, ok := again.Baseline("k"); ok {
+		t.Error("the capped cycle drops the learned 20 ms")
+	}
+	if math.Abs(r.Model.B-floorTrue.B) > 1e-9 || math.Abs(r.Model.A-floorTrue.A) > 1e-9 {
+		t.Errorf("capped: line %+v, want the truth %+v", r.Model, floorTrue)
+	}
+	if _, ok := high.Baseline("k"); ok {
+		t.Error("capped: the learned B is dropped, not kept for the next cycle")
+	}
+
+	under := NewTracker()
+	under.SetBaseline("k", 0.010)
+	if r := floorRun(under, adm, low, start); r.FloorCappedB || r.Model.B != 0.010 {
+		t.Errorf("a learned 10 ms under the floor: B %g (capped %v), want it kept", r.Model.B, r.FloorCappedB)
+	}
+
+	off := NewTracker()
+	off.SetBaseline("k", 0.020)
+	if r := floorRun(off, Admission{BaselineFromFloor: true}, low, start); r.FloorCappedB || r.Model.B != 0.020 {
+		t.Errorf("without the admission: B %g (capped %v), want the learned 20 ms", r.Model.B, r.FloorCappedB)
+	}
+}
+
+// A full fit whose B is above the floor is not taken under FloorCapsLearnedB:
+// three replicas held at fills 0.20, 0.35 and 0.55 on a flat line through
+// 20 ms, a cross-section whose B the floor below the band (14.5 ms at 0.05)
+// contradicts. Without the admission the full fit prices and its B is
+// remembered; with it the line is pinned, no B is remembered, and B is under
+// the floor.
+func TestTracker_TheFloorRefusesAFullFitAboveIt(t *testing.T) {
+	start := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	flat := Model{A: 0.005, B: 0.020}
+	run := func(adm Admission) (Reading, *Tracker) {
+		tr := NewTracker()
+		var r Reading
+		c := 0
+		for ; c < 20; c++ {
+			r = tr.Observe("k", "v", floorRows(0.05, floorTrue.A, floorTrue.B, start), adm, start.Add(time.Duration(c)*15*time.Second))
+		}
+		for i := range 16 {
+			rows := floorRows(0, 0, 0, start)
+			for j, k := range []float64{0.20, 0.35, 0.55} {
+				rows[j].KvCacheUsage, rows[j].KvUsageInstant, rows[j].AvgITL = k, k, flat.ITLAt(k)
+			}
+			r = tr.Observe("k", "v", rows, adm, start.Add(time.Duration(c+i)*15*time.Second))
+		}
+		return r, tr
+	}
+	off, offTr := run(Admission{BaselineFromFloor: true})
+	if off.Tier != TierOLS || math.Abs(off.Model.B-flat.B) > 1e-9 {
+		t.Fatalf("premise: without the admission a full fit through 20 ms; got %q, %+v", off.Tier, off.Model)
+	}
+	if b, ok := offTr.Baseline("k"); !ok || math.Abs(b-flat.B) > 1e-9 {
+		t.Errorf("without the admission: B %g remembered (%v), want 20 ms", b, ok)
+	}
+	on, onTr := run(Admission{BaselineFromFloor: true, FloorCapsLearnedB: true})
+	if on.Tier != TierPinnedB || !on.FloorCappedB {
+		t.Errorf("with it: tier %q, capped %v; want a pinned fit, capped", on.Tier, on.FloorCappedB)
+	}
+	if !(on.Model.B > 0) || !(on.Model.B <= on.Floor) {
+		t.Errorf("with it: B %g, want in (0, the floor %g]", on.Model.B, on.Floor)
+	}
+	if _, ok := onTr.Baseline("k"); ok {
+		t.Error("with it: no B remembered from the refused full fit")
+	}
+}

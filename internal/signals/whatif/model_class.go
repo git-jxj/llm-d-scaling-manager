@@ -423,14 +423,24 @@ func (k ClassCell) Matches(c ModelClass) bool {
 // alone does. TTFTFallback is the TTFT model fitted in TTFT's place where
 // TTFT abstains on the fit, priced without the modes, before the classic
 // figure and its fallback band: the chain v2, then v2nl-line, then the band.
+// A fallback prices the cell as much as TTFT does, so it is earned the same
+// way: TTFTFallbackEvidence cites its own verdict on the cell, and a
+// fallback with none is refused (ValidateModelTable). Where the chosen
+// model abstains and the cell validates no other, the classic figure and
+// its band price.
 type ClassModels struct {
-	Cell         ClassCell
-	TTFT         string
-	TPOT         string
-	Evidence     string
-	Provisional  bool
-	TTFTNoModes  bool
-	TTFTFallback string
+	Cell                 ClassCell
+	TTFT                 string
+	TPOT                 string
+	Evidence             string
+	Provisional          bool
+	TTFTNoModes          bool
+	TTFTFallback         string
+	TTFTFallbackEvidence string
+	// TPOTAggLine is the aggregated TPOT line's axis (AggTPOTLine) the
+	// mean TPOT is priced from where the planner refuses it, on an
+	// aggregated cell only; "" none.
+	TPOTAggLine AggTPOTAxis
 }
 
 // ProvisionalPrefix starts a provisional entry's Evidence.
@@ -441,16 +451,24 @@ const ProvisionalPrefix = "provisional:"
 // the axes the planner reads (ValidateModelTable); every class no entry
 // holds is priced with the classic models.
 //
-// Its two entries are provisional, on development evidence, and are
-// revisited when the study's part 2 and its A2R re-run are scored:
+// Its entries are provisional, on development evidence, and are revisited
+// when the study's part 2 and its A2R re-run (P/D) and the held-out
+// aggregated days (R=agg) are scored:
 //
 //   - the production P/D class on a long fit window (R=pd,L=long) takes v2
 //     as shipped (the rank mixture, --experimental-ttft=v2) and TPOT v2.
-//     Where v2 abstains on the fit, v2nl-line without its modes is fitted in
-//     its place, and where that abstains too, the classic figure and its
-//     fallback band stand, as on any abstention;
+//     Where v2 abstains on the fit, the classic figure and its fallback band
+//     stand, as on any abstention. It has no fallback model: v2nl-line
+//     without its modes was one, with no verdict of its own on a long
+//     window, and on the production P/D day it read TTFT p90 under 0.8 of
+//     the measured figure on 12 of the 18 steps it priced in v2's place
+//     (median 0.75; the controller's class-table check of 2026-12-02);
 //   - the P/D class on a short fit window (R=pd,L=short) takes v2nl-line
-//     without its modes for TTFT: v2 abstains there. Its TPOT stays classic.
+//     without its modes for TTFT: v2 abstains there. Its TPOT stays classic;
+//   - the aggregated class (R=agg) takes its mean TPOT from the aggregated
+//     TPOT line, the axis selected on the fit window, where the planner's
+//     decode line refuses it, and TPOT v2's percentiles around it. Its TTFT
+//     stays classic: no aggregated TTFT arm passed the safety rule.
 //
 // Each latency is chosen on its own: of the entries whose cell holds the
 // fleet and that hold a verdict on that latency, the one with the most
@@ -461,21 +479,41 @@ const ProvisionalPrefix = "provisional:"
 // analyzer reads this same table (its switch slo-class-table, issue #169).
 var ModelByClass = []ClassModels{{
 	Cell: MustClassCell("R=pd,L=long"), TTFT: string(QueueRankMixture), TPOT: TPOTRenewalLognormal, Provisional: true,
-	TTFTFallback: string(QueueRankMixtureNLLine),
 	Evidence: ProvisionalPrefix + " DEV evidence, not a scored verdict (A4.1 part 1: cross-day TTFT mean median 1.06, 93% within 20%; " +
 		"TPOT p90 2 against 317 certain misses)",
 }, {
 	Cell: MustClassCell("R=pd,L=short"), TTFT: string(QueueRankMixtureNLLine), TTFTNoModes: true, Provisional: true,
 	Evidence: ProvisionalPrefix + " DEV evidence. v2 abstains on short windows; v2nl-line without modes covers them (production " +
 		"cross-day mean within 20% on 72% against v2's 93%, so v2 is first where it prices).",
+}, {
+	Cell: MustClassCell("R=agg"), TPOT: TPOTRenewalLognormal, TPOTAggLine: AggTPOTSelect, Provisional: true,
+	Evidence: ProvisionalPrefix + " client CV (aggregated DEV day, 7 folds, pre-registered: the mean within 20% on 100% of the " +
+		"median fold in every fold type, no p90 or p95 certain miss on 447 steps, where the planner priced none).",
 }}
+
+// WithoutAggLine is table less the entries that price their TPOT through the
+// aggregated TPOT line (ClassModels.TPOTAggLine): the table of a caller that
+// has no aggregated line, so that such an entry's TPOT model is never fitted
+// where its mean cannot be priced. Only the planner's backtest prices the
+// line; the main view and the slo analyzer read this table (#169 tracks the
+// port).
+func WithoutAggLine(table []ClassModels) []ClassModels {
+	out := make([]ClassModels, 0, len(table))
+	for _, e := range table {
+		if e.TPOTAggLine == AggTPOTOff {
+			out = append(out, e)
+		}
+	}
+	return out
+}
 
 // ValidateModelTable is why table cannot be priced, nil where it can:
 // every cell parses (no outcome axis among its terms), no cell is listed
 // twice, every TTFT is "", ModelOff, QueueRankMixtureNLLine (priced with
 // both its modes) or QueueRankMixture (as shipped), every TPOT is "",
 // ModelOff or a TPOT distribution (IsTPOTDistModel), every entry holds a
-// verdict and cites it, and an entry's Provisional and its Evidence's
+// verdict and cites it, a TTFT fallback cites its own
+// (TTFTFallbackEvidence), and an entry's Provisional and its Evidence's
 // ProvisionalPrefix agree.
 func ValidateModelTable(table []ClassModels) error {
 	seen := map[string]bool{}
@@ -502,6 +540,9 @@ func ValidateModelTable(table []ClassModels) error {
 		if e.TPOT != "" && e.TPOT != ModelOff && !IsTPOTDistModel(e.TPOT) {
 			return fmt.Errorf("entry %d (%s): TPOT %q, want %q, %q, %q or none", i, cell, e.TPOT, TPOTRenewalLognormal, TPOTPerLengthMixture, ModelOff)
 		}
+		if e.TPOTAggLine != AggTPOTOff && (e.TPOT == "" || e.Cell.String() != "R=agg") {
+			return fmt.Errorf("entry %d (%s): the aggregated TPOT line is the R=agg cell's, beside a TPOT model", i, cell)
+		}
 		if e.TTFT == "" && e.TPOT == "" {
 			return fmt.Errorf("entry %d (%s): no verdict on TTFT or TPOT", i, cell)
 		}
@@ -509,11 +550,15 @@ func ValidateModelTable(table []ClassModels) error {
 			return fmt.Errorf("entry %d (%s): no modes is %q's, not TTFT %q's", i, cell, QueueRankMixtureNLLine, e.TTFT)
 		}
 		switch f := e.TTFTFallback; {
+		case f == "" && strings.TrimSpace(e.TTFTFallbackEvidence) != "":
+			return fmt.Errorf("entry %d (%s): fallback evidence cited, but no TTFT fallback", i, cell)
 		case f == "":
 		case e.TTFT != string(QueueRankMixtureNLLine) && e.TTFT != string(QueueRankMixture):
 			return fmt.Errorf("entry %d (%s): TTFT fallback %q, but no TTFT model to fall from", i, cell, f)
 		case f == e.TTFT || f != string(QueueRankMixtureNLLine) && f != string(QueueRankMixture):
 			return fmt.Errorf("entry %d (%s): TTFT fallback %q, want the other of %q and %q", i, cell, f, QueueRankMixture, QueueRankMixtureNLLine)
+		case strings.TrimSpace(e.TTFTFallbackEvidence) == "":
+			return fmt.Errorf("entry %d (%s): TTFT fallback %q cites no verdict of its own on the cell", i, cell, f)
 		}
 		if strings.TrimSpace(e.Evidence) == "" {
 			return fmt.Errorf("entry %d (%s): no evidence cited", i, cell)
@@ -544,6 +589,10 @@ type ModelSelection struct {
 	// abstains (ClassModels.TTFTFallback); once priced (FellBack) it is
 	// empty, and Model and Reason name the model that priced.
 	Fallback string `json:"fallback,omitempty"`
+	// AggLine is the aggregated TPOT line's axis the entry that chose the
+	// TPOT model names (ClassModels.TPOTAggLine); "" none, and never on a
+	// model a flag asked for.
+	AggLine AggTPOTAxis `json:"aggLine,omitempty"`
 	// Reason is the choice in words: "v2nl-line, validated for class cell
 	// R=pd", "classic: no TTFT model validated for this class", the model
 	// asked, or, where the model chosen abstained (Abstained), "classic:
@@ -606,7 +655,10 @@ func SelectModels(c ModelClass, askedTTFT, askedTPOT string, table []ClassModels
 			ttft.Reason = strings.Replace(ttft.Reason, modelWords(ttft.Model), ttft.words(), 1)
 		}
 	}
-	tpot, _ = selectOne(c, askedTPOT, table, "TPOT", func(e ClassModels) string { return e.TPOT })
+	tpot, at = selectOne(c, askedTPOT, table, "TPOT", func(e ClassModels) string { return e.TPOT })
+	if at >= 0 && tpot.Model != "" && !tpot.Asked {
+		tpot.AggLine = table[at].TPOTAggLine
+	}
 	return ttft, tpot
 }
 

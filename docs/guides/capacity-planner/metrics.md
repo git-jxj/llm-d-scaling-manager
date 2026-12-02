@@ -281,6 +281,8 @@ second, give `--accelerator`.
 | `kube_deployment_annotations` | gauge | `deployment`, `annotation_scaling_manager_llmd_ai_vllm_version`, `annotation_scaling_manager_llmd_ai_model_config` (no `pod`) | the vLLM release and the model config the annotations state; needs kube-state-metrics' `--metric-annotations-allowlist=deployments=[scaling-manager.llmd.ai/vllm-version,scaling-manager.llmd.ai/model-config]` | optional |
 | `kube_horizontalpodautoscaler_info` | gauge | `horizontalpodautoscaler`, `scaletargetref_kind`, `scaletargetref_name` (no `pod`) | which variant each ScaledObject scales, so the [controller's figures](#the-controllers-figures) reach it | optional |
 | `kube_horizontalpodautoscaler_labels` | gauge | `horizontalpodautoscaler`, `label_app_kubernetes_io_part_of` (no `pod`) | the ScaledObject of an HPA it names itself; needs kube-state-metrics' `--metric-labels-allowlist=horizontalpodautoscalers=[app.kubernetes.io/part-of]` | optional |
+| `kube_horizontalpodautoscaler_spec_min_replicas` | gauge | `horizontalpodautoscaler` (no `pod`) | the variant's floor, the ScaledObject's `minReplicaCount`, which the [replayed controller](page-and-commands.md#replay-a-recording-as-if-it-were-live) applies; a minimum of 1 is not kept (KEDA writes 1 for 0, 1 or none) | optional |
+| `kube_horizontalpodautoscaler_spec_max_replicas` | gauge | `horizontalpodautoscaler` (no `pod`) | the variant's ceiling, the ScaledObject's `maxReplicaCount`, which the replayed controller applies | optional |
 
 `label_nvidia_com_gpu_memory` is the memory of one GPU, not of the node.
 `annotation_scaling_manager_llmd_ai_model_config` carries the whole
@@ -597,7 +599,7 @@ honors the controller's labels writes no `exported_namespace`.
 | Series | Read by | The panel draws it as |
 | --- | --- | --- |
 | `llmsm_replicas_suggested` | variant (learner empty: the analyzers' own, not the v2 TTFT model's) | Needed: what the analyzers asked for, before the share and limits |
-| `llmsm_replicas_provided` | variant | Planned: what the variant gets after them |
+| `llmsm_replicas_provided` | variant, `mode` | Planned: what the variant gets after them; mode `passive` replays the model passive (no sticky scale-down hold) |
 | `llmsm_replicas_short` | variant, `reason`, summed over quota entries | the cause named where Needed is not Planned |
 | `llmsm_slo_predicted_ttft_seconds` | variant, `statistic` (learner `slo`) | controller predicted, at the running replicas |
 | `llmsm_slo_predicted_tpot_seconds` | variant, `statistic` (learner `slo`) | controller predicted, at the running replicas |
@@ -607,9 +609,11 @@ of a series, or Prometheus refuses the query, the capture records it as
 absent or unchecked and says so. It is never read as 0; where Needed and
 Planned are missing, the panel draws the planner's figure and labels it so.
 
-The controller names a variant by its ScaledObject (`variant_name` is
-`qwen-decode-llmsm`, say); the capture names it by the workload it scales
-(`qwen-decode`). The capture puts the figures on a variant in this order:
+With KEDA, the controller names a variant by its ScaledObject (`variant_name`
+is `qwen-decode-llmsm`, say); the capture names it by the workload it scales
+(`qwen-decode`). Without KEDA (`LLMSM_KEDA=absent`, or no KEDA installed) the
+controller names a variant after its workload, as the capture does, so its
+figures match by name, step 2 below, with no HPA series needed. The capture puts the figures on a variant in this order:
 
 1. The variant the ScaledObject's HPA scales, from
    `kube_horizontalpodautoscaler_info`. KEDA names that HPA
@@ -617,8 +621,9 @@ The controller names a variant by its ScaledObject (`variant_name` is
    `spec.advanced.horizontalPodAutoscalerConfig.name` is found by its
    `app.kubernetes.io/part-of` label, and only where kube-state-metrics
    exports that label.
-2. Else, the variant with the ScaledObject's own name, as `--role-of` may
-   name it.
+2. Else, the variant with the name the controller published: a KEDA-less
+   controller's workload name, or a ScaledObject's own name, as `--role-of`
+   may name it.
 3. Else, none. The capture prints `controller's <name> matched no variant at
    N steps` and the reason, for example no kube-state-metrics or no HPA
    found. The window line records the same.
@@ -630,7 +635,7 @@ The controller names a variant by its ScaledObject (`variant_name` is
 | vLLM | 52 | 1 | 8 | 4 | 39 |
 | SGLang | 23 | 1 | 8 | 0 | 14 |
 | Router (EPP) | 34 | 0 | 1 | 2 | 31 |
-| kube-state-metrics | 17 | 0 | 0 | 0 | 17 |
-| All | 126 | 2 | 17 | 6 | 101 |
+| kube-state-metrics | 19 | 0 | 0 | 0 | 19 |
+| All | 128 | 2 | 17 | 6 | 103 |
 
 A capture reads one engine's series, vLLM's or SGLang's, never both.

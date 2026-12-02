@@ -224,6 +224,9 @@ const (
 type Interval struct {
 	Lo, Hi float64
 	Blocks int
+	// Calibration is the calibrated row the band was widened by
+	// (Envelope.CalibrateITLBand), nil for a band as the resamples drew it.
+	Calibration *EstimateBandRow
 }
 
 // Bound names what set a rate. On a tie every bound is named, the

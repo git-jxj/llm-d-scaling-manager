@@ -660,6 +660,10 @@ type pricedVariant struct {
 	// (engineNotes), each also in flags.
 	notes []engineNote
 	lines whatif.LineResamples
+	// bandClass is the fleet's class a TPOT's ITL band is calibrated by
+	// (calibrateTPOT), read only with saturation.SwitchITLBandConformal on:
+	// nil, no calibration, with it off.
+	bandClass whatif.ModelClass
 	// model is the model served, and stated the pricing flags set that put
 	// every figure outside the envelope (statedOutside).
 	model  string
@@ -915,6 +919,14 @@ func (f *answerFlags) decodeVariants(st *learnreplay.State) ([]pricedVariant, er
 				fit.Floor = whatif.LineFloor{ITL: vs.BelowBandITL, Fill: vs.BelowBandFill}
 			}
 			pv.lines = whatif.BootstrapLines(vs.Readings, fit, f.resampling())
+		}
+		if vs.BandConformal {
+			// The class the models by class read (classSignalsOf), on the
+			// replayed state the line was fitted on: a backtest's fit.
+			// A model of several prefill variants none named is refused
+			// by the question itself; its band reads no prefill role.
+			ps, _ := f.prefillState(st)
+			pv.bandClass = whatif.ClassOf(classSignalsOf(st, vs.Variant, ps))
 		}
 		out = append(out, pv)
 	}

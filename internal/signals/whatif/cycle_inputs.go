@@ -84,6 +84,11 @@ func MixtureCycleOf(in domain.AnalyzerInput, at time.Time, prefillVariant, decod
 			c.Queue[b.UpperBound] += b.Rate
 		}
 		c.PrefillTTFTHist = addBuckets(c.PrefillTTFTHist, rm.TTFTBuckets)
+		if role == domain.RolePrefill {
+			if r, ok := tokenRowOf(rm, rate); ok {
+				c.TokenRows = append(c.TokenRows, r)
+			}
+		}
 		// An aggregated row is read by row: its decode side is the row's.
 		if engines := rm.GroupEngines; len(engines) > 0 && engineRatesRead(engines) && role != domain.RoleBoth {
 			for _, e := range engines {
@@ -130,6 +135,30 @@ func MixtureCycleOf(in domain.AnalyzerInput, at time.Time, prefillVariant, decod
 	return c
 }
 
+// tokenRowOf is a prefill pod's row as the structural TTFT reads it
+// (TokenRow), at its request rate: its engine TTFT less its queue time, and
+// its computed-token rate and its cached-token rate from the device and the
+// host tiers (domain.ReplicaMetrics.CachedTokenRateBySource), each over its
+// request rate. ok is false where any is not read: a pod with no split by
+// source has none, not 0. A source the pod does not list served it no
+// tokens; the other tiers (disk, p2p, a connector) are not priced.
+func tokenRowOf(rm domain.ReplicaMetrics, rate float64) (TokenRow, bool) {
+	if !(rate > 0) || !rm.AvgTTFTKnown || !rm.AvgQueueTimeKnown || !rm.PrefillComputedTokenRateKnown ||
+		len(rm.CachedTokenRateBySource) == 0 {
+		return TokenRow{}, false
+	}
+	r := TokenRow{Rate: rate, Engine: rm.AvgTTFT - rm.AvgQueueTime, Uncached: rm.PrefillComputedTokenRate / rate}
+	for _, s := range rm.CachedTokenRateBySource {
+		switch s.Source {
+		case SourceDevice:
+			r.Device += s.Rate / rate
+		case SourceHost:
+			r.Host += s.Rate / rate
+		}
+	}
+	return r, r.usable()
+}
+
 // aggregatedOnly says the model's variants hold an aggregated ("both")
 // role and no prefill role: its prefill runs inside the aggregated pods'
 // decode steps (QueueRankMixtureAgg).
@@ -151,7 +180,7 @@ func aggregatedOnly(roles map[string]string) bool {
 // its steps), the generation rate is split evenly. A figure not read is 0,
 // or -1 for the KV fill and the accepted drafts.
 func decodeSideOf(rm domain.ReplicaMetrics, n int) RankDecode {
-	d := RankDecode{KVFill: -1, SpecPerStep: -1}
+	d := RankDecode{KVFill: -1, SpecPerStep: -1, Running: -1}
 	if rm.AvgITLKnown && Finite(rm.AvgITL) && rm.AvgITL > 0 {
 		d.ITL = rm.AvgITL
 	}
@@ -169,6 +198,9 @@ func decodeSideOf(rm domain.ReplicaMetrics, n int) RankDecode {
 	}
 	if Finite(rm.AvgOutputTokens) && rm.AvgOutputTokens > 0 {
 		d.Output = rm.AvgOutputTokens
+	}
+	if rm.RunningRequestsKnown && rm.RunningRequests >= 0 {
+		d.Running = float64(rm.RunningRequests) / float64(max(n, 1))
 	}
 	return d
 }

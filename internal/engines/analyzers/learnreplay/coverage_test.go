@@ -98,11 +98,13 @@ var reviewed = map[reflect.Type]buckets{
 		// SwitchStartKeepsAdmittedStarts (start_lead.go) for the day plan's
 		// lead: it copies a quantile and changes nothing, and nothing restores
 		// the kept starts.
+		// RoleWiseScaleDown reads a switch the engine hands the optimizer
+		// (rolewise_scale_down.go); the analyzer prices nothing from it.
 		// SwitchValues reads the replay switches as they are set, for the
 		// engine's tests of LLMSM_ANALYZER_SWITCHES; it changes nothing.
 		readers: []string{"Name", "Horizons", "BorrowTickGap", "PathCounts", "LearnerReports", "TakeLearnerReports",
 			"ITLReadings", "PricingBatchCap", "ITLOneSided", "ITLBandFloor", "PrefillEstimate", "TakeDecodePacking",
-			"BusiestRankFillFor", "StartQuantileSecondsByRole", "SwitchValues"},
+			"BusiestRankFillFor", "StartQuantileSecondsByRole", "RoleWiseScaleDown", "SwitchValues"},
 		// WithSettleView hands k2 the engine's settle tracker; the replay hands
 		// it its own, observed from the settle events (settle.go).
 		builders: []string{"WithHorizons", "WithOptimizationInterval", "WithClock", "WithRecorder", "WithSettleView"},

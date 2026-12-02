@@ -8,6 +8,7 @@ import (
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/saturation"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/capacity"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/learnrec"
 )
 
@@ -22,6 +23,12 @@ type ControllerInput struct {
 	At       time.Time
 	Input    domain.AnalyzerInput
 	Restored []saturation.LearnedState
+	// Filed is the model's scale targets the controller filed in its
+	// capacity store since the model's previous cycle, oldest first: the
+	// engine parameters (batch cap, step budget, ranks) its analyzers price
+	// with. A replay that does not file them prices every variant as one
+	// whose scale target it could not read.
+	Filed []capacity.FileScaleTargetEvent
 }
 
 // ControllerInputs reads a recording's cycles of one model in order, one at
@@ -76,9 +83,18 @@ func (c *ControllerInputs) Model() (namespace, modelID string) { return c.ns, c.
 // Next is the model's next cycle; false past its last.
 func (c *ControllerInputs) Next() (ControllerInput, bool, error) {
 	var restored []saturation.LearnedState
+	var filed []capacity.FileScaleTargetEvent
 	for !c.done && c.s.Scan() {
 		ev := c.s.Event()
 		switch ev.Kind {
+		case capacity.KindFileScaleTarget:
+			var d capacity.FileScaleTargetEvent
+			if err := decodeData(ev, &d); err != nil {
+				return ControllerInput{}, false, fmt.Errorf("learnreplay: seq %d %s: %w", ev.Seq, ev.Kind, err)
+			}
+			if d.Namespace == c.ns && d.ModelID == c.model {
+				filed = append(filed, d)
+			}
 		case saturation.KindRestoreLearnedState:
 			var d saturation.RestoreEvent
 			if err := decodeData(ev, &d); err != nil {
@@ -106,7 +122,7 @@ func (c *ControllerInputs) Next() (ControllerInput, bool, error) {
 				return ControllerInput{}, false, fmt.Errorf("learnreplay: seq %d %s: %w", ev.Seq, ev.Kind, err)
 			}
 			c.cycle++
-			return ControllerInput{Cycle: c.cycle, At: ev.Now, Input: in, Restored: restored}, true, nil
+			return ControllerInput{Cycle: c.cycle, At: ev.Now, Input: in, Restored: restored, Filed: filed}, true, nil
 		}
 	}
 	c.done = true

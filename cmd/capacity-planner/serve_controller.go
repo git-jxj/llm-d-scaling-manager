@@ -77,6 +77,9 @@ func (c *controllerStepper) Next(ctx context.Context) (whatifapi.ReplayedCycle, 
 	for _, st := range in.Restored {
 		c.r.Restore(st)
 	}
+	for _, d := range in.Filed {
+		c.r.FileScaleTarget(in.At, d)
+	}
 	got, err := c.r.Step(ctx, in.At, in.Input)
 	if err != nil {
 		if ctx.Err() != nil {

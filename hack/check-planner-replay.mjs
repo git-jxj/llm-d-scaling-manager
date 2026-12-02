@@ -127,6 +127,21 @@ try {
   check("cursor reads: a newer answer stands", accept(r, 3) === true);
   check("cursor reads: an older answer landing later is dropped", accept(r, 2) === false, JSON.stringify(r));
   check("cursor reads: the newest stays the one applied", r.applied === 3);
+
+  // Live mode is the default: a server whose sources say no replay is never
+  // asked for the cursor (out of replay mode v1/replay is a 404, a console
+  // error in the browser). One that says replay is asked.
+  const {replayMode, replayStart} = ctx;
+  check("sources in live mode are not replay mode", !replayMode({prometheus: true, recordings: []}) && !replayMode(null) && !replayMode({replay: "yes"}));
+  check("sources in replay mode are", replayMode({replay: true, recordings: ["day.jsonl.gz"]}));
+  vm.runInContext("var apiCalls = []; api = async (m, p) => { apiCalls.push(m + \" \" + p); throw new Error(\"404\"); };", ctx);
+  const livePage = {take() { throw new Error("live mode took the page over"); }};
+  const liveStarted = await replayStart(livePage, {prometheus: true, namespaces: ["ns"], recordings: []});
+  check("live mode: replayStart declines without asking the cursor", liveStarted === false && vm.runInContext("apiCalls.length", ctx) === 0,
+    vm.runInContext("JSON.stringify(apiCalls)", ctx));
+  const replayStarted = await replayStart(livePage, {replay: true, recordings: ["day.jsonl.gz"]});
+  check("replay mode: replayStart asks the cursor", replayStarted === false && vm.runInContext("apiCalls.join()", ctx) === "GET v1/replay",
+    vm.runInContext("JSON.stringify(apiCalls)", ctx));
 } catch (e) {
   failures.push("threw: " + (e.stack || e));
 }

@@ -64,6 +64,7 @@
 1.06
 1/
 1/muChoice.maxRatio
+100
 100ms
 12m
 16
@@ -85,6 +86,7 @@
 3s
 4
 40g
+447
 5
 50
 5m
@@ -106,12 +108,14 @@ AMD
 API
 API-server
 AUncertain
+A_n
 AboveDecodeOnset
 AboveFlowControlOnset
 AcceleratorNotResolved
 Active
 AggregatedAtCompletions
 AggregatedServiceTimeIncludesDecode
+AggregatedTPOTLine
 An
 Analyze
 Analyzer
@@ -137,7 +141,9 @@ C1-single
 C4-no-signal
 CA
 CONFIG_MAP_NAME
+CPU-load
 CRD
+CV
 Ca
 Cannot
 Check
@@ -243,6 +249,7 @@ H200
 HEALTH_PROBE_BIND_ADDRESS
 HPA
 HPA/KEDA
+HPAs
 Health
 HeldByDecodeAdmission
 HeldLine
@@ -452,9 +459,18 @@ REST_CLIENT_TIMEOUT
 ROLE
 R_q
 RankMixtureAbstained
+RankMixtureAggStructural
+RankMixtureFitP90Closed
+RankMixtureKVWaitMean
 RankMixtureLoadExtrapolated
+RankMixtureMeasuredShape
+RankMixturePerRequestSlope
 RankMixtureShortFitWindow
+RankMixtureSlowestPod
 RankMixtureSpreadUnidentified
+RankMixtureStructural
+RankMixtureStructuralHeld
+RankMixtureStructuralLevel
 RankMixtureTTFT
 Read
 Ready
@@ -840,6 +856,7 @@ best-effort
 beta
 better
 between
+between-step
 bfloat16
 biased
 binary
@@ -914,6 +931,7 @@ cacheKey.name
 cacheKey.namespace
 cacheReason
 cached
+cached-token
 calibrated
 called
 callers
@@ -964,6 +982,7 @@ chunked
 chunked_attention
 chunked_prefill_size
 cited
+cites
 claimed
 claiming
 clamping
@@ -975,6 +994,7 @@ clearing
 client
 clock|
 closed
+closure
 cluster
 cluster-autoscaler
 cluster-gpu-inventory
@@ -1081,6 +1101,7 @@ counting
 counts
 coverage
 covers
+cpu
 crash-loop
 crash-looping
 create
@@ -1111,6 +1132,7 @@ data-parallel
 data_parallel_size
 data_parallel_size_local
 datastore
+day
 days
 dcgm
 debug
@@ -1129,6 +1151,7 @@ declares
 declined
 decode
 decode-at-mu
+decode-at-planner-fill
 decode-burst-fill
 decode-knee
 decode-landed-queue-needs-a-bound
@@ -1141,6 +1164,7 @@ decode-style
 decode-ttft-mean
 decodeBase
 decodeBaseNet
+decodeFillSaturatedAt
 decodeFixed
 decodeFromITL
 decodeHeldPrompt
@@ -1204,6 +1228,7 @@ desiredReplicas
 detail
 detected
 device
+device-cached
 device_memory_utilization
 diagnostic
 did
@@ -1270,6 +1295,7 @@ drainSeconds
 drains
 draw
 drawn
+draws
 drift
 dropped
 droppedRoles
@@ -1297,6 +1323,7 @@ effectiveNamespaceQuotas
 effective_max_batched_tokens
 either
 election
+else
 elsewhere
 emit
 emitted
@@ -1502,6 +1529,7 @@ flowControl
 fold
 folded
 folds
+follow
 for
 forbidden
 force
@@ -1618,6 +1646,7 @@ heads
 health
 health-probe-bind-address
 held
+held-out
 heldAt
 heldAtFleet
 heldCycles
@@ -1665,6 +1694,7 @@ horizon
 horizons
 horizontalpodautoscaler
 host
+host-cached
 hot-rank-hold
 hotRankHeld
 hotRankHolds
@@ -1763,6 +1793,8 @@ itl-aggregated-shape-moved
 itl-aggregated-shape-term
 itl-aggregated-sizes
 itl-aggregated-spec-unknown
+itl-band
+itl-band-conformal
 itl-band-intercept
 itl-baseline-stamped
 itl-batch-term
@@ -1862,6 +1894,7 @@ k2-key-bucket-held
 k2-key-bucket-moved
 k2-obs-admitted
 k2-reads-the-settle-tracker
+k2-recent-saturation
 k2-under-bound
 k2-unsettled-joined
 k2-unsettled-window
@@ -1918,6 +1951,8 @@ kube_deployment_annotations
 kube_deployment_spec_replicas
 kube_horizontalpodautoscaler_info
 kube_horizontalpodautoscaler_labels
+kube_horizontalpodautoscaler_spec_max_replicas
+kube_horizontalpodautoscaler_spec_min_replicas
 kube_node_labels
 kube_pod_container_info
 kube_pod_container_resource_requests
@@ -2037,7 +2072,9 @@ length
 lengthen
 lengths
 lent
+less
 let
+level
 levels
 lfm2
 liftReason
@@ -2302,6 +2339,7 @@ minutes
 misconfigured
 mismatch
 mismatched
+miss
 misses
 missing
 missing-duplicated
@@ -2406,6 +2444,7 @@ nDecGPS
 nDecModel
 nITL
 nSteady
+n_eff
 n_routed_experts
 n_shared_experts
 naive
@@ -2736,6 +2775,9 @@ plan
 planned
 planner
 planner-cap-at-step-budget
+planner-fill
+plannerRules.recentSaturation
+plannerRules.shedFraction
 planning
 planningFrom
 plans
@@ -2767,6 +2809,7 @@ positive
 pp_size
 pplx
 pre-population
+pre-registered
 predictedGPS
 predictedITL
 prediction
@@ -2995,6 +3038,7 @@ recordTimeout
 recorded
 recording
 recordings
+records
 recovered
 recurrent_gemma
 redirected
@@ -3014,8 +3058,10 @@ refusing
 registered
 registering
 registry
+regression
 rejected
 rejoined
+relation
 relaxed
 release
 release-taken
@@ -3042,6 +3088,7 @@ repeated
 replaced
 replacement
 replay
+replayed
 replica
 replica-capacity-decision
 replica-capacity-skipped
@@ -3142,6 +3189,7 @@ roleRC
 roleSC
 roles
 rolesKnownNow
+rolewise-scale-down
 rolled-out
 rolling
 rollout
@@ -3175,6 +3223,7 @@ run
 running
 running-request
 running-requests
+running-sequence
 running-unknown
 runs
 rwkv
@@ -3206,6 +3255,7 @@ saturation-holds-role
 saturation-itl-baseline-from-floor
 saturation-itl-clears-on-a-new-revision
 saturation-itl-floor-baseline-held
+saturation-itl-floor-caps-learned-b
 saturation-itl-one-sided-at-cap
 saturation-itl-tier-hysteresis
 saturation-lower-bound-caps-router-share
@@ -3389,6 +3439,7 @@ since
 single
 single-accelerator
 single-sample
+singular
 sit
 size
 sized
@@ -3458,11 +3509,18 @@ slo-ttft-tier-kv-wait
 slo-ttft-tier-load
 slo-ttft-variant
 slo-v2-empty-gate-abstains
+slo-v2-fit-p90-closure
 slo-v2-held-out-fold-spread
 slo-v2-inputs
 slo-v2-kv-hold
+slo-v2-kv-wait-mean
+slo-v2-measured-shape
 slo-v2-nl-line
+slo-v2-per-request-slope
 slo-v2-remainder-spread
+slo-v2-slowest-pod
+slo-v2-structural
+slo-v2-structural-level
 slo-v2-window-evidence
 slo-variant
 slo.Analyze
@@ -3614,6 +3672,7 @@ str
 stream
 strict
 string
+structural
 subjects
 succeeds
 success
@@ -3822,6 +3881,8 @@ unattributable
 unattributedGPUs
 unavailable
 unbounded
+uncached
+uncached-token
 unchecked
 uncovered
 under
@@ -3900,7 +3961,7 @@ v100
 v2
 v2-mix
 v2nl-line
-v2w1
+v2w2
 vLLM
 v_head_dim
 va
@@ -3919,6 +3980,7 @@ variantSeenAt
 variantStamps
 variantTimeout
 variants
+vary
 vcs.revision
 vendor
 verdict
@@ -4090,6 +4152,7 @@ withList
 withheld
 withheldByNamespace
 within
+within-step
 without
 withoutList
 woke

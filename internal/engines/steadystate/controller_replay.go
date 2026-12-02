@@ -16,11 +16,13 @@ import (
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/collector/source"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/config"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/constants"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/allocation"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/saturation"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/slo"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/scalingpolicy"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/capacity"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/learn"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/utils"
 )
@@ -36,15 +38,23 @@ import (
 //
 // It runs with no limiter, no quota and no node inventory, so no utilization
 // share and no GPU or quota shortfall: X is what the analyzers ask for under
-// no ceiling, Y the target after the maxReplicas ceiling and the hold. Its
-// k8s client is a fake one holding nothing, so nothing is persisted and no
-// scale target is read: the capacity store learns from the rows alone.
+// no ceiling, raised to the variant's minReplicas, Y the target after the
+// maxReplicas ceiling and the hold. Its k8s client is a fake one holding
+// nothing, so nothing is persisted and no scale target is read from the
+// cluster: the capacity store holds the scale targets the recording filed
+// (FileScaleTarget) and learns the rest from the rows.
+//
+// The variant's floor and ceiling are the recorded ones
+// (domain.VariantReplicaState.MinReplicas, MaxReplicas), which the
+// controller reads from the ScaledObject and a capture from its HPA. A
+// recording without them replays the variant unbounded: a floor above the
+// analyzers' ask then shows as a recorded X above the replayed one. Passive
+// mode is the recorded controller's (domain.ControllerReading.Mode): a
+// passive model gets no sticky hold, as in the controller. A recording
+// without the controller's series replays every model active.
 //
 // What the controller's cycle does that the replay does not, since the
 // recording does not carry what it needs:
-//   - Passive mode. A recording does not say which variants were passive,
-//     so every variant is replayed active: the sticky hold applies to all,
-//     where the controller skips it for a passive variant.
 //   - The scale-to-zero enforcement, the borrow release and the decision's
 //     enrichment, which read scale targets and the cluster.
 //   - The SLO model-input learners' feed (observeModelInputs), which reads
@@ -211,6 +221,18 @@ func (r *ControllerReplay) Restore(s saturation.LearnedState) {
 	}
 }
 
+// FileScaleTarget files a scale target the recorded controller filed in its
+// capacity store at at: the engine parameters its analyzers price with. The
+// replay's k8s client holds no scale target, so without these the store has
+// no engine parameters, and every analyzer that reads the batch cap, the step
+// budget or the ranks from them prices the variant as one whose scale target
+// it could not read (decode at the planner's fill, for one, is then not
+// priced, and the k1/k2 path stands). Filed before the cycle's Step, as the
+// controller files them before it analyzes.
+func (r *ControllerReplay) FileScaleTarget(at time.Time, d capacity.FileScaleTargetEvent) {
+	r.e.capacityStore.FileScaleTarget(d.Namespace, d.ModelID, d.Variant, d.Accelerator, d.GpuCount, d.Params, d.RollingOut, at)
+}
+
 // Step replays one cycle at its recorded time at: in is the saturation
 // analyzer's recorded input for the cycle (domain.AnalyzerInput, its Config
 // the cycle's *config.ScalingPolicy).
@@ -239,12 +261,14 @@ func (r *ControllerReplay) Step(ctx context.Context, at time.Time, in domain.Ana
 	}
 	out := ControllerReplayCycle{At: at, Roles: map[string]ControllerReplayRole{}, Variants: map[string]ControllerReplayRole{}}
 	if req != nil {
+		req.Passive = recordedPassive(in.VariantStates)
 		reqs := []allocation.ModelScalingRequest{*req}
 		decisions := r.optimizer.Optimize(ctx, reqs, nil)
 		plan := planReplicaGaps(ctx, reqs, decisions, nil, nil)
 		for _, d := range decisions {
 			k := utils.GetNamespacedKey(d.Namespace, d.VariantName)
-			if last, have := r.published[k]; have && e.Config.StickyScaleDownEnabled() {
+			// Not for a passive model, as the controller's cycle skips it.
+			if last, have := r.published[k]; have && !req.Passive && e.Config.StickyScaleDownEnabled() {
 				d, _ = scalingpolicy.HoldPublishedScaleDown(d, last.n, last.at, have, e.stickyAge(), at)
 			}
 			r.published[k] = replayPublished{n: d.TargetReplicas, at: at}
@@ -267,6 +291,19 @@ func (r *ControllerReplay) Step(ctx context.Context, at time.Time, in domain.Ana
 	}
 	out.WarmUp = r.warmUp(in.Namespace, in.ModelID)
 	return out, nil
+}
+
+// recordedPassive says the recorded controller held the cycle's model
+// passive: some variant's Y was published in mode passive
+// (domain.ControllerReading.Mode). The controller resolves passive mode per
+// model, so one variant passive is the model passive.
+func recordedPassive(states []domain.VariantReplicaState) bool {
+	for _, vs := range states {
+		if vs.Controller != nil && vs.Controller.Mode == constants.ReplicasModePassive {
+			return true
+		}
+	}
+	return false
 }
 
 // metadataOfStates is discovery's metadata as far as a cycle's variant

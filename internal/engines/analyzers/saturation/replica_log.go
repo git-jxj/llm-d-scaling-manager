@@ -92,10 +92,14 @@ func splitEntries(entries []string, budget int) [][]string {
 // "/mu:<why>" for a decode replica with no derived mu, and "/bridge" for a
 // warm-pool Pod lent to the variant. The bound is k2 when the compute bound is
 // the smaller and k1 otherwise, the same rule as replica-capacity-decision's
-// boundBy.
+// boundBy, and "planner-fill" where the planner's fill priced the replica
+// (SwitchDecodeAtPlannerFill).
 func replicaSummary(rc capacity.ReplicaCapacity, muWhy string) string {
 	bound := "k1"
-	if rc.ComputeBoundCapacity < rc.MemoryBoundCapacity {
+	switch {
+	case rc.PlannerFill:
+		bound = boundPlannerFill
+	case rc.ComputeBoundCapacity < rc.MemoryBoundCapacity:
 		bound = "k2"
 	}
 	s := rc.PodName + "=" + strconv.FormatInt(rc.EffectiveCapacity, 10) + "/" + bound + "/" + rc.K2Priority.String()

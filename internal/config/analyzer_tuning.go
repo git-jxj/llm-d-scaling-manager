@@ -64,6 +64,27 @@ type AnalyzerTuning struct {
 	// BacklogGrowth is the noise band a role's backlog must grow past to
 	// count as growing.
 	BacklogGrowth BacklogGrowthTuning `yaml:"backlogGrowth,omitempty"`
+	// PlannerRules bounds the two controller switches that take the capacity
+	// planner's rules (decode-at-planner-fill, rolewise-scale-down). Read
+	// only while those switches are on.
+	PlannerRules PlannerRulesTuning `yaml:"plannerRules,omitempty"`
+}
+
+// PlannerRulesTuning bounds the saturation analyzer's decode-at-planner-fill
+// and rolewise-scale-down switches (issue
+// llm-d-incubation/llm-d-scaling-manager#169, audit rows 3 and 4). With both
+// switches off, as the controller ships, nothing reads it.
+type PlannerRulesTuning struct {
+	// RecentSaturation is how long after a decode variant last read
+	// saturated (a replica's busiest-rank queue at or over
+	// queueLengthThreshold, or a preemption rate above zero) its replicas are
+	// priced at min(k1, k2), not at the planner's fill. The fill can price a
+	// replica above a learned k2, and k2 errs one way only.
+	RecentSaturation PolicyDuration `yaml:"recentSaturation,omitempty"`
+	// ShedFraction is the most of a role's spare, in replicas, one cycle may
+	// shed while another role of the model grows: ceil(spare x ShedFraction),
+	// at least one. 1 sheds the whole spare at once.
+	ShedFraction float64 `yaml:"shedFraction,omitempty"`
 }
 
 // ITLBandTuning is the KV band the ITL line is fitted over
@@ -222,6 +243,13 @@ const (
 	DefaultIdleAfterReady           = PolicyDuration(2 * time.Minute)
 	DefaultImbalanceSustainFor      = PolicyDuration(2 * time.Minute)
 	DefaultImbalanceClearAfter      = PolicyDuration(2 * time.Minute)
+	// DefaultPlannerFillRecentSaturation and DefaultRoleWiseShedFraction are
+	// chosen, not calibrated. k2 errs one way only, so the fill waits out half
+	// an hour with no saturation reading; and a role sheds at most half its
+	// spare a cycle, so a shed the partner role's growth turns out to need is
+	// not the whole spare at once.
+	DefaultPlannerFillRecentSaturation = PolicyDuration(30 * time.Minute)
+	DefaultRoleWiseShedFraction        = 0.5
 )
 
 // Bounds that are not a fraction's natural (0, 1).
@@ -298,6 +326,8 @@ func (t *AnalyzerTuning) fillDefaults() {
 	defaultFloat(&t.FloorTrust.TrustFraction, DefaultFloorTrustFraction)
 	defaultFloat(&t.BacklogGrowth.MinRequests, DefaultBacklogGrowthMinRequests)
 	defaultFloat(&t.BacklogGrowth.Fraction, DefaultBacklogGrowthFraction)
+	defaultDuration(&t.PlannerRules.RecentSaturation, DefaultPlannerFillRecentSaturation)
+	defaultFloat(&t.PlannerRules.ShedFraction, DefaultRoleWiseShedFraction)
 }
 
 // repairCrossedPairs puts each pair whose two keys are crossed back to both
@@ -445,6 +475,8 @@ func (t *AnalyzerTuning) merge(o AnalyzerTuning) {
 	mergeFloat(&t.FloorTrust.TrustFraction, o.FloorTrust.TrustFraction)
 	mergeFloat(&t.BacklogGrowth.MinRequests, o.BacklogGrowth.MinRequests)
 	mergeFloat(&t.BacklogGrowth.Fraction, o.BacklogGrowth.Fraction)
+	mergeDuration(&t.PlannerRules.RecentSaturation, o.PlannerRules.RecentSaturation)
+	mergeFloat(&t.PlannerRules.ShedFraction, o.PlannerRules.ShedFraction)
 }
 
 // merge overlays the fields o sets onto l.
@@ -524,6 +556,8 @@ func (t AnalyzerTuning) validate() error {
 		fraction(p+"floorTrust.trustFraction", t.FloorTrust.TrustFraction, true),
 		within(p+"backlogGrowth.minRequests", t.BacklogGrowth.MinRequests, 0, MaxBacklogGrowthMinRequests),
 		fraction(p+"backlogGrowth.fraction", t.BacklogGrowth.Fraction, false),
+		durationWithin(p+"plannerRules.recentSaturation", t.PlannerRules.RecentSaturation, MinSteadyFor),
+		fraction(p+"plannerRules.shedFraction", t.PlannerRules.ShedFraction, true),
 	)
 	if err != nil {
 		return err
@@ -620,6 +654,7 @@ func (t *AnalyzerTuning) resetNonFinite(nonFinite func(field string, v *float64)
 	nonFinite(p+"floorTrust.trustFraction", &t.FloorTrust.TrustFraction)
 	nonFinite(p+"backlogGrowth.minRequests", &t.BacklogGrowth.MinRequests)
 	nonFinite(p+"backlogGrowth.fraction", &t.BacklogGrowth.Fraction)
+	nonFinite(p+"plannerRules.shedFraction", &t.PlannerRules.ShedFraction)
 }
 
 // The ITL keys an analyzer that cannot import this package reads through
@@ -671,4 +706,22 @@ func (c *ScalingPolicy) ITLCapPreemptionRate() float64 {
 		return DefaultITLCapMaxPreemptionRate
 	}
 	return *r
+}
+
+// PlannerFillRecentSaturation is analyzerTuning.plannerRules.recentSaturation,
+// or its default when unset or the policy is nil.
+func (c *ScalingPolicy) PlannerFillRecentSaturation() time.Duration {
+	if c == nil {
+		return DefaultPlannerFillRecentSaturation.Duration()
+	}
+	return c.AnalyzerTuning.WithDefaults().PlannerRules.RecentSaturation.Duration()
+}
+
+// RoleWiseShedFraction is analyzerTuning.plannerRules.shedFraction, or its
+// default when unset or the policy is nil.
+func (c *ScalingPolicy) RoleWiseShedFraction() float64 {
+	if c == nil {
+		return DefaultRoleWiseShedFraction
+	}
+	return c.AnalyzerTuning.WithDefaults().PlannerRules.ShedFraction
 }

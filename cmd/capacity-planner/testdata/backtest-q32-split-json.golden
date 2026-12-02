@@ -282,6 +282,20 @@
           "predicted": {
             "value": 0.010769715956615349,
             "unit": "s",
+            "band": {
+              "lo": 0.007126627472376904,
+              "hi": 0.016275129047469465,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "statistic": "mean",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "class"
+              }
+            },
             "kappa": 0.0027469521936638753,
             "floor": 0.010769715956615349,
             "flags": [
@@ -309,6 +323,7 @@
               }
             }
           },
+          "bound": 0.016275129047469465,
           "measured": 0.010835162774926079,
           "ratio": 0.9939597752548598,
           "inRegion": false
@@ -318,6 +333,19 @@
           "predicted": {
             "value": 0.013158390086100563,
             "unit": "s",
+            "band": {
+              "lo": 0.0087072811072844,
+              "hi": 0.01988487881861769,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0027469521936638753,
             "floor": 0.013158390086100563,
             "flags": [
@@ -347,6 +375,7 @@
               }
             }
           },
+          "bound": 0.01988487881861769,
           "measured": 0.015,
           "inRegion": false,
           "measuredBucket": {
@@ -361,6 +390,19 @@
           "predicted": {
             "value": 0.017880932881228485,
             "unit": "s",
+            "band": {
+              "lo": 0.01183232204232977,
+              "hi": 0.027021556678324146,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0027469521936638753,
             "floor": 0.017880932881228485,
             "flags": [
@@ -390,6 +432,7 @@
               }
             }
           },
+          "bound": 0.027021556678324146,
           "measured": 0.019,
           "inRegion": false,
           "measuredBucket": {
@@ -404,6 +447,19 @@
           "predicted": {
             "value": 0.019873981430742562,
             "unit": "s",
+            "band": {
+              "lo": 0.013151178974487136,
+              "hi": 0.03003343948673645,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0027469521936638753,
             "floor": 0.019873981430742562,
             "flags": [
@@ -432,6 +488,7 @@
               }
             }
           },
+          "bound": 0.03003343948673645,
           "measured": 0.0195,
           "inRegion": false,
           "measuredBucket": {
@@ -690,6 +747,20 @@
           "predicted": {
             "value": 0.010769715956615349,
             "unit": "s",
+            "band": {
+              "lo": 0.007126627472376904,
+              "hi": 0.016275129047469465,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "statistic": "mean",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "class"
+              }
+            },
             "kappa": 0.002834896929513743,
             "floor": 0.010769715956615349,
             "flags": [
@@ -717,6 +788,7 @@
               }
             }
           },
+          "bound": 0.016275129047469465,
           "measured": 0.010824707155704017,
           "ratio": 0.9949198441770601,
           "inRegion": false
@@ -726,6 +798,19 @@
           "predicted": {
             "value": 0.013158390086100563,
             "unit": "s",
+            "band": {
+              "lo": 0.0087072811072844,
+              "hi": 0.01988487881861769,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.002834896929513743,
             "floor": 0.013158390086100563,
             "flags": [
@@ -755,6 +840,7 @@
               }
             }
           },
+          "bound": 0.01988487881861769,
           "measured": 0.015,
           "inRegion": false,
           "measuredBucket": {
@@ -769,6 +855,19 @@
           "predicted": {
             "value": 0.017880932881228485,
             "unit": "s",
+            "band": {
+              "lo": 0.01183232204232977,
+              "hi": 0.027021556678324146,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.002834896929513743,
             "floor": 0.017880932881228485,
             "flags": [
@@ -798,6 +897,7 @@
               }
             }
           },
+          "bound": 0.027021556678324146,
           "measured": 0.019,
           "inRegion": false,
           "measuredBucket": {
@@ -812,6 +912,19 @@
           "predicted": {
             "value": 0.019873981430742562,
             "unit": "s",
+            "band": {
+              "lo": 0.013151178974487136,
+              "hi": 0.03003343948673645,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.002834896929513743,
             "floor": 0.019873981430742562,
             "flags": [
@@ -840,6 +953,7 @@
               }
             }
           },
+          "bound": 0.03003343948673645,
           "measured": 0.019499999999999997,
           "inRegion": false,
           "measuredBucket": {
@@ -1092,6 +1206,20 @@
           "predicted": {
             "value": 0.010769715956615349,
             "unit": "s",
+            "band": {
+              "lo": 0.007126627472376904,
+              "hi": 0.016275129047469465,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "statistic": "mean",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "class"
+              }
+            },
             "kappa": 0.001967959513109312,
             "floor": 0.010769715956615349,
             "flags": [
@@ -1119,6 +1247,7 @@
               }
             }
           },
+          "bound": 0.016275129047469465,
           "measured": 0.010886541546685124,
           "ratio": 0.9892688059317288,
           "inRegion": false
@@ -1128,6 +1257,19 @@
           "predicted": {
             "value": 0.013158390086100563,
             "unit": "s",
+            "band": {
+              "lo": 0.0087072811072844,
+              "hi": 0.01988487881861769,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.001967959513109312,
             "floor": 0.013158390086100563,
             "flags": [
@@ -1157,6 +1299,7 @@
               }
             }
           },
+          "bound": 0.01988487881861769,
           "measured": 0.015,
           "inRegion": false,
           "measuredBucket": {
@@ -1171,6 +1314,19 @@
           "predicted": {
             "value": 0.017880932881228485,
             "unit": "s",
+            "band": {
+              "lo": 0.01183232204232977,
+              "hi": 0.027021556678324146,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.001967959513109312,
             "floor": 0.017880932881228485,
             "flags": [
@@ -1200,6 +1356,7 @@
               }
             }
           },
+          "bound": 0.027021556678324146,
           "measured": 0.019000000000000003,
           "inRegion": false,
           "measuredBucket": {
@@ -1214,6 +1371,19 @@
           "predicted": {
             "value": 0.019873981430742562,
             "unit": "s",
+            "band": {
+              "lo": 0.013151178974487136,
+              "hi": 0.03003343948673645,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.001967959513109312,
             "floor": 0.019873981430742562,
             "flags": [
@@ -1242,6 +1412,7 @@
               }
             }
           },
+          "bound": 0.03003343948673645,
           "inRegion": false,
           "unscored": "fewRequests"
         }
@@ -1488,6 +1659,20 @@
           "predicted": {
             "value": 0.010769715956615349,
             "unit": "s",
+            "band": {
+              "lo": 0.007126627472376904,
+              "hi": 0.016275129047469465,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "statistic": "mean",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "class"
+              }
+            },
             "kappa": 0.0029507097564919534,
             "floor": 0.010769715956615349,
             "flags": [
@@ -1515,6 +1700,7 @@
               }
             }
           },
+          "bound": 0.016275129047469465,
           "measured": 0.010894581835095236,
           "ratio": 0.9885387176515897,
           "inRegion": false
@@ -1524,6 +1710,19 @@
           "predicted": {
             "value": 0.013158390086100563,
             "unit": "s",
+            "band": {
+              "lo": 0.0087072811072844,
+              "hi": 0.01988487881861769,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0029507097564919534,
             "floor": 0.013158390086100563,
             "flags": [
@@ -1553,6 +1752,7 @@
               }
             }
           },
+          "bound": 0.01988487881861769,
           "measured": 0.015,
           "inRegion": false,
           "measuredBucket": {
@@ -1567,6 +1767,19 @@
           "predicted": {
             "value": 0.017880932881228485,
             "unit": "s",
+            "band": {
+              "lo": 0.01183232204232977,
+              "hi": 0.027021556678324146,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0029507097564919534,
             "floor": 0.017880932881228485,
             "flags": [
@@ -1596,6 +1809,7 @@
               }
             }
           },
+          "bound": 0.027021556678324146,
           "measured": 0.019,
           "inRegion": false,
           "measuredBucket": {
@@ -1610,6 +1824,19 @@
           "predicted": {
             "value": 0.019873981430742562,
             "unit": "s",
+            "band": {
+              "lo": 0.013151178974487136,
+              "hi": 0.03003343948673645,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0029507097564919534,
             "floor": 0.019873981430742562,
             "flags": [
@@ -1638,6 +1865,7 @@
               }
             }
           },
+          "bound": 0.03003343948673645,
           "inRegion": false,
           "unscored": "fewRequests"
         }
@@ -1884,6 +2112,20 @@
           "predicted": {
             "value": 0.010769715956615349,
             "unit": "s",
+            "band": {
+              "lo": 0.007126627472376904,
+              "hi": 0.016275129047469465,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "statistic": "mean",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "class"
+              }
+            },
             "kappa": 0.002659967374825445,
             "floor": 0.010769715956615349,
             "flags": [
@@ -1911,6 +2153,7 @@
               }
             }
           },
+          "bound": 0.016275129047469465,
           "measured": 0.010893663853853982,
           "ratio": 0.98862201928557,
           "inRegion": false
@@ -1920,6 +2163,19 @@
           "predicted": {
             "value": 0.013158390086100563,
             "unit": "s",
+            "band": {
+              "lo": 0.0087072811072844,
+              "hi": 0.01988487881861769,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.002659967374825445,
             "floor": 0.013158390086100563,
             "flags": [
@@ -1949,6 +2205,7 @@
               }
             }
           },
+          "bound": 0.01988487881861769,
           "measured": 0.015,
           "inRegion": false,
           "measuredBucket": {
@@ -1963,6 +2220,19 @@
           "predicted": {
             "value": 0.017880932881228485,
             "unit": "s",
+            "band": {
+              "lo": 0.01183232204232977,
+              "hi": 0.027021556678324146,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.002659967374825445,
             "floor": 0.017880932881228485,
             "flags": [
@@ -1992,6 +2262,7 @@
               }
             }
           },
+          "bound": 0.027021556678324146,
           "measured": 0.019000000000000003,
           "inRegion": false,
           "measuredBucket": {
@@ -2006,6 +2277,19 @@
           "predicted": {
             "value": 0.019873981430742562,
             "unit": "s",
+            "band": {
+              "lo": 0.013151178974487136,
+              "hi": 0.03003343948673645,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.002659967374825445,
             "floor": 0.019873981430742562,
             "flags": [
@@ -2034,6 +2318,7 @@
               }
             }
           },
+          "bound": 0.03003343948673645,
           "inRegion": false,
           "unscored": "fewRequests"
         }
@@ -2279,6 +2564,20 @@
           "predicted": {
             "value": 0.010769715956615349,
             "unit": "s",
+            "band": {
+              "lo": 0.007126627472376904,
+              "hi": 0.016275129047469465,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "statistic": "mean",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "class"
+              }
+            },
             "kappa": 0.0026314848217348598,
             "floor": 0.010769715956615349,
             "flags": [
@@ -2306,6 +2605,7 @@
               }
             }
           },
+          "bound": 0.016275129047469465,
           "measured": 0.010922634336636827,
           "ratio": 0.9859998627337951,
           "inRegion": false
@@ -2315,6 +2615,19 @@
           "predicted": {
             "value": 0.013158390086100563,
             "unit": "s",
+            "band": {
+              "lo": 0.0087072811072844,
+              "hi": 0.01988487881861769,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0026314848217348598,
             "floor": 0.013158390086100563,
             "flags": [
@@ -2344,6 +2657,7 @@
               }
             }
           },
+          "bound": 0.01988487881861769,
           "measured": 0.015,
           "inRegion": false,
           "measuredBucket": {
@@ -2358,6 +2672,19 @@
           "predicted": {
             "value": 0.017880932881228485,
             "unit": "s",
+            "band": {
+              "lo": 0.01183232204232977,
+              "hi": 0.027021556678324146,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0026314848217348598,
             "floor": 0.017880932881228485,
             "flags": [
@@ -2387,6 +2714,7 @@
               }
             }
           },
+          "bound": 0.027021556678324146,
           "measured": 0.019000000000000003,
           "inRegion": false,
           "measuredBucket": {
@@ -2401,6 +2729,19 @@
           "predicted": {
             "value": 0.019873981430742562,
             "unit": "s",
+            "band": {
+              "lo": 0.013151178974487136,
+              "hi": 0.03003343948673645,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0026314848217348598,
             "floor": 0.019873981430742562,
             "flags": [
@@ -2429,6 +2770,7 @@
               }
             }
           },
+          "bound": 0.03003343948673645,
           "inRegion": false,
           "unscored": "fewRequests"
         }
@@ -2675,6 +3017,20 @@
           "predicted": {
             "value": 0.010769715956615349,
             "unit": "s",
+            "band": {
+              "lo": 0.007126627472376904,
+              "hi": 0.016275129047469465,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "statistic": "mean",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "class"
+              }
+            },
             "kappa": 0.0031759343286835366,
             "floor": 0.010769715956615349,
             "flags": [
@@ -2702,6 +3058,7 @@
               }
             }
           },
+          "bound": 0.016275129047469465,
           "measured": 0.010930059890002878,
           "ratio": 0.9853300041352759,
           "inRegion": false
@@ -2711,6 +3068,19 @@
           "predicted": {
             "value": 0.013158390086100563,
             "unit": "s",
+            "band": {
+              "lo": 0.0087072811072844,
+              "hi": 0.01988487881861769,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0031759343286835366,
             "floor": 0.013158390086100563,
             "flags": [
@@ -2740,6 +3110,7 @@
               }
             }
           },
+          "bound": 0.01988487881861769,
           "measured": 0.015,
           "inRegion": false,
           "measuredBucket": {
@@ -2754,6 +3125,19 @@
           "predicted": {
             "value": 0.017880932881228485,
             "unit": "s",
+            "band": {
+              "lo": 0.01183232204232977,
+              "hi": 0.027021556678324146,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0031759343286835366,
             "floor": 0.017880932881228485,
             "flags": [
@@ -2783,6 +3167,7 @@
               }
             }
           },
+          "bound": 0.027021556678324146,
           "measured": 0.019000000000000003,
           "inRegion": false,
           "measuredBucket": {
@@ -2797,6 +3182,19 @@
           "predicted": {
             "value": 0.019873981430742562,
             "unit": "s",
+            "band": {
+              "lo": 0.013151178974487136,
+              "hi": 0.03003343948673645,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0031759343286835366,
             "floor": 0.019873981430742562,
             "flags": [
@@ -2825,6 +3223,7 @@
               }
             }
           },
+          "bound": 0.03003343948673645,
           "inRegion": false,
           "unscored": "fewRequests"
         }
@@ -3071,6 +3470,20 @@
           "predicted": {
             "value": 0.010769715956615349,
             "unit": "s",
+            "band": {
+              "lo": 0.007126627472376904,
+              "hi": 0.016275129047469465,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "statistic": "mean",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "class"
+              }
+            },
             "kappa": 0.0025963081761138248,
             "floor": 0.010769715956615349,
             "flags": [
@@ -3098,6 +3511,7 @@
               }
             }
           },
+          "bound": 0.016275129047469465,
           "measured": 0.010916320084805307,
           "ratio": 0.9865701878425112,
           "inRegion": false
@@ -3107,6 +3521,19 @@
           "predicted": {
             "value": 0.013158390086100563,
             "unit": "s",
+            "band": {
+              "lo": 0.0087072811072844,
+              "hi": 0.01988487881861769,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0025963081761138248,
             "floor": 0.013158390086100563,
             "flags": [
@@ -3136,6 +3563,7 @@
               }
             }
           },
+          "bound": 0.01988487881861769,
           "measured": 0.015,
           "inRegion": false,
           "measuredBucket": {
@@ -3150,6 +3578,19 @@
           "predicted": {
             "value": 0.017880932881228485,
             "unit": "s",
+            "band": {
+              "lo": 0.01183232204232977,
+              "hi": 0.027021556678324146,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0025963081761138248,
             "floor": 0.017880932881228485,
             "flags": [
@@ -3179,6 +3620,7 @@
               }
             }
           },
+          "bound": 0.027021556678324146,
           "measured": 0.019000000000000003,
           "inRegion": false,
           "measuredBucket": {
@@ -3193,6 +3635,19 @@
           "predicted": {
             "value": 0.019873981430742562,
             "unit": "s",
+            "band": {
+              "lo": 0.013151178974487136,
+              "hi": 0.03003343948673645,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0025963081761138248,
             "floor": 0.019873981430742562,
             "flags": [
@@ -3221,6 +3676,7 @@
               }
             }
           },
+          "bound": 0.03003343948673645,
           "inRegion": false,
           "unscored": "fewRequests"
         }
@@ -3457,6 +3913,20 @@
           "predicted": {
             "value": 0.010769715956615349,
             "unit": "s",
+            "band": {
+              "lo": 0.007126627472376904,
+              "hi": 0.016275129047469465,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "statistic": "mean",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "class"
+              }
+            },
             "kappa": 0.002596433838865422,
             "floor": 0.010769715956615349,
             "flags": [
@@ -3484,6 +3954,7 @@
               }
             }
           },
+          "bound": 0.016275129047469465,
           "measured": 0.01096636755633774,
           "ratio": 0.9820677540934016,
           "inRegion": false
@@ -3493,6 +3964,19 @@
           "predicted": {
             "value": 0.013158390086100563,
             "unit": "s",
+            "band": {
+              "lo": 0.0087072811072844,
+              "hi": 0.01988487881861769,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.002596433838865422,
             "floor": 0.013158390086100563,
             "flags": [
@@ -3522,6 +4006,7 @@
               }
             }
           },
+          "bound": 0.01988487881861769,
           "measured": 0.015,
           "inRegion": false,
           "measuredBucket": {
@@ -3536,6 +4021,19 @@
           "predicted": {
             "value": 0.017880932881228485,
             "unit": "s",
+            "band": {
+              "lo": 0.01183232204232977,
+              "hi": 0.027021556678324146,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.002596433838865422,
             "floor": 0.017880932881228485,
             "flags": [
@@ -3565,6 +4063,7 @@
               }
             }
           },
+          "bound": 0.027021556678324146,
           "inRegion": false,
           "unscored": "fewRequests"
         },
@@ -3573,6 +4072,19 @@
           "predicted": {
             "value": 0.019873981430742562,
             "unit": "s",
+            "band": {
+              "lo": 0.013151178974487136,
+              "hi": 0.03003343948673645,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.002596433838865422,
             "floor": 0.019873981430742562,
             "flags": [
@@ -3601,6 +4113,7 @@
               }
             }
           },
+          "bound": 0.03003343948673645,
           "inRegion": false,
           "unscored": "fewRequests"
         }
@@ -3836,6 +4349,20 @@
           "predicted": {
             "value": 0.010769715956615349,
             "unit": "s",
+            "band": {
+              "lo": 0.007126627472376904,
+              "hi": 0.016275129047469465,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "statistic": "mean",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "class"
+              }
+            },
             "kappa": 0.0029254443901135124,
             "floor": 0.010769715956615349,
             "flags": [
@@ -3863,6 +4390,7 @@
               }
             }
           },
+          "bound": 0.016275129047469465,
           "measured": 0.010958205356031373,
           "ratio": 0.982799245561475,
           "inRegion": false
@@ -3872,6 +4400,19 @@
           "predicted": {
             "value": 0.013158390086100563,
             "unit": "s",
+            "band": {
+              "lo": 0.0087072811072844,
+              "hi": 0.01988487881861769,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0029254443901135124,
             "floor": 0.013158390086100563,
             "flags": [
@@ -3901,6 +4442,7 @@
               }
             }
           },
+          "bound": 0.01988487881861769,
           "measured": 0.015,
           "inRegion": false,
           "measuredBucket": {
@@ -3915,6 +4457,19 @@
           "predicted": {
             "value": 0.017880932881228485,
             "unit": "s",
+            "band": {
+              "lo": 0.01183232204232977,
+              "hi": 0.027021556678324146,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0029254443901135124,
             "floor": 0.017880932881228485,
             "flags": [
@@ -3944,6 +4499,7 @@
               }
             }
           },
+          "bound": 0.027021556678324146,
           "inRegion": false,
           "unscored": "fewRequests"
         },
@@ -3952,6 +4508,19 @@
           "predicted": {
             "value": 0.019873981430742562,
             "unit": "s",
+            "band": {
+              "lo": 0.013151178974487136,
+              "hi": 0.03003343948673645,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0029254443901135124,
             "floor": 0.019873981430742562,
             "flags": [
@@ -3980,6 +4549,7 @@
               }
             }
           },
+          "bound": 0.03003343948673645,
           "inRegion": false,
           "unscored": "fewRequests"
         }
@@ -4215,6 +4785,20 @@
           "predicted": {
             "value": 0.010769715956615349,
             "unit": "s",
+            "band": {
+              "lo": 0.007126627472376904,
+              "hi": 0.016275129047469465,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "statistic": "mean",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "class"
+              }
+            },
             "kappa": 0.0027036788067923666,
             "floor": 0.010769715956615349,
             "flags": [
@@ -4242,6 +4826,7 @@
               }
             }
           },
+          "bound": 0.016275129047469465,
           "measured": 0.010949576918926136,
           "ratio": 0.9835737066698987,
           "inRegion": false
@@ -4251,6 +4836,19 @@
           "predicted": {
             "value": 0.013158390086100563,
             "unit": "s",
+            "band": {
+              "lo": 0.0087072811072844,
+              "hi": 0.01988487881861769,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0027036788067923666,
             "floor": 0.013158390086100563,
             "flags": [
@@ -4280,6 +4878,7 @@
               }
             }
           },
+          "bound": 0.01988487881861769,
           "measured": 0.015,
           "inRegion": false,
           "measuredBucket": {
@@ -4294,6 +4893,19 @@
           "predicted": {
             "value": 0.017880932881228485,
             "unit": "s",
+            "band": {
+              "lo": 0.01183232204232977,
+              "hi": 0.027021556678324146,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0027036788067923666,
             "floor": 0.017880932881228485,
             "flags": [
@@ -4323,6 +4935,7 @@
               }
             }
           },
+          "bound": 0.027021556678324146,
           "inRegion": false,
           "unscored": "fewRequests"
         },
@@ -4331,6 +4944,19 @@
           "predicted": {
             "value": 0.019873981430742562,
             "unit": "s",
+            "band": {
+              "lo": 0.013151178974487136,
+              "hi": 0.03003343948673645,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0027036788067923666,
             "floor": 0.019873981430742562,
             "flags": [
@@ -4359,6 +4985,7 @@
               }
             }
           },
+          "bound": 0.03003343948673645,
           "inRegion": false,
           "unscored": "fewRequests"
         }
@@ -4605,6 +5232,20 @@
           "predicted": {
             "value": 0.010769715956615349,
             "unit": "s",
+            "band": {
+              "lo": 0.007126627472376904,
+              "hi": 0.016275129047469465,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "statistic": "mean",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "class"
+              }
+            },
             "kappa": 0.00974921418399386,
             "floor": 0.010769715956615349,
             "flags": [
@@ -4632,6 +5273,7 @@
               }
             }
           },
+          "bound": 0.016275129047469465,
           "measured": 0.011950214385999186,
           "ratio": 0.9012152927760941,
           "inRegion": false
@@ -4641,6 +5283,19 @@
           "predicted": {
             "value": 0.013158390086100563,
             "unit": "s",
+            "band": {
+              "lo": 0.0087072811072844,
+              "hi": 0.01988487881861769,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.00974921418399386,
             "floor": 0.013158390086100563,
             "flags": [
@@ -4670,6 +5325,7 @@
               }
             }
           },
+          "bound": 0.01988487881861769,
           "measured": 0.01453784830738139,
           "inRegion": false,
           "measuredBucket": {
@@ -4684,6 +5340,19 @@
           "predicted": {
             "value": 0.017880932881228485,
             "unit": "s",
+            "band": {
+              "lo": 0.01183232204232977,
+              "hi": 0.027021556678324146,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.00974921418399386,
             "floor": 0.017880932881228485,
             "flags": [
@@ -4713,6 +5382,7 @@
               }
             }
           },
+          "bound": 0.027021556678324146,
           "measured": 0.012521123652431021,
           "inRegion": false,
           "measuredBucket": {
@@ -4727,6 +5397,19 @@
           "predicted": {
             "value": 0.019873981430742562,
             "unit": "s",
+            "band": {
+              "lo": 0.013151178974487136,
+              "hi": 0.03003343948673645,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.00974921418399386,
             "floor": 0.019873981430742562,
             "flags": [
@@ -4755,6 +5438,7 @@
               }
             }
           },
+          "bound": 0.03003343948673645,
           "measured": 0.0134345440961285,
           "inRegion": false,
           "measuredBucket": {
@@ -4937,6 +5621,20 @@
           "predicted": {
             "value": 0.010769715956615349,
             "unit": "s",
+            "band": {
+              "lo": 0.007126627472376904,
+              "hi": 0.016275129047469465,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "statistic": "mean",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "class"
+              }
+            },
             "kappa": 0.009124066909957757,
             "floor": 0.010769715956615349,
             "flags": [
@@ -4964,6 +5662,7 @@
               }
             }
           },
+          "bound": 0.016275129047469465,
           "measured": 0.01216451232367092,
           "ratio": 0.8853388997484561,
           "inRegion": false
@@ -4973,6 +5672,19 @@
           "predicted": {
             "value": 0.013158390086100563,
             "unit": "s",
+            "band": {
+              "lo": 0.0087072811072844,
+              "hi": 0.01988487881861769,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.009124066909957757,
             "floor": 0.013158390086100563,
             "flags": [
@@ -5002,6 +5714,7 @@
               }
             }
           },
+          "bound": 0.01988487881861769,
           "measured": 0.014491682070240295,
           "inRegion": false,
           "measuredBucket": {
@@ -5016,6 +5729,19 @@
           "predicted": {
             "value": 0.017880932881228485,
             "unit": "s",
+            "band": {
+              "lo": 0.01183232204232977,
+              "hi": 0.027021556678324146,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.009124066909957757,
             "floor": 0.017880932881228485,
             "flags": [
@@ -5045,6 +5771,7 @@
               }
             }
           },
+          "bound": 0.027021556678324146,
           "measured": 0.013131873348064265,
           "inRegion": false,
           "measuredBucket": {
@@ -5059,6 +5786,19 @@
           "predicted": {
             "value": 0.019873981430742562,
             "unit": "s",
+            "band": {
+              "lo": 0.013151178974487136,
+              "hi": 0.03003343948673645,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.009124066909957757,
             "floor": 0.019873981430742562,
             "flags": [
@@ -5087,6 +5827,7 @@
               }
             }
           },
+          "bound": 0.03003343948673645,
           "measured": 0.014307399869498711,
           "inRegion": false,
           "measuredBucket": {
@@ -5342,6 +6083,20 @@
           "predicted": {
             "value": 0.010769715956615349,
             "unit": "s",
+            "band": {
+              "lo": 0.007126627472376904,
+              "hi": 0.016275129047469465,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "statistic": "mean",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "class"
+              }
+            },
             "kappa": 0.004450747950559646,
             "floor": 0.010769715956615349,
             "flags": [
@@ -5369,6 +6124,7 @@
               }
             }
           },
+          "bound": 0.016275129047469465,
           "measured": 0.0116954354713378,
           "ratio": 0.9208477942534823,
           "inRegion": false
@@ -5378,6 +6134,19 @@
           "predicted": {
             "value": 0.013158390086100563,
             "unit": "s",
+            "band": {
+              "lo": 0.0087072811072844,
+              "hi": 0.01988487881861769,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.004450747950559646,
             "floor": 0.013158390086100563,
             "flags": [
@@ -5407,6 +6176,7 @@
               }
             }
           },
+          "bound": 0.01988487881861769,
           "measured": 0.014379157427937916,
           "inRegion": false,
           "measuredBucket": {
@@ -5421,6 +6191,19 @@
           "predicted": {
             "value": 0.017880932881228485,
             "unit": "s",
+            "band": {
+              "lo": 0.01183232204232977,
+              "hi": 0.027021556678324146,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.004450747950559646,
             "floor": 0.017880932881228485,
             "flags": [
@@ -5450,6 +6233,7 @@
               }
             }
           },
+          "bound": 0.027021556678324146,
           "measured": 0.018875831485587583,
           "inRegion": false,
           "measuredBucket": {
@@ -5464,6 +6248,19 @@
           "predicted": {
             "value": 0.019873981430742562,
             "unit": "s",
+            "band": {
+              "lo": 0.013151178974487136,
+              "hi": 0.03003343948673645,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.004450747950559646,
             "floor": 0.019873981430742562,
             "flags": [
@@ -5492,6 +6289,7 @@
               }
             }
           },
+          "bound": 0.03003343948673645,
           "measured": 0.019437915742793792,
           "inRegion": false,
           "measuredBucket": {
@@ -5735,6 +6533,20 @@
           "predicted": {
             "value": 0.010769715956615349,
             "unit": "s",
+            "band": {
+              "lo": 0.007126627472376904,
+              "hi": 0.016275129047469465,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "statistic": "mean",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "class"
+              }
+            },
             "kappa": 0.0020240870765350183,
             "floor": 0.010769715956615349,
             "flags": [
@@ -5762,6 +6574,7 @@
               }
             }
           },
+          "bound": 0.016275129047469465,
           "measured": 0.010964291180476869,
           "ratio": 0.9822537343583155,
           "inRegion": false
@@ -5771,6 +6584,19 @@
           "predicted": {
             "value": 0.013158390086100563,
             "unit": "s",
+            "band": {
+              "lo": 0.0087072811072844,
+              "hi": 0.01988487881861769,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0020240870765350183,
             "floor": 0.013158390086100563,
             "flags": [
@@ -5800,6 +6626,7 @@
               }
             }
           },
+          "bound": 0.01988487881861769,
           "measured": 0.015,
           "inRegion": false,
           "measuredBucket": {
@@ -5814,6 +6641,19 @@
           "predicted": {
             "value": 0.017880932881228485,
             "unit": "s",
+            "band": {
+              "lo": 0.01183232204232977,
+              "hi": 0.027021556678324146,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0020240870765350183,
             "floor": 0.017880932881228485,
             "flags": [
@@ -5843,6 +6683,7 @@
               }
             }
           },
+          "bound": 0.027021556678324146,
           "inRegion": false,
           "unscored": "fewRequests"
         },
@@ -5851,6 +6692,19 @@
           "predicted": {
             "value": 0.019873981430742562,
             "unit": "s",
+            "band": {
+              "lo": 0.013151178974487136,
+              "hi": 0.03003343948673645,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.0020240870765350183,
             "floor": 0.019873981430742562,
             "flags": [
@@ -5879,6 +6733,7 @@
               }
             }
           },
+          "bound": 0.03003343948673645,
           "inRegion": false,
           "unscored": "fewRequests"
         }
@@ -6114,6 +6969,20 @@
           "predicted": {
             "value": 0.010769715956615349,
             "unit": "s",
+            "band": {
+              "lo": 0.007126627472376904,
+              "hi": 0.016275129047469465,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "statistic": "mean",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "class"
+              }
+            },
             "kappa": 0.001982563001461939,
             "floor": 0.010769715956615349,
             "flags": [
@@ -6141,6 +7010,7 @@
               }
             }
           },
+          "bound": 0.016275129047469465,
           "measured": 0.010966679067381005,
           "ratio": 0.98203985823279,
           "inRegion": false
@@ -6150,6 +7020,19 @@
           "predicted": {
             "value": 0.013158390086100563,
             "unit": "s",
+            "band": {
+              "lo": 0.0087072811072844,
+              "hi": 0.01988487881861769,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.001982563001461939,
             "floor": 0.013158390086100563,
             "flags": [
@@ -6179,6 +7062,7 @@
               }
             }
           },
+          "bound": 0.01988487881861769,
           "measured": 0.015,
           "inRegion": false,
           "measuredBucket": {
@@ -6193,6 +7077,19 @@
           "predicted": {
             "value": 0.017880932881228485,
             "unit": "s",
+            "band": {
+              "lo": 0.01183232204232977,
+              "hi": 0.027021556678324146,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.001982563001461939,
             "floor": 0.017880932881228485,
             "flags": [
@@ -6222,6 +7119,7 @@
               }
             }
           },
+          "bound": 0.027021556678324146,
           "inRegion": false,
           "unscored": "fewRequests"
         },
@@ -6230,6 +7128,19 @@
           "predicted": {
             "value": 0.019873981430742562,
             "unit": "s",
+            "band": {
+              "lo": 0.013151178974487136,
+              "hi": 0.03003343948673645,
+              "calibration": {
+                "cell": "R=pd,L=short",
+                "logQuantile": 0.4129,
+                "coverage": 0.8,
+                "heldOutCoverage": 0.732,
+                "clusters": 6,
+                "figures": 338,
+                "calibration": "pooled"
+              }
+            },
             "kappa": 0.001982563001461939,
             "floor": 0.019873981430742562,
             "flags": [
@@ -6258,6 +7169,7 @@
               }
             }
           },
+          "bound": 0.03003343948673645,
           "inRegion": false,
           "unscored": "fewRequests"
         }
@@ -6428,8 +7340,9 @@
           "bias": 0.9853300041352759,
           "medianError": 0.014888408759660604,
           "p90Error": 0.018288607755218567,
+          "coverage": 1,
           "within": 1,
-          "coverageSteps": 0,
+          "coverageSteps": 13,
           "low": 0
         },
         "inRegion": {
@@ -6638,8 +7551,9 @@
               "bias": 0.9853300041352759,
               "medianError": 0.014888408759660604,
               "p90Error": 0.018288607755218567,
+              "coverage": 1,
               "within": 1,
-              "coverageSteps": 0,
+              "coverageSteps": 13,
               "low": 0
             },
             "inRegion": {

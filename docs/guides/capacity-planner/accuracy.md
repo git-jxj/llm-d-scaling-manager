@@ -235,8 +235,8 @@ evidence does. Every other class gets the classic models.
 | model | where it is used |
 |---|---|
 | TTFT: `v2` as shipped (`--experimental-ttft=v2`) | a P/D fleet fitted on 12 h or more (`R=pd,L=long`), provisionally |
-| TTFT: `v2nl-line` without its modes (`--experimental-ttft=v2nl-line`) | a P/D fleet on a shorter window (`R=pd,L=short`), provisionally; and on `R=pd,L=long` where `v2` abstains |
-| TPOT percentiles: the per-request distribution (`--experimental-tpot=v2`) | a P/D fleet fitted on 12 h or more, provisionally |
+| TTFT: `v2nl-line` without its modes (`--experimental-ttft=v2nl-line`) | a P/D fleet on a shorter window (`R=pd,L=short`), provisionally |
+| TPOT percentiles: the per-request distribution (`--experimental-tpot=v2`) | a P/D fleet fitted on 12 h or more, provisionally; and an aggregated fleet (`R=agg`) in a backtest, around the aggregated TPOT line's mean, provisionally |
 | TTFT: `v2nl-line` with both its modes (`--experimental-ttft=v2nl-line --rank-mixture-kv-hold --rank-mixture-remainder-spread`) | a class the table lists for it (none yet) |
 | the classic TTFT model and TPOT percentiles | every other class |
 
@@ -263,18 +263,29 @@ evidence does. Every other class gets the classic models.
   model each latency takes there, or `off` for the classic one. An entry is
   added only from a per-class validation study's verdict, and it cites that
   verdict.
-- **Two entries are provisional**, on development evidence, before a scored
-  verdict. The answer marks each (`provisional` true) and its reason says
-  what it rests on. Both are revisited when the study's remaining parts are
-  scored. An aggregated fleet stays classic.
+- **Three entries are provisional**, on development evidence, before a
+  scored verdict. The answer marks each (`provisional` true) and its reason
+  says what it rests on. Each is revisited when the study's remaining parts
+  are scored.
   - `R=pd,L=long` takes `v2` and TPOT `v2`. Where `v2` abstains on the fit,
-    `v2nl-line` without its modes is fitted in its place; where that
-    abstains too, the classic figure and its band price. `models.ttft` names
-    the model that priced, and the reason says which abstained and why.
+    the classic figure and its band price, and the reason says `v2`
+    abstained and why. No other model is fitted in its place: `v2nl-line`
+    without its modes has no verdict of its own on a long window, and on a
+    production P/D day it read TTFT p90 low.
   - `R=pd,L=short` takes `v2nl-line` without its modes: `v2` abstains on
     short windows. Its TPOT stays classic. Both models still need the
     12 h shortest fit window, or a lower `--rank-mixture-min-fit-window`, to
     price; below it they abstain and the classic figure stands.
+  - `R=agg` takes TPOT `v2`'s percentiles. Their mean comes from the
+    aggregated TPOT line (`select`: the axis that fits the fit window
+    better), where the planner's decode line refuses the mean. Only a
+    backtest prices the line, so only a backtest reads this entry. The main
+    view, `serve` and the controller read the table without it, and their
+    answers do not move. Its TTFT stays classic: no aggregated TTFT arm
+    passed the safety rule. The evidence is client cross-validation on one
+    aggregated day: seven pre-registered folds, the mean within 20% on
+    every fold type's median fold, and no certain p90 or p95 miss on 447
+    steps, where the planner priced no TPOT at all.
 - **The most specific cell wins.** Of the cells that hold the fleet, the one
   with the most axes chooses, each latency on its own. Of two as specific,
   the first in the table chooses.
@@ -306,7 +317,9 @@ planner gave before the table, byte for byte.
 
 The page shows the reason under the TTFT and TPOT figures.
 
-The controller does not read this table.
+The controller reads this table only with its `slo-class-table` switch on,
+which is off by default, and then for its shadow v2 figures alone, which size
+nothing ([analyzer switches](../../reference/configuration-advanced.md#analyzer-switches)).
 
 ## Experimental: the rank-mixture TTFT model
 
@@ -388,6 +401,105 @@ window's length, and whether the spread was fitted or priced at 1. Leave it off:
 recordings the rule failed its check. The mean absolute log ratio to
 measured (L) rose by 0.04, and the 20 figures it newly priced had a mean L of
 2.05.
+
+Seven switches change v2's tail, `backtest` only. Six are off by default and
+not validated: leave them off until a scored check passes. The seventh,
+`--rank-mixture-structural-level`, is on by default in `backtest` for `=v2`,
+the P/D model (provisional: client CV, below).
+
+- `--rank-mixture-measured-shape` (`rankMixtureMeasuredShape`). v2's
+  non-queue part is fixed by the whole prompt, so it spreads as widely as the
+  prompt lengths do. With the switch, its shape is drawn from the measured
+  parts, as `=v2nl-line` draws them: the prefill engine's pre-queue overhead,
+  the decode engine's first token and the router's remainder. The shape is
+  priced at v2's own fitted level, so each step's mean is v2's, and only the
+  spread moves. Every TTFT is flagged `RankMixtureMeasuredShape`.
+- `--rank-mixture-fit-p90-closure` (`rankMixtureFitP90Closure`). The spread is
+  fitted so that the self-check folds' p90 ratio is 1. `a0` is then refitted
+  on the whole window, and the window's own p90 ratio (`fitP90`) is left off
+  1. With the switch, that gap is closed on the window after the fit, and
+  `a0` is floored at the fixed latency the window measures outside the
+  prefill queue: the prefill engine's pre-queue overhead plus the router's
+  hop. The floor is two fitted intercepts, so it does not of itself keep
+  `a0` above 0. `rankMixture` reports
+  `fitP90Before`, `a0Floor` and `a0Floored`, and every TTFT is flagged
+  `RankMixtureFitP90Closed`.
+- `--rank-mixture-kv-wait-mean` (`rankMixtureKVWaitMean`). The KV-deferral
+  wait is read off the queue-time histogram at 0.3 s and 1 s, and nothing
+  holds its mean to the queue time the engines measured; on production days
+  it prices that mean at 2-3x. With the switch, each step's wait is fitted to
+  its measured mean queue time and the share waiting over 0.3 s.
+  `rankMixture.kvWaitMean` says so, and every TTFT is flagged
+  `RankMixtureKVWaitMean`.
+- `--rank-mixture-per-request-slope` (`rankMixturePerRequestSlope`). v2's
+  prompt slope is fitted between steps, on mean prompts, and then applied
+  to each request's own prompt, so a step's prompt spread passes into its
+  TTFT spread too steeply. With the switch, that slope sets the level only,
+  and each request's prompt moves its TTFT at the slope the fit window's
+  steps show within them: the router TTFT's spread against the step's own
+  prompt histogram, with the uncached-token histogram held beside it where
+  every fit step records it. Each step's mean is v2's. `rankMixture.perRequestSlopeValue`
+  and `perRequestSlopeBetween` give both slopes, and every TTFT is flagged
+  `RankMixturePerRequestSlope`.
+- `--rank-mixture-slowest-pod` (`rankMixtureSlowestPod`). The p90 and p95
+  are read over the pooled pods, but on production P/D the slowest pod's
+  TTFT sits well above the pool, and it is not the busiest. With the
+  switch, the p90 and p95 are read at the model's slowest pod, raised to
+  the excess the fit window's per-pod TTFT measures over the pool. The
+  mean stays the pool's. `rankMixture.slowestPodExcess` gives the excess,
+  and every TTFT is flagged `RankMixtureSlowestPod`.
+- `--rank-mixture-structural` (`rankMixtureStructural`). v2's constant, its
+  prompt slope fitted between steps and its single cost per prompt token
+  do not hold across the regimes of one day. With the switch, the TTFT is a
+  fixed latency, plus the router's hop, plus the step's measured engine
+  queue, plus a cost for each uncached, device-cached and host-cached token
+  at the step's own measured means. The costs are fitted across the prefill
+  pods within each step, one intercept per step, on each pod's engine TTFT
+  less its queue. A cost is fitted only where the fit window's pods vary
+  that tier's tokens enough (n_eff 500 or more); otherwise a step with such
+  tokens is refused, and the reason counts against coverage. Each request's
+  uncached tokens come from the step's own histogram. The model prices a
+  step at its own rate only. It needs the pods' cached tokens by tier
+  (`vllm:prompt_tokens_cached_by_source`, vLLM 0.32 or later). It is not
+  given with the measured shape, the KV-wait mean or the per-request slope,
+  which change parts it replaces. `rankMixture.structural` reports each
+  cost and its n_eff, and every TTFT is flagged `RankMixtureStructural`.
+- `--rank-mixture-structural-level` (`rankMixtureStructuralLevel`). The
+  structural TTFT's mean with v2's shape. v2 is fitted as with the switch
+  off, and the structural TTFT beside it on the same window. At each step,
+  the mean is moved onto the structural TTFT's level, and each quantile by
+  the same ratio, so each quantile over the mean is v2's. A step is priced
+  only where both models price it. It is given alone or with the slowest
+  pod, whose quantiles it then moves; not with the other tail switches,
+  which change or replace the shape it reads. `rankMixture.structuralLevel`
+  reports the costs, as `rankMixture.structural` does, and every TTFT is
+  flagged `RankMixtureStructuralLevel`. On a test fleet with other prefill
+  pods than the fit's, the level is still the step's own, and v2's shape
+  under it is drawn at the load on the fit's pods, as v2 alone is.
+
+  **On by default in `backtest` for `=v2`, provisional: client CV.** On the time, load and
+  cross-day folds of three client days it beat v2 alone on every fold kind,
+  with no p90 read under measured; confirmation is pending on two new client
+  days, and it goes back off if that fails. By default it applies only where
+  no tail switch but `--rank-mixture-slowest-pod` is given (another one turns
+  it off, without an error), and not to `=v2nl-line` or `=v2agg`. Where the
+  fit window cannot fit the structural TTFT, for example a recording without
+  `vllm:prompt_tokens_cached_by_source`, v2 prices alone and the answer's
+  assumed lines say why. Every TTFT it prices is flagged
+  `RankMixtureStructuralLevel`, and the assumed line says "provisional: client
+  CV". Where v2 abstains, the table's fallback answers as before. Turn it
+  off with `--rank-mixture-structural-level=false`
+  (`"rankMixtureStructuralLevel": false` in the API). It applies to
+  backtests only: the fleets, the headroom and the per-replica table stay
+  on v2 alone, because the level is a step's measured queue and is not known
+  at another load or pod count. The controller does not use it.
+
+`--rank-mixture-ident-spread` is refused with `--rank-mixture-structural`,
+which has no spread, and with `--rank-mixture-fit-p90-closure`, which
+solves for the spread again after the rule priced it at 1. The tail
+switches change `=v2` only: `=v2nl-line` and `=v2agg` refuse them. The
+structural TTFT and its level price a step at its own measured queue, so
+they price only the step's own rate, not another load.
 
 The answer's `rankMixture` block names every fitted figure, and each step's
 `rankMixture` block its checks. The model needs a recording made by this version
@@ -597,6 +709,46 @@ The backtest's `rankMixture.aggregated.classes` lists what was detected.
 **What it does not price.** Most of an aggregated fleet's TTFT can lie outside
 the engine: router TTFT less engine TTFT, which no recorded series measures.
 Its p90 and p95 at peak are bounded by that.
+
+**The structural level** (`backtest --rank-mixture-agg-structural`,
+`rankMixtureAggStructural`). Off by default, and only with `=v2agg`. Each
+step's mean is priced from a fixed latency, the step's measured router
+processing and engine queue, and a cost per token fitted across the pods
+within each step. The quantiles move by the same ratio. The modes:
+
+- `on`: as above.
+- `load`: adds a CPU-load cost and a fixed latency that rises with each
+  pod's rate.
+- `spread`: `on`'s level, with the quantiles drawn from the step's own
+  prompt, computed-token, router-processing and queue histograms. It uses
+  its own fit-window checks in place of `v2agg`'s.
+- `tail`: `on`'s level, with the quantiles drawn from the step's router
+  processing and the pods' own engine TTFT histograms. It uses `spread`'s
+  checks.
+- `cpu`: `tail`, with a whole-prompt CPU cost in the level that grows with
+  the pods' request rate.
+
+A step is priced at its own pods only. Every TTFT priced this way is also
+flagged `RankMixtureAggStructural`, and the backtest reports the fit in
+`rankMixture.aggregated.structural`. Not validated.
+
+**The aggregated TPOT line** (`backtest --agg-tpot-line`, `aggTPOTLine`).
+The planner's decode line reads the KV fill inside the fill band, and an
+aggregated pod with a large KV cache can stay under that band all day. The
+line prices the mean TPOT from the step cost instead:
+
+- `fill`: `t = B + A k + c x`, the aggregated model's own fit.
+- `seq`: the same with the running sequences in place of the KV fill.
+- `select`: the axis with the higher R² on the fit window.
+
+Each pod is priced at its share of the step's rate. Its TPOT is its step
+time over one plus the drafts it accepts per step. Unset, the line takes
+the class table's choice: `select` on an aggregated fleet, provisionally
+([which model prices](#which-model-prices-by-the-fleets-class)). `off`
+turns it off. Each mean it prices is flagged `AggregatedTPOTLine`. The
+backtest reports the fit in `aggTPOTLine` and each step in
+`steps[].aggTPOT`. It works without `=v2agg`: the TPOT line fits its own
+steps. It runs in backtests only, and the controller does not read it.
 
 ## Experimental: the per-request TPOT distribution
 

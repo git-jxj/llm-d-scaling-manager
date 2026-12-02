@@ -207,6 +207,21 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	// moves; their unit tests hold them (heldBy).
 	slo.SwitchV2EmptyGateAbstains: nil,
 	slo.SwitchV2HeldOutFoldSpread: nil,
+	// v2's tail: the measured shape and the fit window's p90 closure. Only a
+	// refit of the v2 TTFT learner reads them, and no golden replay refits
+	// one. No golden moves; their unit tests hold them (heldBy).
+	slo.SwitchV2MeasuredShape: nil,
+	slo.SwitchV2FitP90Closure: nil,
+	slo.SwitchV2KVWaitMean:    nil,
+	// v2's per-request slope and slowest pod: as the tail switches above,
+	// only a refit of the v2 TTFT learner reads them. No golden moves.
+	slo.SwitchV2PerRequestSlope: nil,
+	slo.SwitchV2SlowestPod:      nil,
+	// v2's structural TTFT: as the tail switches above, only a refit of the
+	// v2 TTFT learner reads it. No golden moves.
+	slo.SwitchV2Structural: nil,
+	// v2 at the structural TTFT's level: as above. No golden moves.
+	slo.SwitchV2StructuralLevel: nil,
 	// The capacity planner's latency estimates beside its figures, and the
 	// band on the controller's report-only v2 figures. Analyze reads it only
 	// to band an SLOPrediction, which only a model observed on the
@@ -1347,6 +1362,11 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// planner's bands, not the replay's learners, so no learner golden
 	// moves. Its unit tests hold it.
 	saturation.SwitchITLBandIntercept: nil,
+	// llm-d-incubation/llm-d-scaling-manager#558: a TPOT's ITL band widened
+	// by its class's calibrated row. Planner-only, off; read by the
+	// planner's bands, not the replay's learners, so no learner golden
+	// moves. Its unit tests hold it.
+	saturation.SwitchITLBandConformal: nil,
 	// llm-d-incubation/llm-d-scaling-manager#279: R_q by interval-censored
 	// maximum likelihood. Planner-only, off; read by the planner's answer,
 	// not the replay, so no learner golden moves. Its unit tests hold it.
@@ -1379,6 +1399,12 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// listed off in the planner, so no learner golden moves. Its unit
 	// tests hold it (heldBy).
 	saturation.SwitchITLLineRowWeighted: nil,
+	// tpot-mean-prereg's model change: a learned B above the floor below
+	// the band is dropped, a full fit above it not taken. Off from the
+	// constructor and in the planner, so no learner golden moves, and
+	// it reads only the floor SwitchITLBaselineFromFloor keeps. Its unit
+	// tests hold it (heldBy).
+	saturation.SwitchITLFloorCapsLearnedB: nil,
 	// The planner's V_P on a fleet that never queued (served peak as a
 	// lower bound). Planner-only, off; the controller's replays never run
 	// it, so no learner golden moves. Its unit tests hold it.
@@ -1466,6 +1492,14 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// from all on moves nothing the goldens read: it adds RoleSplitDemand,
 	// which only the share planner reads. Its unit tests hold it (heldBy).
 	saturation.SwitchShareSplitCappedBacklog: nil,
+	// Issue llm-d-incubation/llm-d-scaling-manager#169, audit rows 3 and 4:
+	// a role's scale-down decided on its own (the optimizer reads it, and
+	// no golden replay runs the optimizer), and decode priced at its TPOT
+	// fill. Both off from the constructor, so every golden replay runs them
+	// off, and off alone from all on moves nothing. Their unit tests hold
+	// them (heldBy).
+	saturation.SwitchRoleWiseScaleDown:   nil,
+	saturation.SwitchDecodeAtPlannerFill: nil,
 	// llm-d-incubation/llm-d-scaling-manager#302 holds the derived mu, and
 	// the planner's batch cap, to the batch the step budget runs: both off
 	// from the constructor, so every golden replay runs them off, and off
@@ -1864,6 +1898,25 @@ var heldBy = map[string][]heldTest{
 		{"../../../signals/capacity", "TestStepTokens_PromptsBindPastTheIterationsLastBound"},
 		{"../../../signals/capacity", "TestStepTokens_ConcurrentPromptsUnderTheBudgetReadDoesNotBind"},
 	},
+	// Issue llm-d-incubation/llm-d-scaling-manager#169, audit row 3: off
+	// from the constructor, and the optimizers run it on and off.
+	saturation.SwitchRoleWiseScaleDown: {
+		{"../saturation", "TestRoleWiseSwitches_OffFromTheConstructor"},
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../../allocation", "TestRoleWiseScaleDown_DecodeReleasesWhilePrefillGrows"},
+		{"../../allocation", "TestRoleWiseScaleDown_OffTheCouplingHoldsDecode"},
+		{"../../allocation", "TestRoleWiseScaleDown_AGrowingRoleIsNotShed"},
+		{"../../allocation", "TestRoleWiseScaleDown_TheGreedyOptimizerToo"},
+	},
+	// Audit row 4: off from the constructor, and the fill and the price run
+	// on and off.
+	saturation.SwitchDecodeAtPlannerFill: {
+		{"../saturation", "TestRoleWiseSwitches_OffFromTheConstructor"},
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../saturation", "TestDecodeAtPlannerFill_TheFillIsThePlanners"},
+		{"../saturation", "TestDecodeAtPlannerFill_ThroughAnalyze"},
+		{"../saturation", "TestDecodeAtPlannerFill_OnlyDecode"},
+	},
 	// llm-d-incubation/llm-d-scaling-manager#312: off from the constructor,
 	// and the reading, the planner's rows and its price run on and off.
 	saturation.SwitchMoEBusiestRank: {
@@ -2113,6 +2166,11 @@ var heldBy = map[string][]heldTest{
 		{"../../../signals/prefill", "TestMedianOverhead_TheTypicalMinuteNotTheLeast"},
 		{"../saturation", "TestPrefillAMedianOverhead_ThroughAnalyze"},
 	},
+	saturation.SwitchITLFloorCapsLearnedB: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../../../signals/itl", "TestTracker_TheFloorCapsALearnedB"},
+		{"../../../signals/itl", "TestTracker_TheFloorRefusesAFullFitAboveIt"},
+	},
 	saturation.SwitchITLLineRowWeighted: {
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
 		{"../../../signals/itl", "TestFitWeighted_EqualWeightsAreFit"},
@@ -2155,6 +2213,13 @@ var heldBy = map[string][]heldTest{
 		{"../../../signals/whatif", "TestPinnedResamplesDrawB"},
 		{"../../../signals/whatif", "TestPinnedBandHoldsAndCentresItsPoint"},
 		{"../../../../cmd/capacity-planner", "TestBandInterceptSwitch"},
+	},
+	saturation.SwitchITLBandConformal: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../../../signals/whatif", "TestCalibrateITLBand_WidensEachEdgeByTheClassRow"},
+		{"../../../signals/whatif", "TestCalibrateITLBand_FallsBackToPooled"},
+		{"../../../signals/whatif", "TestDefaultEnvelope_ITLBandRows"},
+		{"../../../../cmd/capacity-planner", "TestBandConformalSwitch"},
 	},
 	saturation.SwitchTPOTRatioCensored: {
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
@@ -2429,6 +2494,38 @@ var heldBy = map[string][]heldTest{
 		{"../../../whatifapi", "TestBacktestEstimates_OnlyWithTheSwitch"},
 		{"../../../whatifapi", "TestPlanEstimates_OnlyWithTheSwitch"},
 	},
+	// The first runs each switch off from the constructor and on and
+	// asserts the fit it asks for; the others hold what each does.
+	slo.SwitchV2MeasuredShape: {
+		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
+		{"../../../signals/whatif", "TestMeasuredShape_HoldsEveryStepsMean"},
+	},
+	slo.SwitchV2FitP90Closure: {
+		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
+		{"../../../signals/whatif", "TestFitP90Closure_ClosesTheWindowsOwnP90"},
+	},
+	slo.SwitchV2KVWaitMean: {
+		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
+		{"../../../signals/whatif", "TestKVWaitMean_HoldsTheMeasuredQueueMean"},
+	},
+	slo.SwitchV2PerRequestSlope: {
+		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
+		{"../../../signals/whatif", "TestPerRequestSlope_ReadsTheWithinStepRelation"},
+		{"../../../signals/whatif", "TestPerRequestSlope_HoldsEveryStepsMean"},
+	},
+	slo.SwitchV2SlowestPod: {
+		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
+		{"../../../signals/whatif", "TestSlowestPod_ReadsTheQuantilesAtTheSlowestPod"},
+	},
+	slo.SwitchV2Structural: {
+		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
+		{"../../../signals/whatif", "TestStructural_ReadsTheWithinStepCosts"},
+		{"../../../signals/whatif", "TestStructural_GatesEachCostOnItsNEff"},
+	},
+	slo.SwitchV2StructuralLevel: {
+		{"../slo", "TestModelLearners_TheStructuralLevelSwitchReachesTheFit"},
+		{"../../../signals/whatif", "TestStructuralLevel_MeanIsTheStructuralTTFTsTailIsV2s"},
+	},
 	// The first runs the switch off from the constructor; the others with
 	// it on, against the window of cycles and across a restart.
 	slo.SwitchV2WindowEvidence: {
@@ -2468,11 +2565,13 @@ var heldBy = map[string][]heldTest{
 		{"../../../../cmd/capacity-planner", "TestV2Parity_TheNLLineRecipeAgreesOnTheRecording"},
 		{"../../../../cmd/capacity-planner", "TestV2Parity_TheRemainderSpreadReadsTheHistogram"},
 	},
-	// The first two run the switch off and on and assert both; the parity
-	// tests fit both sides of the same recordings with it on, and off as a
-	// negative control.
+	// The first and third run the switch off and on and assert both; the
+	// second holds, with it on, that a fallback never replaces a held fit;
+	// the parity tests fit both sides of the same recordings with it on, and
+	// off as a negative control.
 	slo.SwitchClassTable: {
 		{"../slo", "TestClassTable_TheLearnersFitTheTablesChain"},
+		{"../slo", "TestClassTable_AFallbackNeverReplacesAHeldFitOfTheChosenModel"},
 		{"../slo", "TestClassTable_TheFiguresNameTheModel"},
 		{"../../../../cmd/capacity-planner", "TestClassTableParity_PDWindows"},
 		{"../../../../cmd/capacity-planner", "TestClassTableParity_Goldens"},

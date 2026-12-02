@@ -51,6 +51,27 @@ const SwitchITLBaselineFromFloor = "saturation-itl-baseline-from-floor"
 // constructor; a replay turns it off.
 const SwitchITLFloorBaselineHeld = "saturation-itl-floor-baseline-held"
 
+// SwitchITLFloorCapsLearnedB is the replay switch for the floor below the band
+// read as the bound on B it is (itl.Admission.FloorCapsLearnedB). On a fleet
+// whose engines step together (data-parallel ranks of one expert-parallel
+// engine), a full fit is a cross-section of one cycle's engines: their ITLs
+// are the group's step and barely follow each engine's own fill, so the fit's
+// slope is flat and its B high. On three P/D recordings its B read
+// 13.5-16.1 ms a token where the fleet's own line over time crossed the axis
+// at 9.3-10.1 ms, and the floor below the band, 11.4-13.8 ms, sat under every
+// learned B. On, a learned B above the floor read this cycle is dropped, a
+// full fit above it is not taken, and the line is pinned through the floor
+// intercept (SwitchITLBaselineFromFloor's rule). Nothing without that switch.
+// A model change, off from the constructor and off in the capacity planner
+// (learnreplay.PlannerSwitches does not list it). Scored once with the floor
+// B and the held floor B on in the planner, on recorded folds under a
+// pre-registration: it priced every fold of a recording that had none and cut
+// the cross-recording over-read from 1.20x to 1.08x, but it newly refused four
+// folds of another recording and one cross-recording fold, where the dropped B left the
+// floor intercept unread and the line went back to the default B. It failed
+// its rule, so it stays off on both sides.
+const SwitchITLFloorCapsLearnedB = "saturation-itl-floor-caps-learned-b"
+
 // baselineFromFloorOn reports SwitchITLBaselineFromFloor.
 func (a *SaturationAnalyzer) baselineFromFloorOn() bool {
 	a.mu.Lock()
@@ -63,6 +84,13 @@ func (a *SaturationAnalyzer) floorBaselineHeldOn() bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.itlFloorBaselineHeld
+}
+
+// floorCapsLearnedBOn reports SwitchITLFloorCapsLearnedB.
+func (a *SaturationAnalyzer) floorCapsLearnedBOn() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.itlFloorCapsLearnedB
 }
 
 // floorBAge is how long before now a floor-pinned B was read from its floor

@@ -175,3 +175,39 @@ func TestRankMixture_IdentSpreadUnsolvedDoesNotAbstain(t *testing.T) {
 	assert.Contains(t, q(false).identified().report.Abstained, "spread not identified")
 	assert.Empty(t, q(true).identified().report.Abstained)
 }
+
+// The rule prices v2's spread at 1 where the folds do not solve for it: the
+// structural TTFT has no spread to rule, and the p90 closure solves for the
+// spread again on the fit window, so asked with either the rule is the
+// caller's error. The other tail switches read the spread as the rule set it
+// and are accepted with it.
+func TestBacktest_IdentSpreadRefusesASwitchThatReplacesItsSpread(t *testing.T) {
+	r := &stubResolver{}
+	fit := rmFit(t, r, 480)
+	test := btEntryMixture(t, r, "test", 1)
+	ident := func(req BacktestRequest) BacktestRequest {
+		req.TTFTModel, req.PrefillSlots, req.RankMixtureIdentSpread = string(whatif.QueueRankMixture), 4, true
+		return req
+	}
+	for name, req := range map[string]BacktestRequest{
+		"structural": ident(BacktestRequest{RankMixtureStructural: true}),
+		"closure":    ident(BacktestRequest{RankMixtureFitP90Closure: true}),
+	} {
+		_, err := backtestQuestionOf(fit, test, req, time.Time{}, "")
+		require.Error(t, err, name)
+		assert.True(t, IsInputError(err), "%s: %v", name, err)
+		assert.Contains(t, err.Error(), "rankMixtureIdentSpread rules v2's spread", name)
+	}
+	for name, req := range map[string]BacktestRequest{
+		"measured shape":    ident(BacktestRequest{RankMixtureMeasuredShape: true}),
+		"kv wait mean":      ident(BacktestRequest{RankMixtureKVWaitMean: true}),
+		"per-request slope": ident(BacktestRequest{RankMixturePerRequestSlope: true}),
+		"slowest pod":       ident(BacktestRequest{RankMixtureSlowestPod: true}),
+		"structural level":  ident(BacktestRequest{RankMixtureStructuralLevel: new(true)}),
+	} {
+		_, err := backtestQuestionOf(fit, test, req, time.Time{}, "")
+		if err != nil {
+			assert.NotContains(t, err.Error(), "rankMixtureIdentSpread", name)
+		}
+	}
+}

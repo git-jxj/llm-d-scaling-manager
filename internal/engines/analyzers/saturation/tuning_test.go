@@ -40,6 +40,7 @@ func TestTuningDefaultsAreTheCalibratedConstants(t *testing.T) {
 			Admission:     config.AdmissionTuning{MaxTokensOverCompletions: 1.15, SiblingMuTolerance: 0.8},
 			FloorTrust:    config.FloorTrustTuning{LagFraction: 0.5, TrustFraction: 0.8},
 			BacklogGrowth: config.BacklogGrowthTuning{MinRequests: 2, Fraction: 0.10},
+			PlannerRules:  config.PlannerRulesTuning{RecentSaturation: config.PolicyDuration(30 * time.Minute), ShedFraction: 0.5},
 		},
 		idleKvUsage: 0.30,
 	}

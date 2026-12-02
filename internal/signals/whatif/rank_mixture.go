@@ -215,6 +215,45 @@ type RankMixture struct {
 	// RemainderServerOff why not, "" where it does.
 	RemainderServer    bool
 	RemainderServerOff string
+	// Shape is Z's shape measured part by part, priced at v2's level
+	// (RankMixtureOptions.MeasuredShape, rank_mixture_tail.go): a request's Z
+	// is A0 + Spread Beta times its step's mean prompt, plus ShapeScale
+	// times its draw from the parts less the draws' mean. nil is v2's Z,
+	// A0 + Spread Beta L. Only v2 sets it; Parts, where set, is drawn instead.
+	Shape      *ZParts
+	ShapeScale float64
+	// PerRequestSlopeOn says a request's Z moves with its own prompt by
+	// PerRequestSlope, seconds a whole-prompt token, about its step's mean
+	// prompt, in place of Spread Beta (RankMixtureOptions.PerRequestSlope,
+	// rank_mixture_tail.go): Z is A0 + Spread Beta times the step's mean
+	// prompt, plus ShapeScale times PerRequestSlope times the prompt less
+	// that mean (and the measured shape drawn at the mean prompt, where
+	// Shape is set). Spread Beta then sets the level only. Only v2 sets it.
+	PerRequestSlopeOn bool
+	PerRequestSlope   float64
+	// SlowestPodOn says the TTFT's quantiles are read at the slowest pod,
+	// not over the pooled mixture (RankMixtureOptions.SlowestPod,
+	// rank_mixture_tail.go): the draws of the rank whose mean is highest,
+	// shifted up so that its mean sits SlowestPodExcess times the pooled
+	// mean above the pool where the model's own rank spread leaves it
+	// under that. The mean stays the pooled one. Only v2 sets it.
+	SlowestPodOn     bool
+	SlowestPodExcess float64
+	// Structural is the structural TTFT (RankMixtureOptions.Structural,
+	// rank_mixture_structural.go): set, a request's TTFT is its fixed
+	// latency, the router's hop, the step's measured queue and each token
+	// tier's cost, priced at a step's own inputs (AtStep), and A0, Beta,
+	// Spread, the service line and the KV-deferral wait are not read; nil is
+	// v2's. Only v2 sets it.
+	Structural *StructuralTTFT
+	// StructuralLevel is the structural TTFT read for the mean alone
+	// (RankMixtureOptions.StructuralLevel, rank_mixture_structural.go): set,
+	// v2 draws as without it, and each figure is v2's at a step with its
+	// mean moved onto the structural TTFT's level there and each quantile
+	// by the same ratio, so that every quantile over the mean stays v2's
+	// (DrawStats). It is priced at a step's own inputs (AtStep). nil is
+	// v2's mean. Only v2 sets it, and not with Structural.
+	StructuralLevel *StructuralTTFT
 	// Step is an aggregated pod's step cost (QueueRankMixtureAgg,
 	// rank_mixture_agg.go): set, each rank's prompt is served inside the
 	// decode steps it shares, and a rate whose step-time equation has no
@@ -397,6 +436,35 @@ type RankMixtureDraws struct {
 	// Z is each request's non-queue part where it is drawn (ZParts.draws);
 	// Stats then adds it in place of a0 + sb L.
 	Z []float64
+	// ZShape is each request's draw of the measured shape less the draws'
+	// weighted mean (RankMixture.Shape), LMean the draws' weighted mean
+	// prompt and ShapeScale the shape's scale: Stats then adds
+	// a0 + sb LMean + ShapeScale ZShape in place of a0 + sb L, so the mean
+	// is v2's at any a0 and sb. nil where the model has no measured shape.
+	ZShape     []float64
+	LMean      float64
+	ShapeScale float64
+	// SlopeOn says Stats prices each request's prompt about LMean at Slope
+	// seconds a token (RankMixture.PerRequestSlope): a0 + sb LMean +
+	// ShapeScale (Slope (L - LMean) + ZShape), so the mean is v2's at any a0
+	// and sb, and sb sets the level only. ZShape, where set, is then drawn
+	// at the mean prompt.
+	SlopeOn bool
+	Slope   float64
+	// Structural says the draws are the structural TTFT's
+	// (RankMixture.Structural): Stats then reads each request's TTFT as
+	// Level + ShapeScale Slope (L - LMean), L its uncached tokens, LMean
+	// their weighted mean and Slope the step's uncached cost over it, so the
+	// mean is Level; a0, sb and QP are not read.
+	Structural bool
+	Level      float64
+	// LevelOn says the draws are v2's with the structural TTFT's level
+	// (RankMixture.StructuralLevel): DrawStats then moves the mean onto
+	// Level and each quantile by the same ratio.
+	LevelOn bool
+	// Per is the draws per rank, rank by rank in the order of the shares
+	// (RankMixtureDraws.slowest reads one rank's).
+	Per int
 	// Checks is the assumptions' checks at the rate.
 	Checks RankMixtureChecks
 }
@@ -413,6 +481,12 @@ const mixtureSeed = 0x5eed
 // rank's utilization reaches 1, and (NoPrefillCapacity) where a histogram holds
 // nothing or the line is not set.
 func (m RankMixture) Draws(rate float64, computed, prompt map[float64]float64, n int) (RankMixtureDraws, *Unanswerable) {
+	if m.Structural != nil {
+		return m.structuralDraws(rate, computed, n)
+	}
+	if m.StructuralLevel != nil {
+		return m.structuralLevelDraws(rate, computed, prompt, n)
+	}
 	if !(m.V > 0) || len(m.Shares) == 0 || !(rate > 0) || !Finite(rate) {
 		u := refuse(NoPrefillCapacity, "the rank mixture needs a service line, the ranks' shares and a rate")
 		return RankMixtureDraws{}, &u
@@ -444,7 +518,7 @@ func (m RankMixture) Draws(rate float64, computed, prompt map[float64]float64, n
 		}
 	}
 	rng := rand.New(rand.NewPCG(mixtureSeed, uint64(len(shares))))
-	out := RankMixtureDraws{QP: make([]float64, 0, per*len(shares)), L: make([]float64, 0, per*len(shares)),
+	out := RankMixtureDraws{Per: per, QP: make([]float64, 0, per*len(shares)), L: make([]float64, 0, per*len(shares)),
 		W: make([]float64, 0, per*len(shares))}
 	s := make([]float64, per)
 	var rhoSum float64
@@ -545,6 +619,20 @@ func (m RankMixture) Draws(rate float64, computed, prompt map[float64]float64, n
 		}
 	}
 	out.Z = m.Parts.draws(out.L)
+	if m.PerRequestSlopeOn && out.Z == nil {
+		out.LMean, out.SlopeOn = weightedMean(out.L, out.W), true
+		out.Slope, out.ShapeScale = m.PerRequestSlope, m.ShapeScale
+	}
+	if m.Shape != nil && out.Z == nil {
+		if out.SlopeOn {
+			// The prompt moves Z by Slope alone: the parts are drawn at
+			// the mean prompt, their spreads kept.
+			out.ZShape, _ = m.Shape.centred(filled(len(out.L), out.LMean), out.W)
+		} else {
+			out.ZShape, out.LMean = m.Shape.centred(out.L, out.W)
+		}
+		out.ShapeScale = m.ShapeScale
+	}
 	if m.Parts != nil && m.Parts.Remainder.Server.restPastFit(rate) {
 		out.Checks.RemainderRestPastFit = true
 	}
@@ -613,8 +701,10 @@ func gammaDraw(rng *rand.Rand, shape, scale float64) float64 {
 	}
 }
 
-// Stats is the draws' TTFT at Z = a0 + sb L (sb the spread times beta): the
-// mean, and each quantile of qs.
+// Stats is the draws' TTFT at Z = a0 + sb L (sb the spread times beta), or
+// at a0 + sb LMean plus the measured shape where the draws carry one
+// (ZShape), or plus the per-request slope's term where they carry it
+// (SlopeOn): the mean, and each quantile of qs.
 //
 // A quantile is the first draw, in TTFT order, at which the running sum of
 // the weights reaches q times their total. It is read by selection where
@@ -634,10 +724,7 @@ func (d RankMixtureDraws) Stats(a0, sb float64, qs ...float64) (mean float64, qu
 	var tw float64
 	selectable := true
 	for i := range d.QP {
-		y := a0 + d.QP[i] + sb*d.L[i]
-		if d.Z != nil {
-			y = d.QP[i] + d.Z[i]
-		}
+		y := d.ttft(i, a0, sb)
 		if buf != nil {
 			ps = append(ps, drawPoint{y, d.W[i]})
 			selectable = selectable && !math.IsNaN(y) && d.W[i] >= 0
@@ -670,15 +757,30 @@ func (d RankMixtureDraws) Stats(a0, sb float64, qs ...float64) (mean float64, qu
 		// TTFTs follows the order it is given: rebuild them in draw order.
 		ps = ps[:0]
 		for i := range d.QP {
-			y := a0 + d.QP[i] + sb*d.L[i]
-			if d.Z != nil {
-				y = d.QP[i] + d.Z[i]
-			}
-			ps = append(ps, drawPoint{y, d.W[i]})
+			ps = append(ps, drawPoint{d.ttft(i, a0, sb), d.W[i]})
 		}
 		sortedQuantiles(ps, tw, qs, quantiles)
 	}
 	return mean, quantiles
+}
+
+// ttft is draw i's TTFT at a0 and sb, as Stats reads it.
+func (d RankMixtureDraws) ttft(i int, a0, sb float64) float64 {
+	switch {
+	case d.Structural:
+		return d.structuralTTFT(i)
+	case d.Z != nil:
+		return d.QP[i] + d.Z[i]
+	case d.SlopeOn:
+		z := d.Slope * (d.L[i] - d.LMean)
+		if d.ZShape != nil {
+			z += d.ZShape[i]
+		}
+		return a0 + d.QP[i] + sb*d.LMean + d.ShapeScale*z
+	case d.ZShape != nil:
+		return a0 + d.QP[i] + sb*d.LMean + d.ShapeScale*d.ZShape[i]
+	}
+	return a0 + d.QP[i] + sb*d.L[i]
 }
 
 // Price is the model's TTFT at rate: the mean (q 0) or the q quantile, and
@@ -688,17 +790,35 @@ func (m RankMixture) Price(rate float64, computed, prompt map[float64]float64, q
 	if u != nil {
 		return 0, RankMixtureChecks{}, u
 	}
-	sb := m.Spread * m.Beta
 	if q == 0 {
-		mean, _ := d.Stats(m.A0, sb)
+		mean, _ := m.DrawStats(d)
 		return mean, d.Checks, nil
 	}
-	_, qv := d.Stats(m.A0, sb, q)
+	_, qv := m.DrawStats(d, q)
 	return qv[0], d.Checks, nil
+}
+
+// DrawStats is m's TTFT on its draws d: the mean, and each quantile of qs,
+// at m's A0 and Spread Beta (Stats), the quantiles at the slowest pod
+// where m reads them there (SlowestPodOn), and all of them moved onto the
+// structural TTFT's level where d carries it (LevelOn, leveled).
+func (m RankMixture) DrawStats(d RankMixtureDraws, qs ...float64) (mean float64, quantiles []float64) {
+	if m.SlowestPodOn && len(qs) > 0 {
+		mean, quantiles = d.slowest(m.A0, m.Spread*m.Beta, m.SlowestPodExcess, qs...)
+	} else {
+		mean, quantiles = d.Stats(m.A0, m.Spread*m.Beta, qs...)
+	}
+	return d.leveled(mean, quantiles)
 }
 
 // Assumed is the model's parameters in words, for an answer's assumed line.
 func (m RankMixture) Assumed() string {
+	if m.Structural != nil {
+		return m.assumedStructural()
+	}
+	if m.StructuralLevel != nil {
+		return m.assumedStructuralLevel()
+	}
 	if m.Step != nil {
 		return m.assumedAgg()
 	}

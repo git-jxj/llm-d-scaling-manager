@@ -137,7 +137,7 @@ func (a *SaturationAnalyzer) WithRecorder(rec *learnrec.Recorder) *SaturationAna
 // SwitchPrefillFLoadCurve,
 // SwitchPrefillALowLoadByRate, SwitchPrefillAMedianOverhead,
 // SwitchITLAdaptiveBandFloor,
-// SwitchITLHoldSteadySlope, SwitchITLLineAtFloor, SwitchITLBandIntercept, SwitchMoEBusiestRank,
+// SwitchITLHoldSteadySlope, SwitchITLLineAtFloor, SwitchITLBandIntercept, SwitchITLBandConformal, SwitchMoEBusiestRank,
 // SwitchITLLineRowWeighted,
 // SwitchITLBatchTerm, SwitchTPOTRatioCensored,
 // SwitchDecodeResidencePull, SwitchDecodeBurstFill,
@@ -145,6 +145,7 @@ func (a *SaturationAnalyzer) WithRecorder(rec *learnrec.Recorder) *SaturationAna
 // SwitchK2DecodeBudgetAtComputedPrompt, SwitchDecodeLandedNeedsABound,
 // SwitchK2BatchAtITLTarget,
 // SwitchITLBaselineFromFloor, SwitchITLFloorBaselineHeld,
+// SwitchITLFloorCapsLearnedB,
 // SwitchITLOneSidedAtCap,
 // SwitchPrefillBoundHeldConfidence, SwitchThroughputFloorRaisesVariants,
 // SwitchQueuePricedAsDrain, SwitchQueueDrainFluidAfterStart,
@@ -153,7 +154,8 @@ func (a *SaturationAnalyzer) WithRecorder(rec *learnrec.Recorder) *SaturationAna
 // SwitchShareSplitCappedBacklog,
 // SwitchLowerBoundCapsRouterShare, SwitchDecodeOwesRouterBacklog,
 // SwitchMuAtStepBudget, SwitchPlannerCapAtStepBudget,
-// SwitchStepBudgetPromptReading and SwitchStartKeepsAdmittedStarts; a name
+// SwitchStepBudgetPromptReading, SwitchStartKeepsAdmittedStarts,
+// SwitchRoleWiseScaleDown and SwitchDecodeAtPlannerFill; a name
 // it does not know is an error, and sets nothing. Never called on a
 // production path; a test holds that.
 func (a *SaturationAnalyzer) SetSwitchesForReplay(switches map[string]bool) error {
@@ -369,6 +371,7 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// (itl_band_intercept.go). Off from the constructor; the analyzer
 		// does not read it.
 		SwitchITLBandIntercept: &a.itlBandIntercept,
+		SwitchITLBandConformal: &a.itlBandConformal,
 		// The planner's R_q by interval-censored maximum likelihood
 		// (tpot_ratio_censored.go). Off from the constructor; the analyzer
 		// does not read it.
@@ -408,6 +411,10 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// last read from its floor held on the cycles that read none
 		// (itl_baseline_floor.go). On from the constructor.
 		SwitchITLFloorBaselineHeld: &a.itlFloorBaselineHeld,
+		// A learned B above the floor below the band dropped
+		// (itl_baseline_floor.go). Off from the constructor and in the
+		// capacity planner.
+		SwitchITLFloorCapsLearnedB: &a.itlFloorCapsLearnedB,
 		// Issue ev-shindin/llm-scaling-manager#467: the ITL line priced one-sided at the sequence cap
 		// while B is unlearned (itl_one_sided.go).
 		SwitchITLOneSidedAtCap: &a.itlOneSidedAtCap,
@@ -464,6 +471,14 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// read from the prompts too (step_budget_cap.go). Off from the
 		// constructor.
 		SwitchStepBudgetPromptReading: &a.stepBudgetPromptReading,
+		// Audit row 3 (#169): each P/D role's scale-down decided on its own
+		// once the paired scale-up is placed (rolewise_scale_down.go). Off
+		// from the constructor, on in the planner; the optimizer reads it.
+		SwitchRoleWiseScaleDown: &a.roleWiseScaleDown,
+		// Audit row 4 (#169): a decode replica priced at the fill the
+		// planner's reader answers, at the TPOT objective or the knee
+		// (decode_planner_fill.go). Off from the constructor, on in the planner.
+		SwitchDecodeAtPlannerFill: &a.decodeAtPlannerFill,
 	}
 }
 
