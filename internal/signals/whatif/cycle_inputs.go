@@ -180,7 +180,7 @@ func aggregatedOnly(roles map[string]string) bool {
 // its steps), the generation rate is split evenly. A figure not read is 0,
 // or -1 for the KV fill and the accepted drafts.
 func decodeSideOf(rm domain.ReplicaMetrics, n int) RankDecode {
-	d := RankDecode{KVFill: -1, SpecPerStep: -1}
+	d := RankDecode{KVFill: -1, SpecPerStep: -1, Running: -1}
 	if rm.AvgITLKnown && Finite(rm.AvgITL) && rm.AvgITL > 0 {
 		d.ITL = rm.AvgITL
 	}
@@ -198,6 +198,9 @@ func decodeSideOf(rm domain.ReplicaMetrics, n int) RankDecode {
 	}
 	if Finite(rm.AvgOutputTokens) && rm.AvgOutputTokens > 0 {
 		d.Output = rm.AvgOutputTokens
+	}
+	if rm.RunningRequestsKnown && rm.RunningRequests >= 0 {
+		d.Running = float64(rm.RunningRequests) / float64(max(n, 1))
 	}
 	return d
 }

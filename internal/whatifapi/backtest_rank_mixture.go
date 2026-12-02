@@ -294,6 +294,9 @@ type rankMixtureSwitches struct {
 	// aggEngine (BacktestRequest.AggregatedEngine).
 	agg       bool
 	aggEngine whatif.AggEngine
+	// aggStructural is the aggregated model's structural level
+	// (BacktestRequest.RankMixtureAggStructural), validated already.
+	aggStructural whatif.AggStructuralMode
 }
 
 // rankMixtureSwitchesOf is the switches req turns on. The server has set
@@ -318,7 +321,18 @@ func rankMixtureSwitchesOf(req BacktestRequest) rankMixtureSwitches {
 		levelByDefault:  byDefault,
 		identSpread:     req.RankMixtureIdentSpread,
 		agg:             req.TTFTModel == string(whatif.QueueRankMixtureAgg),
-		aggEngine:       aggEngineOf(req.AggregatedEngine)}
+		aggEngine:       aggEngineOf(req.AggregatedEngine),
+		aggStructural:   aggStructuralOf(req.RankMixtureAggStructural)}
+}
+
+// aggStructuralOf is the structural level s names, off where it names
+// none (the request is validated before it is read).
+func aggStructuralOf(s string) whatif.AggStructuralMode {
+	mode, err := whatif.ParseAggStructuralMode(s)
+	if err != nil {
+		return whatif.AggStructuralOff
+	}
+	return mode
 }
 
 // aggEngineOf is the aggregated engine flags e states, none read where nil.
@@ -354,7 +368,7 @@ func (sw rankMixtureSwitches) options(slots int) whatif.RankMixtureOptions {
 func (sw rankMixtureSwitches) shared() whatif.RankMixtureSwitches {
 	return whatif.RankMixtureSwitches{FitSteps: sw.fitSteps, Stratified: sw.stratified, NLLine: sw.nlLine,
 		KVHold: sw.kvHold, RemainderSpread: sw.remainderSpread, RemainderServer: sw.remainderServer, MinFitWindow: sw.minFitWindow,
-		Agg: sw.agg, Engine: sw.aggEngine, HeldOutFoldSpread: whatif.DefaultRankMixtureHeldOutFoldSpread,
+		Agg: sw.agg, Engine: sw.aggEngine, AggStructural: sw.aggStructural, HeldOutFoldSpread: whatif.DefaultRankMixtureHeldOutFoldSpread,
 		MeasuredShape: sw.measuredShape, FitP90Closure: sw.fitP90Closure,
 		KVWaitMean: sw.kvWaitMean, PerRequestSlope: sw.perRequestSlope, SlowestPod: sw.slowestPod, Structural: sw.structural,
 		StructuralLevel: sw.structuralLevel, IdentSpread: sw.identSpread}
@@ -560,6 +574,29 @@ func (rq *rankMixtureQ) priceStep(st whatif.MixtureStep, stepSeconds float64, te
 		}
 	}
 	mean, quant := m.DrawStats(d, qs...)
+	if s := aggStructuralOfModel(m); s != nil {
+		level, ok := s.Level(st)
+		switch {
+		case rq.rateScale(testPrefill) != 1:
+			return nil, RankMixtureCheck{Refused: "the structural level reads the step's measured hop and queue: it prices the step at its own pods only"}, false
+		case !ok || !(level > 0) || !(mean > 0):
+			return nil, RankMixtureCheck{Refused: "the structural level has no serving pod to read at this step"}, false
+		}
+		if s.Mode.OwnSpread() {
+			q, why := s.SpreadQuantiles(st, level, qs...)
+			if why != "" {
+				return nil, RankMixtureCheck{Refused: why}, false
+			}
+			quant = q
+		} else {
+			r := level / mean
+			for i := range quant {
+				quant[i] *= r
+			}
+		}
+		mean = level
+		flags = append(flags, whatif.RankMixtureAggStructural)
+	}
 	out := make([]Figure, len(backtestStats))
 	j := 0
 	for i, q := range backtestStats {
@@ -740,4 +777,13 @@ func costsLine(s whatif.RankMixtureStructuralReport, head string, flag whatif.Fl
 		line += " and " + string(whatif.RankMixtureStructuralHeld)
 	}
 	return line
+}
+
+// aggStructuralOfModel is m's structural level where it was fitted and
+// identified; nil where it is off (whatif.AggStructural).
+func aggStructuralOfModel(m whatif.RankMixture) *whatif.AggStructural {
+	if m.Step == nil || m.Step.Structural == nil || m.Step.Structural.Unidentified != "" {
+		return nil
+	}
+	return m.Step.Structural
 }

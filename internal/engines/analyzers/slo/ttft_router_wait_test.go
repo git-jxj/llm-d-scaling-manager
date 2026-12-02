@@ -146,6 +146,8 @@ var notOnTheTTFTPath = map[string]string{
 	"RankMixtureLoadExtrapolated":   "planner only: --rank-mixture-ident-spread",
 	"RemainderRestPastFit":          "planner only: --rank-mixture-remainder-server",
 	"AggregatedAtCompletions":       "planner only: --experimental-ttft=v2agg",
+	"RankMixtureAggStructural":      "planner backtest only: --rank-mixture-agg-structural",
+	"AggregatedTPOTLine":            "planner backtest only: --agg-tpot-line",
 	"LimitedPSHeavyTraffic":         "planner backtest only: --experimental-ttft=v2",
 	"KVDeferralOutside":             "planner backtest only: --experimental-ttft=v2",
 	"RelaxationLong":                "planner backtest only: --experimental-ttft=v2",

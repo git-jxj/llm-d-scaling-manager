@@ -143,7 +143,9 @@ func (a *Analyzer) modelTable() []whatif.ClassModels {
 	if a.classModels != nil {
 		return a.classModels
 	}
-	return whatif.ModelByClass
+	// The analyzer has no aggregated TPOT line: an entry that prices its
+	// TPOT through one is not this table's (whatif.WithoutAggLine).
+	return whatif.WithoutAggLine(whatif.ModelByClass)
 }
 
 // tableSwitches is the TTFT learner's fit switches for the model sel chose:

@@ -123,6 +123,31 @@ func (r rankMixtureTail) check(rankMixture, nlLine bool) error {
 	return nil
 }
 
+// rankMixtureAggStructuralFlag is backtest's flag for the aggregated
+// model's structural level
+// (whatifapi.BacktestRequest.RankMixtureAggStructural).
+const rankMixtureAggStructuralFlag = "rank-mixture-agg-structural"
+
+// rankMixtureAggStructuralUsage is its help.
+const rankMixtureAggStructuralUsage = "with --experimental-ttft=v2agg, price each step's mean at the structural level (on: " +
+	"fixed latency + the step's measured router processing and engine queue + seconds a token fitted across the pods within " +
+	"each step; load: also a CPU-load cost and a fixed latency that rises with the rate a pod), every quantile moved by the " +
+	"same ratio; spread: on's level with the quantiles drawn from the step's own prompt, computed-token, router-processing " +
+	"and queue histograms, and its own fit-window checks in place of v2agg's; tail: on's level with the quantiles drawn from " +
+	"the step's router-processing and the pods' own engine TTFT histograms, comonotone, and spread's checks; cpu: tail with " +
+	"a whole-prompt CPU cost that grows with the pods' request rate in the level; a step is priced at its own pods only; " +
+	"off by default"
+
+// aggTPOTLineFlag is backtest's flag for the experimental aggregated TPOT
+// line (whatifapi.BacktestRequest.AggTPOTLine).
+const aggTPOTLineFlag = "agg-tpot-line"
+
+// aggTPOTLineUsage is its help.
+const aggTPOTLineUsage = "price an aggregated fleet's mean TPOT where the planner refuses it " +
+	"from the aggregated step cost (fill: ITL = B + A fill + c x, the model's own fit; seq: ITL = B + A n + c x on the running " +
+	"sequences; select: the one with the higher R2 on the fit window), each pod at its share of the step's rate over 1 + its " +
+	"accepted drafts a step; off: never; unset, the class table's (select on an aggregated fleet, provisional)"
+
 // rankMixtureIdentSpreadFlag is backtest's flag for v2's identifiability
 // rule for its spread (whatifapi.BacktestRequest.RankMixtureIdentSpread).
 const rankMixtureIdentSpreadFlag = "rank-mixture-ident-spread"

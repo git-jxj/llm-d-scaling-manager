@@ -368,6 +368,11 @@ type RankMixtureSwitches struct {
 	// flags Engine as read.
 	Agg    bool
 	Engine AggEngine
+	// AggStructural is the aggregated model's structural level
+	// (RankMixtureOptions.AggStructural): planner-only, off by default;
+	// the slo analyzer never sets it. The planner's
+	// BacktestRequest.RankMixtureAggStructural.
+	AggStructural AggStructuralMode
 	// HeldOutFoldSpread scores v2's held-out folds each at a spread
 	// calibrated on the fold's own training steps
 	// (RankMixtureHeldOutFoldSpread), not at the window's, which was
@@ -460,6 +465,7 @@ func (sw RankMixtureSwitches) Options(slots int) RankMixtureOptions {
 	if sw.Agg {
 		e := sw.Engine
 		o.Agg = &e
+		o.AggStructural = sw.AggStructural
 	}
 	return o
 }

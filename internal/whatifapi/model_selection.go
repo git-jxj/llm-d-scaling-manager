@@ -168,6 +168,14 @@ func byClass(req *InputsRequest, sel ModelSelections) bool {
 // whatif.ModelByClass: askedTTFT and askedTPOT are the models a request or
 // a flag named ("" none, whatif.ModelOff the classic model).
 func SelectModelsFor(c whatif.ModelClass, askedTTFT, askedTPOT string) ModelSelections {
+	ttft, tpot := whatif.SelectModels(c, askedTTFT, askedTPOT, whatif.WithoutAggLine(whatif.ModelByClass))
+	return ModelSelections{TTFT: ttft, TPOT: tpot}
+}
+
+// SelectModelsForBacktest is SelectModelsFor on the whole table: a backtest
+// prices the aggregated TPOT line, so an entry that names one
+// (whatif.ClassModels.TPOTAggLine) is its too.
+func SelectModelsForBacktest(c whatif.ModelClass, askedTTFT, askedTPOT string) ModelSelections {
 	ttft, tpot := whatif.SelectModels(c, askedTTFT, askedTPOT, whatif.ModelByClass)
 	return ModelSelections{TTFT: ttft, TPOT: tpot}
 }

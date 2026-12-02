@@ -36,12 +36,15 @@ type MixtureRank struct {
 // seconds; KVFill its KV-cache fill, a share in [0, 1], -1 not read;
 // GenRate its generation tokens a second; SpecPerStep the draft tokens
 // accepted per step, -1 not read (no speculative decoding recorded); and
-// Output its mean output, tokens. It is held beside the ranks
+// Output its mean output, tokens; Running its running sequences (the
+// running-requests gauge), -1 not read, read only by the aggregated TPOT
+// line's running axis (AggTPOTLine). It is held beside the ranks
 // (MixtureCycle.RankDecodes, MixtureStep.RankDecodes), not in MixtureRank,
 // so that a prefill rank, and a window that does not fit the aggregated
 // model, carries nothing for it.
 type RankDecode struct {
 	ITL, KVFill, GenRate, SpecPerStep, Output float64
+	Running                                   float64
 }
 
 // rankDecode is decodes[i]: every figure 0 where decodes holds none for
@@ -103,6 +106,10 @@ type MixtureStep struct {
 	// (MixtureCycle.TokenRows): only the structural TTFT reads them
 	// (RankMixtureOptions.Structural, StructuralLevel).
 	TokenRows []TokenRow
+	// Cycles is the cycles the step pools (MixtureStepOf); only the
+	// aggregated model's structural level reads it, to count a pod's
+	// readings as switch F does, one a cycle.
+	Cycles int
 }
 
 // minRankRate is the least rate a rank's means are read at: below it a
@@ -450,6 +457,10 @@ type RankMixtureOptions struct {
 	// Agg is the aggregated pods' engine flags as read, where the fit is
 	// QueueRankMixtureAgg's (FitRankMixtureAgg); nil otherwise.
 	Agg *AggEngine
+	// AggStructural is the aggregated model's structural level
+	// (rank_mixture_agg_structural.go); off by default, and nothing
+	// without Agg.
+	AggStructural AggStructuralMode
 	// IdentSpread is the identifiability rule for v2's spread in place of
 	// a minimum fit window (RankMixtureSwitches.IdentSpread): where the
 	// folds do not solve for the spread (SpreadAtBound, or a fold at
