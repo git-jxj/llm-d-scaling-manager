@@ -212,6 +212,10 @@ type cycle struct {
 	// planner's reader reads its line down to (noteDecodeBelowBand). Nil
 	// with SwitchDecodeAtPlannerFill off.
 	fillBelowBand map[string]whatif.BelowBand
+	// busiestRatios is, per variant whose line is read at its busiest rank,
+	// the busiest/mean rank fill ratio its KV is divided by
+	// (noteBusiestRatios). Nil with SwitchMoEBusiestRank off.
+	busiestRatios map[string]float64
 	// busyNowRoles is the roles with a Ready replica busy NOW by its
 	// instant KV (rolesBusyNow). A sibling idle now is charged its instant
 	// KV, not its one-minute peak, while its role is in it.
@@ -391,6 +395,7 @@ func (a *SaturationAnalyzer) newCycle(
 		c.rolesByVariant, cfg)
 	c.fillBelowBand = a.noteDecodeBelowBand(input.Namespace, input.ModelID, input.ReplicaMetrics,
 		c.rolesByVariant, cfg)
+	c.busiestRatios = a.noteBusiestRatios(input.Namespace, input.ModelID, input.ReplicaMetrics, cfg)
 	c.busyNowRoles = c.tune.rolesBusyNow(input.ReplicaMetrics, c.rolesByVariant)
 
 	return c

@@ -129,10 +129,11 @@ func moeDPParams() *capacity.EngineParams {
 // A data-parallel replica whose line is read at its busiest rank is priced
 // there: two ranks with the busiest at 1.5 times the mean fill hold 376,480 /
 // 1.5 tokens each at the fill, so the replica's figure is two thirds of the
-// even split's, as the planner's busiestRankCapacity prices it. A line read
-// on the mean (SwitchMoEBusiestRank off, as the planner's replay runs, or a
-// dense engine) answers a mean fill, which the whole KV holds, and is not
-// divided again.
+// even split's, as the planner's busiestRankCapacity prices it. The ratio is
+// the variant's (noteBusiestRatios), not the row's: the busy row is priced
+// whole where none is kept. A line read on the mean (SwitchMoEBusiestRank
+// off, as the planner's replay runs, or a dense engine) answers a mean fill,
+// which the whole KV holds, and is not divided again.
 func TestDecodeAtPlannerFill_TheBusiestRankPricesOnlyALineReadThere(t *testing.T) {
 	even := fillGateRow()
 	even.EngineRanks = 2
@@ -147,6 +148,8 @@ func TestDecodeAtPlannerFill_TheBusiestRankPricesOnlyALineReadThere(t *testing.T
 	require.True(t, atBusiest.a.BusiestRankFillFor(moeDPParams()), "premise: the line is read at the busiest rank")
 	evenCap := atBusiest.decodePlannerCapacity(even, 1250, 500, moeDPParams())
 	require.Positive(t, evenCap)
+	assert.Equal(t, evenCap, atBusiest.decodePlannerCapacity(busy, 1250, 500, moeDPParams()), "no ratio kept: whole")
+	atBusiest.busiestRatios = map[string]float64{"v": 1.5}
 	assert.InDelta(t, float64(evenCap)/1.5, float64(atBusiest.decodePlannerCapacity(busy, 1250, 500, moeDPParams())), 2,
 		"the busiest rank's share")
 

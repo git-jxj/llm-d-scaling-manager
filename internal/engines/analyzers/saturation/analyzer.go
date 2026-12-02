@@ -730,10 +730,12 @@ type SaturationAnalyzer struct {
 	// for SwitchDecodeOwesRouterBacklog and the charge last held
 	// (decodeAtMuWeight). Written only with the switch on.
 	decodeOwing map[string]*decodeOwingMemo
-	// decodeFillReads is, per namespace|model, what SwitchDecodeAtPlannerFill
-	// reads of decode beyond the cycle's rows: the readings below the band
-	// the planner's reader floors its line with (noteDecodeBelowBand).
-	// Written only with the switch on.
+	// decodeFillReads is, per namespace|model, what decode is priced on
+	// beyond the cycle's rows, as the planner prices it: the readings below
+	// the band the planner's reader floors its line with
+	// (noteDecodeBelowBand, written only with SwitchDecodeAtPlannerFill on),
+	// and the busiest/mean rank fill ratios of a line read at its busiest
+	// rank (noteBusiestRatios, written only with SwitchMoEBusiestRank on).
 	decodeFillReads map[string]*decodeFillMemo
 	// floorTrustCompleted is SwitchFloorTrustReadsCompletions
 	// (llm-d-incubation/llm-d-scaling-manager#54, throughput_floor.go): on

@@ -44,7 +44,8 @@ import (
 //
 // The reader is the planner's; the inputs are the controller's own. A
 // data-parallel decode whose line is read at its busiest rank is priced
-// there, as the planner prices it, but on this cycle's ratio. The line is
+// there, as the planner prices it, on the ratio the planner reads
+// (noteBusiestRatios). The line is
 // read below the band as the planner reads it: on its tier, down to the floor
 // the variant's readings below the band give (whatif.BelowBandOf, kept by
 // the planner's admission, itl.BelowBandKeeper: noteDecodeBelowBand), so a
@@ -163,10 +164,25 @@ func (a *SaturationAnalyzer) recentDecodeSaturation(namespace, modelID string, r
 // decodeFillMemo is what SwitchDecodeAtPlannerFill keeps of one model's
 // decode across cycles, and when the model was last read (seen): each
 // variant's readings below the band, kept by the admission the planner's
-// replay and the slo analyzer run (itl.BelowBandKeeper).
+// replay and the slo analyzer run (itl.BelowBandKeeper); and, for a
+// variant whose line is read at its busiest rank, its busiest/mean rank fill
+// ratios, kept by the planner's rule (itl.BusiestRatios, noteBusiestRatios).
 type decodeFillMemo struct {
-	below itl.BelowBandKeeper
-	seen  time.Time
+	below  itl.BelowBandKeeper
+	ratios itl.BusiestRatios
+	seen   time.Time
+}
+
+// decodeFillMemoLocked is the model key's memo, made where there is none,
+// read at now. Callers hold a.mu.
+func (a *SaturationAnalyzer) decodeFillMemoLocked(key string, now time.Time) *decodeFillMemo {
+	m := a.decodeFillReads[key]
+	if m == nil {
+		m = &decodeFillMemo{}
+		a.decodeFillReads[key] = m
+	}
+	m.seen = now
+	return m
 }
 
 // noteDecodeBelowBand keeps the cycle's readings below the band and returns
@@ -200,12 +216,7 @@ func (a *SaturationAnalyzer) noteDecodeBelowBand(namespace, modelID string, rows
 	key := namespace + "|" + modelID
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	m := a.decodeFillReads[key]
-	if m == nil {
-		m = &decodeFillMemo{}
-		a.decodeFillReads[key] = m
-	}
-	m.seen = now
+	m := a.decodeFillMemoLocked(key, now)
 	m.below.ForgetPodsBefore(now.Add(-itl.DefaultObservationMaxAge))
 	for _, rm := range rows {
 		if !prefill.Serving(rm) || domain.CanonicalRole(rolesByVariant[rm.VariantName]) == domain.RolePrefill {
@@ -259,9 +270,9 @@ func fillSaturationHorizon(variantTimeout time.Duration) time.Duration {
 // A data-parallel replica whose line is read at its busiest rank
 // (BusiestRankFillFor, SwitchMoEBusiestRank) is priced there, as the planner
 // prices one (busiestRankCapacity, on VariantState.BusiestRankFill): its KV is
-// divided by this cycle's busiest-to-mean fill ratio
-// (domain.ReplicaMetrics.BusiestRankFillRatio) where one is read, since the
-// fill the line answers is then the busiest rank's. A line read on the mean
+// divided by the variant's busiest-to-mean fill ratio, the median of its
+// loaded rows' as the planner reads it (noteBusiestRatios), where one is
+// kept, since the fill the line answers is then the busiest rank's. A line read on the mean
 // over the ranks answers a mean fill, which the replica's whole KV holds: its
 // readings already carry the busiest rank's step at that mean, so dividing
 // again would price the busiest rank twice.
@@ -297,7 +308,7 @@ func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTok
 	replicaCap := batchCap.perRank * int64(c.engineRanks(rm, c.rolesByVariant[variant], params))
 	capacityTokens := float64(rm.TotalKvCapacityTokens)
 	busiest := c.a.BusiestRankFillFor(params)
-	if r, ok := rm.BusiestRankFillRatio(); ok && r > 1 && busiest {
+	if r, ok := c.busiestRatio(variant, params); ok {
 		capacityTokens /= r
 	}
 	line := c.itlModels[variant]
