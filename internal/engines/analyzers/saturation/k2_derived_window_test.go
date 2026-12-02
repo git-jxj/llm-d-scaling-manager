@@ -53,7 +53,7 @@ func (r *windowRig) price(t *testing.T, in float64) *capacity.ReplicaCapacity {
 func TestK2DerivedWindowMedian_ASwingingReadingIsPricedAtTheWindowsMedian(t *testing.T) {
 	prompts := []float64{80_000, 60_000, 100_000, 70_000, 90_000, 60_000, 100_000, 80_000, 75_000, 95_000, 65_000, 85_000}
 	off, on := newWindowRig(t, false), newWindowRig(t, true)
-	var offK2, onK2 []int64
+	offK2, onK2 := make([]int64, 0, len(prompts)), make([]int64, 0, len(prompts))
 	for _, p := range prompts {
 		offK2 = append(offK2, off.price(t, p).ComputeBoundCapacity)
 		onK2 = append(onK2, on.price(t, p).ComputeBoundCapacity)
