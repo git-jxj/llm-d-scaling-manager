@@ -222,7 +222,10 @@ var valueRules = map[string]rule{
 	"Predicted.Model": {class: classVocab},
 	// Why a predicted figure stands (metrics.SLOPredictionBand.Reason): a
 	// model priced it, or the online learner anchored it.
-	"Band.Reason":     {class: classVocab},
+	"Band.Reason": {class: classVocab},
+	// The mode the controller published Y under (domain.ControllerReading.Mode,
+	// constants.ReplicasMode*).
+	"Controller.Mode": {class: classVocab},
 	"FlowControl":     {class: classVocab},
 	"FreshnessStatus": {class: classVocab}, "Quantity": {class: classVocab}, "Engine": {class: classVocab},
 	"Scope": {class: classVocab}, "Type": {class: classVocab}, "AnalyzerName": {class: classAnalyzer},
