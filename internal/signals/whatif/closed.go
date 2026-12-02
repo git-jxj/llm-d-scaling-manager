@@ -74,6 +74,15 @@ type Decode struct {
 	// default intercept is then priced, not refused (PinnedDefaultB), and the
 	// caller flags every figure as assumed. The controller never sets it.
 	AssumedB bool
+	// FloorError is the line's own error against the readings it rests on,
+	// seconds of ITL (itl.LineError): the root mean square of their
+	// residuals. RateForTPOT refuses a target the floor clears by no more
+	// than it times R_q (TargetNearFloor): the fill the target sets is then
+	// read inside the line's error, and a flat line inverted there prices a
+	// replica at a small share of the KV it holds. 0, unread, refuses
+	// nothing, as before. Controller and planner set it from the same
+	// reading (itl.LineError), so both refuse the same target.
+	FloorError float64
 	// Batch is the ITL the step adds past the roofline (BatchTerm, issue
 	// llm-d-incubation/llm-d-scaling-manager#309), read on top of Line at
 	// every fill (itlAt). The zero value prices Line alone. The capacity
@@ -756,8 +765,12 @@ func RateForTPOT(d Decode, q RateQuery) Result {
 	// The lowest TPOT any rate prices is the one at fill 0, read at the
 	// floor of the fewest sequences (readFill): under the floor's counts the
 	// floor by count sits below lowestFill's.
-	if least := d.tpotRead(0, r); least >= t.Seconds {
+	least := d.tpotRead(0, r)
+	if least >= t.Seconds {
 		return refuse(TargetBelowFloor, fmt.Sprintf("target %.4g ms at or below the floor %.4g ms", 1000*t.Seconds, 1000*least))
+	}
+	if u := d.nearFloor(t.Seconds, least, r); u != nil {
+		return *u
 	}
 	p := d.full()
 	k, global := d.fillForTPOTRead(t.Seconds, r)

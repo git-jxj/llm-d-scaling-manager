@@ -65,6 +65,12 @@ const (
 	// reaches: the line's ITL at the bottom of the band, times R_q, already
 	// meets or exceeds it.
 	TargetBelowFloor Reason = "TargetBelowFloor"
+	// TargetNearFloor is a TPOT target above the floor by no more than the
+	// line's own error against the readings it rests on (Decode.FloorError):
+	// the fill that meets it is read inside that error, so a line a little
+	// high, or a little low, moves the rate by several times. The target is
+	// not refused as unreachable: what prices it is refused as unread.
+	TargetNearFloor Reason = "TargetNearFloor"
 	// Saturated is a rate at or above the knee, where the decode replicas
 	// cannot drain their arrivals: question 2's operating rate (FillAtRate)
 	// and the admission chain (DecodeAdmission) both refuse it, at the same
@@ -94,7 +100,7 @@ const (
 // Reasons lists every Reason this package can return, in a fixed order.
 func Reasons() []Reason {
 	r := []Reason{NoLine, PinnedDefaultB, NoCapacity, NoBatchCap, NoTraffic, TokenGapPercentile,
-		NoTPOTHistogram, TPOTQuantileUnbounded, TPOTBucketTooWide, TargetBelowFloor, Saturated,
+		NoTPOTHistogram, TPOTQuantileUnbounded, TPOTBucketTooWide, TargetBelowFloor, TargetNearFloor, Saturated,
 		NoDecodeReplicas, MalformedHistogram, TooManySlots, InvalidInput}
 	return append(r, ttftReasons()...)
 }

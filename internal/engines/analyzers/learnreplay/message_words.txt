@@ -359,6 +359,7 @@ NoCapacity
 NoComputedTokens
 NoDecodeOwnLine
 NoDecodeReplicas
+NoFill
 NoFixedLatency
 NoITLLine
 NoImbalance
@@ -550,6 +551,7 @@ TTFT
 TYPE
 Target
 TargetBelowFloor
+TargetNearFloor
 Thanos
 The
 This
@@ -992,6 +994,7 @@ classes
 classic
 clearAfter
 clearing
+clears
 client
 clock|
 closed
@@ -3706,6 +3709,7 @@ taken
 taken-by-another-borrower
 takes
 target
+target-near-floor
 target-unreachable
 targetFill
 targetReduce
