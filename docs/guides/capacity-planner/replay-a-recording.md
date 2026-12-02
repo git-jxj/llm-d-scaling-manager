@@ -155,15 +155,17 @@ The replayed controller is not the controller in your cluster:
 
 - **No quota and no node inventory.** No utilization share, no GPU or quota
   shortfall: Needed is what the analyzers ask for with no ceiling.
-- **No router source**, and the default variant cost.
+- **No router source**, and the default variant cost. The SLO analyzer is
+  served the router latencies the recording holds instead.
 - **No passive mode.** The recording does not say which variants were
   passive, so every variant is replayed as active.
 - **It moves nothing.** Running is always what the fleet ran.
 - **It starts with nothing learned.** The first cycles, while it learns the
   ITL line, are a warm-up, shaded grey on the replica charts.
 
-- **No router latencies for the SLO analyzer.** A TTFT target does not move
-  the replayed prefill; a TPOT target moves decode.
+- **A TTFT target does not move prefill.** The SLO analyzer only observes,
+  in the replay as in your cluster, so nothing it asks for sizes prefill. A
+  TPOT target moves decode.
 
 ## Stop
 

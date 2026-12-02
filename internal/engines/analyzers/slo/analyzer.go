@@ -457,6 +457,16 @@ func (a *Analyzer) WithClock(c clock.PassiveClock) *Analyzer {
 	return a
 }
 
+// WithRouter sets the source the analyzer reads the router's latency from,
+// in place of the one New was given: the controller replay serves the
+// latency its recording carries, where the engine's collector would query a
+// router the replay does not have. Nil judges nothing (Judging). Call it
+// before the analyzer is used.
+func (a *Analyzer) WithRouter(src RouterLatencySource) *Analyzer {
+	a.router = src
+	return a
+}
+
 // WithStateTimeout sets how long unused learned state is kept: the engine
 // passes the saturation analyzer's variant timeout, so
 // LEARNED_STATE_VARIANT_TIMEOUT governs both. A non-positive d keeps the

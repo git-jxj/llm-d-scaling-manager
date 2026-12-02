@@ -53,14 +53,19 @@ import (
 // passive model gets no sticky hold, as in the controller. A recording
 // without the controller's series replays every model active.
 //
+// The slo analyzer is served the router's latency the recording carries for
+// the cycle (ServeRouter, learnreplay.ControllerInput.Router), where the
+// controller's asked the router: without it every objective is unjudged and
+// the analyzer's TTFT and TPOT readings are absent at every SLO. Its v2
+// latency models are fed as the controller's cycle feeds them
+// (observeModelInputs), from the cycle's rows and that latency, where the
+// controller would: the switch on, or the recorded model passive.
+//
 // What the controller's cycle does that the replay does not, since the
-// recording does not carry what it needs:
-//   - The scale-to-zero enforcement, the borrow release and the decision's
-//     enrichment, which read scale targets and the cluster.
-//   - The SLO model-input learners' feed (observeModelInputs), which reads
-//     the live collector and the router.
-// The hold is keyed by variant, the controller's by scale target: the same
-// while one variant has one target.
+// recording does not carry what it needs: the scale-to-zero enforcement, the
+// borrow release and the decision's enrichment, which read scale targets and
+// the cluster. The hold is keyed by variant, the controller's by scale
+// target: the same while one variant has one target.
 
 // Controller replay switch packages: the keys of ControllerReplayOptions.Switches,
 // the same names learnreplay's replay switches are keyed by.
@@ -138,6 +143,19 @@ type ControllerReplay struct {
 	warm bool
 	// slo is ControllerReplayOptions.SLO.
 	slo *config.SLOPolicy
+	// router is the slo analyzer's router source; served the latency
+	// ServeRouter was given for the next Step, nil where it was given none.
+	router *replayRouter
+	served *domain.RouterLatency
+}
+
+// replayRouter is the replayed slo analyzer's router: it answers the
+// latency the replay serves the cycle.
+type replayRouter struct{ latency *domain.RouterLatency }
+
+// CollectRouterLatency implements slo.RouterLatencySource.
+func (r *replayRouter) CollectRouterLatency(context.Context, string, string) *domain.RouterLatency {
+	return r.latency
 }
 
 type replayPublished struct {
@@ -165,7 +183,11 @@ func NewControllerReplay(opts ControllerReplayOptions) (*ControllerReplay, error
 		return nil, fmt.Errorf("the engine's saturation analyzer is a %T", e.analyzers.saturationCaps().analyzer)
 	}
 	r := &ControllerReplay{e: e, base: base, sat: sat, optimizer: allocation.NewCostAwareOptimizer(),
-		published: map[string]replayPublished{}, slo: opts.SLO}
+		published: map[string]replayPublished{}, slo: opts.SLO, router: &replayRouter{}}
+	// The engine's collector would ask a router the replay does not have.
+	if a := r.sloAnalyzer(); a != nil {
+		a.WithRouter(r.router)
+	}
 	if err := r.setSwitches(opts.Switches); err != nil {
 		return nil, err
 	}
@@ -234,6 +256,12 @@ func (r *ControllerReplay) FileScaleTarget(at time.Time, d capacity.FileScaleTar
 	r.e.capacityStore.FileScaleTarget(d.Namespace, d.ModelID, d.Variant, d.Accelerator, d.GpuCount, d.Params, d.RollingOut, at)
 }
 
+// ServeRouter sets the router's latency the next Step's slo analyzer is
+// served: what the recorded one was (learnreplay.ControllerInput.Router). A
+// Step given none is served the latency its input carries
+// (domain.AnalyzerInput.RouterLatency), and nil where that carries none.
+func (r *ControllerReplay) ServeRouter(rl *domain.RouterLatency) { r.served = rl }
+
 // Step replays one cycle at its recorded time at: in is the saturation
 // analyzer's recorded input for the cycle (domain.AnalyzerInput, its Config
 // the cycle's *config.ScalingPolicy).
@@ -255,6 +283,14 @@ func (r *ControllerReplay) Step(ctx context.Context, at time.Time, in domain.Ana
 	}
 	release := e.clock.Pin()
 	defer release()
+	router := r.served
+	if router == nil {
+		router = in.RouterLatency
+	}
+	r.served, r.router.latency = nil, router
+	r.feedModelInputs(in, policy, router)
+	e.recordedRouter = &in
+	defer func() { e.recordedRouter = nil }()
 	req, err := e.collectV2ModelRequest(ctx, in.ModelID, in.Namespace, in.ReplicaMetrics, *policy,
 		in.VariantStates, meta, nil, nil, in.SchedulerQueue, in.ArrivalRate)
 	if err != nil {
@@ -292,6 +328,28 @@ func (r *ControllerReplay) Step(ctx context.Context, at time.Time, in domain.Ana
 	}
 	out.WarmUp = r.warmUp(in.Namespace, in.ModelID)
 	return out, nil
+}
+
+// feedModelInputs hands the slo analyzer's v2 latency models the cycle, as
+// the controller's cycle does before it analyzes (observeModelInputs): where
+// the policy lists the analyzer and the models run for the model (the switch
+// on, or the recorded model passive), with the cycle's rows, the collector's
+// prediction rows not being recorded, and the router's latency served.
+func (r *ControllerReplay) feedModelInputs(in domain.AnalyzerInput, policy *config.ScalingPolicy, router *domain.RouterLatency) {
+	e := r.e
+	if !sloEnabled(policy) {
+		return
+	}
+	obs := e.modelInputs(in.Namespace, in.ModelID)
+	if obs == nil && recordedPassive(in.VariantStates) {
+		obs, _ = e.sloAnalyzer.(modelInputsObserver)
+	}
+	if obs == nil {
+		return
+	}
+	e.feedModelInputs(obs, domain.AnalyzerInput{Namespace: in.Namespace, ModelID: in.ModelID,
+		ReplicaMetrics: in.ReplicaMetrics, VariantStates: in.VariantStates, ArrivalRate: in.ArrivalRate,
+		Config: policy}, router)
 }
 
 // recordedPassive says the recorded controller held the cycle's model

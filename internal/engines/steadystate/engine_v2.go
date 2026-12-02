@@ -137,6 +137,11 @@ func (e *Engine) buildAnalyzerInput(
 		input.RouterLatency = c.CollectRouterLatency(ctx, modelID, namespace)
 		input.FlowControlPools = c.CollectFlowControlPools(ctx, modelID, namespace)
 	}
+	// A controller replay has no router to query: it carries what the
+	// recorded controller's collector read.
+	if r := e.recordedRouter; r != nil {
+		input.RouterLatency, input.FlowControlPools = r.RouterLatency, r.FlowControlPools
+	}
 	return input
 }
 

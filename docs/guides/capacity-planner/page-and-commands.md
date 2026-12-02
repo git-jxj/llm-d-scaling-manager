@@ -496,8 +496,11 @@ Needed moves with the SLO only where the SLO binds, and Planned only where
 the variant's ceiling leaves it room. On a lab recording held at two
 replicas a variant, a tight TPOT target raised Needed and left Planned at two.
 A TPOT target at or under the decode line's intercept binds nothing, so it
-reads as no target. The replay does not feed the SLO analyzer the router's
-latencies, so a TTFT target does not move prefill.
+reads as no target. A TTFT target does not move prefill Needed, in the
+replay or in your cluster: the SLO analyzer only observes, and nothing it
+asks for sizes a fleet. The replay serves it the router latencies the
+recording holds, so it judges the SLO on the cycles the recorded
+controller judged it.
 
 The replay is not the controller in your cluster. It has no quota, no node
 inventory and no router source, and it uses the default variant cost. It
