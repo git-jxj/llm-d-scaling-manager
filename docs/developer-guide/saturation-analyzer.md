@@ -1326,7 +1326,19 @@ turns it off; `itl_baseline_floor.go`) the admission sets
   new shape's readings after it.
 - **Floor.** `itl.BelowBandFloor`, the 10th percentile by ITL once there are
   `itl.BelowBandMinReadings`. The capacity planner reads the same floor
-  (`whatif.BelowBand.LeastITL`).
+  (`whatif.BelowBand.LeastITL`). Every floor is per generated token, as the
+  line is: the tracker reads rows already divided by `ITLPerToken`, and the
+  planner's and the slo analyzer's keeper (`itl.BelowBandKeeper.Note`)
+  divides a speculating engine's row by 1 + the drafts it accepted, and
+  withholds one with no counter, and, where `SwitchSpecAcceptedAtMostK` reads
+  k (the planner; off in the controller), one with a counter over k.
+- **Cap on a learned B.** Under `SwitchITLFloorCapsLearnedB`
+  (`saturation-itl-floor-caps-learned-b`, off from the constructor and in the
+  planner) a learned B above this cycle's floor is dropped and a full fit
+  through it is not taken: the floor bounds B from above. Scored once on
+  recorded folds under a pre-registration, it failed its rule and stays off.
+  Before it is turned on: the tier latch is not re-set when the cap replaces
+  a full fit, and `itl-fit` does not log `FloorCappedB`.
 - **B.** The floor is read at its own fill: B is the intercept of the line
   through it and the mean of the pinned fit's readings (`floorIntercept`),
   which on a true line is its B. Pinned at the floor's ITL as if read at no

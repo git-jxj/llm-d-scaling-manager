@@ -22,6 +22,24 @@ func maxAccepted(store *capacity.Store, in domain.AnalyzerInput, on bool) whatif
 	}
 }
 
+// itlStepsFor is how each variant of in's model reports its ITL, as store's
+// engine params read it (capacity.EngineParams.ITLStep), the rule the
+// saturation analyzer's line reads: the zero step for a variant with no
+// record. Unlike maxAccepted its speculation is under no switch, since a row
+// of such an engine with no accepted-drafts counter is no per-token reading
+// (itl.BelowBandKeeper.Note); the caller sets MaxAccepted from maxAccepted.
+func itlStepsFor(store *capacity.Store, in domain.AnalyzerInput) func(variant string) domain.ITLStep {
+	return func(variant string) domain.ITLStep {
+		if store == nil {
+			return domain.ITLStep{}
+		}
+		if rec := store.Get(in.Namespace, in.ModelID, variant); rec != nil {
+			return rec.EngineParams.ITLStep()
+		}
+		return domain.ITLStep{}
+	}
+}
+
 // filedDrafts is each variant's k as the recording last filed it
 // (capacity.KindFileScaleTarget), by namespace, model and variant: the
 // decode series' own pass reads no store.

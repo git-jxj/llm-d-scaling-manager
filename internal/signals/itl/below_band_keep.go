@@ -36,15 +36,25 @@ type rampReading struct {
 // Note reads one row at fill k, at: it notes the pod's fill (OnRamp), and
 // keeps the row as its variant's reading below the band where it is off a
 // ramp, 0 < k < bottom, and its mean ITL is finite and positive, with the
-// sequences its replica ran (RowSequences at drafts, the draft tokens a step
-// of the variant proposes at most; 0 for none). s is the steady gate's
-// time and drift. It reports whether the row is on a ramp, for the caller's
-// other readers of the row.
-func (b *BelowBandKeeper) Note(rm domain.ReplicaMetrics, k float64, drafts int, at time.Time, s Steadiness,
+// sequences its replica ran (RowSequences at step.MaxAccepted, the draft
+// tokens a step of the variant proposes at most; 0 for none). step is the
+// variant's engine as its ITL is read (domain.ITLStep): whether its flags
+// speculate, and that k. s is the steady gate's time and drift. It reports
+// whether the row is on a ramp, for the caller's other readers of the row.
+//
+// The ITL kept is per generated token, as the line it floors is
+// (perTokenITL): on a speculating vLLM engine the mean ITL is the step's
+// time, and a step emits 1 + the drafts it accepted.
+func (b *BelowBandKeeper) Note(rm domain.ReplicaMetrics, k float64, step domain.ITLStep, at time.Time, s Steadiness,
 	bottom float64) (ramp bool) {
 	ramp = b.OnRamp(rm.PodName, k, RowShape(rm).KVreq, at, s)
 	if ramp || !(k > 0) || !(k < bottom) || rm.ITLState() != domain.ITLFinite || !(rm.AvgITL > 0) || math.IsInf(rm.AvgITL, 0) {
 		return ramp
+	}
+	drafts := step.MaxAccepted
+	itlSec, ok := perTokenITL(rm, step)
+	if !ok {
+		return false
 	}
 	if b.below == nil {
 		b.below = map[string]*Evidence{}
@@ -54,8 +64,28 @@ func (b *BelowBandKeeper) Note(rm domain.ReplicaMetrics, k float64, drafts int, 
 		e = &Evidence{}
 		b.below[rm.VariantName] = e
 	}
-	e.KeepBelowBand(Observation{K: k, ITLSec: rm.AvgITL, Timestamp: at}, RowSequences(rm, drafts))
+	e.KeepBelowBand(Observation{K: k, ITLSec: itlSec, Timestamp: at}, RowSequences(rm, drafts))
 	return false
+}
+
+// perTokenITL is the row's mean ITL per generated token, the unit the ITL
+// line is fitted in (the saturation analyzer reads its rows through
+// domain.ReplicaMetrics.ITLPerToken before its window takes them): the mean
+// over 1 + the drafts a step accepted where the counter was read. ok is
+// false where the line withholds the reading too: an engine whose flags
+// speculate (step.Speculates) with no counter read, whose step time says
+// nothing of its tokens, and a counter over step.MaxAccepted, the draft
+// tokens a step proposes at most, by more than the rounding allowance
+// (domain.AcceptedOverMax), which no step accepts. A row of an engine that
+// does not speculate is read as it is. A floor kept per step stood 1 + the
+// accepted drafts above the line it floors (2.8x on a P/D decode with MTP at
+// k 3), so the line was never read below the band's bottom.
+func perTokenITL(rm domain.ReplicaMetrics, step domain.ITLStep) (float64, bool) {
+	read, why := rm.ITLPerToken(step)
+	if why != domain.ITLKept {
+		return 0, false
+	}
+	return read.AvgITL, true
 }
 
 // Evidence is the variant's readings below the band, nil with none kept: its

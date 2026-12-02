@@ -145,6 +145,7 @@ func (a *SaturationAnalyzer) WithRecorder(rec *learnrec.Recorder) *SaturationAna
 // SwitchK2DecodeBudgetAtComputedPrompt, SwitchDecodeLandedNeedsABound,
 // SwitchK2BatchAtITLTarget,
 // SwitchITLBaselineFromFloor, SwitchITLFloorBaselineHeld,
+// SwitchITLFloorCapsLearnedB,
 // SwitchITLOneSidedAtCap,
 // SwitchPrefillBoundHeldConfidence, SwitchThroughputFloorRaisesVariants,
 // SwitchQueuePricedAsDrain, SwitchQueueDrainFluidAfterStart,
@@ -408,6 +409,10 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// last read from its floor held on the cycles that read none
 		// (itl_baseline_floor.go). On from the constructor.
 		SwitchITLFloorBaselineHeld: &a.itlFloorBaselineHeld,
+		// A learned B above the floor below the band dropped
+		// (itl_baseline_floor.go). Off from the constructor and in the
+		// capacity planner.
+		SwitchITLFloorCapsLearnedB: &a.itlFloorCapsLearnedB,
 		// Issue ev-shindin/llm-scaling-manager#467: the ITL line priced one-sided at the sequence cap
 		// while B is unlearned (itl_one_sided.go).
 		SwitchITLOneSidedAtCap: &a.itlOneSidedAtCap,

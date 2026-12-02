@@ -663,6 +663,10 @@ type SaturationAnalyzer struct {
 	// llm-d-incubation/llm-d-scaling-manager#333, itl_baseline_floor.go): on
 	// from the constructor; a replay turns it off (SetSwitchesForReplay).
 	itlFloorBaselineHeld bool
+	// itlFloorCapsLearnedB is SwitchITLFloorCapsLearnedB
+	// (itl_baseline_floor.go): off from the constructor, and off in the
+	// capacity planner.
+	itlFloorCapsLearnedB bool
 	// itlOneSidedAtCap is SwitchITLOneSidedAtCap (issue ev-shindin/llm-scaling-manager#467,
 	// itl_one_sided.go): on from the constructor; a replay turns it off
 	// (SetSwitchesForReplay).

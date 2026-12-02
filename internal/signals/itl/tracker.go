@@ -145,6 +145,10 @@ type Reading struct {
 	// earlier full fit. BaselineLearned is that intercept being positive, so
 	// the pinned B is this key's measurement rather than DefaultBaselineSec.
 	BaselineStored, BaselineLearned bool
+	// FloorCappedB says a learned B above the floor read this cycle was
+	// dropped, or a full fit whose B was above it not taken
+	// (Admission.FloorCapsLearnedB).
+	FloorCappedB bool
 	// PinnedAtFloor says the pinned B was read through the key's floor
 	// below the band (Admission.BaselineFromFloor, floorIntercept). Floor
 	// and FloorK are that floor and the fill it was read at, read with the
@@ -504,6 +508,16 @@ func (t *Tracker) Observe(key, variant string, rows []domain.ReplicaMetrics, adm
 	if haveFloor {
 		r.Floor, r.FloorK = floor.ITLSec, floor.K
 	}
+	// A floor read under the learned B contradicts it: every reading below
+	// the band is B plus A times its fill (Admission.FloorCapsLearnedB).
+	capB := adm.FloorCapsLearnedB && haveFloor && floor.ITLSec > 0
+	if capB && r.BaselineLearned && baseline > floor.ITLSec {
+		t.mu.Lock()
+		delete(t.baselines, key)
+		delete(t.baselineAt, key)
+		t.mu.Unlock()
+		r.BaselineStored, r.BaselineLearned, r.FloorCappedB = false, false, true
+	}
 	floorB := 0.0
 	var floorBAt time.Time
 	if !r.BaselineLearned {
@@ -526,6 +540,11 @@ func (t *Tracker) Observe(key, variant string, rows []domain.ReplicaMetrics, adm
 	if adm.TierHysteresis {
 		c, r.TierHeld = t.dwellTier(key, c, tierInputs{obs: obs, steady: steadyObs, baseline: baseline,
 			learned: r.BaselineLearned, set: r.Ready, minSettled: s.MinSettledSamples}, adm, now)
+	}
+	if capB && c.tier == TierOLS && c.model.B > floor.ITLSec {
+		// A full fit through a B the floor contradicts is not taken: the
+		// pinned fit through this cycle's B prices the line instead, whatever the tier latch held.
+		c, r.FloorCappedB = chooseFit(obs, steadyObs, false, baseline, s.MinSettledSamples), true
 	}
 	if adm.HoldsSteadySlope && c.tier == TierPinnedB && c.everyReading && t.holdsSteadySlope(key, adm, now) {
 		c = fitChoice{hold: true}

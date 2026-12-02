@@ -608,8 +608,9 @@ func (c *cycle) fitLines() {
 			CapMaxPreemptionRate: c.cfg.ITLCapPreemptionRate(), Steady: c.tune.steadiness(),
 			SlopeHoldFor: c.a.Horizons().BucketRetention, Args: windowArgs(params),
 			TierHysteresis: c.a.tierHysteresisOn(), BaselineFromFloor: c.a.baselineFromFloorOn(),
-			HoldsFloorBaseline: c.a.floorBaselineHeldOn(), HoldsSteadySlope: c.a.itlHoldSteadySlope,
-			RowWeighted: c.a.itlLineRowWeighted}
+			HoldsFloorBaseline: c.a.floorBaselineHeldOn(), FloorCapsLearnedB: c.a.floorCapsLearnedBOn(),
+			HoldsSteadySlope: c.a.itlHoldSteadySlope,
+			RowWeighted:      c.a.itlLineRowWeighted}
 		// When each replica's settle began: the engine's settle tracker
 		// (itl_settle.go).
 		c.a.itlSettleAdmission(&adm, c.input.Namespace, c.input.ModelID)
