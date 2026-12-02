@@ -470,8 +470,11 @@ check-doc-comment-owner: ## Fail on a doc comment describing a different declara
 # minutes this was. One -timeout covers every package of one go test, so it
 # cannot be scoped to learnreplay alone. 90 minutes since cmd/capacity-planner
 # grew to 2000 s on a runner (56% of 60), and one slow runner doubled both it
-# and learnreplay (3600+ s and 2765 s) with no change of its own.
-TEST_TIMEOUT ?= 90m
+# and learnreplay (3600+ s and 2765 s) with no change of its own. 150 minutes
+# since cmd/capacity-planner took 3121 s on main's runner (58% of 90) and
+# then ran past 5400 s on one slow runner, where every package, changed or
+# not, took about twice its time on main.
+TEST_TIMEOUT ?= 150m
 
 # The race-detector pass after it (see test) runs whole packages under -race,
 # several times slower than without: internal/whatifapi alone ran past go
