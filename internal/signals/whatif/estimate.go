@@ -30,6 +30,12 @@ const (
 	// short or transient fit is not reliable: the value with its own wider
 	// band, else a bound from below at the figure's no-queue floor.
 	EstimateNearKnee EstimateSource = "model-near-knee"
+	// EstimateITLBand is a TPOT the planner priced on one ITL line, its
+	// bootstrap band (BootstrapLines, BandAnswer) widened at each edge by
+	// e^q (CalibrateITLBand; saturation.SwitchITLBandConformal, issue
+	// llm-d-incubation/llm-d-scaling-manager#558). Its rows name a class Cell
+	// of the class table's axes, not an Axis.
+	EstimateITLBand EstimateSource = "itl-band"
 )
 
 // NearKneeShare is the share of its knee from which a TTFT the planner's
@@ -326,20 +332,38 @@ const (
 // EstimateBandRow is one calibrated cell of the estimates' bands: the
 // conformal quantile Q (log units) of held-out scores at Coverage, for one
 // source (and bound side), latency family ("ttft" or "tpot"), statistic
-// ("mean", "p90", "p95"; "" pools them) and class (one Value of one Axis;
-// no axis pools every class), over Clusters recording clusters and Figures
-// figures.
+// ("mean", "p90", "p95"; "" pools them) and class (one Value of one Axis,
+// or a Cell of the class table's axes, ParseClassCell; neither pools every
+// class), over Clusters recording clusters and Figures figures.
+// HeldOutCoverage is the coverage the row reached on held-out recordings
+// when it was calibrated, 0 where none was scored.
 type EstimateBandRow struct {
-	Source    EstimateSource `json:"source"`
-	Bound     BoundSide      `json:"bound,omitempty"`
-	Family    string         `json:"family"`
-	Statistic string         `json:"statistic,omitempty"`
-	Axis      string         `json:"axis,omitempty"`
-	Value     string         `json:"value,omitempty"`
-	Q         float64        `json:"logQuantile"`
-	Coverage  float64        `json:"coverage"`
-	Clusters  int            `json:"clusters"`
-	Figures   int            `json:"figures"`
+	Source          EstimateSource `json:"source"`
+	Bound           BoundSide      `json:"bound,omitempty"`
+	Family          string         `json:"family"`
+	Statistic       string         `json:"statistic,omitempty"`
+	Axis            string         `json:"axis,omitempty"`
+	Value           string         `json:"value,omitempty"`
+	Cell            string         `json:"cell,omitempty"`
+	Q               float64        `json:"logQuantile"`
+	Coverage        float64        `json:"coverage"`
+	Clusters        int            `json:"clusters"`
+	Figures         int            `json:"figures"`
+	HeldOutCoverage float64        `json:"heldOutCoverage,omitempty"`
+}
+
+// Pooled says the row pools every class: it names no axis and no cell.
+func (r EstimateBandRow) Pooled() bool { return r.Axis == "" && r.Cell == "" }
+
+// holds says a figure of class is in the row's class: its axis value, or
+// every term of its cell. A pooled row holds no class (EstimateBand reads
+// it last).
+func (r EstimateBandRow) holds(class map[string]string) bool {
+	if r.Cell != "" {
+		cell, err := ParseClassCell(r.Cell)
+		return err == nil && cell.Matches(ModelClass(class))
+	}
+	return r.Axis != "" && class[r.Axis] == r.Value
 }
 
 // HeldOutTested says the row's quantile was tested on held-out recordings:
@@ -408,9 +432,10 @@ func EstimateClass(pd bool, vp string, prefill int) map[string]string {
 // EstimateBand is the calibrated cell an estimate's band is read from,
 // for a figure whose class holds a value for some axes: of the cells with
 // MinCalibrationClusters, the widest that names one of the figure's axis
-// values, at its statistic, then over every statistic; else the pooled
-// cell at its statistic, then over every statistic. ok is false where none
-// is calibrated.
+// values (or whose class cell holds the figure, EstimateBandRow.Cell), at
+// its statistic, then over every statistic; else the pooled cell at its
+// statistic, then over every statistic. ok is false where none is
+// calibrated.
 func (e Envelope) EstimateBand(src EstimateSource, side BoundSide, family, statistic string, class map[string]string) (EstimateBandRow, bool) {
 	pick := func(stat string, classed bool) (EstimateBandRow, bool) {
 		var best EstimateBandRow
@@ -421,7 +446,7 @@ func (e Envelope) EstimateBand(src EstimateSource, side BoundSide, family, stati
 			}
 			// ParseEnvelope refuses an axis row with no value, so an axis
 			// the figure does not hold never matches.
-			if classed && (r.Axis == "" || class[r.Axis] != r.Value) || !classed && r.Axis != "" {
+			if classed && !r.holds(class) || !classed && !r.Pooled() {
 				continue
 			}
 			if !found || r.Q > best.Q {

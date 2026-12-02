@@ -205,8 +205,10 @@ func splitAt(xs []float64, x float64) (under, over int) {
 	return under, over
 }
 
+// Three cycles are one block: nothing to resample, so no blocks counted
+// (TestBootstrapHasNothingToResampleInOneBlock).
 func TestBootstrapCountsBlocks(t *testing.T) {
-	for _, c := range []struct{ cycles, want int }{{5, 2}, {8, 2}, {9, 3}, {40, 10}, {3, 1}} {
+	for _, c := range []struct{ cycles, want int }{{5, 2}, {8, 2}, {9, 3}, {40, 10}, {3, 0}} {
 		got := BootstrapLines(readingsOn(worked, c.cycles, 0.2, 0.7, 0.05), Refit{Tier: TierOLS, Line: worked, Baseline: worked.B, DrawB: true}, DefaultResampling())
 		if got.Blocks != c.want {
 			t.Errorf("%d cycles: %d blocks, want %d", c.cycles, got.Blocks, c.want)

@@ -684,7 +684,17 @@ holds its own figure. This is the replay switch `itl-band-intercept`
 controller's constructor; the controller prices no band today. Each band carries its effective sample size, `blocks` (the
 distinct blocks of cycles drawn from), and is widened for it by
 sqrt(G/(G-1)) t(0.90, G-1)/z(0.90): 3.4 at 2 blocks, 1.34 at 5, toward 1; the
-text names the blocks under 5. `V_P` from a peak and `f` are extreme statistics, so they get a
+text names the blocks under 5. A window whose strata hold no more than one
+block of cycles has nothing to resample (every draw would be the same) and
+gets no band. A TPOT's band is then calibrated per class (issue
+llm-d-incubation/llm-d-scaling-manager#558; replay switch `itl-band-conformal`,
+saturation.SwitchITLBandConformal, on for the planner and off from the
+controller's constructor): each edge is widened by e^q, where q is a
+recording-weighted split-conformal quantile at 0.8. It is scored by leaving one
+recording out, per cell of the class table, with pooled rows for cells under 5
+recordings. The rows are data in the shared envelope (`estimateBands`, source
+`itl-band`), read by `whatif.Envelope.CalibrateITLBand`, which a controller
+that bands its TPOT reads too. `V_P` from a peak and `f` are extreme statistics, so they get a
 [±15% sensitivity sweep](#ttft-as-built) instead. **Extrapolation**: a fill or prompt length
 outside the window's range is flagged with the distance; outside the band the
 tool clamps, as `whatif.PricingK` and `whatif.PriceTPOT` do. **The line check** runs on every
@@ -1871,6 +1881,15 @@ roles[].results.knee object
 roles[].results.knee.answer object
 roles[].results.knee.answer.band object
 roles[].results.knee.answer.band.blocks number
+roles[].results.knee.answer.band.calibration object
+roles[].results.knee.answer.band.calibration.calibration string
+roles[].results.knee.answer.band.calibration.cell string
+roles[].results.knee.answer.band.calibration.clusters number
+roles[].results.knee.answer.band.calibration.coverage number
+roles[].results.knee.answer.band.calibration.figures number
+roles[].results.knee.answer.band.calibration.heldOutCoverage number
+roles[].results.knee.answer.band.calibration.logQuantile number
+roles[].results.knee.answer.band.calibration.statistic string
 roles[].results.knee.answer.band.hi number
 roles[].results.knee.answer.band.lo number
 roles[].results.knee.answer.basis object
@@ -1922,6 +1941,15 @@ roles[].results.meanTPOT object
 roles[].results.meanTPOT.answer object
 roles[].results.meanTPOT.answer.band object
 roles[].results.meanTPOT.answer.band.blocks number
+roles[].results.meanTPOT.answer.band.calibration object
+roles[].results.meanTPOT.answer.band.calibration.calibration string
+roles[].results.meanTPOT.answer.band.calibration.cell string
+roles[].results.meanTPOT.answer.band.calibration.clusters number
+roles[].results.meanTPOT.answer.band.calibration.coverage number
+roles[].results.meanTPOT.answer.band.calibration.figures number
+roles[].results.meanTPOT.answer.band.calibration.heldOutCoverage number
+roles[].results.meanTPOT.answer.band.calibration.logQuantile number
+roles[].results.meanTPOT.answer.band.calibration.statistic string
 roles[].results.meanTPOT.answer.band.hi number
 roles[].results.meanTPOT.answer.band.lo number
 roles[].results.meanTPOT.answer.basis object
@@ -1973,6 +2001,15 @@ roles[].results.operatingRate object
 roles[].results.operatingRate.answer object
 roles[].results.operatingRate.answer.band object
 roles[].results.operatingRate.answer.band.blocks number
+roles[].results.operatingRate.answer.band.calibration object
+roles[].results.operatingRate.answer.band.calibration.calibration string
+roles[].results.operatingRate.answer.band.calibration.cell string
+roles[].results.operatingRate.answer.band.calibration.clusters number
+roles[].results.operatingRate.answer.band.calibration.coverage number
+roles[].results.operatingRate.answer.band.calibration.figures number
+roles[].results.operatingRate.answer.band.calibration.heldOutCoverage number
+roles[].results.operatingRate.answer.band.calibration.logQuantile number
+roles[].results.operatingRate.answer.band.calibration.statistic string
 roles[].results.operatingRate.answer.band.hi number
 roles[].results.operatingRate.answer.band.lo number
 roles[].results.operatingRate.answer.basis object
@@ -2024,6 +2061,15 @@ roles[].results.percentileTPOT object
 roles[].results.percentileTPOT.answer object
 roles[].results.percentileTPOT.answer.band object
 roles[].results.percentileTPOT.answer.band.blocks number
+roles[].results.percentileTPOT.answer.band.calibration object
+roles[].results.percentileTPOT.answer.band.calibration.calibration string
+roles[].results.percentileTPOT.answer.band.calibration.cell string
+roles[].results.percentileTPOT.answer.band.calibration.clusters number
+roles[].results.percentileTPOT.answer.band.calibration.coverage number
+roles[].results.percentileTPOT.answer.band.calibration.figures number
+roles[].results.percentileTPOT.answer.band.calibration.heldOutCoverage number
+roles[].results.percentileTPOT.answer.band.calibration.logQuantile number
+roles[].results.percentileTPOT.answer.band.calibration.statistic string
 roles[].results.percentileTPOT.answer.band.hi number
 roles[].results.percentileTPOT.answer.band.lo number
 roles[].results.percentileTPOT.answer.basis object
@@ -2075,6 +2121,15 @@ roles[].results.rate object
 roles[].results.rate.answer object
 roles[].results.rate.answer.band object
 roles[].results.rate.answer.band.blocks number
+roles[].results.rate.answer.band.calibration object
+roles[].results.rate.answer.band.calibration.calibration string
+roles[].results.rate.answer.band.calibration.cell string
+roles[].results.rate.answer.band.calibration.clusters number
+roles[].results.rate.answer.band.calibration.coverage number
+roles[].results.rate.answer.band.calibration.figures number
+roles[].results.rate.answer.band.calibration.heldOutCoverage number
+roles[].results.rate.answer.band.calibration.logQuantile number
+roles[].results.rate.answer.band.calibration.statistic string
 roles[].results.rate.answer.band.hi number
 roles[].results.rate.answer.band.lo number
 roles[].results.rate.answer.basis object

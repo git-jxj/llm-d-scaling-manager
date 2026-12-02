@@ -326,6 +326,10 @@ type VariantState struct {
 	// BandIntercept says the bands carry the pinned line's intercept error
 	// (saturation.SwitchITLBandIntercept, whatif.Refit.DrawB).
 	BandIntercept bool
+	// BandConformal says a TPOT's ITL band is widened by its class's
+	// calibrated row (saturation.SwitchITLBandConformal,
+	// whatif.Envelope.CalibrateITLBand).
+	BandConformal bool
 	// MaxFill is the highest KV fill a steady reading of the variant's
 	// replicas read up to the cycle (the fill its line reads, fillForITL), 0
 	// with none: under the line's least fill (itl.DefaultMinObservableK), no
@@ -382,6 +386,10 @@ type shapeSample struct {
 //   - saturation.SwitchITLBandIntercept: a bootstrap band carries the
 //     pinned ITL line's intercept error, holds its figure and is widened
 //     for few blocks of cycles; no point figure moves, only bands.
+//   - saturation.SwitchITLBandConformal: a TPOT's ITL band is widened by
+//     the conformal quantile calibrated for the fleet's class cell on
+//     held-out recordings (issue llm-d-incubation/llm-d-scaling-manager#558);
+//     no point figure moves, only bands.
 //   - saturation.SwitchPrefillFPooledMinutes: f from consecutive minutes
 //     pooled to prefill.MinRequestsPerPodMinute requests a pod, where a
 //     minute alone carries fewer (a fleet of long prompts), in place of no
@@ -747,6 +755,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchBacktestStepOutputDispersion: true,
 		saturation.SwitchQueueDrainFluidAfterStart:    true,
 		saturation.SwitchITLBandIntercept:             true,
+		saturation.SwitchITLBandConformal:             true,
 		saturation.SwitchITLSequenceAxis:              false,
 		saturation.SwitchITLAggregatedPrefillShare:    false,
 		saturation.SwitchITLLineRowWeighted:           false,
@@ -921,6 +930,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	// Read once: the switches are set before the replay starts.
 	lineAtFloor := opts.Switches[PackageSaturation][saturation.SwitchITLLineAtFloor]
 	bandIntercept := opts.Switches[PackageSaturation][saturation.SwitchITLBandIntercept]
+	bandConformal := opts.Switches[PackageSaturation][saturation.SwitchITLBandConformal]
 	censored := opts.Switches[PackageSaturation][saturation.SwitchTPOTRatioCensored]
 	residence := opts.Switches[PackageSaturation][saturation.SwitchDecodeResidencePull]
 	burst := opts.Switches[PackageSaturation][saturation.SwitchDecodeBurstFill]
@@ -1094,6 +1104,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 		st.Variants[i].SequenceLine = lines.sequenceLineOf(st.Variants[i].Variant, seqAxis, rowWeighted)
 		st.Variants[i].liftToFloor(lineAtFloor && st.disaggregated())
 		st.Variants[i].BandIntercept = bandIntercept
+		st.Variants[i].BandConformal = bandConformal
 	}
 	var out map[int]*State
 	if len(snaps) > 0 {
@@ -1121,6 +1132,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 			s.Variants[i].SequenceLine = sn.sequences[s.Variants[i].Variant]
 			s.Variants[i].liftToFloor(lineAtFloor && s.disaggregated())
 			s.Variants[i].BandIntercept = bandIntercept
+			s.Variants[i].BandConformal = bandConformal
 		}
 		out[c] = s
 	}

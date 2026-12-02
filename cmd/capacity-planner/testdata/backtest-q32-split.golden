@@ -36,7 +36,7 @@ TTFT mean      12    1.21     50%        0      1.21x         1.27x          92%
 TTFT p50        0       -       -        0          -             -            - 1 refused Saturated, 12 unresolvable (8 in the measured bucket)
 TTFT p90        5    1.35      0%        0      1.35x         1.83x         100% 1 refused Saturated, 5 fewRequests, 2 unresolvable (1 in the measured bucket)
 TTFT p95        1    2.20      0%        0      2.20x         2.20x         100% 1 refused Saturated, 11 fewRequests
-TPOT mean      13    0.99    100%        0      1.01x         1.02x            - 
+TPOT mean      13    0.99    100%        0      1.01x         1.02x         100% 
 TPOT p50        0       -       -        0          -             -            - 13 unresolvable (13 in the measured bucket)
 TPOT p90        0       -       -        0          -             -            - 5 fewRequests, 8 unresolvable (8 in the measured bucket)
 TPOT p95        0       -       -        0          -             -            - 11 fewRequests, 2 unresolvable (2 in the measured bucket)

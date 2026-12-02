@@ -1619,6 +1619,7 @@ heads
 health
 health-probe-bind-address
 held
+held-out
 heldAt
 heldAtFleet
 heldCycles
@@ -1764,6 +1765,8 @@ itl-aggregated-shape-moved
 itl-aggregated-shape-term
 itl-aggregated-sizes
 itl-aggregated-spec-unknown
+itl-band
+itl-band-conformal
 itl-band-intercept
 itl-baseline-stamped
 itl-batch-term

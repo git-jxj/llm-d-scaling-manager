@@ -575,11 +575,51 @@ type Band struct {
 }
 
 // FigureBand is a figure's bootstrap band, Lo to Hi, with Blocks, its
-// effective sample size: the distinct blocks of cycles it was drawn from.
+// effective sample size: the distinct blocks of cycles it was drawn from,
+// and Calibration, the calibrated row a TPOT's band was widened by (nil for
+// a band as the resamples drew it).
 type FigureBand struct {
-	Lo     float64 `json:"lo"`
-	Hi     float64 `json:"hi"`
-	Blocks int     `json:"blocks,omitempty"`
+	Lo          float64          `json:"lo"`
+	Hi          float64          `json:"hi"`
+	Blocks      int              `json:"blocks,omitempty"`
+	Calibration *BandCalibration `json:"calibration,omitempty"`
+}
+
+// BandCalibration is the row a TPOT's ITL band was widened by
+// (whatif.Envelope.CalibrateITLBand): the class cell it was calibrated on
+// ("" pooled over every class) and the statistic ("" over every one), its
+// log quantile, its nominal coverage and the coverage its class reached on
+// held-out recordings (0 where none was scored), the recording clusters and
+// figures it rests on, and Calibration, EstimateCalibratedClass,
+// EstimateCalibratedPooled or EstimateCalibratedUntested.
+type BandCalibration struct {
+	Cell            string  `json:"cell,omitempty"`
+	Statistic       string  `json:"statistic,omitempty"`
+	LogQuantile     float64 `json:"logQuantile"`
+	Coverage        float64 `json:"coverage"`
+	HeldOutCoverage float64 `json:"heldOutCoverage,omitempty"`
+	Clusters        int     `json:"clusters"`
+	Figures         int     `json:"figures"`
+	Calibration     string  `json:"calibration"`
+}
+
+// BandCalibrationOf is r on the wire, nil for no row: a row of a class cell
+// at one statistic (the figure's: the lookup reads no other,
+// whatif.Envelope.EstimateBand) is calibrated by class, any other pooled,
+// and a row no held-out fold tested is untested.
+func BandCalibrationOf(r *whatif.EstimateBandRow) *BandCalibration {
+	if r == nil {
+		return nil
+	}
+	c := EstimateCalibratedPooled
+	switch {
+	case !r.HeldOutTested():
+		c = EstimateCalibratedUntested
+	case !r.Pooled() && r.Statistic != "":
+		c = EstimateCalibratedClass
+	}
+	return &BandCalibration{Cell: r.Cell, Statistic: r.Statistic, LogQuantile: r.Q, Coverage: r.Coverage,
+		HeldOutCoverage: r.HeldOutCoverage, Clusters: r.Clusters, Figures: r.Figures, Calibration: c}
 }
 
 // Span is a figure's span over V_P and f. A corner the model refused leaves

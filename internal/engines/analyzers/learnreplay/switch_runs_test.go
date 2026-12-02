@@ -1347,6 +1347,11 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// planner's bands, not the replay's learners, so no learner golden
 	// moves. Its unit tests hold it.
 	saturation.SwitchITLBandIntercept: nil,
+	// llm-d-incubation/llm-d-scaling-manager#558: a TPOT's ITL band widened
+	// by its class's calibrated row. Planner-only, off; read by the
+	// planner's bands, not the replay's learners, so no learner golden
+	// moves. Its unit tests hold it.
+	saturation.SwitchITLBandConformal: nil,
 	// llm-d-incubation/llm-d-scaling-manager#279: R_q by interval-censored
 	// maximum likelihood. Planner-only, off; read by the planner's answer,
 	// not the replay, so no learner golden moves. Its unit tests hold it.
@@ -2166,6 +2171,13 @@ var heldBy = map[string][]heldTest{
 		{"../../../signals/whatif", "TestPinnedResamplesDrawB"},
 		{"../../../signals/whatif", "TestPinnedBandHoldsAndCentresItsPoint"},
 		{"../../../../cmd/capacity-planner", "TestBandInterceptSwitch"},
+	},
+	saturation.SwitchITLBandConformal: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../../../signals/whatif", "TestCalibrateITLBand_WidensEachEdgeByTheClassRow"},
+		{"../../../signals/whatif", "TestCalibrateITLBand_FallsBackToPooled"},
+		{"../../../signals/whatif", "TestDefaultEnvelope_ITLBandRows"},
+		{"../../../../cmd/capacity-planner", "TestBandConformalSwitch"},
 	},
 	saturation.SwitchTPOTRatioCensored: {
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},

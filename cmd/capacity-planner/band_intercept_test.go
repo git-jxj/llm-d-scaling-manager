@@ -18,7 +18,10 @@ func TestBandInterceptSwitch(t *testing.T) {
 	args := slices.Concat([]string{"replicas-to-slo", "--recording", olsSweep,
 		"--model", "model-02", "--tpot-percentile", "90", "--assume-tpot-ratio", "1.3", "-o", "json"}, workedShape)
 	run := func(on bool) (wireOutput, string) {
-		testReplaySwitches = map[string]map[string]bool{learnreplay.PackageSaturation: {saturation.SwitchITLBandIntercept: on}}
+		// The calibration off (saturation.SwitchITLBandConformal), so
+		// the band is the bootstrap's alone.
+		testReplaySwitches = map[string]map[string]bool{learnreplay.PackageSaturation: {saturation.SwitchITLBandIntercept: on,
+			saturation.SwitchITLBandConformal: false}}
 		defer func() { testReplaySwitches = nil }()
 		out, code := runCmd(t, args...)
 		if code != 0 {
