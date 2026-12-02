@@ -155,7 +155,8 @@ func (a *SaturationAnalyzer) WithRecorder(rec *learnrec.Recorder) *SaturationAna
 // SwitchLowerBoundCapsRouterShare, SwitchDecodeOwesRouterBacklog,
 // SwitchMuAtStepBudget, SwitchPlannerCapAtStepBudget,
 // SwitchStepBudgetPromptReading, SwitchStartKeepsAdmittedStarts,
-// SwitchRoleWiseScaleDown and SwitchDecodeAtPlannerFill; a name
+// SwitchRoleWiseScaleDown, SwitchDecodeAtPlannerFill,
+// SwitchK2DerivedWindowMedian and SwitchDecodeFillMeanKV; a name
 // it does not know is an error, and sets nothing. Never called on a
 // production path; a test holds that.
 func (a *SaturationAnalyzer) SetSwitchesForReplay(switches map[string]bool) error {
@@ -479,6 +480,12 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// planner's reader answers, at the TPOT objective or the knee
 		// (decode_planner_fill.go). Off from the constructor, on in the planner.
 		SwitchDecodeAtPlannerFill: &a.decodeAtPlannerFill,
+		// The derived k2 (P3) priced at its windowed median
+		// (k2_derived_window.go), and decode charged its mean KV where the
+		// planner's fill prices it (decode_planner_fill.go). Both off from
+		// the constructor and in the planner.
+		SwitchK2DerivedWindowMedian: &a.k2DerivedWindowMedian,
+		SwitchDecodeFillMeanKV:      &a.decodeFillMeanKV,
 	}
 }
 

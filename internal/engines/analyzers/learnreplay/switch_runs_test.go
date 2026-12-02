@@ -1500,6 +1500,12 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// them (heldBy).
 	saturation.SwitchRoleWiseScaleDown:   nil,
 	saturation.SwitchDecodeAtPlannerFill: nil,
+	// The derived k2 at its windowed median, and decode charged its mean KV
+	// where the planner's fill prices it: off from the constructor and in
+	// the planner, so every golden replay runs them off, and off alone from
+	// all on moves nothing the goldens pin. Their unit tests hold them.
+	saturation.SwitchK2DerivedWindowMedian: nil,
+	saturation.SwitchDecodeFillMeanKV:      nil,
 	// llm-d-incubation/llm-d-scaling-manager#302 holds the derived mu, and
 	// the planner's batch cap, to the batch the step budget runs: both off
 	// from the constructor, so every golden replay runs them off, and off
@@ -1916,6 +1922,17 @@ var heldBy = map[string][]heldTest{
 		{"../saturation", "TestDecodeAtPlannerFill_TheFillIsThePlanners"},
 		{"../saturation", "TestDecodeAtPlannerFill_ThroughAnalyze"},
 		{"../saturation", "TestDecodeAtPlannerFill_OnlyDecode"},
+	},
+	// Off from the constructor, and the window and the charge run on and off.
+	saturation.SwitchK2DerivedWindowMedian: {
+		{"../saturation", "TestDecodeFillMeanKVAndWindow_OffFromTheConstructor"},
+		{"../saturation", "TestK2DerivedWindowMedian_ASwingingReadingIsPricedAtTheWindowsMedian"},
+		{"../saturation", "TestK2DerivedWindowMedian_AReadingPastTheWindowIsDropped"},
+	},
+	saturation.SwitchDecodeFillMeanKV: {
+		{"../saturation", "TestDecodeFillMeanKVAndWindow_OffFromTheConstructor"},
+		{"../saturation", "TestDecodeFillMeanKV_ChargedTheMeanWhereTheFillPrices"},
+		{"../saturation", "TestDecodeFillMeanKV_OnlyWhereTheFillPrices"},
 	},
 	// llm-d-incubation/llm-d-scaling-manager#312: off from the constructor,
 	// and the reading, the planner's rows and its price run on and off.
