@@ -609,9 +609,11 @@ of a series, or Prometheus refuses the query, the capture records it as
 absent or unchecked and says so. It is never read as 0; where Needed and
 Planned are missing, the panel draws the planner's figure and labels it so.
 
-The controller names a variant by its ScaledObject (`variant_name` is
-`qwen-decode-llmsm`, say); the capture names it by the workload it scales
-(`qwen-decode`). The capture puts the figures on a variant in this order:
+With KEDA, the controller names a variant by its ScaledObject (`variant_name`
+is `qwen-decode-llmsm`, say); the capture names it by the workload it scales
+(`qwen-decode`). Without KEDA (`LLMSM_KEDA=absent`, or no KEDA installed) the
+controller names a variant after its workload, as the capture does, so its
+figures match by name, step 2 below, with no HPA series needed. The capture puts the figures on a variant in this order:
 
 1. The variant the ScaledObject's HPA scales, from
    `kube_horizontalpodautoscaler_info`. KEDA names that HPA
@@ -619,8 +621,9 @@ The controller names a variant by its ScaledObject (`variant_name` is
    `spec.advanced.horizontalPodAutoscalerConfig.name` is found by its
    `app.kubernetes.io/part-of` label, and only where kube-state-metrics
    exports that label.
-2. Else, the variant with the ScaledObject's own name, as `--role-of` may
-   name it.
+2. Else, the variant with the name the controller published: a KEDA-less
+   controller's workload name, or a ScaledObject's own name, as `--role-of`
+   may name it.
 3. Else, none. The capture prints `controller's <name> matched no variant at
    N steps` and the reason, for example no kube-state-metrics or no HPA
    found. The window line records the same.

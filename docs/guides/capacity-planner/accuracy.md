@@ -235,8 +235,8 @@ evidence does. Every other class gets the classic models.
 | model | where it is used |
 |---|---|
 | TTFT: `v2` as shipped (`--experimental-ttft=v2`) | a P/D fleet fitted on 12 h or more (`R=pd,L=long`), provisionally |
-| TTFT: `v2nl-line` without its modes (`--experimental-ttft=v2nl-line`) | a P/D fleet on a shorter window (`R=pd,L=short`), provisionally; and on `R=pd,L=long` where `v2` abstains |
-| TPOT percentiles: the per-request distribution (`--experimental-tpot=v2`) | a P/D fleet fitted on 12 h or more, provisionally |
+| TTFT: `v2nl-line` without its modes (`--experimental-ttft=v2nl-line`) | a P/D fleet on a shorter window (`R=pd,L=short`), provisionally |
+| TPOT percentiles: the per-request distribution (`--experimental-tpot=v2`) | a P/D fleet fitted on 12 h or more, provisionally; and an aggregated fleet (`R=agg`) in a backtest, around the aggregated TPOT line's mean, provisionally |
 | TTFT: `v2nl-line` with both its modes (`--experimental-ttft=v2nl-line --rank-mixture-kv-hold --rank-mixture-remainder-spread`) | a class the table lists for it (none yet) |
 | the classic TTFT model and TPOT percentiles | every other class |
 
@@ -263,10 +263,10 @@ evidence does. Every other class gets the classic models.
   model each latency takes there, or `off` for the classic one. An entry is
   added only from a per-class validation study's verdict, and it cites that
   verdict.
-- **Two entries are provisional**, on development evidence, before a scored
-  verdict. The answer marks each (`provisional` true) and its reason says
-  what it rests on. Both are revisited when the study's remaining parts are
-  scored. An aggregated fleet stays classic.
+- **Three entries are provisional**, on development evidence, before a
+  scored verdict. The answer marks each (`provisional` true) and its reason
+  says what it rests on. Each is revisited when the study's remaining parts
+  are scored.
   - `R=pd,L=long` takes `v2` and TPOT `v2`. Where `v2` abstains on the fit,
     the classic figure and its band price, and the reason says `v2`
     abstained and why. No other model is fitted in its place: `v2nl-line`
@@ -276,6 +276,16 @@ evidence does. Every other class gets the classic models.
     short windows. Its TPOT stays classic. Both models still need the
     12 h shortest fit window, or a lower `--rank-mixture-min-fit-window`, to
     price; below it they abstain and the classic figure stands.
+  - `R=agg` takes TPOT `v2`'s percentiles. Their mean comes from the
+    aggregated TPOT line (`select`: the axis that fits the fit window
+    better), where the planner's decode line refuses the mean. Only a
+    backtest prices the line, so only a backtest reads this entry. The main
+    view, `serve` and the controller read the table without it, and their
+    answers do not move. Its TTFT stays classic: no aggregated TTFT arm
+    passed the safety rule. The evidence is client cross-validation on one
+    aggregated day: seven pre-registered folds, the mean within 20% on
+    every fold type's median fold, and no certain p90 or p95 miss on 447
+    steps, where the planner priced no TPOT at all.
 - **The most specific cell wins.** Of the cells that hold the fleet, the one
   with the most axes chooses, each latency on its own. Of two as specific,
   the first in the table chooses.
@@ -699,6 +709,46 @@ The backtest's `rankMixture.aggregated.classes` lists what was detected.
 **What it does not price.** Most of an aggregated fleet's TTFT can lie outside
 the engine: router TTFT less engine TTFT, which no recorded series measures.
 Its p90 and p95 at peak are bounded by that.
+
+**The structural level** (`backtest --rank-mixture-agg-structural`,
+`rankMixtureAggStructural`). Off by default, and only with `=v2agg`. Each
+step's mean is priced from a fixed latency, the step's measured router
+processing and engine queue, and a cost per token fitted across the pods
+within each step. The quantiles move by the same ratio. The modes:
+
+- `on`: as above.
+- `load`: adds a CPU-load cost and a fixed latency that rises with each
+  pod's rate.
+- `spread`: `on`'s level, with the quantiles drawn from the step's own
+  prompt, computed-token, router-processing and queue histograms. It uses
+  its own fit-window checks in place of `v2agg`'s.
+- `tail`: `on`'s level, with the quantiles drawn from the step's router
+  processing and the pods' own engine TTFT histograms. It uses `spread`'s
+  checks.
+- `cpu`: `tail`, with a whole-prompt CPU cost in the level that grows with
+  the pods' request rate.
+
+A step is priced at its own pods only. Every TTFT priced this way is also
+flagged `RankMixtureAggStructural`, and the backtest reports the fit in
+`rankMixture.aggregated.structural`. Not validated.
+
+**The aggregated TPOT line** (`backtest --agg-tpot-line`, `aggTPOTLine`).
+The planner's decode line reads the KV fill inside the fill band, and an
+aggregated pod with a large KV cache can stay under that band all day. The
+line prices the mean TPOT from the step cost instead:
+
+- `fill`: `t = B + A k + c x`, the aggregated model's own fit.
+- `seq`: the same with the running sequences in place of the KV fill.
+- `select`: the axis with the higher R² on the fit window.
+
+Each pod is priced at its share of the step's rate. Its TPOT is its step
+time over one plus the drafts it accepts per step. Unset, the line takes
+the class table's choice: `select` on an aggregated fleet, provisionally
+([which model prices](#which-model-prices-by-the-fleets-class)). `off`
+turns it off. Each mean it prices is flagged `AggregatedTPOTLine`. The
+backtest reports the fit in `aggTPOTLine` and each step in
+`steps[].aggTPOT`. It works without `=v2agg`: the TPOT line fits its own
+steps. It runs in backtests only, and the controller does not read it.
 
 ## Experimental: the per-request TPOT distribution
 

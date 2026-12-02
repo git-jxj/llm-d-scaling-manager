@@ -2029,7 +2029,10 @@ arrivals rather than a standing backlog.
 
 **The controller does not read these keys as it ships.** They bound two
 sizing rules the capacity planner uses, which the controller has behind
-switches that are off. A replay that turns the switches on reads them.
+switches that are off: `decode-at-planner-fill` reads `recentSaturation`,
+and `rolewise-scale-down` reads `shedFraction`
+([switches](configuration-advanced.md#switches-added-in-v0140)). A replay,
+or a controller, that turns a switch on reads its key.
 
 | Key | Default | Range | What it does |
 |-----|---------|-------|--------------|
