@@ -35,6 +35,15 @@ func fillGateRow() domain.ReplicaMetrics {
 	return makeReplicaMetrics("p0", "v", 100_000, 376_480, 0, 1000, 500)
 }
 
+// fillGateRowAt is fillGateRow read at fill k, the fill its ITL pairs with:
+// at the fill the line answers, the replica is priced at the fill's KV
+// (residenceScale 1).
+func fillGateRowAt(k float64) domain.ReplicaMetrics {
+	rm := fillGateRow()
+	rm.KvUsageInstant, rm.KvUsageInstantKnown = k, true
+	return rm
+}
+
 // mtpParams is a vLLM engine with MTP at k 3 and a step budget of 256
 // tokens: its scheduler runs ceil(256 / 4) = 64 sequences, under its
 // max_num_seqs of 256.
@@ -49,7 +58,7 @@ func mtpParams() *capacity.EngineParams {
 func TestDecodeAtPlannerFill_Gates(t *testing.T) {
 	on := map[string]bool{SwitchDecodeAtPlannerFill: true}
 	const want = 225_888 // 0.6 x 376,480: 8 ms + 40 ms x k meets 32 ms at 0.6
-	rm := fillGateRow()
+	rm := fillGateRowAt(0.6)
 
 	assert.EqualValues(t, want, fillGateCycle(t, on, domain.RoleDecode, "", true).
 		decodePlannerCapacity(rm, 1250, 500, deploymentParams()), "premise: the fill prices a trusted decode line")
@@ -78,8 +87,8 @@ func TestDecodeAtPlannerFill_Gates(t *testing.T) {
 // step-budget switches say: 64 sequences x 1,250 tokens, not the line's 0.6.
 // The fill replaces k2, so it must not sell a batch the scheduler cannot run.
 func TestDecodeAtPlannerFill_HeldToTheStepBudget(t *testing.T) {
-	rm := fillGateRow()
 	const atBudget = 64 * 1250
+	rm := fillGateRowAt(atBudget / 376_480.0)
 	for _, sw := range []map[string]bool{
 		{SwitchDecodeAtPlannerFill: true},
 		{SwitchDecodeAtPlannerFill: true, SwitchPlannerCapAtStepBudget: true},
@@ -149,7 +158,7 @@ func TestDecodeAtPlannerFill_TheBusiestRankPricesOnlyALineReadThere(t *testing.T
 // would drop the bound a learned k2 carries, so k1/k2 prices it.
 func TestDecodeAtPlannerFill_AnUnreadCapLeavesTheK2(t *testing.T) {
 	c := fillGateCycle(t, map[string]bool{SwitchDecodeAtPlannerFill: true}, domain.RoleDecode, "", true)
-	require.EqualValues(t, 225_888, c.decodePlannerCapacity(fillGateRow(), 1250, 500, deploymentParams()),
+	require.EqualValues(t, 225_888, c.decodePlannerCapacity(fillGateRowAt(0.6), 1250, 500, deploymentParams()),
 		"premise: with a cap the fill prices it")
 	assert.Zero(t, c.decodePlannerCapacity(fillGateRow(), 1250, 500, nil))
 }

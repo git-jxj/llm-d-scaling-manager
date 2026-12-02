@@ -44,6 +44,11 @@ import (
 // read below the band, and the fleet's 5-minute shape is priced even while a
 // shape change has mu on the short window.
 //
+// The replica is priced in the KV its requests hold at today's ITL
+// (residenceScale): the planner sizes a rate by Little's law at the fill's
+// ITL, and the controller's demand is the KV its requests hold now, so the
+// fill's KV is carried to today's step time before the two are compared.
+//
 // Never above k1. With no trusted line, or a refusal, the k1/k2 path stands.
 //
 // It can price a replica above a k2 learned from a saturated reading: that is
@@ -215,15 +220,41 @@ func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTok
 	}
 	replicaCap := batchCap.perRank * int64(rm.Ranks())
 	capacityTokens := float64(rm.TotalKvCapacityTokens)
-	if r, ok := rm.BusiestRankFillRatio(); ok && r > 1 && c.a.BusiestRankFillFor(params) {
+	busiest := c.a.BusiestRankFillFor(params)
+	if r, ok := rm.BusiestRankFillRatio(); ok && r > 1 && busiest {
 		capacityTokens /= r
 	}
-	fill, ok := plannerFill(c.itlModels[variant], c.cfg, capacityTokens, kvReq, outputTokens,
+	line := c.itlModels[variant]
+	fill, ok := plannerFill(line, c.cfg, capacityTokens, kvReq, outputTokens,
 		replicaCap, sloTPOTTarget(c.cfg))
 	if !ok {
 		return 0
 	}
-	return int64(fill * capacityTokens)
+	now := rm.KvUsageForITL()
+	if busiest {
+		now = rm.BusiestRankKvUsageForITL()
+	}
+	return int64(fill * capacityTokens * residenceScale(line, now, fill))
+}
+
+// residenceScale is the KV a request holds at the fill it is read at now
+// over the KV it holds at the fill the replica is priced at: ITL(now) /
+// ITL(fill) on line. The replica's demand is the KV its requests hold now,
+// each resident for its output length times the ITL at today's fill; the
+// fill the planner's reader answers is one where each step is slower, so the
+// same rate holds more KV there. The planner prices that by Little's law, a
+// rate at the target's residence (whatif.RateForTPOT); the controller, which
+// compares the KV it measures with the KV a replica holds, must price its
+// replica in the KV the rate holds at today's residence, or it sells the
+// rate of a fleet at today's ITL at the target's fill, and sizes decode
+// below the planner by up to ITL(fill)/ITL(now). It is 1 where either ITL is
+// not positive and finite; now is held to [0, 1].
+func residenceScale(line itl.Model, now, fill float64) float64 {
+	at, here := line.ITLAt(fill), line.ITLAt(min(max(now, 0), 1))
+	if !(at > 0) || !(here > 0) || math.IsInf(at, 0) || math.IsInf(here, 0) {
+		return 1
+	}
+	return here / at
 }
 
 // plannerFill is the fill the planner's reader answers for a replica of
