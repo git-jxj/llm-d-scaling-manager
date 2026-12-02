@@ -22,6 +22,7 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/saturation"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/slo"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/scalingpolicy"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/capacity"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/learn"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/utils"
 )
@@ -39,8 +40,9 @@ import (
 // share and no GPU or quota shortfall: X is what the analyzers ask for under
 // no ceiling, raised to the variant's minReplicas, Y the target after the
 // maxReplicas ceiling and the hold. Its k8s client is a fake one holding
-// nothing, so nothing is persisted and no scale target is read: the capacity
-// store learns from the rows alone.
+// nothing, so nothing is persisted and no scale target is read from the
+// cluster: the capacity store holds the scale targets the recording filed
+// (FileScaleTarget) and learns the rest from the rows.
 //
 // The variant's floor and ceiling are the recorded ones
 // (domain.VariantReplicaState.MinReplicas, MaxReplicas), which the
@@ -217,6 +219,18 @@ func (r *ControllerReplay) Restore(s saturation.LearnedState) {
 	if r.cycles == 0 {
 		r.seeded = true
 	}
+}
+
+// FileScaleTarget files a scale target the recorded controller filed in its
+// capacity store at at: the engine parameters its analyzers price with. The
+// replay's k8s client holds no scale target, so without these the store has
+// no engine parameters, and every analyzer that reads the batch cap, the step
+// budget or the ranks from them prices the variant as one whose scale target
+// it could not read (decode at the planner's fill, for one, is then not
+// priced, and the k1/k2 path stands). Filed before the cycle's Step, as the
+// controller files them before it analyzes.
+func (r *ControllerReplay) FileScaleTarget(at time.Time, d capacity.FileScaleTargetEvent) {
+	r.e.capacityStore.FileScaleTarget(d.Namespace, d.ModelID, d.Variant, d.Accelerator, d.GpuCount, d.Params, d.RollingOut, at)
 }
 
 // Step replays one cycle at its recorded time at: in is the saturation

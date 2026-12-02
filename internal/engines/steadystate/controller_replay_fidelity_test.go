@@ -106,6 +106,9 @@ func fidelityRun(t *testing.T, rec []byte, switches map[string]map[string]bool) 
 		for _, s := range c.Restored {
 			r.Restore(s)
 		}
+		for _, d := range c.Filed {
+			r.FileScaleTarget(c.At, d)
+		}
 		got, err := r.Step(context.Background(), c.At, c.Input)
 		if err != nil {
 			return matched, compared, err

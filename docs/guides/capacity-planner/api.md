@@ -755,8 +755,10 @@ recording that sends `controllerReplay` gets it back:
 | `controllerReplay` | `label` (`controller (replayed, no quota/inventory)`), `set` and `setLabel`, `status` (`replaying`, `done`, `failed` or `unavailable`; `detail` says why for the last two), `cycles` replayed up to the cursor, `through` (the last one's time), `warmUpCycles` and `warmUpThrough` (the last warm-up cycle's time). After a seek back the replay keeps the cycles past the cursor, but these count to the cursor. |
 
 The replay is not the controller in your cluster. It has no quota, no node
-inventory, no scale targets and no router source, and it uses the default
-variant cost. The two sets often give the same X and Y: on days bound by
+inventory and no router source, and it uses the default variant cost. It
+does file the scale targets the recording holds, each variant's engine
+parameters (batch cap, step budget, ranks), before the cycle that follows
+them, as the controller files them before it analyzes. The two sets often give the same X and Y: on days bound by
 the KV cache, the switches they differ in rarely move them.
 
 Where the recording's policy sets no SLO and the server was started with
