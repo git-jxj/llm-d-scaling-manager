@@ -210,14 +210,19 @@ type DayPlanRequest struct {
 	// MinRequests is the fewest requests a bucket must hold to be sized;
 	// default 30.
 	MinRequests *float64 `json:"minRequests,omitempty"`
-	// ExperimentalModels prices the plan with the experimental TTFT and TPOT
-	// models its inputs were resolved with (InputsRequest.TTFTModel and
-	// TPOTModel, or a server started with --experimental-ttft=v2 or
-	// --experimental-tpot=v2), as a plan and a size on those inputs are
-	// priced: a bucket's limit, its need and the fleet it had. Off, the plan
-	// is the planner's own, whatever the inputs carry. Inputs resolved with
-	// no experimental model are refused.
+	// ExperimentalModels requires the experimental TTFT and TPOT models its
+	// inputs were resolved with (InputsRequest.TTFTModel and TPOTModel, the
+	// class table's choice, or a server started with --experimental-ttft=v2
+	// or --experimental-tpot=v2): inputs resolved with no experimental model
+	// are refused. Unset, the plan is priced with whatever models the inputs
+	// carry all the same, as a plan and a size on those inputs are priced (a
+	// bucket's limit, its need and the fleet it had), so the day plan, the
+	// fleets table and the What-if agree; the planner's own where they carry
+	// none.
 	ExperimentalModels bool `json:"experimentalModels,omitempty"`
+	// ClassicModels prices the plan with the planner's own models, whatever
+	// the inputs carry; it cannot be asked with ExperimentalModels.
+	ClassicModels bool `json:"classicModels,omitempty"`
 	// ControllerReplay asks, in replay mode, for what the controller
 	// replayed over the recording played back with this switch set ordered
 	// (ControllerAsShipped, ControllerPlannerRecipe): on each bucket it has
@@ -1000,7 +1005,15 @@ func dayQuestionOf(e *inputsEntry, req DayPlanRequest) (*dayQuestion, error) {
 		return nil, err
 	}
 	q.e = e
-	if req.ExperimentalModels {
+	switch {
+	case req.ExperimentalModels && req.ClassicModels:
+		return nil, InputErrorf("experimentalModels and classicModels: ask for one")
+	case req.ClassicModels:
+	case !req.ExperimentalModels:
+		// The models a plan and a size on these inputs price with
+		// (sizer.models: e.models()), so the three agree.
+		q.models = e.models()
+	default:
 		if q.models = e.models(); q.models == nil {
 			return nil, InputErrorf("experimentalModels: the inputs were resolved with no experimental model; resolve them with ttftModel %q or %q "+
 				"or tpotModel %q (or start the server with --experimental-ttft=v2 or =v2nl-line, or --experimental-tpot=v2)",
