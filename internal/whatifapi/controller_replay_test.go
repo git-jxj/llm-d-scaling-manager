@@ -276,17 +276,18 @@ func TestControllerReplay_SaysWhereItRanUnbounded(t *testing.T) {
 	e := &inputsEntry{doc: InputsResponse{Source: SourceInfo{Kind: SourceRecording, Name: "day.jsonl.gz"}}}
 	s, r := newReplayedPlayback(t, 100, 100)
 	r.unboundedFrom = 61
-	for s.playback.work(context.Background()) {
-	}
-	_, st := s.playback.controllerCycles(e, ControllerAsShipped)
+	// A replay runs once a day plan asks for it.
+	askReplay(s.playback, ControllerAsShipped, ControllerSLO{})
+	drain(s.playback)
+	_, st := s.playback.controllerCycles(e, ControllerAsShipped, ControllerSLO{})
 	assert.Equal(t, ControllerDone, st.Status)
 	assert.Equal(t, "it ran with no ScaledObject floor or ceiling at 40 of the 100 cycles replayed, "+
 		"where the recording carries none (no HPA in the capture)", st.Detail)
 
 	s, _ = newReplayedPlayback(t, 100, 100)
-	for s.playback.work(context.Background()) {
-	}
-	_, st = s.playback.controllerCycles(e, ControllerAsShipped)
+	askReplay(s.playback, ControllerAsShipped, ControllerSLO{})
+	drain(s.playback)
+	_, st = s.playback.controllerCycles(e, ControllerAsShipped, ControllerSLO{})
 	assert.Empty(t, st.Detail, "bounded at every cycle")
 }
 
