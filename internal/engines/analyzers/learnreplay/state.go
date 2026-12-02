@@ -45,7 +45,13 @@ type StateQuery struct {
 // not hold or names ambiguously, or a cycle past its last. It is the
 // caller's question that is wrong, not the replay: every other error of
 // StateAt is a recording that did not replay.
-type QueryError struct{ msg string }
+type QueryError struct {
+	msg string
+	// Models is each namespace/model the query matches, where it matches
+	// more than one: no model named, or one model in two namespaces. Nil
+	// for every other refusal.
+	Models []string
+}
 
 func (e *QueryError) Error() string { return "learnreplay: " + e.msg }
 
@@ -1248,7 +1254,8 @@ func (c *ModelCounter) Model() (ns, model string, cycles int, err error) {
 	case len(keys) == 0:
 		return "", "", 0, queryErrorf("the recording holds no cycle of model %q", q.ModelID)
 	case len(keys) > 1:
-		return "", "", 0, queryErrorf("the recording holds %s; name one with its namespace and model", strings.Join(keys, ", "))
+		return "", "", 0, &QueryError{msg: fmt.Sprintf("the recording holds %s; name one with its namespace and model", strings.Join(keys, ", ")),
+			Models: keys}
 	}
 	return ns, model, cycles, nil
 }

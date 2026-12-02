@@ -104,6 +104,7 @@ func (s *servedSources) resolveAt(ctx context.Context, req whatifapi.InputsReque
 		experimentalTTFT: req.ExperimentalTTFT || s.experimentalTTFT, set: map[string]bool{}, warn: s.warn, priceRouterWait: whatif.DefaultPriceRouterWait,
 		routerWaitInPrefill: plannerRouterWaitInPrefill, psOnsets: whatif.DefaultPSOnsets, chargeDecodeGate: whatif.DefaultChargeDecodeGate, imbalanceAcrossCounts: plannerImbalanceAcrossCounts, loadAwareRouter: whatif.DefaultPlannerLoadAwareRouter}
 
+	f.replayFleet = whatifapi.InPlayback(ctx)
 	s.replay.apply(&f)
 	// Every reader of the source reads the replay's own pass: the check and
 	// the replay are the only two.
@@ -442,8 +443,12 @@ func (s *servedSources) resolved(ctx context.Context, f *answerFlags, st *learnr
 		for i, pv := range variants {
 			names[i] = pv.state.Variant
 		}
-		return nil, whatifapi.InputErrorf("the model has %d decode variants (%s) at cycle %d; a plan prices one P/D fleet: name one with decodeVariant%s",
-			len(variants), strings.Join(names, ", "), st.Cycle, noRoleHint(variants))
+		field := "decodeVariant"
+		if f.replayFleet {
+			field = "--" + replayDecodeVariantFlag
+		}
+		return nil, whatifapi.InputErrorf("the model has %d decode variants (%s) at cycle %d; a plan prices one P/D fleet: name one with %s%s",
+			len(variants), strings.Join(names, ", "), st.Cycle, field, noRoleHint(variants))
 	}
 	ps, err := f.prefillState(st)
 	if err != nil {

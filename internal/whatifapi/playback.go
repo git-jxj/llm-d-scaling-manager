@@ -85,6 +85,19 @@ type SnapshotResolver interface {
 	ResolveCycles(ctx context.Context, req InputsRequest, also func(cycle int) []int) (*Resolved, map[int]*Resolved, error)
 }
 
+// playbackKey is the context key of a playback's own requests.
+type playbackKey struct{}
+
+// InPlayback reports whether ctx is the playback's: the requests it sends
+// to read the recording at its snapshots, fit them and replay the
+// controller. A Resolver names the fleet in its refusals by the flags that
+// pick it in replay mode (serve --replay-model) rather than by the request
+// fields a page or a client sets.
+func InPlayback(ctx context.Context) bool {
+	in, _ := ctx.Value(playbackKey{}).(bool)
+	return in
+}
+
 // PlaybackConfig is replay mode's configuration (Config.Playback).
 type PlaybackConfig struct {
 	// Source is the recording played back, a name the Resolver reads.
@@ -369,6 +382,7 @@ func (p *playback) request(cycle int) InputsRequest {
 // the cursor's first, and resolves again any the cursor reaches that the
 // cache dropped, until ctx ends.
 func (p *playback) run(ctx context.Context) {
+	ctx = context.WithValue(ctx, playbackKey{}, true)
 	defer p.closeController()
 	if !p.warm(ctx) {
 		return
