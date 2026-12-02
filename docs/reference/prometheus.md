@@ -1114,6 +1114,19 @@ sum by (exported_namespace, model_name) (llmsm_replicas_short{mode="shadow", rea
 sum by (exported_namespace, model_name) (llmsm_replicas_borrowed{mode="shadow"})
 ```
 
+Y fits the quota on every cycle, all modes together: the share hands the
+spare GPUs to one variant at a time. To check that over a window, sum Y
+within each scrape first, then take the peak (here for replicas of one GPU
+each):
+
+```promql
+max_over_time(sum(llmsm_replicas_provided)[1h:15s])
+```
+
+Summing each variant's own `max_over_time` instead can read above the
+quota: when the share moves a spare replica from one variant to another
+inside the window, both maxima count it.
+
 Quota pools that cannot hold every model's suggestion:
 
 ```promql
