@@ -354,7 +354,9 @@ one line is drawn: at Running = Planned you see the line at Running only.
 
 - **Check the model**: measured against the prediction at Running.
 - **Act on it** (the default): Running, Planned, measured, the prediction at
-  Running and at Planned, and the target. Needed, and the latency at Needed,
+  Running and at Planned, the controller's prediction where the source
+  records it (even where the planner prices nothing), and the target.
+  Needed, and the latency at Needed,
   show by themselves where Needed is above Planned: where the share or the
   limits cut it.
 - **Everything**: every line.

@@ -391,13 +391,15 @@ const PANEL_LINES = [
 // turns on, and those it shows only where they say something (auto):
 // Needed, and the latency at Needed, where Needed is above Planned, that
 // is where the share or the limits cut it. The prediction at Running is on
-// in every preset, beside what was measured. The planner's figure is on
+// in every preset, beside what was measured, and so is the controller's own
+// prediction wherever the source records it: it is the one predicted line
+// left when the planner prices nothing. The planner's figure is on
 // auto where the controller's counts are drawn: shown once the viewer sets
 // an SLO the controller is not configured for (live.sloSet), so both
 // figures stand side by side, each labelled by its source.
 const PANEL_PRESETS = {
   check: {label: "Check the model", on: ["running", "measured", "atRunning", "controllerLat", "target"], auto: ["planner"]},
-  act: {label: "Act on it", on: ["running", "planned", "measured", "atRunning", "atPlanned", "target"], auto: ["needed", "atNeeded", "planner"]},
+  act: {label: "Act on it", on: ["running", "planned", "measured", "atRunning", "atPlanned", "controllerLat", "target"], auto: ["needed", "atNeeded", "planner"]},
   all: {label: "Everything", on: PANEL_LINES.map(l => l.key), auto: []},
 };
 
