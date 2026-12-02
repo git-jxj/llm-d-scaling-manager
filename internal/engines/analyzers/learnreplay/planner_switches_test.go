@@ -111,8 +111,8 @@ func TestPlannerSwitches_TheLatencyEstimatesAreOn(t *testing.T) {
 }
 
 // The class table is on for the planner (slo.SwitchClassTable): its replay
-// picks the models the class earns, as its answers do; the controller's
-// constructor keeps it off (slo's TestClassTable_OffFromTheConstructor).
+// picks the models the class earns, as its answers do, and the controller's
+// constructor runs it on as well (slo's TestClassTable_OnFromTheConstructor).
 func TestPlannerSwitches_TheClassTableIsOn(t *testing.T) {
 	on, set := PlannerSwitches()[PackageSLO][slo.SwitchClassTable]
 	assert.True(t, set, "PlannerSwitches names the class table")

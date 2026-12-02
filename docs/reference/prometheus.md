@@ -1649,8 +1649,8 @@ longer reconciled, and every series when a cycle reconciles no model.
 | `llmsm_slo_predicted_ttft_seconds` | gauge | `variant_name`, `statistic` (`mean`, `p90`, `p95`, and the objective's percentile), `learner`, `model`, `source`, `provisional` | the TTFT at the prefill variant's current rate. `learner="slo"`: the analyzer's own model. `learner="ttft-mixture"`: the v2 rank mixture, at the serving prefill pods. `model`, `source` and `provisional` are set on a v2 figure only with the class table (below), and empty otherwise |
 | `llmsm_slo_predicted_tpot_seconds` | gauge | `variant_name`, `statistic` (`mean`, `p90`, `p95`), `learner`, `model`, `source`, `provisional` | the per-request TPOT of a decode variant (the serving variant on a fleet with no decode role) at its current load. `learner="slo"`: the mean is the analyzer's ITL line at the variant's current KV fill, and p90 and p95 are that mean times R_q, the planner's ratio read from the router's TPOT histograms over the window. `learner="tpot-distribution"`: p90 and p95 of the v2 distribution, placed around the same mean, which it does not publish again. `model`, `source` and `provisional` as on the TTFT series |
 
-With the replay switch `slo-class-table` (off from the constructor; the
-capacity planner's replay runs it on), the v2 models pick their TTFT and TPOT
+With the replay switch `slo-class-table` (on by default, as in the capacity
+planner's replay; a replay can turn it off), the v2 models pick their TTFT and TPOT
 models by the fleet's class, from the planner's own table and in the
 planner's own words, so that for the same fleet and window the controller and
 the planner price with the same model and give the same figure. The class is
