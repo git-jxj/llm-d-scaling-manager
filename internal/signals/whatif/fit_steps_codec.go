@@ -25,7 +25,9 @@ import (
 // evidence bit for bit.
 
 // fitWindowMagic opens an encoded window; its last byte is the format.
-var fitWindowMagic = []byte("v2w1")
+// v2w2 added the structural TTFT's token rows; a v2w1 window does not read,
+// and the window starts again, as with no ConfigMap.
+var fitWindowMagic = []byte("v2w2")
 
 // EncodeFitWindow is steps and cycles packed, gzipped and in base64.
 func EncodeFitWindow(steps []FitStep, cycles []FitCycle) (string, error) {
@@ -226,6 +228,16 @@ func (w *fitWindowWriter) rank(r *MixtureRank) {
 	}
 }
 
+// tokenRows writes the structural TTFT's token rows (TokenRow).
+func (w *fitWindowWriter) tokenRows(rs []TokenRow) {
+	w.count(len(rs), rs == nil)
+	for _, r := range rs {
+		for _, v := range [...]float64{r.Rate, r.Engine, r.Uncached, r.Device, r.Host} {
+			w.float(v)
+		}
+	}
+}
+
 func (w *fitWindowWriter) mixtureStep(s *MixtureStep) {
 	w.time(s.At)
 	w.float(s.Rate)
@@ -243,6 +255,7 @@ func (w *fitWindowWriter) mixtureStep(s *MixtureStep) {
 	w.bool(s.Aggregated)
 	w.float(s.Arrival)
 	w.bool(s.ArrivalKnown)
+	w.tokenRows(s.TokenRows)
 }
 
 // step writes s. The step's output lengths by group (TPOTDistStep.Law) are
@@ -303,7 +316,10 @@ func (w *fitWindowWriter) step(s *FitStep) {
 // whichever it holds. The aggregated
 // pods' decode sides (MixtureCycle.RankDecodes) are left out: only the
 // aggregated model reads them, and the slo analyzer drops them from the
-// window it keeps (slo.windowCycle).
+// window it keeps (slo.windowCycle). The prefill pods' token rows
+// (MixtureCycle.TokenRows) are kept where the cycle holds them: the
+// structural TTFT reads them, and the window keeps them only with its
+// switches on (slo.windowCycle).
 func (w *fitWindowWriter) cycle(c *FitCycle) {
 	w.time(c.At)
 	w.float(c.Rate)
@@ -339,6 +355,7 @@ func (w *fitWindowWriter) cycle(c *FitCycle) {
 	}
 	w.uint(uint64(m.EvenWithinRows))
 	w.bool(m.Aggregated)
+	w.tokenRows(m.TokenRows)
 	d := &c.Decode
 	w.time(d.At)
 	w.hist(d.Output)
@@ -585,7 +602,20 @@ func (r *fitWindowReader) mixtureStep() MixtureStep {
 	s.PrefillTTFT, s.DecodeTTFT, s.PromptMean, s.RouterMean, s.RouterP90 = r.float(), r.float(), r.float(), r.float(), r.float()
 	s.RouterProcessingMean, s.RouterRenderMean = r.float(), r.float()
 	s.Aggregated, s.Arrival, s.ArrivalKnown = r.bool(), r.float(), r.bool()
+	s.TokenRows = r.tokenRows()
 	return s
+}
+
+func (r *fitWindowReader) tokenRows() []TokenRow {
+	n, isNil := r.count()
+	if isNil {
+		return nil
+	}
+	out := make([]TokenRow, n)
+	for i := range out {
+		out[i] = TokenRow{Rate: r.float(), Engine: r.float(), Uncached: r.float(), Device: r.float(), Host: r.float()}
+	}
+	return out
 }
 
 func (r *fitWindowReader) step() FitStep {
@@ -638,6 +668,7 @@ func (r *fitWindowReader) cycle() FitCycle {
 	m.PrefillTTFT, m.DecodeTTFT, m.RouterProcessingMean, m.RouterRenderMean = r.float(), r.float(), r.float(), r.float()
 	m.EvenWithinRows = int(r.uint())
 	m.Aggregated = r.bool()
+	m.TokenRows = r.tokenRows()
 	d := &c.Decode
 	d.At = r.time()
 	d.Output = r.hist()

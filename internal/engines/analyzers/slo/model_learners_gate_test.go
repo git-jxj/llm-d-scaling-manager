@@ -120,6 +120,90 @@ func TestModelLearners_TheFoldSpreadSwitchReachesTheFit(t *testing.T) {
 	}
 }
 
+// The TTFT learner asks its fit for v2's tail switches only with their
+// switches, each off from the constructor; carrying any to the controller
+// is tracked under #169.
+func TestModelLearners_TheTailSwitchesReachTheFit(t *testing.T) {
+	a0 := New(nil, nil)
+	assert.False(t, a0.v2MeasuredShape, "off from the constructor")
+	assert.False(t, a0.v2FitP90Closure, "off from the constructor")
+	assert.False(t, a0.v2KVWaitMean, "off from the constructor")
+	assert.False(t, a0.v2PerRequestSlope, "off from the constructor")
+	assert.False(t, a0.v2SlowestPod, "off from the constructor")
+	assert.False(t, a0.v2Structural, "off from the constructor")
+	assert.False(t, modelMixtureSwitches.MeasuredShape)
+	assert.False(t, modelMixtureSwitches.FitP90Closure)
+	assert.False(t, modelMixtureSwitches.KVWaitMean)
+	assert.False(t, modelMixtureSwitches.PerRequestSlope)
+	assert.False(t, modelMixtureSwitches.SlowestPod)
+	assert.False(t, modelMixtureSwitches.Structural)
+	for _, name := range []string{SwitchV2MeasuredShape, SwitchV2FitP90Closure, SwitchV2KVWaitMean, SwitchV2PerRequestSlope,
+		SwitchV2SlowestPod, SwitchV2Structural} {
+		assert.Contains(t, ReplaySwitchNames(), name)
+	}
+	t0 := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
+	for _, c := range []struct{ shape, closure, kv, slope, slow, structural bool }{{false, false, false, false, false, false},
+		{true, false, false, false, false, false}, {false, true, false, false, false, false},
+		{false, false, true, false, false, false}, {false, false, false, true, false, false},
+		{false, false, false, false, true, false}, {false, false, false, false, false, true},
+		{true, true, true, true, true, true}} {
+		clk := clocktesting.NewFakePassiveClock(t0)
+		a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
+		asked := emptyGateFits(a)
+		require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchV2MeasuredShape: c.shape, SwitchV2FitP90Closure: c.closure,
+			SwitchV2KVWaitMean: c.kv, SwitchV2PerRequestSlope: c.slope, SwitchV2SlowestPod: c.slow, SwitchV2Structural: c.structural}))
+		refitWithAFitInUse(t, a, clk, t0)
+		require.NotEmpty(t, *asked)
+		want := modelMixtureSwitches
+		want.MeasuredShape, want.FitP90Closure, want.KVWaitMean = c.shape, c.closure, c.kv
+		want.PerRequestSlope, want.SlowestPod, want.Structural = c.slope, c.slow, c.structural
+		for _, sw := range *asked {
+			assert.Equal(t, want, sw, "switches %+v", c)
+			o := sw.Options(4)
+			assert.Equal(t, c.shape, o.MeasuredShape, "switches %+v", c)
+			assert.Equal(t, c.closure, o.FitP90Closure, "switches %+v", c)
+			assert.Equal(t, c.kv, o.KVWaitMean, "switches %+v", c)
+			assert.Equal(t, c.slope, o.PerRequestSlope, "switches %+v", c)
+			assert.Equal(t, c.slow, o.SlowestPod, "switches %+v", c)
+			assert.Equal(t, c.structural, o.Structural, "switches %+v", c)
+		}
+	}
+}
+
+// SwitchV2StructuralLevel is off from the constructor and reaches the fit
+// only where it is set; with it on, a refit holds the costs of the fit in
+// use's level, as the structural TTFT's switch holds its own.
+func TestModelLearners_TheStructuralLevelSwitchReachesTheFit(t *testing.T) {
+	assert.False(t, New(nil, nil).v2StructuralLevel, "off from the constructor")
+	assert.False(t, modelMixtureSwitches.StructuralLevel)
+	assert.Contains(t, ReplaySwitchNames(), SwitchV2StructuralLevel)
+	t0 := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
+	for _, on := range []bool{false, true} {
+		clk := clocktesting.NewFakePassiveClock(t0)
+		a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
+		asked := emptyGateFits(a)
+		require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchV2StructuralLevel: on}))
+		refitWithAFitInUse(t, a, clk, t0)
+		require.NotEmpty(t, *asked)
+		want := modelMixtureSwitches
+		want.StructuralLevel = on
+		for _, sw := range *asked {
+			assert.Equal(t, want, sw, "on %v", on)
+			assert.Equal(t, on, sw.Options(4).StructuralLevel, "on %v", on)
+		}
+
+		costs := whatif.StructuralCosts{Cost: [3]float64{1e-4, 2e-6, 3e-6}, Known: [3]bool{true, true, true}}
+		fit := whatif.MixtureWindowFit{Fitted: &whatif.RankMixtureFitted{M: whatif.RankMixture{
+			StructuralLevel: &whatif.StructuralTTFT{Costs: costs}}}}
+		if on {
+			require.NotNil(t, a.structuralHeld(fit))
+			assert.Equal(t, costs, *a.structuralHeld(fit), "on, the level's costs are held")
+		} else {
+			assert.Nil(t, a.structuralHeld(fit), "off, nothing is held")
+		}
+	}
+}
+
 // The controller does not fit under v2's identifiability rule for the
 // spread (whatif.RankMixtureSwitches.IdentSpread, the planner's
 // backtest --rank-mixture-ident-spread): no slo switch turns it on, so

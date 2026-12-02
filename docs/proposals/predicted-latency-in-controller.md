@@ -317,6 +317,36 @@ separate decision with its own replay and GPU validation, as #169 requires;
 until then every active decision is the default models', and a passive or
 shadow model's v2 sizing is would-be only.
 
+## v2's tail switches
+
+v2's seven tail switches are in the shared fit and reach the controller's TTFT
+learner, off: `slo-v2-measured-shape` (`whatif.RankMixtureSwitches.MeasuredShape`,
+`backtest --rank-mixture-measured-shape`), `slo-v2-fit-p90-closure`
+(`whatif.RankMixtureSwitches.FitP90Closure`, `backtest --rank-mixture-fit-p90-closure`),
+`slo-v2-kv-wait-mean` (`whatif.RankMixtureSwitches.KVWaitMean`,
+`backtest --rank-mixture-kv-wait-mean`), `slo-v2-per-request-slope`
+(`whatif.RankMixtureSwitches.PerRequestSlope`, `backtest --rank-mixture-per-request-slope`),
+`slo-v2-slowest-pod` (`whatif.RankMixtureSwitches.SlowestPod`,
+`backtest --rank-mixture-slowest-pod`), `slo-v2-structural`
+(`whatif.RankMixtureSwitches.Structural`, `backtest --rank-mixture-structural`)
+and `slo-v2-structural-level` (`whatif.RankMixtureSwitches.StructuralLevel`,
+`backtest --rank-mixture-structural-level`).
+All are off from the analyzer's constructor and in the planner's switches.
+`backtest --rank-mixture-structural-level` alone is on by default in the
+planner's backtests (`whatif.DefaultPlannerStructuralLevel`, provisional:
+client CV). It is not on in fleet pricing: its level is a step's measured
+queue, so `MixtureWindowFit.Price` at any other load refuses with it, and a
+controller flip needs a level away from the measured load first. The
+controller's flip also waits for the shadow run.
+With `slo-v2-structural` and `slo-v2-structural-level` off, the learner's
+window keeps no prefill pod token rows; with either on, a refit holds a cost
+its window does not identify at the fit in use's
+(`whatif.RankMixtureSwitches.StructuralHeld`).
+`TestModelLearners_TheTailSwitchesReachTheFit` and
+`TestModelLearners_TheStructuralLevelSwitchReachesTheFit` hold them off. Turning any
+on in the controller waits for a scored check on held-out production days,
+and is tracked under #169.
+
 ## Planner-only rules
 
 Some of the planner's fit switches are not carried to the controller yet.

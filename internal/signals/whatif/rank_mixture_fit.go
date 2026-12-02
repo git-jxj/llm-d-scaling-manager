@@ -99,6 +99,10 @@ type MixtureStep struct {
 	// completed, which stops rising at the knee; the arrivals do not.
 	Arrival      float64
 	ArrivalKnown bool
+	// TokenRows is each prefill pod's reading at each cycle of the step
+	// (MixtureCycle.TokenRows): only the structural TTFT reads them
+	// (RankMixtureOptions.Structural, StructuralLevel).
+	TokenRows []TokenRow
 }
 
 // minRankRate is the least rate a rank's means are read at: below it a
@@ -402,6 +406,47 @@ type RankMixtureOptions struct {
 	// (rank_mixture_server.go); a mode of FitRankMixtureNL on top of
 	// RemainderSpread, off by default, and nothing without it.
 	RemainderServer bool
+	// MeasuredShape draws v2's Z from its measured parts at v2's fitted
+	// level (RankMixture.Shape), and FitP90Closure closes the fit window's
+	// own p90 gap after the spread's bisection, A0 floored at the measured
+	// fixed latency (rank_mixture_tail.go). Both are v2's, off by default;
+	// FitRankMixtureNL does not read them.
+	MeasuredShape, FitP90Closure bool
+	// KVWaitMean fits each step's KV-deferral wait to its measured
+	// queue-time mean and P(q > 0.3 s) in place of the two edges
+	// (FitKVDeferralMean, rank_mixture_tail.go). v2's, off by default;
+	// FitRankMixtureNL does not read it.
+	KVWaitMean bool
+	// PerRequestSlope prices each request's prompt about its step's mean
+	// at the slope read within steps on the fit window, Spread Beta then
+	// setting the level only (RankMixture.PerRequestSlope,
+	// fitPerRequestSlope, rank_mixture_tail.go). v2's, off by default;
+	// FitRankMixtureNL does not read it.
+	PerRequestSlope bool
+	// SlowestPod reads the TTFT's quantiles at the slowest pod, by the
+	// excess the fit window's per-pod TTFT measures (RankMixture
+	// SlowestPodOn, fitSlowestPod, rank_mixture_tail.go); the fit itself is
+	// the pooled one. v2's, off by default; FitRankMixtureNL does not read
+	// it.
+	SlowestPod bool
+	// Structural fits v2 as the structural TTFT (RankMixture.Structural,
+	// rank_mixture_structural.go) in place of its own equation; with it on
+	// MeasuredShape, KVWaitMean and PerRequestSlope are not read (each
+	// changes a part it replaces), FitP90Closure closes the window's p90 on
+	// the shape's scale alone and SlowestPod reads as v2's. StructuralHeld is
+	// the previous fit's costs, held where the window's n_eff for one is
+	// under MinStructuralNEff; nil holds none. v2's, off by default;
+	// FitRankMixtureNL does not read them.
+	Structural     bool
+	StructuralHeld *StructuralCosts
+	// StructuralLevel fits v2 as with it off, and the structural TTFT beside
+	// it for the level alone (RankMixture.StructuralLevel): each figure's
+	// mean is the structural TTFT's, each quantile over the mean v2's. The
+	// costs are held as with Structural (StructuralHeld). SlowestPod reads
+	// as v2's; MeasuredShape, FitP90Closure, KVWaitMean, PerRequestSlope and
+	// Structural are not given with it (their callers refuse them). v2's,
+	// off by default; FitRankMixtureNL does not read it.
+	StructuralLevel bool
 	// Agg is the aggregated pods' engine flags as read, where the fit is
 	// QueueRankMixtureAgg's (FitRankMixtureAgg); nil otherwise.
 	Agg *AggEngine
@@ -453,7 +498,11 @@ func FitCore(steps []MixtureStep, o RankMixtureOptions) (RankMixture, float64, e
 		fitOn, m.CleanSteps, m.OverloadedSteps = cleanFitSteps(steps, s0, v)
 	}
 	if !o.NoKV {
-		if kv, err := FitKVDeferral(fitOn, s0, v, len(shares)); err == nil {
+		fitKV := FitKVDeferral
+		if o.KVWaitMean {
+			fitKV = FitKVDeferralMean
+		}
+		if kv, err := fitKV(fitOn, s0, v, len(shares)); err == nil {
 			m.KV = kv
 		}
 	}
@@ -592,6 +641,23 @@ type RankMixtureFit struct {
 	// SpreadFloored says the fitted spread was under
 	// RankMixtureOptions.SpreadFloor and is priced at it.
 	SpreadFloored bool
+	// Closure is the p90 closure's diagnostics (RankMixtureOptions
+	// FitP90Closure); nil where it did not run.
+	Closure *FitP90Closure
+	// PerRequestSlope is the per-request slope's diagnostics
+	// (RankMixtureOptions.PerRequestSlope); nil where it did not run.
+	PerRequestSlope *PerRequestSlopeFit
+	// SlowestPod is the slowest pod's diagnostics (RankMixtureOptions
+	// SlowestPod); nil where it did not run.
+	SlowestPod *SlowestPodFit
+	// Structural is the structural TTFT's diagnostics (RankMixtureOptions
+	// Structural, or StructuralLevel for its level alone); nil where it did
+	// not run.
+	Structural *StructuralFit
+	// LevelFitMean is, with StructuralLevel, the fit window's median ratio
+	// of the priced mean, the structural TTFT's level, to the router's; 0
+	// otherwise. FitMean and FitP90 stay v2's own.
+	LevelFitMean float64
 	// SpreadUnidentified says the folds did not solve for the spread and,
 	// with RankMixtureOptions.IdentSpread, it is 1, not calibrated.
 	SpreadUnidentified bool
@@ -672,10 +738,15 @@ func stepsBetween(steps []MixtureStep, from, to time.Time) []MixtureStep {
 // the window, cut at half and three quarters of its span, each fold's
 // parameters fitted on the steps before its cut and priced on the steps up
 // to the next (half to three quarters, three quarters to the end); and A0
-// in-sample on the whole window at that spread.
+// in-sample on the whole window at that spread. With o.Structural it fits
+// the structural TTFT in place of all of it (fitStructuralMixture); with
+// o.StructuralLevel it fits it beside v2 for the level (fitStructuralLevel).
 func FitRankMixture(steps []MixtureStep, o RankMixtureOptions) (RankMixture, RankMixtureFit, error) {
 	if len(steps) < 8 {
 		return RankMixture{}, RankMixtureFit{}, fmt.Errorf("the rank mixture needs at least 8 steps to fit, got %d", len(steps))
+	}
+	if o.Structural {
+		return fitStructuralMixture(steps, o)
 	}
 	m, cv, err := FitCore(steps, o)
 	if err != nil {
@@ -706,7 +777,8 @@ func FitRankMixture(steps []MixtureStep, o RankMixtureOptions) (RankMixture, Ran
 	// step's own time.
 	diag.Span = span + stepLength(steps)
 	diag.SpreadDefaulted = diag.Span < o.MinSpreadSpan
-	if !o.NoSpread && m.Beta > 0 && !diag.SpreadDefaulted {
+	calibrated := !o.NoSpread && m.Beta > 0 && !diag.SpreadDefaulted
+	if calibrated {
 		s, atBound, ok = spreadFor(folds)
 	}
 	if !ok {
@@ -719,12 +791,46 @@ func FitRankMixture(steps []MixtureStep, o RankMixtureOptions) (RankMixture, Ran
 		s, diag.SpreadFloored = o.SpreadFloor, true
 	}
 	m.Spread, diag.SpreadAtBound = s, atBound
+	if o.MeasuredShape {
+		if err := m.measureShape(steps); err != nil {
+			return RankMixture{}, RankMixtureFit{}, fmt.Errorf("the measured shape: %w", err)
+		}
+	}
+	if o.PerRequestSlope {
+		// Drawn with the slope on (at 0 until it is read): the means, and
+		// so A0, are v2's at any slope.
+		m.PerRequestSlopeOn = true
+		if m.Shape == nil {
+			m.ShapeScale = 1
+		}
+	}
 	all := drawSteps(m, steps)
 	a0, ok := a0Of(all, s)
 	if !ok {
 		return RankMixture{}, RankMixtureFit{}, errors.New("the fit window prices no step with a measured mean")
 	}
 	m.A0 = a0
+	if o.PerRequestSlope {
+		m.setPerRequestSlope(steps, all, &diag)
+	}
 	diag.FitP90, _ = medianP90(all, a0, s)
+	if o.FitP90Closure && calibrated {
+		if err := m.closeFitP90(steps, all, o, &diag); err != nil {
+			return RankMixture{}, RankMixtureFit{}, fmt.Errorf("the p90 closure: %w", err)
+		}
+	}
+	if o.SlowestPod {
+		// Read after the fit: the spread, A0 and the closure are the pooled
+		// mixture's, and only the priced quantiles move.
+		f := fitSlowestPod(steps)
+		m.SlowestPodOn, m.SlowestPodExcess = f.Off == "", f.Excess
+		diag.SlowestPod = &f
+	}
+	if o.StructuralLevel {
+		// Read after v2's whole fit: the level moves no part of it.
+		if err := m.fitStructuralLevel(steps, o, &diag); err != nil {
+			return RankMixture{}, RankMixtureFit{}, fmt.Errorf("the structural TTFT's level: %w", err)
+		}
+	}
 	return m, diag, nil
 }

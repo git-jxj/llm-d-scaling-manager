@@ -207,6 +207,21 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	// moves; their unit tests hold them (heldBy).
 	slo.SwitchV2EmptyGateAbstains: nil,
 	slo.SwitchV2HeldOutFoldSpread: nil,
+	// v2's tail: the measured shape and the fit window's p90 closure. Only a
+	// refit of the v2 TTFT learner reads them, and no golden replay refits
+	// one. No golden moves; their unit tests hold them (heldBy).
+	slo.SwitchV2MeasuredShape: nil,
+	slo.SwitchV2FitP90Closure: nil,
+	slo.SwitchV2KVWaitMean:    nil,
+	// v2's per-request slope and slowest pod: as the tail switches above,
+	// only a refit of the v2 TTFT learner reads them. No golden moves.
+	slo.SwitchV2PerRequestSlope: nil,
+	slo.SwitchV2SlowestPod:      nil,
+	// v2's structural TTFT: as the tail switches above, only a refit of the
+	// v2 TTFT learner reads it. No golden moves.
+	slo.SwitchV2Structural: nil,
+	// v2 at the structural TTFT's level: as above. No golden moves.
+	slo.SwitchV2StructuralLevel: nil,
 	// The capacity planner's latency estimates beside its figures, and the
 	// band on the controller's report-only v2 figures. Analyze reads it only
 	// to band an SLOPrediction, which only a model observed on the
@@ -2451,6 +2466,38 @@ var heldBy = map[string][]heldTest{
 		{"../slo", "TestLatencyEstimates_TheV2FiguresCarryThePlannersBand"},
 		{"../../../whatifapi", "TestBacktestEstimates_OnlyWithTheSwitch"},
 		{"../../../whatifapi", "TestPlanEstimates_OnlyWithTheSwitch"},
+	},
+	// The first runs each switch off from the constructor and on and
+	// asserts the fit it asks for; the others hold what each does.
+	slo.SwitchV2MeasuredShape: {
+		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
+		{"../../../signals/whatif", "TestMeasuredShape_HoldsEveryStepsMean"},
+	},
+	slo.SwitchV2FitP90Closure: {
+		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
+		{"../../../signals/whatif", "TestFitP90Closure_ClosesTheWindowsOwnP90"},
+	},
+	slo.SwitchV2KVWaitMean: {
+		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
+		{"../../../signals/whatif", "TestKVWaitMean_HoldsTheMeasuredQueueMean"},
+	},
+	slo.SwitchV2PerRequestSlope: {
+		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
+		{"../../../signals/whatif", "TestPerRequestSlope_ReadsTheWithinStepRelation"},
+		{"../../../signals/whatif", "TestPerRequestSlope_HoldsEveryStepsMean"},
+	},
+	slo.SwitchV2SlowestPod: {
+		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
+		{"../../../signals/whatif", "TestSlowestPod_ReadsTheQuantilesAtTheSlowestPod"},
+	},
+	slo.SwitchV2Structural: {
+		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
+		{"../../../signals/whatif", "TestStructural_ReadsTheWithinStepCosts"},
+		{"../../../signals/whatif", "TestStructural_GatesEachCostOnItsNEff"},
+	},
+	slo.SwitchV2StructuralLevel: {
+		{"../slo", "TestModelLearners_TheStructuralLevelSwitchReachesTheFit"},
+		{"../../../signals/whatif", "TestStructuralLevel_MeanIsTheStructuralTTFTsTailIsV2s"},
 	},
 	// The first runs the switch off from the constructor; the others with
 	// it on, against the window of cycles and across a restart.

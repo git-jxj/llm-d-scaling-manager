@@ -771,13 +771,30 @@ func PlannerSwitches() map[string]map[string]bool {
 		slo.SwitchTTFTImbalanceAcrossCounts: whatif.DefaultPlannerImbalanceAcrossCounts,
 		slo.SwitchV2EmptyGateAbstains:       true,
 		slo.SwitchV2HeldOutFoldSpread:       whatif.DefaultRankMixtureHeldOutFoldSpread,
-		slo.SwitchLatencyEstimates:          true,
-		slo.SwitchV2NLLine:                  true,
-		slo.SwitchV2KVHold:                  true,
-		slo.SwitchV2RemainderSpread:         true,
-		slo.SwitchClassTable:                true,
-		slo.SwitchTPOTBelowBand:             true,
-		slo.SwitchOnlineLatency:             true,
+		// v2's tail switches, off: six have passed no scored check. The
+		// seventh, the structural TTFT's level, is on by default in the
+		// planner's backtests only (whatif.DefaultPlannerStructuralLevel,
+		// provisional: client CV), never here: its level is a step's
+		// measured queue, so fleet pricing at any other load refuses with it
+		// (whatif TestStructuralLevel_FleetPricingRefusesAnUnmeasuredLoad).
+		// The planner's backtest --rank-mixture-measured-shape,
+		// --rank-mixture-fit-p90-closure, --rank-mixture-kv-wait-mean,
+		// --rank-mixture-per-request-slope, --rank-mixture-slowest-pod and
+		// --rank-mixture-structural take their defaults from here.
+		slo.SwitchV2MeasuredShape:   false,
+		slo.SwitchV2FitP90Closure:   false,
+		slo.SwitchV2KVWaitMean:      false,
+		slo.SwitchV2PerRequestSlope: false,
+		slo.SwitchV2SlowestPod:      false,
+		slo.SwitchV2Structural:      false,
+		slo.SwitchV2StructuralLevel: false,
+		slo.SwitchLatencyEstimates:  true,
+		slo.SwitchV2NLLine:          true,
+		slo.SwitchV2KVHold:          true,
+		slo.SwitchV2RemainderSpread: true,
+		slo.SwitchClassTable:        true,
+		slo.SwitchTPOTBelowBand:     true,
+		slo.SwitchOnlineLatency:     true,
 	}}
 }
 

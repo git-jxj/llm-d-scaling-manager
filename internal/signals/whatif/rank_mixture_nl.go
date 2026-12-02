@@ -358,6 +358,8 @@ func FitRankMixtureNL(steps []MixtureStep, o RankMixtureOptions) (RankMixture, R
 	}
 	noPrompt := o.NoPrompt
 	o.CleanFitSteps, o.SharesAtLoad, o.StratifiedMoments = true, true, true
+	// v2's KV-wait switch is not the variant's.
+	o.KVWaitMean = false
 	// Z is fitted by part below, not by FitBeta.
 	o.NoPrompt = true
 	m, cv, err := FitCore(steps, o)

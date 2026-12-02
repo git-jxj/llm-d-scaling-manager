@@ -112,8 +112,10 @@ func (a *Analyzer) SlopeHoldFor() time.Duration { return a.slopeHoldFor }
 // SwitchKVPerRequestOutputDispersion, SwitchV2Inputs,
 // SwitchV2EmptyGateAbstains, SwitchV2HeldOutFoldSpread, SwitchLatencyEstimates,
 // SwitchV2NLLine, SwitchV2KVHold, SwitchV2RemainderSpread,
-// SwitchClassTable, SwitchV2WindowEvidence, SwitchTPOTBelowBand and
-// SwitchOnlineLatency; a name it
+// SwitchClassTable, SwitchV2WindowEvidence, SwitchTPOTBelowBand,
+// SwitchOnlineLatency, SwitchV2MeasuredShape, SwitchV2FitP90Closure, SwitchV2KVWaitMean,
+// SwitchV2PerRequestSlope, SwitchV2SlowestPod, SwitchV2Structural and
+// SwitchV2StructuralLevel; a name it
 // does not know is an error, and sets nothing. Never called on a production
 // path; a test holds that.
 func (a *Analyzer) SetSwitchesForReplay(switches map[string]bool) error {
@@ -264,6 +266,21 @@ func (a *Analyzer) switchFields() map[string]*bool {
 		// (model_learners.go). Off from the constructor.
 		SwitchV2EmptyGateAbstains: &a.v2EmptyGateAbstains,
 		SwitchV2HeldOutFoldSpread: &a.v2HeldOutFoldSpread,
+		// v2's tail: the measured shape and the fit window's p90 closure
+		// (model_learners.go). Off from the constructor.
+		SwitchV2MeasuredShape: &a.v2MeasuredShape,
+		SwitchV2FitP90Closure: &a.v2FitP90Closure,
+		SwitchV2KVWaitMean:    &a.v2KVWaitMean,
+		// v2's per-request slope and slowest pod (model_learners.go). Off
+		// from the constructor.
+		SwitchV2PerRequestSlope: &a.v2PerRequestSlope,
+		SwitchV2SlowestPod:      &a.v2SlowestPod,
+		// v2's structural TTFT (model_learners.go). Off from the
+		// constructor.
+		SwitchV2Structural: &a.v2Structural,
+		// v2 at the structural TTFT's level (model_learners.go). Off from
+		// the constructor.
+		SwitchV2StructuralLevel: &a.v2StructuralLevel,
 		// The capacity planner's latency estimates beside a refused figure
 		// (latency_estimates.go). Off from the constructor.
 		SwitchLatencyEstimates: &a.latencyEstimates,

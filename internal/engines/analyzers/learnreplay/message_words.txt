@@ -452,9 +452,17 @@ REST_CLIENT_TIMEOUT
 ROLE
 R_q
 RankMixtureAbstained
+RankMixtureFitP90Closed
+RankMixtureKVWaitMean
 RankMixtureLoadExtrapolated
+RankMixtureMeasuredShape
+RankMixturePerRequestSlope
 RankMixtureShortFitWindow
+RankMixtureSlowestPod
 RankMixtureSpreadUnidentified
+RankMixtureStructural
+RankMixtureStructuralHeld
+RankMixtureStructuralLevel
 RankMixtureTTFT
 Read
 Ready
@@ -840,6 +848,7 @@ best-effort
 beta
 better
 between
+between-step
 bfloat16
 biased
 binary
@@ -976,6 +985,7 @@ clearing
 client
 clock|
 closed
+closure
 cluster
 cluster-autoscaler
 cluster-gpu-inventory
@@ -1205,6 +1215,7 @@ desiredReplicas
 detail
 detected
 device
+device-cached
 device_memory_utilization
 diagnostic
 did
@@ -1271,6 +1282,7 @@ drainSeconds
 drains
 draw
 drawn
+draws
 drift
 dropped
 droppedRoles
@@ -1298,6 +1310,7 @@ effectiveNamespaceQuotas
 effective_max_batched_tokens
 either
 election
+else
 elsewhere
 emit
 emitted
@@ -1503,6 +1516,7 @@ flowControl
 fold
 folded
 folds
+follow
 for
 forbidden
 force
@@ -1667,6 +1681,7 @@ horizon
 horizons
 horizontalpodautoscaler
 host
+host-cached
 hot-rank-hold
 hotRankHeld
 hotRankHolds
@@ -2041,7 +2056,9 @@ length
 lengthen
 lengths
 lent
+less
 let
+level
 levels
 lfm2
 liftReason
@@ -2410,6 +2427,7 @@ nDecGPS
 nDecModel
 nITL
 nSteady
+n_eff
 n_routed_experts
 n_shared_experts
 naive
@@ -3018,8 +3036,10 @@ refusing
 registered
 registering
 registry
+regression
 rejected
 rejoined
+relation
 relaxed
 release
 release-taken
@@ -3394,6 +3414,7 @@ since
 single
 single-accelerator
 single-sample
+singular
 sit
 size
 sized
@@ -3463,11 +3484,18 @@ slo-ttft-tier-kv-wait
 slo-ttft-tier-load
 slo-ttft-variant
 slo-v2-empty-gate-abstains
+slo-v2-fit-p90-closure
 slo-v2-held-out-fold-spread
 slo-v2-inputs
 slo-v2-kv-hold
+slo-v2-kv-wait-mean
+slo-v2-measured-shape
 slo-v2-nl-line
+slo-v2-per-request-slope
 slo-v2-remainder-spread
+slo-v2-slowest-pod
+slo-v2-structural
+slo-v2-structural-level
 slo-v2-window-evidence
 slo-variant
 slo.Analyze
@@ -3619,6 +3647,7 @@ str
 stream
 strict
 string
+structural
 subjects
 succeeds
 success
@@ -3827,6 +3856,7 @@ unattributable
 unattributedGPUs
 unavailable
 unbounded
+uncached
 unchecked
 uncovered
 under
@@ -3905,7 +3935,7 @@ v100
 v2
 v2-mix
 v2nl-line
-v2w1
+v2w2
 vLLM
 v_head_dim
 va
@@ -3924,6 +3954,7 @@ variantSeenAt
 variantStamps
 variantTimeout
 variants
+vary
 vcs.revision
 vendor
 verdict
@@ -4095,6 +4126,7 @@ withList
 withheld
 withheldByNamespace
 within
+within-step
 without
 withoutList
 woke

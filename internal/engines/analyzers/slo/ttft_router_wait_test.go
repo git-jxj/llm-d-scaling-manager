@@ -152,6 +152,14 @@ var notOnTheTTFTPath = map[string]string{
 	"TPOTDistribution":              "TPOT, planner backtest only: --experimental-tpot=v2",
 	"TPOTDistributionAbstained":     "TPOT, planner backtest only: --experimental-tpot=v2",
 	"TPOTDistributionShortFit":      "TPOT, planner only: --tpot-dist-min-fit-steps",
+	"RankMixtureMeasuredShape":      "planner backtest only: --rank-mixture-measured-shape; the learner's slo-v2-measured-shape is off from the constructor (#169)",
+	"RankMixtureKVWaitMean":         "planner backtest only: --rank-mixture-kv-wait-mean; the learner's slo-v2-kv-wait-mean is off from the constructor (#169)",
+	"RankMixtureFitP90Closed":       "planner backtest only: --rank-mixture-fit-p90-closure; the learner's slo-v2-fit-p90-closure is off from the constructor (#169)",
+	"RankMixturePerRequestSlope":    "planner backtest only: --rank-mixture-per-request-slope; the learner's slo-v2-per-request-slope is off from the constructor (#169)",
+	"RankMixtureSlowestPod":         "planner backtest only: --rank-mixture-slowest-pod; the learner's slo-v2-slowest-pod is off from the constructor (#169)",
+	"RankMixtureStructural":         "planner backtest only: --rank-mixture-structural; the learner's slo-v2-structural is off from the constructor (#169)",
+	"RankMixtureStructuralHeld":     "learner replay only: slo-v2-structural or slo-v2-structural-level refitting with a fit in use, both off from the constructor (#169); the planner's backtest holds no cost",
+	"RankMixtureStructuralLevel":    "planner backtest only: --rank-mixture-structural-level, on by default in the planner's backtests; the learner's slo-v2-structural-level is off from the constructor (#169)",
 }
 
 // Every flag the whatif package declares is on the TTFT series' list, the

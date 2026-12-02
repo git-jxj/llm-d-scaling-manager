@@ -331,19 +331,48 @@ func (sc *StepCost) service(x, td, v float64) float64 {
 	return sc.S0Floor + td + x/v
 }
 
-// atStep is m priced at st's own load (AtStep), or m where it is not the
-// aggregated model.
+// atStep is m priced at st's own load (AtStep), or m where it is neither
+// the aggregated model nor the structural TTFT, as the model or as its
+// level.
 func (m RankMixture) atStep(st MixtureStep) RankMixture {
-	if m.Step == nil {
+	if m.Step == nil && m.Structural == nil && m.StructuralLevel == nil {
 		return m
 	}
 	return m.AtStep(st)
 }
 
+// AtScaledStep is AtStep for a step priced on a fleet other than the fit's,
+// scale being the fit's prefill pods over the step's. The structural TTFT's
+// level (StructuralLevel) stays the step's own, at its measured inputs,
+// but v2's draws under it are taken at the step's rate times scale, the
+// load on the fitted ranks, as v2 alone is priced. Any other model is
+// AtStep's.
+func (m RankMixture) AtScaledStep(st MixtureStep, scale float64) RankMixture {
+	m = m.AtStep(st)
+	if m.StructuralLevel == nil || m.StructuralLevel.at == nil {
+		return m
+	}
+	s, at := *m.StructuralLevel, *m.StructuralLevel.at
+	at.rate *= scale
+	s.at = &at
+	m.StructuralLevel = &s
+	return m
+}
+
 // AtStep is the aggregated model priced at st's own means: its computed
 // and whole prompt, and its pods' output and accepted drafts where read;
-// what st does not read stays the fit window's.
+// what st does not read stays the fit window's. The structural TTFT
+// (RankMixture.Structural, or StructuralLevel for the level alone) is
+// priced at st's measured queue, hop and token means. Any other model is m.
 func (m RankMixture) AtStep(st MixtureStep) RankMixture {
+	if m.Structural != nil {
+		m.Structural = m.Structural.atStep(st)
+		return m
+	}
+	if m.StructuralLevel != nil {
+		m.StructuralLevel = m.StructuralLevel.atStep(st)
+		return m
+	}
 	if m.Step == nil {
 		return m
 	}

@@ -379,6 +379,61 @@ type BacktestRequest struct {
 	// window under 12h is flagged RankMixtureShortFitWindow. Only with a
 	// TTFTModel.
 	RankMixtureMinFitWindow string `json:"rankMixtureMinFitWindow,omitempty"`
+	// RankMixtureMeasuredShape draws v2's non-queue part from its measured
+	// parts at v2's fitted level, so each step's mean is unchanged and only
+	// its shape moves (whatif.RankMixtureSwitches.MeasuredShape);
+	// RankMixtureFitP90Closure closes the fit window's own p90 gap after
+	// the spread's bisection, a0 floored at the window's measured fixed
+	// latency (whatif.RankMixtureSwitches.FitP90Closure). Each is off by
+	// default (the slo analyzer's slo-v2-measured-shape and
+	// slo-v2-fit-p90-closure in learnreplay.PlannerSwitches); only with
+	// TTFTModel rank-mixture. Every TTFT priced with one is flagged
+	// RankMixtureMeasuredShape or RankMixtureFitP90Closed.
+	RankMixtureMeasuredShape bool `json:"rankMixtureMeasuredShape,omitempty"`
+	RankMixtureFitP90Closure bool `json:"rankMixtureFitP90Closure,omitempty"`
+	// RankMixtureKVWaitMean fits v2's KV-deferral wait to the measured
+	// queue-time mean and the 0.3 s edge in place of the two edges
+	// (whatif.RankMixtureSwitches.KVWaitMean). Off by default (the slo
+	// analyzer's slo-v2-kv-wait-mean in learnreplay.PlannerSwitches); only
+	// with TTFTModel rank-mixture. Every TTFT priced with it is flagged
+	// RankMixtureKVWaitMean.
+	RankMixtureKVWaitMean bool `json:"rankMixtureKVWaitMean,omitempty"`
+	// RankMixturePerRequestSlope moves each request's v2 non-queue part with
+	// its own prompt at the slope read within the fit window's steps, the
+	// between-step slope setting the level only
+	// (whatif.RankMixtureSwitches.PerRequestSlope); RankMixtureSlowestPod
+	// reads v2's quantiles at the slowest pod (whatif.RankMixtureSwitches
+	// SlowestPod). Each is off by default (the slo analyzer's
+	// slo-v2-per-request-slope and slo-v2-slowest-pod in
+	// learnreplay.PlannerSwitches); only with TTFTModel rank-mixture. Every
+	// TTFT priced with one is flagged RankMixturePerRequestSlope or
+	// RankMixtureSlowestPod.
+	RankMixturePerRequestSlope bool `json:"rankMixturePerRequestSlope,omitempty"`
+	RankMixtureSlowestPod      bool `json:"rankMixtureSlowestPod,omitempty"`
+	// RankMixtureStructural prices v2 as the structural TTFT: the fixed
+	// latency, the router's hop, the step's measured engine queue and each
+	// token tier's cost (uncached, device-cached, host-cached) fitted across
+	// the prefill pods within each step, gated on its n_eff
+	// (whatif.RankMixtureSwitches.Structural). Off by default (the slo
+	// analyzer's slo-v2-structural in learnreplay.PlannerSwitches); only with
+	// TTFTModel rank-mixture, and not with RankMixtureMeasuredShape,
+	// RankMixtureKVWaitMean or RankMixturePerRequestSlope, which change parts
+	// it replaces. Every TTFT priced with it is flagged
+	// RankMixtureStructural.
+	RankMixtureStructural bool `json:"rankMixtureStructural,omitempty"`
+	// RankMixtureStructuralLevel prices v2 with each step's mean moved onto
+	// the structural TTFT's level (RankMixtureStructural's fit, on the same
+	// window) and each quantile by the same ratio, so every quantile over
+	// the mean is v2's (whatif.RankMixtureSwitches.StructuralLevel). Absent,
+	// it is on (whatif.DefaultPlannerStructuralLevel, provisional: client
+	// CV) with TTFTModel rank-mixture, the P/D model, where no tail switch
+	// but RankMixtureSlowestPod is asked for, and off otherwise; on by
+	// default, a fit window the structural TTFT cannot be fitted on is
+	// priced by v2 alone, and the answer says why. True asks for it: only
+	// with TTFTModel rank-mixture, and with no tail switch but
+	// RankMixtureSlowestPod. False turns it off. Every TTFT priced with it
+	// is flagged RankMixtureStructuralLevel.
+	RankMixtureStructuralLevel *bool `json:"rankMixtureStructuralLevel,omitempty"`
 	// RankMixtureIdentSpread fits v2's spread under the identifiability
 	// rule in place of the minimum fit window
 	// (whatif.RankMixtureSwitches.IdentSpread): on any window, floored at
@@ -1323,12 +1378,34 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 	if err := checkRemainderServer(req.RankMixtureRemainderServer, req.RankMixtureRemainderSpread, req.TTFTModel); err != nil {
 		return nil, err
 	}
+	if (req.RankMixtureMeasuredShape || req.RankMixtureFitP90Closure || req.RankMixtureKVWaitMean || req.RankMixturePerRequestSlope ||
+		req.RankMixtureSlowestPod || req.RankMixtureStructural || levelAsked(req)) &&
+		req.TTFTModel != string(whatif.QueueRankMixture) {
+		return nil, InputErrorf("rankMixtureMeasuredShape, rankMixtureFitP90Closure, rankMixtureKVWaitMean, "+
+			"rankMixturePerRequestSlope, rankMixtureSlowestPod, rankMixtureStructural and rankMixtureStructuralLevel change "+
+			"v2's tail: give them with ttftModel %q", whatif.QueueRankMixture)
+	}
+	if levelAsked(req) && (req.RankMixtureMeasuredShape || req.RankMixtureFitP90Closure || req.RankMixtureKVWaitMean ||
+		req.RankMixturePerRequestSlope || req.RankMixtureStructural) {
+		return nil, InputErrorf("rankMixtureStructuralLevel reads v2's own shape, which rankMixtureMeasuredShape, " +
+			"rankMixtureFitP90Closure, rankMixtureKVWaitMean and rankMixturePerRequestSlope change and rankMixtureStructural " +
+			"replaces: give it alone, or with rankMixtureSlowestPod")
+	}
+	if req.RankMixtureStructural && (req.RankMixtureMeasuredShape || req.RankMixtureKVWaitMean || req.RankMixturePerRequestSlope) {
+		return nil, InputErrorf("rankMixtureStructural replaces v2's a0, prompt slope and KV-deferral wait, which " +
+			"rankMixtureMeasuredShape, rankMixtureKVWaitMean and rankMixturePerRequestSlope change: give it alone, or with " +
+			"rankMixtureFitP90Closure or rankMixtureSlowestPod")
+	}
 	if req.RankMixtureIdentSpread && req.TTFTModel != string(whatif.QueueRankMixture) {
 		return nil, InputErrorf("rankMixtureIdentSpread is a rule of ttftModel %q's spread: give it with that model", whatif.QueueRankMixture)
 	}
 	if req.RankMixtureIdentSpread && req.RankMixtureMinFitWindow != "" {
 		return nil, InputErrorf("rankMixtureIdentSpread fits the spread on a fit window of any length, in place of the minimum " +
 			"rankMixtureMinFitWindow sets: give one")
+	}
+	if req.RankMixtureIdentSpread && (req.RankMixtureStructural || req.RankMixtureFitP90Closure) {
+		return nil, InputErrorf("rankMixtureIdentSpread rules v2's spread, which rankMixtureStructural replaces and " +
+			"rankMixtureFitP90Closure solves for again on the fit window: give it without either")
 	}
 	switch req.TTFTModel {
 	case "":
@@ -1354,8 +1431,7 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 		if f := req.TTFTFallback; q.mixture.report.Abstained != "" && f != "" && f != req.TTFTModel && len(test.mixture) == len(test.series) {
 			// The table's chain: the fallback, without the variant's modes,
 			// in the place of the model that abstained.
-			fw := sw
-			fw.nlLine, fw.agg, fw.kvHold, fw.remainderSpread, fw.remainderServer = f == string(whatif.QueueRankMixtureNLLine), f == string(whatif.QueueRankMixtureAgg), false, false, false
+			fw := sw.fallback(f)
 			from, why := q.mixture.report.Model, q.mixture.report.Abstained
 			if fitted, ferr := fitRankMixture(fit, fitIdx, q.step, req.PrefillSlots, fw); ferr != nil {
 				q.mixture = abstainedMixture(ferr.Error())
