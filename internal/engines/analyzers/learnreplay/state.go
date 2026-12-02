@@ -632,6 +632,13 @@ type shapeSample struct {
 // run at the same count, held out); it goes on once the public
 // cross-validation shows no figure newly under what was measured.
 //
+// slo.SwitchV2ShareLoadCurve is not listed while its default is off
+// (whatif.DefaultRankMixtureShareLoadCurve, issue
+// llm-d-incubation/llm-d-scaling-manager#482): v2's share profile read at
+// the load asked, off the fit window's busiest share against the load per
+// rank. It is listed on once the pre-registered production
+// cross-validation passes.
+//
 // saturation.SwitchPrefillVPWindowBest is planner-only and not listed: it
 // keeps the peak under a queue read anywhere in the recording, not only in
 // the last 6 hours, flagged with its age (VPFromEarlierInWindow). No public
