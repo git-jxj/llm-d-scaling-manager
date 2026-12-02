@@ -926,6 +926,7 @@ func (c *cycle) priceReplicas(ctx context.Context) ([]capacity.ReplicaCapacity, 
 			// order it has earned.
 			rc.SaturatedThroughputLineBorrowed =
 				rc.SaturatedThroughputDerived && c.itlBorrowedFrom[rm.VariantName] != ""
+			rc.KvUnread = raw.KvUnread()
 			replicaCapacities = append(replicaCapacities, *rc)
 			pricedRows = append(pricedRows, raw)
 		}

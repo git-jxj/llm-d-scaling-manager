@@ -133,10 +133,28 @@ func (a *SaturationAnalyzer) aggregateByVariant(
 			bridgeCapacities := make([]int64, 0, len(replicas))
 			ownRows := make([]capacity.ReplicaCapacity, 0, len(replicas))
 			ownReplicas := 0
+			// A replica whose KV was not read (KvUnread) reads no demand for
+			// want of a reading, and its capacity counted as supply set every
+			// sibling's demand against an empty replica: spare that is not
+			// there, and a scale-down. Where a sibling was read, it is held
+			// as pending instead (pendingCount below: CurrentReplicas less
+			// the replicas counted), so it is anticipated supply, which holds
+			// a scale-up, and not supply, which would release. With no
+			// sibling read there is nothing to set it against, and the rows
+			// are priced as they are.
+			knownOwn := 0
+			for _, rc := range replicas {
+				if !rc.FromWarmPool && !rc.KvUnread {
+					knownOwn++
+				}
+			}
 			for _, rc := range replicas {
 				// Demand is summed over EVERY row, bridges included: the traffic a
 				// bridge is serving is this variant's traffic. Only capacity splits.
 				totalDemand += float64(rc.ReplicaDemand)
+				if rc.KvUnread && !rc.FromWarmPool && knownOwn > 0 {
+					continue
+				}
 				if rc.FromWarmPool {
 					warmPoolReplicas++
 					bridgeCapacities = append(bridgeCapacities, rc.EffectiveCapacity)

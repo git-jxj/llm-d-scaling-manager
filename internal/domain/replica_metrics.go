@@ -1129,6 +1129,15 @@ func (m ReplicaMetrics) BusiestRankKvUsage() float64 {
 	return m.MaxRankKvCacheUsage
 }
 
+// KvUnread reports a row whose KV was not read: no finite KV series
+// (KvCacheUsageKnown false, which the collector also leaves false for a pod
+// where no rank reported one) and no KV in use to say otherwise. Its zero
+// fill is not an empty cache, so a reader that prices a replica's capacity
+// against its demand must not count it as one.
+func (m ReplicaMetrics) KvUnread() bool {
+	return !m.KvCacheUsageKnown && !(m.KvCacheUsage > 0) && m.TokensInUse <= 0
+}
+
 // BusiestRankFillRatio is how much fuller the record's busiest rank is than
 // the mean of its ranks: MaxRankKvCacheUsage over KvCacheUsage, two readings
 // of the same one-minute peaks per rank (the max of them and their mean), so

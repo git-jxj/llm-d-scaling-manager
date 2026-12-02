@@ -995,8 +995,14 @@ func computeVariantSupply(metrics []domain.ReplicaMetrics, shape shape.Shape, it
 	batchCap int64) (total, perReplica float64, nKV int) {
 	var sum float64
 	var n int
+	// A replica whose KV was not read (domain.ReplicaMetrics.KvUnread) is
+	// not counted where a sibling was: its capacity is no reading of what the
+	// variant supplies, as the saturation analyzer holds it.
+	read := slices.ContainsFunc(metrics, func(m domain.ReplicaMetrics) bool {
+		return m.TotalKvCapacityTokens > 0 && !m.KvUnread()
+	})
 	for _, m := range metrics {
-		if m.TotalKvCapacityTokens <= 0 {
+		if m.TotalKvCapacityTokens <= 0 || (read && m.KvUnread()) {
 			continue
 		}
 		kvMax := float64(m.TotalKvCapacityTokens)

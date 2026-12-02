@@ -2277,4 +2277,17 @@ var _ = Describe("computeVariantSupply", func() {
 		total, _, _ = computeVariantSupply([]domain.ReplicaMetrics{big}, shape, itlSat, 0)
 		Expect(total).To(BeNumerically("~", itl.DefaultKSat*(1<<20)/shape.KVreq/itlSat, 1e-6), "none stated: uncapped")
 	})
+
+	It("does not count a replica whose KV was not read beside one that was", func() {
+		// The unread replica reads no fill, which is not an empty cache: its
+		// capacity is no reading of what the variant supplies. With none read,
+		// every replica is counted, as before.
+		read := domain.ReplicaMetrics{TotalKvCapacityTokens: 65536, KvCacheUsageKnown: true}
+		unread := domain.ReplicaMetrics{TotalKvCapacityTokens: 65536}
+		total, _, nKV := computeVariantSupply([]domain.ReplicaMetrics{read, unread}, shape, itlSat, 0)
+		Expect(nKV).To(Equal(1))
+		Expect(total).To(BeNumerically("~", itl.DefaultKSat*65536/shape.KVreq/itlSat, 1e-6))
+		_, _, nKV = computeVariantSupply([]domain.ReplicaMetrics{unread, unread}, shape, itlSat, 0)
+		Expect(nKV).To(Equal(2), "none read: counted as before")
+	})
 })
