@@ -9,6 +9,7 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/capacity"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/itl"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/prefill"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
@@ -43,9 +44,13 @@ import (
 //
 // The reader is the planner's; the inputs are the controller's own. A
 // data-parallel decode whose line is read at its busiest rank is priced
-// there, as the planner prices it, but on this cycle's ratio; the line is not
-// read below the band, and the fleet's 5-minute shape is priced even while a
-// shape change has mu on the short window.
+// there, as the planner prices it, but on this cycle's ratio. The line is
+// read below the band as the planner reads it: on its tier, down to the floor
+// the variant's readings below the band give (whatif.BelowBandOf, kept by
+// the planner's admission, itl.BelowBandKeeper: noteDecodeBelowBand), so a
+// target at or under the line at the band's bottom is priced where the
+// planner prices it rather than refused. The fleet's 5-minute shape is
+// priced even while a shape change has mu on the short window.
 //
 // The replica is priced in the KV its requests hold at today's ITL
 // (residenceScale): the planner sizes a rate by Little's law at the fill's
@@ -155,6 +160,72 @@ func (a *SaturationAnalyzer) recentDecodeSaturation(namespace, modelID string, r
 	return held
 }
 
+// decodeFillMemo is what SwitchDecodeAtPlannerFill keeps of one model's
+// decode across cycles, and when the model was last read (seen): each
+// variant's readings below the band, kept by the admission the planner's
+// replay and the slo analyzer run (itl.BelowBandKeeper).
+type decodeFillMemo struct {
+	below itl.BelowBandKeeper
+	seen  time.Time
+}
+
+// noteDecodeBelowBand keeps the cycle's readings below the band and returns
+// each decode variant's floor below the band (whatif.BelowBandOf), the
+// floor the planner's reader reads the line down to: SwitchDecodeAtPlannerFill
+// prices the fill on it, as the planner prices decode on the floor its
+// replay kept (learnreplay's lineSamples, by the same admission). Each
+// serving row of a variant that is not prefill is read at the fill its line
+// pairs with (BusiestRankKvUsageForITL where BusiestRankFillFor, else
+// KvUsageForITL), against the policy's band bottom and steady gate, per
+// token as the line is (domain.ITLStep). A pod unread for the line's horizon
+// is forgotten (itl.BelowBandKeeper.ForgetPodsBefore), as the slo analyzer
+// forgets one. Nil, and nothing kept, with the switch off.
+func (a *SaturationAnalyzer) noteDecodeBelowBand(namespace, modelID string, rows []domain.ReplicaMetrics,
+	rolesByVariant map[string]string, cfg *config.ScalingPolicy) map[string]whatif.BelowBand {
+	if !a.decodeAtPlannerFill {
+		return nil
+	}
+	bottom, _ := cfg.ITLBand()
+	steady := cfg.ITLSteadiness()
+	// The engine of each variant first: the store takes its own lock.
+	steps, busiest := map[string]domain.ITLStep{}, map[string]bool{}
+	for _, rm := range rows {
+		if _, done := steps[rm.VariantName]; done {
+			continue
+		}
+		params := engineParamsFor(a, namespace, modelID, rm.VariantName)
+		steps[rm.VariantName], busiest[rm.VariantName] = params.ITLStep(), a.BusiestRankFillFor(params)
+	}
+	now := a.now()
+	key := namespace + "|" + modelID
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	m := a.decodeFillReads[key]
+	if m == nil {
+		m = &decodeFillMemo{}
+		a.decodeFillReads[key] = m
+	}
+	m.seen = now
+	m.below.ForgetPodsBefore(now.Add(-itl.DefaultObservationMaxAge))
+	for _, rm := range rows {
+		if !prefill.Serving(rm) || domain.CanonicalRole(rolesByVariant[rm.VariantName]) == domain.RolePrefill {
+			continue
+		}
+		k := rm.KvUsageForITL()
+		if busiest[rm.VariantName] {
+			k = rm.BusiestRankKvUsageForITL()
+		}
+		m.below.Note(rm, k, steps[rm.VariantName], now, steady, bottom)
+	}
+	out := map[string]whatif.BelowBand{}
+	for variant, role := range rolesByVariant {
+		if domain.CanonicalRole(role) == domain.RoleDecode {
+			out[variant] = whatif.BelowBandOf(m.below.Evidence(variant))
+		}
+	}
+	return out
+}
+
 // fillSaturationHorizon is how long decodeFillSaturatedAt keeps a stamp: past
 // the longest recent-saturation window a policy may set
 // (config.MaxTuningDuration), and never before variantTimeout. A stamp swept
@@ -234,8 +305,13 @@ func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTok
 	if c.cfg != nil {
 		headroom, _ = c.cfg.AnalyzerThresholds(domain.SaturationAnalyzerName)
 	}
-	fill, scale, ok := plannerFill(line, c.cfg, capacityTokens, kvReq, outputTokens,
-		replicaCap, sloTPOTTarget(c.cfg), headroom)
+	d := fillDecode(line, c.cfg, capacityTokens, kvReq, outputTokens, replicaCap)
+	// On the line's tier and the floor below the band, as the planner reads
+	// it (answer.go's decodeVariants): the controller states no B, so the
+	// line is read below the band wherever its intercept was measured
+	// (whatif.MeasuredIntercept) and a floor was read.
+	d.Tier, d.BelowBand = c.itlTier[variant], c.fillBelowBand[variant]
+	fill, scale, ok := plannerFill(d, sloTPOTTarget(c.cfg), headroom)
 	if !ok {
 		return 0
 	}
@@ -266,9 +342,22 @@ func residenceScale(line itl.Model, now, fill float64) float64 {
 	return here / at
 }
 
-// plannerFill is the fill the planner's reader answers for a replica of
-// capacityTokens on line, the band the policy's: whatif.RateForTPOT's at a
-// mean TPOT of tpot seconds, or with no objective (tpot 0) whatif.KneeRate's;
+// fillDecode is the whatif.Decode of one replica of capacityTokens on line,
+// the band the policy's, for plannerFill: on no tier, and the line read no
+// lower than the band's bottom (the zero whatif.BelowBand), until the caller
+// says otherwise.
+func fillDecode(line itl.Model, cfg *config.ScalingPolicy, capacityTokens, kvReq, outputTokens float64,
+	replicaCap int64) whatif.Decode {
+	lo, hi := cfg.ITLBand()
+	return whatif.Decode{
+		Line: line, Band: whatif.FillBand{Lo: lo, Hi: hi}, CapacityTokens: capacityTokens,
+		KVPerRequest: kvReq, OutputTokens: outputTokens, ReplicaCap: replicaCap, Replicas: 1,
+	}
+}
+
+// plannerFill is the fill the planner's reader answers for one replica, d:
+// whatif.RateForTPOT's at a mean TPOT of tpot seconds, or with no objective
+// (tpot 0) whatif.KneeRate's;
 // and scale, what the replica's KV at that fill is multiplied by so that the
 // headroom is applied once. ok is false where the reader refuses, or answers
 // no fill in (0, 1].
@@ -284,13 +373,7 @@ func residenceScale(line itl.Model, now, fill float64) float64 {
 // target's fill and divided again, decode was sized at 1/headroom of the
 // planner's figure, 18% more replicas at the default 0.85. A headroom
 // outside (0, 1] is read as 1: no operating point, scale 1, as before.
-func plannerFill(line itl.Model, cfg *config.ScalingPolicy, capacityTokens, kvReq, outputTokens float64,
-	replicaCap int64, tpot, headroom float64) (fill, scale float64, ok bool) {
-	lo, hi := cfg.ITLBand()
-	d := whatif.Decode{
-		Line: line, Band: whatif.FillBand{Lo: lo, Hi: hi}, CapacityTokens: capacityTokens,
-		KVPerRequest: kvReq, OutputTokens: outputTokens, ReplicaCap: replicaCap, Replicas: 1,
-	}
+func plannerFill(d whatif.Decode, tpot, headroom float64) (fill, scale float64, ok bool) {
 	if !(headroom > 0 && headroom <= 1) {
 		headroom = 1
 	}
