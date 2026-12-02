@@ -214,12 +214,13 @@ func OnDefaultB(tier string, line itl.Model) bool {
 // tracker's baseline) or the floor below the band sets, unless it is the
 // default, itl.DefaultBaselineSec, which no fit measured; or an above-band line's B, the least ITL read above
 // the band, which is an upper bound on the engine's floor by construction,
-// so reading below the band from it errs high, never low. A borrowed line is
-// another variant's, and a line of unknown tier has no known provenance:
-// neither is read below the band.
+// so reading below the band from it errs high, never low. A fallback line's
+// B is read through the floor below the band, or off its own readings
+// (itl.FallbackLine). A borrowed line is another variant's, and a line of
+// unknown tier has no known provenance: neither is read below the band.
 func MeasuredIntercept(tier string, line itl.Model) bool {
 	switch tier {
-	case TierOLS, TierBySequences:
+	case TierOLS, TierBySequences, TierFallback:
 		return true
 	case TierPinnedB, TierHeld, TierAboveBand:
 		return math.Abs(line.B-itl.DefaultBaselineSec) > defaultBTolerance*itl.DefaultBaselineSec

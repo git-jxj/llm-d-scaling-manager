@@ -675,6 +675,9 @@ type pricedVariant struct {
 	// loopGain is --decode-loop-gain: each TPOT priced at a rate carries its
 	// loop gain (withLoopGain).
 	loopGain bool
+	// fallback is the decode fallback line the variant is priced on
+	// (applyFallbackLine), nil where it is priced on its own.
+	fallback *itl.FallbackFit
 }
 
 // Where the decode KV per request came from (pricedVariant.residentKV), as
@@ -800,6 +803,9 @@ func (f *answerFlags) decodeVariants(st *learnreplay.State) ([]pricedVariant, er
 		pv := pricedVariant{state: vs, cycle: st.Cycle, cycles: st.Cycles, model: st.ModelID, stated: f.statedOutside(),
 			api: f.hintSource() == hintAPIRecording || f.hintSource() == hintAPIPrometheus}
 		f.assumeIntercept(&pv)
+		if st.DecodeFallbackLine {
+			pv.applyFallbackLine()
+		}
 		vs = pv.state
 		il, ol := vs.Shape.InputTokens, vs.Shape.OutputTokens
 		if f.set["assume-input-tokens"] {
@@ -890,6 +896,9 @@ func (f *answerFlags) decodeVariants(st *learnreplay.State) ([]pricedVariant, er
 		}
 		if vs.BusiestRankFill {
 			pv.flags = append(pv.flags, busiestRankFill)
+		}
+		if pv.fallback != nil {
+			pv.flags = append(pv.flags, whatif.DecodeFallbackLine)
 		}
 		if st.ITLBandFloor > 0 {
 			pv.bandFloor, pv.bandPolicyFloor = st.ITLBandFloor, st.ITLBandPolicyFloor

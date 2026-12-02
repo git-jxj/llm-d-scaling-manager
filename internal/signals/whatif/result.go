@@ -168,6 +168,12 @@ const (
 	// for the same engine configuration: evidence about the configuration,
 	// not about this variant's own load. It has no readings to band.
 	BorrowedLine Flag = "BorrowedLine"
+	// DecodeFallbackLine is an answer priced on a decode line read where no
+	// line of the variant's own fits (TierFallback, itl.FallbackLine): the
+	// floor below the band and the slope of the readings about it, over a
+	// fill range too narrow for the tracker's fit. Its figures carry the
+	// band DecodeFallbackBand calibrates, and are provisional.
+	DecodeFallbackLine Flag = "DecodeFallbackLine"
 	// HeldLine is an answer priced on a line the tracker held: a slope from an
 	// earlier fit, the window having too few readings to fit a new one, or a
 	// line the tier dwell kept where this cycle's readings chose another
@@ -221,6 +227,11 @@ const (
 	// fitted from readings above the band, at a fill of at least
 	// itl.DefaultKSat, for a key that never fitted in the band.
 	TierAboveBand = "above-band"
+	// TierFallback is the capacity planner's decode fallback
+	// (itl.FallbackLine): a line read from the floor below the band and the
+	// readings' slope about it, where the tracker fits none of its own or
+	// only one on the default intercept. Flagged DecodeFallbackLine.
+	TierFallback = "fallback"
 )
 
 // Interval is an uncertainty band around a figure, Lo to Hi in the figure's

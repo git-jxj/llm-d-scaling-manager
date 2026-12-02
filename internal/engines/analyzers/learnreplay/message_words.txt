@@ -188,6 +188,7 @@ Datastore
 Decode
 DecodeChecked
 DecodeEngineMeasured
+DecodeFallbackLine
 DecodeLoopGain
 DecodeOnsetUnchecked
 DecodeSideOmitted
@@ -1157,6 +1158,7 @@ decode
 decode-at-mu
 decode-at-planner-fill
 decode-burst-fill
+decode-fallback-line
 decode-knee
 decode-landed-queue-needs-a-bound
 decode-only
