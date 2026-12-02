@@ -56,11 +56,11 @@ func TestServeController_ReplaysARecordingWithEitherSet(t *testing.T) {
 const e1Day = "../../internal/engines/analyzers/learnreplay/testdata/goldens/e1/recording.jsonl.gz"
 
 // replayedDecode is the decode X and Y the controller as shipped, replayed
-// over e1Day's model at slo, sums over the cycles it decided.
-func replayedDecode(t *testing.T, model string, slo whatifapi.ControllerSLO) (x, y int) {
+// over e1Day's model-03 at slo, sums over the cycles it decided.
+func replayedDecode(t *testing.T, slo whatifapi.ControllerSLO) (x, y int) {
 	t.Helper()
 	src := &servedSources{warn: io.Discard, recordings: filepath.Dir(e1Day)}
-	req := whatifapi.InputsRequest{Model: model, Source: &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: filepath.Base(e1Day)}}
+	req := whatifapi.InputsRequest{Model: "model-03", Source: &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: filepath.Base(e1Day)}}
 	st, err := src.ReplayController(context.Background(), req, whatifapi.ControllerAsShipped, slo)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, st.Close()) }()
@@ -91,12 +91,12 @@ func tpotMean(s float64) whatifapi.ControllerSLO {
 // this recording), Needed and Planned differ from a target that does not; two
 // targets neither of which binds (1 s, 2 s) replay alike.
 func TestServeController_PlannedMovesWithTheSLOWhereItBinds(t *testing.T) {
-	tightX, tightY := replayedDecode(t, "model-03", tpotMean(0.02))
-	looseX, looseY := replayedDecode(t, "model-03", tpotMean(2))
+	tightX, tightY := replayedDecode(t, tpotMean(0.02))
+	looseX, looseY := replayedDecode(t, tpotMean(2))
 	t.Logf("decode X/Y summed over the recording: 20ms %d/%d, 2s %d/%d", tightX, tightY, looseX, looseY)
 	assert.Greater(t, tightX, looseX, "Needed rises at the tight target")
 	assert.Greater(t, tightY, looseY, "and so does Planned")
-	otherX, otherY := replayedDecode(t, "model-03", tpotMean(1))
+	otherX, otherY := replayedDecode(t, tpotMean(1))
 	assert.Equal(t, looseX, otherX, "neither loose target binds: the same Needed")
 	assert.Equal(t, looseY, otherY, "and the same Planned")
 }
