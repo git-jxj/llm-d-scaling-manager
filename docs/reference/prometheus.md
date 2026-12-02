@@ -2285,6 +2285,16 @@ variant served only by warm-pool bridges reports the bridge's k2.
     / ignoring (k2) llmsm_decode_packing_k2_tokens{k2="unbounded"}
   ```
 
+### `llmsm_composite_contributor`
+- **Type**: Gauge, 1 or 0
+- **Description**: Whether a listed analyzer's need was among those the composite chose the variant's replicas from this cycle: 1 when it was, 0 when the policy lists the analyzer and it sized nothing for the variant (no reading this cycle, no figure for the variant, or its last informative result is past its staleness grace). The decision path (`C0-agree`, `C1-single`, `C4-no-signal`) is in the `composite-contributors` cycle log line at `--v=3`.
+- **Labels**: `namespace`, `model_name`, `variant_name`, `analyzer_name` (an analyzer the policy lists to size the model: saturation where listed, and every other enabled entry; never the observe-only `slo` analyzer), plus `controller_instance` when `CONTROLLER_INSTANCE` is set. Deleted with the model.
+- **Use Case**: A model sized on saturation alone while its policy lists throughput: the throughput analyzer dropped out, and the composite proceeded without it. The controller also logs, at Info, each listed analyzer that stops sizing the model (`a listed analyzer sizes no variant of the model`, with the reason) and each that sizes it again. `llmsm_analyzer_target` publishes every analyzer's own target whether or not it counted, so it cannot say this.
+- **Example**: listed analyzers that sized nothing this cycle:
+  ```promql
+  llmsm_composite_contributor == 0
+  ```
+
 ### Load distribution
 
 How evenly the router spreads a model's load over the ready replicas of each

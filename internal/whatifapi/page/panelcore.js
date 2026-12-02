@@ -316,7 +316,8 @@ function panelLive(day, bt, win) {
     const row = {t: dayTime(b.start), lambda: lam, I, h, O, shape: sh.source || "", status: b.status || "",
       provided: b.actual || null, controller: c.planned || null, ctlNeeded: c.needed || null, short: c.short || null,
       ctlFrom: own ? "own" : rep ? "replayed" : "", warmUp: !!(rep && b.controllerReplayedWarmUp),
-      ctlLat: {ttft: l.ttft || null, tpot: l.tpot || null}, planner: b.needed || null, verdict: b.verdict || ""};
+      ctlLat: {ttft: l.ttft || null, tpot: l.tpot || null}, planner: b.needed || null, verdict: b.verdict || "",
+      sizedBy: c.sizedBy || null, paths: c.paths || null};
     const ok = x => x != null && isFinite(x);
     row.lI = ok(lam) && ok(I) ? lam * I : null;
     row.C = ok(row.lI) && ok(h) ? row.lI * h : null;
@@ -954,9 +955,20 @@ function panelReplicaChart(live, role) {
     {fmt: v => v.toFixed(0), aria: role + " replicas, provided and " + panelSuggestedLabel(live) + (live.controller ? ", beside the " + PANEL_PLANNER_LINE + "'s" : "")});
 }
 
+// panelSizedBy is which analyzers the controller's suggestion for role at
+// row r came from and the decision path, as the bucket says
+// (DayController.sizedBy, paths): "" where it says nothing.
+function panelSizedBy(r, role) {
+  const by = (r.sizedBy && r.sizedBy[role]) || [], paths = (r.paths && r.paths[role]) || [];
+  if (!by.length) return "";
+  return "; sized by " + by.join(" and ") + (by.length === 1 ? " alone" : "") + (paths.length ? " (" + paths.join(", ") + ")" : "");
+}
+
 // panelWhy is why the suggested count of a role differs from the one
 // provided, at the latest bucket that has both, naming whose suggestion it
-// is: the controller's, or the planner's at the SLO.
+// is: the controller's, or the planner's at the SLO; and, for the
+// controller's, which analyzers sized it where the bucket says
+// (panelSizedBy).
 function panelWhy(live, role) {
   const who = live.controller ? "suggested by the controller" : "suggested by the planner";
   const slo = live.controller ? "" : " at the SLO";
@@ -965,9 +977,10 @@ function panelWhy(live, role) {
     const has = panelCounts(r.provided, role), wants = panelCounts(r.suggested, role);
     if (has == null || wants == null) continue;
     const at = r.suggested.atLeast ? "at least " : "";
-    if (wants > has) return `${at}${wants} ${who}, ${has} provided: ${wants - has} short${slo}`;
-    if (wants < has) return `${at}${wants} ${who}, ${has} provided: ${has - wants} to spare${slo}`;
-    return `${has} provided, as ${who}`;
+    const by = live.controller ? panelSizedBy(r, role) : "";
+    if (wants > has) return `${at}${wants} ${who}, ${has} provided: ${wants - has} short${slo}${by}`;
+    if (wants < has) return `${at}${wants} ${who}, ${has} provided: ${has - wants} to spare${slo}${by}`;
+    return `${has} provided, as ${who}${by}`;
   }
   return live.controller ? "no bucket of the window has the controller's figure" : "no bucket of the window was sized";
 }

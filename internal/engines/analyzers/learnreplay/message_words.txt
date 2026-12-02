@@ -1750,6 +1750,7 @@ inferred
 infers
 infinite
 info
+informative
 infrastructure
 inline
 input
@@ -2583,6 +2584,7 @@ objective
 observation
 observations
 observe
+observeOnly
 observed
 observed/historical/derived
 observedGPS
@@ -3443,6 +3445,7 @@ singular
 sit
 size
 sized
+sizedBy
 sizedSeconds
 sizes
 skipped
