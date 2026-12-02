@@ -99,7 +99,7 @@ fi
 if [ -z "$current" ]; then
     echo "Installing Kueue ${KUEUE_VERSION} (${MANIFEST_URL})"
     manifest="$tmpdir/manifests.yaml"
-    curl -fsSL --retry 3 -o "$manifest" "$MANIFEST_URL" \
+    curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors -o "$manifest" "$MANIFEST_URL" \
         || die "could not download ${MANIFEST_URL}"
     if command -v sha256sum >/dev/null 2>&1; then
         got="$(sha256sum "$manifest" | cut -d' ' -f1)"

@@ -3400,6 +3400,10 @@ lint-deploy-scripts: ## Run bash -n for deploy/install.sh, deploy/lib/*.sh, and 
 	@bash -n deploy/ci-pr-checks/free-disk.sh
 	@bash -n deploy/ci-pr-checks/disk-report.sh
 	@bash -n hack/check-disk-report.sh
+	@bash -n deploy/ci-pr-checks/fetch-verified.sh
+	@bash -n deploy/ci-pr-checks/install-kind.sh
+	@bash -n deploy/ci-e2e-openshift/install-tools.sh
+	@bash -n hack/check-install-kind.sh
 	@bash -n hack/check-goldens-section.sh
 	@bash -n hack/check-policy-apply-docs.sh
 	@bash -n hack/check-release-latest.sh
@@ -3724,6 +3728,9 @@ lint-deploy-scripts: ## Run bash -n for deploy/install.sh, deploy/lib/*.sh, and 
 	@echo "Checking the e2e disk report never fails the job, whatever its samples..."
 	@# It runs after every e2e job; an empty sample value made it exit 1.
 	@bash hack/check-disk-report.sh
+	@echo "Checking install-kind.sh refuses a download that is not the pinned kind..."
+	@# An XML error page was once installed as /usr/local/bin/kind.
+	@bash hack/check-install-kind.sh
 	@echo "Checking the goldens gate..."
 	@# Runs it on fixture pull requests. A gate that reads a template comment as
 	@# a name, or treats an unreadable diff as no golden moved, passes everything.
