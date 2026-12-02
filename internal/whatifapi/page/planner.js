@@ -337,7 +337,7 @@ async function start() {
   }
   // A server in replay mode (replay.js) plays its recording back: the page
   // follows its cursor, and loads no other source.
-  if (typeof replayStart === "function" && await replayStart(replayPage())) return;
+  if (typeof replayStart === "function" && await replayStart(replayPage(), s)) return;
   // The page opens on a Prometheus window, the last hour ending now; a
   // server with recordings alone opens on its first.
   let kind = s.prometheus ? "prometheus" : s.recordings.length ? "recording" : "";

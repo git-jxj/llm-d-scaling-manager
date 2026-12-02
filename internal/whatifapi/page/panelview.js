@@ -918,7 +918,7 @@ async function pvStart() {
   }
   const s = pv.sources;
   el("pvns").innerHTML = s.namespaces.map(n => `<option${n === s.namespace ? " selected" : ""}>${esc(n)}</option>`).join("");
-  if (await replayStart(pvReplayPage())) return;
+  if (await replayStart(pvReplayPage(), s)) return;
   const asked = pvAsked();
   if (!asked) {
     pvStatus("This server reads no source: start it with --prometheus or --recordings.", true);

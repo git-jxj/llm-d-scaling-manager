@@ -3282,6 +3282,7 @@ sources.prometheus boolean
 sources.recordings array
 sources.recordingsTruncated boolean
 sources.recordings[] string
+sources.replay boolean
 sources.schemaVersion number
 sources.upload object
 sources.upload.maxBytes number
