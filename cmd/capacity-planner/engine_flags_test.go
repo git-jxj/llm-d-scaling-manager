@@ -63,6 +63,10 @@ func TestEngineNotes_EachUnmodeledConfiguration(t *testing.T) {
 			pv.state.Params.ExpertParallel, pv.state.Params.DataParallelSize = true, 8
 			pv.state.Params.MemoryLayout = "all2all_backend=deepep_low_latency"
 		}, moeDataParallel, "DP 8 with expert parallelism, batched all-to-all: ranks step with the busiest, fill is the mean"},
+		{"MoE DP with EP, read at the busiest rank", func(pv *pricedVariant) {
+			pv.state.Params.ExpertParallel, pv.state.Params.DataParallelSize = true, 8
+			pv.state.BusiestRankFill = true
+		}, moeDataParallel, "DP 8 with expert parallelism: ranks step with the busiest, fill is the busiest rank's"},
 		{"MTP past a wide-EP budget", func(pv *pricedVariant) {
 			pv.state.Params.EffectiveMaxBatchedTokens = 256
 			pv.state.Params.CUDAGraphCaptureMax = 1024 // the graphs hold the batch: the budget alone binds
