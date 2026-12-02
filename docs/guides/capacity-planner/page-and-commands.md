@@ -417,6 +417,8 @@ until it does, it says those are not yet available.
 Replay mode plays one recording back as if it were happening now. The Live
 tab then shows what the planner would have shown at each moment of it, and
 the What-if tab prices against the planner as it stood at that moment.
+The task, start to end, is [Replay a recorded day](replay-a-recording.md).
+Without `--replay` the panel is in live mode, the default.
 
 1. Start the server with `--replay` and the recording's file name in
    `--recordings`:

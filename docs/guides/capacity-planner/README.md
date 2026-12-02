@@ -245,6 +245,7 @@ and what to pass ([refused figures](troubleshooting.md#refused-figures)).
 | --- | --- |
 | [Read the planner's answer](read-the-answer.md) | the sample's answer, line by line: knees, verdicts, "at least", the self-check, OUTSIDE VALIDATED REGION |
 | [The page and the commands](page-and-commands.md) | every panel of the page; sizing a rate, a day plan, spares and quota, scenarios |
+| [Replay a recorded day](replay-a-recording.md) | the capacity panel on a recorded day, played back as if live, with the controller beside the planner |
 | [Every way to get and run it](install-options.md) | the container image, signatures, Git Bash, a build from source, Prometheus from a container, a planner on another host |
 | [Run it in a cluster](in-cluster.md) | one planner in a namespace for a team: port-forward on Kubernetes, a Route with login on OpenShift |
 | [Record a window](../record-for-capacity-planner/) | saving a window of Prometheus as a recording: with `capacity-planner`, or with only curl and jq |
