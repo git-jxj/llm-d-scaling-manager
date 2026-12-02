@@ -154,8 +154,9 @@ func TestExport_EveryRecordedStringIsClassified(t *testing.T) {
 	// vocabulary. 178 with the controller's mode on a capture
 	// (ControllerReading.Mode), vocabulary. 179 with the analyzers a
 	// composite variant was sized by (VariantCapacity.Contributors),
-	// vocabulary.
-	assert.Len(t, values, 179, "string value sites")
+	// vocabulary. 180 with where a router latency's TTFT was read
+	// (RouterLatency.TTFTSource), vocabulary.
+	assert.Len(t, values, 180, "string value sites")
 	// 51 since learner PR 5c: LearnedState.StartSamples and StartAdmittedAt,
 	// keyed like StartSeconds, and AnalyzerResult.RoleStartSeeded, by role.
 	// 52 since 5d: LearnedState.StartCounted. 53 since ev-shindin/llm-scaling-manager#495's

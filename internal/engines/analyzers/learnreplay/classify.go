@@ -228,6 +228,9 @@ var valueRules = map[string]rule{
 	// The mode the controller published Y under (domain.ControllerReading.Mode,
 	// constants.ReplicasMode*).
 	"Controller.Mode": {class: classVocab},
+	// Where a router latency's TTFT was read (domain.RouterLatency.TTFTSource,
+	// domain.TTFTSource*): "" the router's own, else a constant.
+	"TTFTSource":      {class: classVocab},
 	"FlowControl":     {class: classVocab},
 	"FreshnessStatus": {class: classVocab}, "Quantity": {class: classVocab}, "Engine": {class: classVocab},
 	"Scope": {class: classVocab}, "Type": {class: classVocab}, "AnalyzerName": {class: classAnalyzer},

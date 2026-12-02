@@ -144,9 +144,11 @@ var reviewed = map[reflect.Type]buckets{
 		// estimates; the replay hands it its own saturation analyzer.
 		// WithModelRefits sets the v2 learners' refit cadence: the replay
 		// refits in the foreground, on the recording's clock; ModelV2At sets
-		// its own.
+		// its own. WithRouter swaps the router's latency source; the
+		// controller replay serves it the recorded latency
+		// (ControllerReplay.ServeRouter).
 		builders: []string{"WithClock", "WithStateTimeout", "WithSlopeHoldFor", "WithRecorder", "WithSettleView",
-			"WithOptimizationInterval", "WithPrefillEstimates", "WithModelRefits"},
+			"WithOptimizationInterval", "WithPrefillEstimates", "WithModelRefits", "WithRouter"},
 		seams: []string{"SetSwitchesForReplay"},
 	},
 	reflect.TypeFor[*throughput.ThroughputAnalyzer](): {
