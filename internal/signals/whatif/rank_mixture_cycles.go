@@ -265,6 +265,11 @@ type RankMixtureZParts struct {
 	// applied.
 	RemainderServer    *RankMixtureServer `json:"remainderServer,omitempty"`
 	RemainderServerOff string             `json:"remainderServerOff,omitempty"`
+	// Coordinator is Z's steps behind a coordinator, each its own line
+	// (RankMixtureSwitches.CoordinatorParts), with its prediction and its
+	// measured median; absent where the switch is off or the window is not
+	// wholly behind a coordinator.
+	Coordinator *RankMixtureCoordinatorParts `json:"coordinator,omitempty"`
 }
 
 // RankMixtureServer is the remainder server's fit (ZServer), seconds and
@@ -349,6 +354,11 @@ type RankMixtureSwitches struct {
 	// (RankMixtureOptions.RemainderServer); the planner's
 	// BacktestRequest.RankMixtureRemainderServer.
 	RemainderServer bool
+	// CoordinatorParts is the variant's coordinator parts
+	// (RankMixtureOptions.CoordinatorParts): the planner's
+	// BacktestRequest.RankMixtureCoordinatorParts, the learner's
+	// slo.SwitchV2CoordinatorParts, off from the constructor.
+	CoordinatorParts bool
 	// MinFitWindow is the shortest fit window the model prices from (the
 	// planner's BacktestRequest.RankMixtureMinFitWindow): 0 is
 	// MinSpreadFitWindow, the default. A model priced from a window under
@@ -456,8 +466,9 @@ func (sw RankMixtureSwitches) Options(slots int) RankMixtureOptions {
 	o := RankMixtureOptions{Slots: slots, MinSpreadSpan: sw.FitWindow(),
 		SpreadFloor: MinSpread, CleanFitSteps: sw.FitSteps, SharesAtLoad: sw.FitSteps,
 		StratifiedMoments: sw.Stratified, KVHold: sw.KVHold, RemainderSpread: sw.RemainderSpread,
-		RemainderServer: sw.RemainderServer, MeasuredShape: sw.MeasuredShape, FitP90Closure: sw.FitP90Closure,
-		KVWaitMean: sw.KVWaitMean, PerRequestSlope: sw.PerRequestSlope, SlowestPod: sw.SlowestPod,
+		RemainderServer: sw.RemainderServer, CoordinatorParts: sw.CoordinatorParts, MeasuredShape: sw.MeasuredShape,
+		FitP90Closure: sw.FitP90Closure,
+		KVWaitMean:    sw.KVWaitMean, PerRequestSlope: sw.PerRequestSlope, SlowestPod: sw.SlowestPod,
 		Structural: sw.Structural, StructuralHeld: sw.StructuralHeld, StructuralLevel: sw.StructuralLevel}
 	if sw.IdentSpread && !sw.NLLine && !sw.Agg {
 		o.MinSpreadSpan, o.IdentSpread = 0, true
@@ -661,6 +672,7 @@ func fitRankMixtureSteps(t mixtureStepTally, buckets, slots int, sw RankMixtureS
 			RemainderA: p.Remainder.A, RemainderB: p.Remainder.B, OverheadSigma: p.Overhead.Sigma, DecodeSigma: p.Decode.Sigma}
 		r.ZParts.remainderShape(p.Remainder)
 		r.ZParts.remainderServer(m)
+		r.ZParts.Coordinator = p.Coordinator.report()
 	}
 	return &RankMixtureFitted{M: m, Report: r}, steps, nil
 }

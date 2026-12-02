@@ -424,6 +424,17 @@ the P/D model (provisional: client CV, below).
   `a0` above 0. `rankMixture` reports
   `fitP90Before`, `a0Floor` and `a0Floored`, and every TTFT is flagged
   `RankMixtureFitP90Closed`.
+- `--rank-mixture-coordinator-parts` (`rankMixtureCoordinatorParts`), with
+  `--experimental-ttft=v2nl-line` only. Behind an llm-d coordinator the
+  router's remainder holds three steps and the decode engine's TTFT two.
+  With the switch each is its own line, fitted on its own series: the
+  coordinator's own time, the prefill phase's return, the decode phase's
+  routing, the KV transfer (`vllm:nixl_xfer_time_seconds`, where the decode
+  pods export it) and the decode engine's first step.
+  `rankMixture.zParts.coordinator` shows each step's prediction beside its
+  measured median. A window with any step outside a coordinator layout is
+  fitted as without it. Not validated: the recordings made before the
+  coordinator's TTFT was combined hold the decode phase alone.
 - `--rank-mixture-kv-wait-mean` (`rankMixtureKVWaitMean`). The KV-deferral
   wait is read off the queue-time histogram at 0.3 s and 1 s, and nothing
   holds its mean to the queue time the engines measured; on production days

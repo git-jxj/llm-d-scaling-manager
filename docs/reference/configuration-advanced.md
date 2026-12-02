@@ -108,6 +108,7 @@ controller by default.
 | `slo-latency-estimates` | slo | off | on | Publishes the calibrated band `llmsm_slo_predicted_band_seconds` beside the v2 figures. |
 | `slo-online-latency` | slo | off | on | The online learner publishes a TTFT and a TPOT every cycle (`learner="online"`). |
 | `slo-tpot-below-band` | slo | off | on | The TPOT mean below the ITL band is read the way the planner reads it. |
+| `slo-v2-coordinator-parts` | slo | off | off | Fits each step of the TTFT behind an llm-d coordinator as its own part of the v2nl-line recipe. Needs `slo-v2-nl-line`. Not validated. |
 | `slo-v2-empty-gate-abstains` | slo | off | on | A v2 fit whose held-out folds scored no step does not pass its gate. |
 | `slo-v2-fit-p90-closure` | slo | off | off | Closes the v2 fit window's own p90 gap and floors its constant. Not validated. |
 | `slo-v2-held-out-fold-spread` | slo | off | on | The v2 held-out folds are priced at a spread fitted inside each fold. |
