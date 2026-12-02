@@ -884,8 +884,7 @@ func (c *cycle) priceReplicas(ctx context.Context) ([]capacity.ReplicaCapacity, 
 				// own (capAtMeasured).
 				price = c.priceAggregated(ac, rm, itlModel, engineParams, batchCap.perRank, fleetShape, muShape, kPrice)
 			} else {
-				price.derived = whatif.DeriveMuAtCap(itlModel, engineParams, batchCap.perRank, c.engineRanks(rm, role, engineParams), rm.TotalKvCapacityTokens,
-					muShape, kPrice, c.muDivisor)
+				price.derived = c.deriveMu(itlModel, rm, role, engineParams, batchCap.perRank, muShape, kPrice)
 			}
 			if !price.derived.OK {
 				muMissing[rm.PodName] = price.derived.Why

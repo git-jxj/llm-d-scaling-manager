@@ -7,6 +7,9 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/inferenceengine"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/capacity"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/itl"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/shape"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
 // SwitchMoEBusiestRank is the replay switch that fits the ITL line of a
@@ -119,6 +122,34 @@ func (a *SaturationAnalyzer) noteBusiestRatios(namespace, modelID string, rows [
 func (c *cycle) busiestRatio(variant string, params *capacity.EngineParams) (float64, bool) {
 	r := c.busiestRatios[variant]
 	return r, r > 1 && c.a.BusiestRankFillFor(params)
+}
+
+// deriveMu is whatif.DeriveMuAtCap for replica rm of role on line, at the
+// replica's engine ranks (engineRanks) and the cycle's mu divisor, on the KV
+// the line's fill is read against (lineCapacityTokens).
+func (c *cycle) deriveMu(line itl.Model, rm domain.ReplicaMetrics, role string, params *capacity.EngineParams,
+	batchCap int64, muShape shape.Shape, kPrice float64) whatif.DerivedMu {
+	ranks := c.engineRanks(rm, role, params)
+	return whatif.DeriveMuAtCap(line, params, batchCap, ranks, c.lineCapacityTokens(rm, params, ranks),
+		muShape, kPrice, c.muDivisor)
+}
+
+// lineCapacityTokens is the KV, in tokens, a replica's line prices its
+// sequences from: its whole capacity (whatif.CapacityTokens: the live
+// reading, else the flag over its ranks), over the variant's busiest/mean
+// rank fill ratio where its line is read at the busiest rank
+// (cycle.busiestRatio). That line's fill is the busiest rank's, and the
+// ranks hold their mean at it, the fill over the ratio: at kPrice the
+// replica runs kPrice x C / ratio / KVreq sequences, as the planner's
+// busiestRankCapacity prices them. On the whole C the derived mu read the
+// busiest rank's step time for every rank's sequences at that fill, and
+// was high by the ratio.
+func (c *cycle) lineCapacityTokens(rm domain.ReplicaMetrics, params *capacity.EngineParams, ranks int) int64 {
+	kv := whatif.CapacityTokens(params, ranks, rm.TotalKvCapacityTokens)
+	if r, ok := c.busiestRatio(rm.VariantName, params); ok {
+		kv /= r
+	}
+	return int64(kv)
 }
 
 // busiestRankRows is rows with each fill the ITL pairs with carried to the
