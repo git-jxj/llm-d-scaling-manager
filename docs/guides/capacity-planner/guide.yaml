@@ -263,9 +263,10 @@ replay:
   ready:
     note: |
       The server reads the recording once, at every snapshot, when it starts: about 2 minutes for a 24-hour day on a
-      22-CPU machine, longer on a laptop. Wait for status ready.
+      22-CPU machine, longer on a laptop. Wait for status ready. Status failed means the recording cannot be played,
+      and detail says why.
     run: |
-      curl -s http://127.0.0.1:8080/v1/replay | jq '{status, readSeconds, totalCycles, resolved}'
+      curl -s http://127.0.0.1:8080/v1/replay | jq '{status, detail, readSeconds, totalCycles, resolved}'
   open:
     note: The capacity panel. If neither command opens a browser, paste the address into one.
     run: |

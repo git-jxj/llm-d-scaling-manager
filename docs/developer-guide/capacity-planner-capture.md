@@ -293,6 +293,46 @@ present, absent and NaN.
 | `GPUsPerReplica`, `AcceleratorName` | `kube_pod_container_resource_requests{resource="nvidia_com_gpu"}`; `kube_pod_info` joined to `kube_node_labels`; else `--gpus-per-replica`, `--accelerator` |
 | Engine parameters | `--engine`, `--engine-args`, `--batch-cap`, parsed by `capacity.ParseEngineArgs`; the prefill role's from `--prefill-engine-args` when given (empty is the engine's defaults, and `--batch-cap` is then the decode role's only), else from `--engine-args` and `--batch-cap` like every role |
 
+## What the panel's replay reads
+
+`serve --replay` (`cmd/capacity-planner/serve_playback.go`,
+`internal/whatifapi/playback.go`) reads a generated recording or a
+controller's own learner recording the same way. What it needs of the file,
+and where each part comes from:
+
+- **One fleet.** Every snapshot is an inputs request with no model or
+  variant (`PlaybackConfig.Model`, `PrefillVariant` and `DecodeVariant` are
+  never set: `playbackFlags.config` passes only the source, the snapshots,
+  the window and the start). So the recording must hold one model
+  (`learnreplay` refuses more: "the recording holds ...; name one"), one
+  decode variant (`servedSources.resolved`: "a plan prices one P/D fleet")
+  and at most one prefill variant (`answerFlags.prefillState`). Either
+  refusal fails the playback (`PlaybackFailed`, the error in `Detail`).
+- **The recorded controller** is `VariantReplicaState.Controller`, which only
+  a capture fills (`internal/whatifsource/controller.go`). It reads
+  `ControllerSeries` by `variant_name`, the ScaledObject's name, and
+  `matchControllerVariants` maps each name to a captured variant: through
+  the HPA KEDA made (`keda-hpa-<name>`, else its
+  `app.kubernetes.io/part-of` label), else a variant of the same name, which
+  is how a labelled workload in passive mode without KEDA matches. A
+  controller's own recording carries no `Controller`, so its replay always
+  shows the replayed controller.
+- **Passive mode** is `ControllerReading.Mode`, from the `mode` label of
+  `llmsm_replicas_provided`; `recordedPassive` in
+  `internal/engines/steadystate/controller_replay.go` replays a model passive
+  when any variant's reading says so. Without the controller's series every
+  model is replayed active.
+- **Floor and ceiling** are `VariantReplicaState.MinReplicas` and
+  `MaxReplicas`. A controller recording has them from the ScaledObject; a
+  capture from the HPA (`hpaBounds`, `setReplicaBounds`), with
+  `--kube-state-metrics` only. A capture with no HPA leaves them unset and
+  says nothing; only a refused bounds query is flagged.
+- **The SLO** is the recording's policy: the capture's `--policy`, or the
+  controller's entry. `serve --ttft-target` and `--tpot-target` stand in
+  where it sets none (`serve_slo.go`).
+- **Not read:** the engine-detail histograms and `EngineConfigs`, and the
+  router-detail histograms (`slo` clears them, `model_learners.go`).
+
 ## What a capture cannot know
 
 Each of these is either flagged in the capture or fixed by what it writes:

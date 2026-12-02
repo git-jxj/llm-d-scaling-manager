@@ -43,8 +43,72 @@ For an operator collecting a window for someone else to plan from.
    feature you do not run; `present` should cover the ones you do. An
    `EMPTY:` line names a kube-state-metrics series that came back empty, the
    kube-state-metrics setting that turns it on, and what is lost without it.
-7. Send `planner-export.tgz`, and the router version and LMCache config
-   beside it.
+7. **The scaling policy, for a replay on the capacity panel:** the model's
+   entry from the scaling-policy ConfigMap, as a file. The export does not
+   hold it; whoever loads the export passes it to `capture --policy`
+   ([Record a day for the replay](#record-a-day-for-the-replay)).
+8. Send `planner-export.tgz`, and the router version, LMCache config and
+   scaling-policy entry beside it.
+
+## Record a day for the replay
+
+The capacity panel can play a recorded day back
+([Replay a recorded day](../capacity-planner/replay-a-recording.md)). Record
+it with Path 1, or Path 2 and then load it, as below. The replay needs:
+
+1. **One model, one fleet.** The replay plays one model with one decode
+   variant and at most one prefill variant. `capture` records every model in
+   `--namespace`, and neither `capture` nor `serve --replay` can pick one.
+   Record a namespace that serves one model. Otherwise the replay does not
+   start: `/v1/replay` reads `"status": "failed"`, and `detail` names the
+   models or variants it found.
+2. **Each Pod's role, for a P/D fleet**: kube-state-metrics with the
+   `llm-d.ai/role` label ([Prerequisites](#prerequisites)), or `--role-of`.
+   Without them each variant is recorded as serving both roles, and two of
+   them do not replay.
+3. **24 hours at the default `--step 15s`**, from 5 minutes before the
+   start. Take more than the panel's Live window (6 hours,
+   `serve --replay-window`): the cursor starts one window into the day. A
+   day is about 5,800 cycles, within the capture's bounds
+   ([Load on Prometheus](#load-on-prometheus)).
+4. **Engine arguments for each role**: `--engine-args`, and
+   `--prefill-engine-args` for prefill (without it, prefill takes
+   `--engine-args`). The capture reads them only from these flags: what the
+   flags leave out, the replay reads as the engine's defaults.
+5. **The SLO**: `--policy <file>`, the model's entry from the
+   scaling-policy ConfigMap. The panel opens at its targets, and the
+   replayed controller runs at them. Without it, give `serve --ttft-target`
+   and `--tpot-target` at replay time.
+6. **kube-state-metrics** (`--kube-state-metrics`). Besides readiness and
+   roles, it gives each variant its ScaledObject's floor and ceiling, read
+   from the HPA that KEDA made (`kube_horizontalpodautoscaler_*`). An HPA
+   that a ScaledObject names itself is matched by its
+   `app.kubernetes.io/part-of` label: add
+   `horizontalpodautoscalers=[app.kubernetes.io/part-of]` to
+   `--metric-labels-allowlist` for it. Without KEDA (passive mode with
+   labelled workloads) there is no HPA, and the variant has no floor or
+   ceiling in the replay.
+
+`--record-engine-detail` and `--record-router-detail` are not needed: the
+panel reads neither.
+
+**Check the capture's controller lines.** Where the scaling manager ran in
+the window, `capture` prints which of its series it found, then one line per
+name it published under:
+
+```
+controller's series: present llmsm_replicas_suggested, llmsm_replicas_provided, ...
+  controller's my-model-decode is variant my-model-decode at 5761 steps (its HPA scales it)
+```
+
+`(the variant has its name)` is the match without KEDA. A line that reads
+`matched no variant` says why: those figures are not in the recording, and
+the panel draws a replayed controller instead of the recorded one. A model
+the controller ran in passive mode is replayed passive.
+
+**Check the recording before you hand it over.** Start the replay on it
+([Replay a recorded day, step 2](../capacity-planner/replay-a-recording.md#2-start-the-server-on-the-recording))
+and wait for `"status": "ready"`.
 
 ## Prerequisites
 
@@ -206,6 +270,8 @@ How to read their answers: [Read the command-line answers](#read-the-command-lin
 To look at the recording in the planner's page, put `run.jsonl.gz` (the
 recording, not `run.capture.jsonl.gz`) in a directory and serve it:
 [Start the planner](../capacity-planner/install-options.md#start-the-planner).
+To play a day back on the capacity panel, see
+[Record a day for the replay](#record-a-day-for-the-replay).
 
 **Go easy on Prometheus.** A capture asks one range query per planner query
 over the whole window: about 56 for one vLLM model. An hour is light; a day

@@ -28,12 +28,17 @@ Record a day of your fleet with [Record a window](../record-for-capacity-planner
 recording, `run.jsonl.gz`. Take 24 hours. Rename it to something you will
 recognise, such as `my-day.jsonl.gz`.
 
+A replay plays **one model with one fleet**: one decode variant, and at most
+one prefill variant. Record a namespace that serves one model, with each
+Pod's role. [Record a day for the replay](../record-for-capacity-planner/#record-a-day-for-the-replay)
+lists what else the recording needs.
+
 If someone else recorded the day, ask them for the file `generate` wrote,
 not the capture beside it.
 
-A recording made while the controller ran carries the controller's own
-figures (what it asked for and what it planned). The panel then draws those
-figures. A recording without them gets a replayed controller instead
+A recording captured while the scaling manager ran carries the controller's
+own figures (what it asked for and what it planned). The panel then draws
+those figures. A recording without them gets a replayed controller instead
 ([step 4](#4-read-the-controller)).
 
 ## 2. Start the server on the recording
@@ -83,8 +88,9 @@ Start it well before you need it. Wait until it is ready:
 <!-- guide:replay.ready start -->
 ```bash
 # The server reads the recording once, at every snapshot, when it starts: about 2 minutes for a 24-hour day on a
-# 22-CPU machine, longer on a laptop. Wait for status ready.
-curl -s http://127.0.0.1:8080/v1/replay | jq '{status, readSeconds, totalCycles, resolved}'
+# 22-CPU machine, longer on a laptop. Wait for status ready. Status failed means the recording cannot be played,
+# and detail says why.
+curl -s http://127.0.0.1:8080/v1/replay | jq '{status, detail, readSeconds, totalCycles, resolved}'
 ```
 <!-- guide:replay.ready end -->
 
@@ -146,10 +152,14 @@ same line.
 The replayed controller is not the controller in your cluster:
 
 - **No quota and no node inventory.** No utilization share, no GPU or quota
-  shortfall: Needed is what the analyzers ask for with no ceiling.
+  shortfall: Needed is what the analyzers ask for with no quota ceiling.
 - **No router source**, and the default variant cost.
-- **No passive mode.** The recording does not say which variants were
-  passive, so every variant is replayed as active.
+- **Passive mode only where the recording says so.** A model the recorded
+  controller published as passive is replayed passive. A recording without
+  the controller's figures replays every model as active.
+- **ScaledObject bounds only where the recording has them.** The floor and
+  ceiling come from the HPA that KEDA made, as kube-state-metrics showed it.
+  Without one (no KEDA, or no kube-state-metrics) the variant has none.
 - **It moves nothing.** Running is always what the fleet ran.
 - **It starts with nothing learned.** The first cycles, while it learns the
   ITL line, are a warm-up, shaded grey on the replica charts.
