@@ -57,12 +57,14 @@ The capacity panel can play a recorded day back
 ([Replay a recorded day](../capacity-planner/replay-a-recording.md)). Record
 it with Path 1, or Path 2 and then load it, as below. The replay needs:
 
-1. **One model, one fleet.** The replay plays one model with one decode
+1. **Which fleet to play.** The replay plays one model with one decode
    variant and at most one prefill variant. `capture` records every model in
-   `--namespace`, and neither `capture` nor `serve --replay` can pick one.
-   Record a namespace that serves one model. Otherwise the replay does not
-   start: `/v1/replay` reads `"status": "failed"`, and `detail` names the
-   models or variants it found.
+   `--namespace`; where it holds more than one, name it at replay time with
+   `serve --replay-model`, `--replay-decode-variant` and
+   `--replay-prefill-variant`. Without them the replay does not start:
+   `/v1/replay` reads `"status": "failed"`, and `detail` names what it found
+   and the flag to pick one with. The one case no flag picks is one model
+   served in two namespaces: record one namespace.
 2. **Each Pod's role, for a P/D fleet**: kube-state-metrics with the
    `llm-d.ai/role` label ([Prerequisites](#prerequisites)), or `--role-of`.
    Without them each variant is recorded as serving both roles, and two of
@@ -89,7 +91,10 @@ it with Path 1, or Path 2 and then load it, as below. The replay needs:
    `horizontalpodautoscalers=[app.kubernetes.io/part-of]` to
    `--metric-labels-allowlist` for it. Without KEDA (passive mode with
    labelled workloads) there is no HPA, and the variant has no floor or
-   ceiling in the replay.
+   ceiling in the replay. The capture then prints a `flag:` line per variant
+   (`variant <name> has no ScaledObject floor or ceiling at N of M steps`),
+   and the panel's Needed and Planned note says at how many cycles the
+   replayed controller ran unbounded.
 
 `--record-engine-detail` and `--record-router-detail` are not needed: the
 panel reads neither.
@@ -835,7 +840,11 @@ its owner only (mode 0600).
 
 What a capture cannot know, and flags: engine parameters (always from flags),
 rollouts (never seen), readiness without kube-state-metrics (every Pod reads as
-Ready), and LeaderWorkerSets (use `--role-of`). The `flag:` lines name each.
+Ready), a variant's ScaledObject floor and ceiling where no HPA of it shows,
+and the replicas of a LeaderWorkerSet whose Pods kube-state-metrics exports
+without their `leaderworkerset.sigs.k8s.io/*` labels (add them to the
+allowlist, see [Prerequisites](#prerequisites); with them a LeaderWorkerSet
+is one variant, one group of Pods per replica). The `flag:` lines name each.
 
 ## The model config and the GPU
 

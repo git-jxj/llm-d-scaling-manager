@@ -29,8 +29,9 @@ recording, `run.jsonl.gz`. Take 24 hours. Rename it to something you will
 recognise, such as `my-day.jsonl.gz`.
 
 A replay plays **one model with one fleet**: one decode variant, and at most
-one prefill variant. Record a namespace that serves one model, with each
-Pod's role. [Record a day for the replay](../record-for-capacity-planner/#record-a-day-for-the-replay)
+one prefill variant. Record with each Pod's role. Where the recording holds
+more, step 2 names the fleet to play.
+[Record a day for the replay](../record-for-capacity-planner/#record-a-day-for-the-replay)
 lists what else the recording needs.
 
 If someone else recorded the day, ask them for the file `generate` wrote,
@@ -82,6 +83,13 @@ docker run --rm --user "$(id -u):$(id -g)" -p 127.0.0.1:8080:8080 -v "$PWD/recor
   --ttft-target 8s@p90 --tpot-target 50ms --replay-snapshots 6 --inputs-cache-size 8Gi
 ```
 <!-- guide:replay.image end -->
+
+**A recording of more than one model or variant.** Name the fleet to play
+with `--replay-model my-model`, and, where the model has several,
+`--replay-decode-variant my-model-decode` and
+`--replay-prefill-variant my-model-prefill`. The model is named as the
+recording names it, without its namespace. Without them the server reports
+`failed`, and `detail` lists what the recording holds and the flag to add.
 
 Start it well before you need it. Wait until it is ready:
 
@@ -159,7 +167,8 @@ The replayed controller is not the controller in your cluster:
   the controller's figures replays every model as active.
 - **ScaledObject bounds only where the recording has them.** The floor and
   ceiling come from the HPA that KEDA made, as kube-state-metrics showed it.
-  Without one (no KEDA, or no kube-state-metrics) the variant has none.
+  Without one (no KEDA, or no kube-state-metrics) the variant has none, and
+  the note under the replica charts says at how many cycles it ran so.
 - **It moves nothing.** Running is always what the fleet ran.
 - **It starts with nothing learned.** The first cycles, while it learns the
   ITL line, are a warm-up, shaded grey on the replica charts.

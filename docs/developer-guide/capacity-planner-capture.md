@@ -300,14 +300,17 @@ present, absent and NaN.
 controller's own learner recording the same way. What it needs of the file,
 and where each part comes from:
 
-- **One fleet.** Every snapshot is an inputs request with no model or
-  variant (`PlaybackConfig.Model`, `PrefillVariant` and `DecodeVariant` are
-  never set: `playbackFlags.config` passes only the source, the snapshots,
-  the window and the start). So the recording must hold one model
-  (`learnreplay` refuses more: "the recording holds ...; name one"), one
-  decode variant (`servedSources.resolved`: "a plan prices one P/D fleet")
-  and at most one prefill variant (`answerFlags.prefillState`). Either
-  refusal fails the playback (`PlaybackFailed`, the error in `Detail`).
+- **One fleet.** Every snapshot is an inputs request for the fleet
+  `--replay-model`, `--replay-decode-variant` and `--replay-prefill-variant`
+  name (`PlaybackConfig.Model`, `DecodeVariant`, `PrefillVariant`, set by
+  `playbackFlags.config`); empty takes the only one. A recording that holds
+  more than one is refused by `learnreplay` (`QueryError.Models`),
+  `servedSources.resolved` (decode variants) or `answerFlags.prefillState`
+  (prefill variants), and the refusal fails the playback (`PlaybackFailed`,
+  the error in `Detail`). The playback marks its own requests
+  (`whatifapi.InPlayback`), so `answerFlags.replayFleet` names the flags in
+  these refusals, not the request fields. A model in two namespaces cannot be
+  picked: a recording source carries no namespace.
 - **The recorded controller** is `VariantReplicaState.Controller`, which only
   a capture fills (`internal/whatifsource/controller.go`). It reads
   `ControllerSeries` by `variant_name`, the ScaledObject's name, and
@@ -325,8 +328,15 @@ and where each part comes from:
 - **Floor and ceiling** are `VariantReplicaState.MinReplicas` and
   `MaxReplicas`. A controller recording has them from the ScaledObject; a
   capture from the HPA (`hpaBounds`, `setReplicaBounds`), with
-  `--kube-state-metrics` only. A capture with no HPA leaves them unset and
-  says nothing; only a refused bounds query is flagged.
+  `--kube-state-metrics` only. `setReplicaBounds` flags each variant left
+  with none, at how many steps and why (no kube-state-metrics, no HPA), or
+  once a refused bounds query. The replayed controller marks each cycle
+  with a variant with no ceiling (`ReplayedCycle.Unbounded`, from
+  `MaxReplicas`: a ceiling is always read where an HPA was), and
+  `DayControllerReplay.Detail` counts them for the panel's note.
+- **The policy of a Path 2 export** travels as `planner-export/policy.yaml`
+  (`POLICY_FILE` in the describe step), which the load step passes as
+  `--policy`; `hack/check-record-export.sh` checks both ends.
 - **The SLO** is the recording's policy: the capture's `--policy`, or the
   controller's entry. `serve --ttft-target` and `--tpot-target` stand in
   where it sets none (`serve_slo.go`).
