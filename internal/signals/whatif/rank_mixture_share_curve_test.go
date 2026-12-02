@@ -158,8 +158,8 @@ func TestShareLoadCurve_ALightLoadPricesTheLightRatio(t *testing.T) {
 // already (SharesAtLoad, which comes first), and the aggregated model does
 // not read it.
 func TestShareLoadCurve_V2Only(t *testing.T) {
-	assert.False(t, RankMixtureSwitches{}.Options(4).ShareLoadCurve, "off by default")
-	assert.False(t, DefaultRankMixtureShareLoadCurve)
+	assert.False(t, RankMixtureSwitches{}.Options(4).ShareLoadCurve, "the zero value is off")
+	assert.True(t, DefaultRankMixtureShareLoadCurve, "the planner's default, provisional: client CV")
 	assert.True(t, RankMixtureSwitches{ShareLoadCurve: true}.Options(4).ShareLoadCurve)
 	assert.False(t, RankMixtureSwitches{ShareLoadCurve: true, NLLine: true}.Options(4).ShareLoadCurve)
 	assert.False(t, RankMixtureSwitches{ShareLoadCurve: true, Agg: true}.Options(4).ShareLoadCurve)

@@ -318,8 +318,17 @@ type RankMixtureSwitches struct {
 }
 
 // DefaultRankMixtureShareLoadCurve is the planner's
-// RankMixtureSwitches.ShareLoadCurve: off.
-const DefaultRankMixtureShareLoadCurve = false
+// RankMixtureSwitches.ShareLoadCurve: on, provisional: client CV. On a
+// pre-registered cross-validation of three day-long recordings of one P/D
+// fleet (time, load and cross-day folds), it priced the mean TTFT within
+// 20 % no worse than one profile in every fold kind, read no p90 newly
+// under what was measured beyond 0.02, priced no fewer steps, and read
+// better on the load folds (the share within 20 % at the median fold 0.958
+// against 0.955) and across days (p90 plus p95 misses 0.997 against 1.028).
+// One pod count only, so a count the recording did not run is not tested;
+// held-out days confirm or reverse it. The controller keeps it off
+// (slo.SwitchV2ShareLoadCurve, off from the constructor).
+const DefaultRankMixtureShareLoadCurve = true
 
 // DefaultRankMixtureHeldOutFoldSpread is the planner's
 // RankMixtureSwitches.HeldOutFoldSpread: on. Off, the held-out mean is
