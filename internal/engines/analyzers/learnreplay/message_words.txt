@@ -1153,6 +1153,7 @@ decode
 decode-at-mu
 decode-at-planner-fill
 decode-burst-fill
+decode-fill-mean-kv
 decode-knee
 decode-landed-queue-needs-a-bound
 decode-only
@@ -1887,6 +1888,7 @@ k2-batch-held-at-itl-target
 k2-compute
 k2-decision
 k2-decode-budget-at-computed-prompt
+k2-derived-window-median
 k2-first-reading-waits-for-a-second
 k2-held-dropped
 k2-itl-bound
@@ -1904,6 +1906,7 @@ k2BatchBound
 k2Borrows
 k2ComputeBound
 k2Cycles
+k2DerivedWindow
 k2Forgotten
 k2History
 k2Logged

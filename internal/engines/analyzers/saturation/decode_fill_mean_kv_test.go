@@ -81,11 +81,11 @@ func TestDecodeFillMeanKV_OnlyWhereTheFillPrices(t *testing.T) {
 		"no KV reading")
 }
 
-func TestDecodeFillMeanKVAndWindow_OffFromTheConstructor(t *testing.T) {
+func TestDecodeFillMeanKVAndWindow_ConstructorDefaults(t *testing.T) {
 	a := NewSaturationAnalyzer(capacity.NewStore())
 	fields := a.switchFields()
-	for _, name := range []string{SwitchK2DerivedWindowMedian, SwitchDecodeFillMeanKV} {
+	for name, on := range map[string]bool{SwitchK2DerivedWindowMedian: true, SwitchDecodeFillMeanKV: false} {
 		require.Contains(t, ReplaySwitchNames(), name)
-		assert.False(t, *fields[name], name)
+		assert.Equal(t, on, *fields[name], name)
 	}
 }

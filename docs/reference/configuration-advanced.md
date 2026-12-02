@@ -123,6 +123,17 @@ controller by default.
 | `slo-v2-window-evidence` | slo | off | not listed (off) | Keeps each model's v2 window in a ConfigMap across a restart, with `LEARNED_STATE_SNAPSHOT` on. No planner side. |
 | `spec-accepted-at-most-k` | slo | off | on | Withholds speculative-decoding rows whose accepted drafts per step read above `num_speculative_tokens`. |
 
+#### Switches added in v0.14.1
+
+Read as the v0.14.0 table above. *Provisional* means on by default on its
+pre-registered evidence, and turned back off if a held-out day shows it
+worse.
+
+| Switch | Analyzer | Controller | Capacity planner | What it does on |
+| --- | --- | --- | --- | --- |
+| `k2-derived-window-median` | saturation | **on (provisional)** | off | Prices each replica's derived k2 (P3) at the median of its readings over the last 10 minutes, outliers past 3 scaled MADs dropped, not at one cycle's figure. Replayed as shipped over five production P/D days: no fold moved the wrong way, and decode's ask reversed 33% less often. Listed off in the planner: with the planner's recipe it missed the reversal bar. The cost is lag: a real change in the fleet's shape reaches the price after about half the window. Turn it off with `k2-derived-window-median=false`. |
+| `decode-fill-mean-kv` | saturation | off | off | Charges decode its mean KV where the planner's fill prices it. Failed its check; leave it off. |
+
 Experimental, for shadow runs: run the controller with `passive: "true"` until
 the switches have been validated. A switch can change the replica counts the
 controller suggests, and an active controller writes them; the controller

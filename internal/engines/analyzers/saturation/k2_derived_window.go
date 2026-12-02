@@ -29,7 +29,13 @@ import (
 // window (P2), and k1 is not a reading. The cost is lag: a real change in
 // the fleet's shape reaches the price after about half the window.
 //
-// Off from the constructor and in the planner, which prices no k2.
+// On from the constructor, provisionally: replayed as shipped over five
+// production P/D days against its pre-registration, no fold moved the
+// wrong way (under the planner, deficit, over by three or more) and
+// decode's ask reversed 33% less often. Listed off in the planner's
+// switches (learnreplay.PlannerSwitches): with the planner's recipe it
+// missed the reversal bar (-21% against 25%), and the planner prices no
+// k2. It goes back off if a held-out day shows a fold worse.
 const SwitchK2DerivedWindowMedian = "k2-derived-window-median"
 
 // K2DerivedWindow is how far back SwitchK2DerivedWindowMedian reads P3

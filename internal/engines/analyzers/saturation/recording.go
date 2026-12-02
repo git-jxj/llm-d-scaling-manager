@@ -481,9 +481,10 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// (decode_planner_fill.go). Off from the constructor, on in the planner.
 		SwitchDecodeAtPlannerFill: &a.decodeAtPlannerFill,
 		// The derived k2 (P3) priced at its windowed median
-		// (k2_derived_window.go), and decode charged its mean KV where the
-		// planner's fill prices it (decode_planner_fill.go). Both off from
-		// the constructor and in the planner.
+		// (k2_derived_window.go): on from the constructor (provisional),
+		// off in the planner. Decode charged its mean KV where the planner's
+		// fill prices it (decode_planner_fill.go): off from the constructor
+		// and in the planner.
 		SwitchK2DerivedWindowMedian: &a.k2DerivedWindowMedian,
 		SwitchDecodeFillMeanKV:      &a.decodeFillMeanKV,
 	}

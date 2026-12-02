@@ -570,8 +570,9 @@ type SaturationAnalyzer struct {
 	// from the constructor, on in the planner.
 	decodeAtPlannerFill bool
 	// k2DerivedWindowMedian is SwitchK2DerivedWindowMedian
-	// (k2_derived_window.go), and decodeFillMeanKV SwitchDecodeFillMeanKV
-	// (decode_planner_fill.go): both off from the constructor and in the
+	// (k2_derived_window.go): on from the constructor (provisional), listed
+	// off in the planner. decodeFillMeanKV is SwitchDecodeFillMeanKV
+	// (decode_planner_fill.go): off from the constructor and in the
 	// planner.
 	k2DerivedWindowMedian, decodeFillMeanKV bool
 	// k2DerivedWindow is each k2 key's P3 readings within K2DerivedWindow,
@@ -899,6 +900,7 @@ func NewSaturationAnalyzer(store *capacity.Store) *SaturationAnalyzer {
 		decodeSaturatedAt:      make(map[string]time.Time),
 		decodeFillSaturatedAt:  make(map[string]time.Time),
 		k2DerivedWindow:        make(map[string]*k2DerivedReadings),
+		k2DerivedWindowMedian:  true,
 		hotRankHeld:            make(map[string]hotRankMemo),
 		decodeOwing:            make(map[string]*decodeOwingMemo),
 		k2Settle:               make(map[string]*settleMemo),
