@@ -606,7 +606,7 @@ func (a *ThroughputAnalyzer) analyze(
 			continue
 		}
 
-		supply, perReplicaSupply, nKV := computeVariantSupply(variantMetrics, shape, itlSat)
+		supply, perReplicaSupply, nKV := computeVariantSupply(variantMetrics, shape, itlSat, engines[variantName].batchCap)
 		if supply == 0 {
 			continue
 		}
@@ -978,10 +978,21 @@ func estimateQueueDemand(sq *domain.SchedulerQueueMetrics, itlSat, drainFactor f
 
 // computeVariantSupply computes the aggregate μ_dec_sat supply for a variant.
 //
-// Per replica: N_dec_sat = DefaultKSat × KV_max / KVreq; μ_dec_sat = N_dec_sat / itlSat.
+// Per replica: N_dec_sat = min(DefaultKSat × KV_max / KVreq, batchCap × ranks);
+// μ_dec_sat = N_dec_sat / itlSat. batchCap is the sequence cap one engine rank
+// states (the flags' max_num_seqs, or the llm-d.ai/max-num-seqs annotation:
+// capacity.EngineParams.StatedBatchCap), and a replica runs it on each of its
+// engine ranks (domain.ReplicaMetrics.Ranks), as the saturation analyzer's
+// derived mu caps its sequences (itl.CappedSequences). Short requests hold
+// fewer tokens a sequence, and the KV alone then counts more sequences than
+// the engine admits: uncapped, the supply read high and the analyzer asked
+// for too few replicas. A batchCap of 0 (none stated) caps nothing: the
+// parser's default is not what every release runs.
+//
 // Returns (totalSupply Σμ_dec_sat, perReplicaSupply mean(μ_dec_sat), nKV count of
 // KV-capable replicas). All are zero when no replica has KV capacity data.
-func computeVariantSupply(metrics []domain.ReplicaMetrics, shape shape.Shape, itlSat float64) (total, perReplica float64, nKV int) {
+func computeVariantSupply(metrics []domain.ReplicaMetrics, shape shape.Shape, itlSat float64,
+	batchCap int64) (total, perReplica float64, nKV int) {
 	var sum float64
 	var n int
 	for _, m := range metrics {
@@ -992,7 +1003,11 @@ func computeVariantSupply(metrics []domain.ReplicaMetrics, shape shape.Shape, it
 		// itl.Sequences, rather than the same product written out again. It
 		// also returns 0 where KVreq is non-positive, where this divided by
 		// zero and carried +Inf into the supply.
-		nSat := itl.Sequences(itl.DefaultKSat, kvMax, shape.KVreq)
+		replicaCap := 0.0
+		if batchCap > 0 {
+			replicaCap = float64(batchCap) * float64(m.Ranks())
+		}
+		nSat := itl.CappedSequences(itl.DefaultKSat, kvMax, shape.KVreq, replicaCap)
 		sum += nSat / itlSat
 		n++
 	}

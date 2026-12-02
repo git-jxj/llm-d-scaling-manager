@@ -2237,7 +2237,7 @@ var _ = Describe("computeVariantSupply", func() {
 		noKV := shape
 		noKV.KVreq = 0
 		total, perReplica, nKV := computeVariantSupply(
-			[]domain.ReplicaMetrics{replicaWithCap(65536)}, noKV, itlSat)
+			[]domain.ReplicaMetrics{replicaWithCap(65536)}, noKV, itlSat, 0)
 		Expect(total).To(BeZero())
 		Expect(perReplica).To(BeZero())
 		Expect(nKV).To(Equal(1), "the replica is counted; it simply supplies nothing")
@@ -2249,7 +2249,7 @@ var _ = Describe("computeVariantSupply", func() {
 		// mean to the KV-capable count rather than to the replica count.
 		total, perReplica, nKV := computeVariantSupply(
 			[]domain.ReplicaMetrics{replicaWithCap(65536), replicaWithCap(131072), replicaWithCap(0)},
-			shape, itlSat)
+			shape, itlSat, 0)
 		Expect(nKV).To(Equal(2))
 		// Σ_r DefaultKSat × KV_max_r / KVreq / itlSat over the KV-capable replicas.
 		Expect(total).To(BeNumerically("~", itl.DefaultKSat*(65536+131072)/shape.KVreq/itlSat, 1e-6))
@@ -2258,9 +2258,23 @@ var _ = Describe("computeVariantSupply", func() {
 
 	It("skips a replica with non-positive TotalKvCapacityTokens", func() {
 		total, perReplica, nKV := computeVariantSupply(
-			[]domain.ReplicaMetrics{replicaWithCap(0)}, shape, itlSat)
+			[]domain.ReplicaMetrics{replicaWithCap(0)}, shape, itlSat, 0)
 		Expect(nKV).To(Equal(0))
 		Expect(total).To(Equal(0.0))
 		Expect(perReplica).To(Equal(0.0))
+	})
+
+	It("holds each replica to its stated batch cap over its ranks", func() {
+		// 0.85 x 1,048,576 / 1,024 = 870 sequences by the KV alone; a cap of
+		// 64 a rank runs 128 on two ranks, and the supply is theirs. A replica
+		// whose KV holds fewer than the cap keeps the KV's count.
+		big := domain.ReplicaMetrics{TotalKvCapacityTokens: 1 << 20, EngineRanks: 2}
+		total, _, _ := computeVariantSupply([]domain.ReplicaMetrics{big}, shape, itlSat, 64)
+		Expect(total).To(BeNumerically("~", 128/itlSat, 1e-9))
+		small := domain.ReplicaMetrics{TotalKvCapacityTokens: 65536}
+		total, _, _ = computeVariantSupply([]domain.ReplicaMetrics{small}, shape, itlSat, 64)
+		Expect(total).To(BeNumerically("~", itl.DefaultKSat*65536/shape.KVreq/itlSat, 1e-6))
+		total, _, _ = computeVariantSupply([]domain.ReplicaMetrics{big}, shape, itlSat, 0)
+		Expect(total).To(BeNumerically("~", itl.DefaultKSat*(1<<20)/shape.KVreq/itlSat, 1e-6), "none stated: uncapped")
 	})
 })
