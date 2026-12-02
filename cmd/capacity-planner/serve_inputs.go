@@ -45,8 +45,10 @@ func inputsDoc(f *answerFlags, st *learnreplay.State, pv *pricedVariant, ps *lea
 		doc.Fleet.Prefill = &whatifapi.RoleInfo{Variant: ps.Variant, Replicas: ps.Pods, GPUsPerReplica: variantGPUs(st, ps.Variant),
 			Engine: engineInfo(variantState(st, ps.Variant))}
 		doc.Fleet.Prefill.StartSeconds, doc.Fleet.Prefill.StartSeeded = roleStart(st, domain.RolePrefill)
+		doc.Fleet.Prefill.StartLead = roleStartLead(st, domain.RolePrefill)
 	}
 	doc.Fleet.Decode.StartSeconds, doc.Fleet.Decode.StartSeeded = roleStart(st, domain.RoleDecode)
+	doc.Fleet.Decode.StartLead = roleStartLead(st, domain.RoleDecode)
 	doc.Observed = observedOf(pv, pf)
 	doc.Policy = policyOf(f, st, pf)
 	doc.Terms = termsOf(f, st, pv, pf)
@@ -60,17 +62,48 @@ func inputsDoc(f *answerFlags, st *learnreplay.State, pv *pricedVariant, ps *lea
 	return doc
 }
 
+// startRole is the role whose start roleStart reads for role: role itself
+// where the replay learned a start for it, the aggregated role where it
+// learned one for that instead, and "" where it learned neither.
+func startRole(st *learnreplay.State, role string) string {
+	for _, r := range []string{role, domain.RoleBoth} {
+		if s, ok := st.RoleStartSeconds[r]; ok && s > 0 {
+			return r
+		}
+	}
+	return ""
+}
+
 // roleStart is the start time the replay's saturation analyzer learned for
 // role (learnreplay.State.RoleStartSeconds), the aggregated role's where it
 // learned none for role, and whether it is a seed; nil where it learned
 // neither.
 func roleStart(st *learnreplay.State, role string) (*float64, bool) {
-	for _, r := range []string{role, domain.RoleBoth} {
-		if s, ok := st.RoleStartSeconds[r]; ok && s > 0 {
-			return &s, st.RoleStartSeeded[r]
+	r := startRole(st, role)
+	if r == "" {
+		return nil, false
+	}
+	s := st.RoleStartSeconds[r]
+	return &s, st.RoleStartSeeded[r]
+}
+
+// roleStartLead is the other terms of role's scale-up lead the replay read
+// (learnreplay.State.StartLead), with the p90 of the role roleStart reads
+// the start from (startRole): the lead compares the two, so a role with its
+// own start and no kept starts takes no p90, not the aggregated role's. Nil
+// where the replay read none.
+func roleStartLead(st *learnreplay.State, role string) *whatifapi.StartLeadInfo {
+	l := st.StartLead
+	if l == nil {
+		return nil
+	}
+	info := &whatifapi.StartLeadInfo{DetectionSeconds: l.DetectionSeconds, WarmUpSeconds: l.WarmUpSeconds}
+	if r := startRole(st, role); r != "" {
+		if p, ok := l.RoleStartQuantileSeconds[r]; ok && p > 0 {
+			info.StartP90Seconds = &p
 		}
 	}
-	return nil, false
+	return info
 }
 
 // figure is an answered figure in unit.
@@ -87,8 +120,16 @@ func refusedBy(u whatif.Unanswerable) whatifapi.Figure {
 		AssumedTermDecides: u.AssumedTermDecides}}
 }
 
-// observedOf is the traffic the source saw: the prompt the prefill pods
-// computed (else decode's), the output, and the prompt's spread.
+// observedOf is the traffic the source saw: the whole prompt, the hit it
+// was served at, the output, and the prompt's spread.
+//
+// The prompt is the whole one, as a plan's stated prompt is
+// (whatifapi.Mix.PromptTokens, netted by the hit once) and as the day
+// plan's buckets read it: on a P/D fleet what the prefill pods computed is
+// already net of their cache, and beside the hit it would be netted twice.
+// That computed prompt is the promptTokens term. Only where neither the
+// decode rows nor the prefill pods read a whole prompt is it the computed
+// one.
 func observedOf(pv *pricedVariant, pf *pricedFleet) whatifapi.Observed {
 	o := whatifapi.Observed{
 		Rate: refused(reasonNotRecorded, "the replayed state carries no request rate per model; "+
@@ -100,10 +141,15 @@ func observedOf(pv *pricedVariant, pf *pricedFleet) whatifapi.Observed {
 				"so the \"if all traffic were bucket b\" view shows every bucket"}},
 	}
 	prompt := pv.shape.AvgInputTokens
-	if pf.refused == nil && pf.in.PromptTokens > 0 {
-		prompt = pf.in.PromptTokens
+	if !(prompt > 0) && pf.refused == nil {
+		prompt = pf.fleet.Prefill.WholePromptTokens
+		if !(prompt > 0) {
+			prompt = pf.in.PromptTokens
+		}
 	}
 	o.PromptTokens = figure(prompt, "tokens")
+	hit := figure(pv.shape.PrefixHitRate, "")
+	o.PrefixHitRate = &hit
 	o.PromptBucket = whatifapi.BucketOf(prompt)
 	if pf.refused != nil {
 		o.PromptCV = refusedBy(*pf.refused)

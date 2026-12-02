@@ -16,6 +16,9 @@ const files = [
   process.argv[2] || "internal/whatifapi/page/scenario.js",
   process.argv[3] || "internal/whatifapi/page/dayplan.js",
   process.argv[4] || "internal/whatifapi/page/backtest.js",
+  // panelcore.js and panel.js, which planner.js calls, sit beside backtest.js.
+  (process.argv[4] || "internal/whatifapi/page/backtest.js").replace(/backtest.js$/, "panelcore.js"),
+  (process.argv[4] || "internal/whatifapi/page/backtest.js").replace(/backtest.js$/, "panel.js"),
   process.argv[5] || "internal/whatifapi/page/planner.js",
 ];
 const golden = JSON.parse(fs.readFileSync(process.argv[6] || "cmd/capacity-planner/testdata/day-plan-ols-sweep-json.golden", "utf8"));

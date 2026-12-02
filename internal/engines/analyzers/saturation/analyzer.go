@@ -287,6 +287,12 @@ type SaturationAnalyzer struct {
 	startSamples    map[string]startSample
 	startAdmittedAt map[string]time.Time
 	startRestored   map[string]struct{}
+	// startKeepsAdmitted is SwitchStartKeepsAdmittedStarts (start_lead.go):
+	// planner-only, off from the constructor; a replay turns it on
+	// (SetSwitchesForReplay, learnreplay.PlannerSwitches). startAdmitted is,
+	// per start key, every start it admitted while on.
+	startKeepsAdmitted bool
+	startAdmitted      map[string][]float64
 	// startSeedWarned is, per start key, the seed its first measured start
 	// was logged as contradicting (StartSeedContradictedMessage), so the
 	// warning is once per key and seed. Working state: a restart may log it
@@ -885,6 +891,7 @@ func NewSaturationAnalyzer(store *capacity.Store) *SaturationAnalyzer {
 		startSamples:           make(map[string]startSample),
 		startAdmittedAt:        make(map[string]time.Time),
 		startRestored:          make(map[string]struct{}),
+		startAdmitted:          make(map[string][]float64),
 		startSeedWarned:        make(map[string]float64),
 		startCycles:            make(map[string][]learn.Report),
 		startLogged:            make(map[string]startLogged),
@@ -1284,6 +1291,14 @@ func (a *SaturationAnalyzer) evictStaleHistory() Evicted {
 	for key := range a.startAdmittedAt {
 		if _, ok := a.startSeconds[key]; !ok || a.variantIsStale(key, now, variantTimeout) {
 			delete(a.startAdmittedAt, key)
+		}
+	}
+	// The kept starts (start_lead.go) go with the estimate they sit beside:
+	// a variant that comes back restarts its estimate, and its p90 must not
+	// read the old world's starts.
+	for key := range a.startAdmitted {
+		if _, ok := a.startSeconds[key]; !ok || a.variantIsStale(key, now, variantTimeout) {
+			delete(a.startAdmitted, key)
 		}
 	}
 	for key := range a.startRestored {

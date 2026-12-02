@@ -5,10 +5,16 @@ Answers /api/v1/query the way Prometheus answers the manual recording's
 instant query for a range, NAME{namespace='NS'}[RANGEs] at TIME: a matrix of
 one series of samples every 15 s for each name in --present, in the
 namespace --namespace (--lmcache-namespace for lmcache_mp_ names; DCGM_
-names hold it in exported_namespace, not namespace), and an
+names hold it in exported_namespace, not namespace; llmsm_ names, the
+controller's, hold it in exported_namespace with the controller's own,
+scaling-manager-system, in namespace, as Prometheus scrapes them), and an
 empty matrix for any other name, as a real Prometheus answers a series it
 does not hold. A prefix selector, {__name__=~'PREFIX.+',namespace='NS'},
-answers every --present name it starts. A name in --fail answers with a Prometheus error and HTTP 422.
+answers every --present name it starts. A name in --fail answers with a Prometheus error and HTTP 422. A matcher
+label="" selects a series without the label. With --path-prefix the API is
+served under it, as Grafana's datasource proxy serves it
+(/api/datasources/proxy/uid/UID), and with --cookie a request whose Cookie
+header does not hold it is refused 401, as Grafana refuses an expired session.
 It writes the port it listens on to --port-file, then serves until killed.
 """
 
@@ -27,14 +33,14 @@ NS_LABELS = ("namespace", "exported_namespace")
 
 
 def parse(query):
-    """The names a selector asks for, and the namespace label and value it
-    selects on: NAME{namespace='NS'}, NAME{exported_namespace='NS'}, or a
-    name prefix {__name__=~'PREFIX.+',namespace='NS'}. None if it is none of
-    these."""
+    """The names a selector asks for, and the namespace labels and values it
+    selects on: NAME{namespace='NS'}, NAME{exported_namespace='NS'},
+    NAME{namespace='NS',exported_namespace=''}, or a name prefix
+    {__name__=~'PREFIX.+',namespace='NS'}. None if it is none of these."""
     m = SELECTOR.match(query)
     if not m:
         return None
-    name, prefix, ns_label, ns = m["name"], None, None, None
+    name, prefix, ns = m["name"], None, {}
     for part in (m["matchers"] or "").split(","):
         if not part:
             continue
@@ -43,13 +49,13 @@ def parse(query):
             return None
         if mm["label"] == "__name__" and mm["op"] == "=~" and mm["value"].endswith(".+") and name is None:
             prefix = mm["value"][:-2]
-        elif mm["label"] in NS_LABELS and mm["op"] == "=":
-            ns_label, ns = mm["label"], mm["value"]
+        elif mm["label"] in NS_LABELS and mm["op"] == "=" and mm["label"] not in ns:
+            ns[mm["label"]] = mm["value"]
         else:
             return None
     if (name is None) == (prefix is None):
         return None
-    return name, prefix, ns_label, ns, int(m["range"])
+    return name, prefix, ns, int(m["range"])
 
 
 def main():
@@ -59,6 +65,8 @@ def main():
     ap.add_argument("--namespace", required=True)
     ap.add_argument("--lmcache-namespace", required=True)
     ap.add_argument("--port-file", required=True)
+    ap.add_argument("--path-prefix", default="")
+    ap.add_argument("--cookie", default="")
     args = ap.parse_args()
     present = set(args.present.split())
     fail = set(args.fail.split())
@@ -78,14 +86,17 @@ def main():
         def do_GET(self):
             u = urlparse(self.path)
             q = parse_qs(u.query)
-            if u.path != "/api/v1/query":
+            if args.cookie and args.cookie not in self.headers.get("Cookie", ""):
+                self.reply(401, {"message": "Unauthorized"})
+                return
+            if u.path != args.path_prefix + "/api/v1/query":
                 self.reply(404, {"status": "error", "errorType": "not_found", "error": u.path})
                 return
             sel = parse(q.get("query", [""])[0])
             if sel is None:
                 self.reply(400, {"status": "error", "errorType": "bad_data", "error": "unexpected query"})
                 return
-            name, prefix, ns_label, ns, rng = sel
+            name, prefix, ns, rng = sel
             if (name or prefix) in fail:
                 self.reply(422, {"status": "error", "errorType": "execution",
                                  "error": "query processing would load too many samples into memory"})
@@ -93,11 +104,20 @@ def main():
             names = [name] if prefix is None else sorted(n for n in present if n.startswith(prefix))
             result = []
             for n in names:
-                want_ns = args.lmcache_namespace if n.startswith("lmcache_mp_") else args.namespace
-                # A DCGM series holds the GPU's Pod namespace in
-                # exported_namespace only.
-                want_label = "exported_namespace" if n.startswith("DCGM_") else "namespace"
-                if n not in present or (ns is not None and (ns != want_ns or ns_label != want_label)):
+                # The series' namespace labels, as Prometheus stores them: a
+                # DCGM series holds the GPU's Pod namespace in
+                # exported_namespace only; the controller's, the model's in
+                # exported_namespace and its own in namespace.
+                if n.startswith("lmcache_mp_"):
+                    stored = {"namespace": args.lmcache_namespace}
+                elif n.startswith("DCGM_"):
+                    stored = {"exported_namespace": args.namespace}
+                elif n.startswith("llmsm_"):
+                    stored = {"namespace": "scaling-manager-system", "exported_namespace": args.namespace,
+                              "variant_name": "m-dec"}
+                else:
+                    stored = {"namespace": args.namespace}
+                if n not in present or any(stored.get(k, "") != v for k, v in ns.items()):
                     continue
                 end = float(q["time"][0])
                 start = end - rng
@@ -107,8 +127,8 @@ def main():
                     values.append([t, str(int(t - start))])
                     t += 15
                 labels = {"__name__": n, "pod": "m-dec-0"}
-                if ns is not None:
-                    labels[ns_label] = ns
+                if ns:
+                    labels.update(stored)
                 result.append({"metric": labels, "values": values})
             self.reply(200, {"status": "success", "data": {"resultType": "matrix", "result": result}})
 

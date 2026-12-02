@@ -78,6 +78,19 @@ func checkControllerRBAC(ctx context.Context, s *state) ([]Result, string) {
 		asks = append(asks, namespacedNeeds...) // namespace "": every namespace
 	}
 	st := s.loadSettings(ctx)
+	if s.kedaForced(ctx) {
+		// The second-owner check of the keda=absent path: without it no
+		// labelled workload is registered (registry.WorkloadSource).
+		hpas := access{verb: "list", group: "autoscaling", resource: "horizontalpodautoscalers"}
+		if named {
+			for _, m := range nss {
+				hpas.namespace = m
+				asks = append(asks, hpas)
+			}
+		} else {
+			asks = append(asks, hpas)
+		}
+	}
 	limiters := st.parsed.LimiterTypes()
 	nodes := access{verb: "list", resource: "nodes"}
 	var denied []string

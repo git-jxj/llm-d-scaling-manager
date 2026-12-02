@@ -152,8 +152,8 @@ func (a *SaturationAnalyzer) WithRecorder(rec *learnrec.Recorder) *SaturationAna
 // SwitchFloorTrustOnShrinkingQueue,
 // SwitchShareSplitCappedBacklog,
 // SwitchLowerBoundCapsRouterShare, SwitchDecodeOwesRouterBacklog,
-// SwitchMuAtStepBudget, SwitchPlannerCapAtStepBudget and
-// SwitchStepBudgetPromptReading; a name
+// SwitchMuAtStepBudget, SwitchPlannerCapAtStepBudget,
+// SwitchStepBudgetPromptReading and SwitchStartKeepsAdmittedStarts; a name
 // it does not know is an error, and sets nothing. Never called on a
 // production path; a test holds that.
 func (a *SaturationAnalyzer) SetSwitchesForReplay(switches map[string]bool) error {
@@ -226,6 +226,9 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// with it (start_est.go).
 		SwitchStartReadsSeed:          &a.startReadsSeed,
 		SwitchStartBlendsFirstSamples: &a.startBlends,
+		// Issue llm-d-incubation/llm-d-scaling-manager#556: every admitted start kept, for the day plan's
+		// lead (start_lead.go). Planner-only, off from the constructor.
+		SwitchStartKeepsAdmittedStarts: &a.startKeepsAdmitted,
 
 		// Learner PR 5d: counted Pods survive a restart (start_est.go).
 		SwitchStartCountedPodsRestored: &a.startCountsRestored,

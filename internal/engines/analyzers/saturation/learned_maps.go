@@ -108,6 +108,7 @@ func (a *SaturationAnalyzer) learnedMapsLocked() []learnedMap {
 		registered("startSamples", scopeITLKey, a.startSamples),
 		registered("startAdmittedAt", scopeITLKey, a.startAdmittedAt),
 		registered("startRestored", scopeITLKey, a.startRestored),
+		registered("startAdmitted", scopeITLKey, a.startAdmitted),
 		registered("startLogged", scopeITLKey, a.startLogged).working(),
 		registered("startSeedWarned", scopeITLKey, a.startSeedWarned).working(),
 		registered("startCycles", scopeShared, a.startCycles),

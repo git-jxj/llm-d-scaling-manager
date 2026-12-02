@@ -79,6 +79,13 @@ func (c *lru[V]) evict() {
 	}
 }
 
+// grow raises the entries the cache holds to size, where it held fewer.
+func (c *lru[V]) grow(size int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.size = max(c.size, size)
+}
+
 // bytes is how much the cache weighs.
 func (c *lru[V]) bytes() int {
 	c.mu.Lock()

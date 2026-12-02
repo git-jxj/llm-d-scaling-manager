@@ -103,6 +103,9 @@ type infrastructureConfig struct {
 	// (LLMSM_KEDA_NAMESPACE: --keda-namespace, or the kedaNamespace
 	// setting). Empty: a person writes the copy.
 	kedaNamespace string
+	// kedaMode is the keda setting (LLMSM_KEDA): auto, or absent to force
+	// the path without KEDA. Read at start; see KEDAMode.
+	kedaMode KEDAMode
 	// analyzerSwitches are the analyzer switches the engine turns on once,
 	// when it builds its analyzers (AnalyzerSwitchesKey). Empty by default:
 	// every switch stays at its constructor default.
@@ -133,8 +136,10 @@ type featureFlagsConfig struct {
 	limitedModeEnabled          bool
 	scaleFromZeroMaxConcurrency int
 	passive                     bool
-	// kedaAbsent is set at start when the KEDA ScaledObject CRD is not
-	// served (SetKEDAAbsent): every model is then passive.
+	// kedaAbsent is set at start when the controller takes the path
+	// without KEDA (SetKEDAAbsent, ResolveKEDA): the KEDA ScaledObject CRD
+	// is not served, or the keda setting forces it. Every model is then
+	// passive.
 	kedaAbsent bool
 }
 
@@ -797,6 +802,24 @@ func NewTestConfig() *Config {
 		},
 	}
 	return cfg
+}
+
+// NewReplayConfig is the Config a controller replayed over a recording runs
+// with (steadystate.NewControllerReplay): NewTestConfig's defaults at the
+// recorded optimization interval. The learned-state snapshot is off: a
+// replay persists nothing.
+func NewReplayConfig(interval time.Duration) *Config {
+	cfg := NewTestConfig()
+	cfg.infrastructure.optimizationInterval = interval
+	return cfg
+}
+
+// SetStickyScaleDownForTest sets the LLMSM_STICKY_SCALE_DOWN controller flag
+// on a test Config. Not for production use.
+func SetStickyScaleDownForTest(c *Config, on bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.features.stickyScaleDownEnabled = on
 }
 
 // setPrometheusBaseURLForTesting sets the Prometheus base URL for testing purposes only.

@@ -73,6 +73,8 @@ func TestSchemaIsPinned(t *testing.T) {
 		"backtestRequest": reflect.TypeFor[BacktestRequest](), "backtest": reflect.TypeFor[BacktestResponse](),
 		"predictRequest": reflect.TypeFor[PredictRequest](), "prediction": reflect.TypeFor[Prediction](),
 		"compareRequest": reflect.TypeFor[CompareRequest](),
+		"replayRequest":  reflect.TypeFor[PlaybackRequest](), "replay": reflect.TypeFor[PlaybackState](),
+		"dayPlanRequest": reflect.TypeFor[DayPlanRequest](), "dayPlan": reflect.TypeFor[DayPlanResponse](),
 	}
 	for typ, name := range namedTypes {
 		walked[name] = typ
@@ -114,8 +116,9 @@ func schemaPaths(t reflect.Type, prefix string, out *[]string) {
 	case t == reflect.TypeFor[Mix]():
 		*out = append(*out, prefix+" string|object")
 		schemaPaths(reflect.TypeFor[struct {
-			PromptTokens float64 `json:"promptTokens"`
-			OutputTokens float64 `json:"outputTokens"`
+			PromptTokens  float64 `json:"promptTokens"`
+			OutputTokens  float64 `json:"outputTokens"`
+			PrefixHitRate float64 `json:"prefixHitRate"`
 		}](), prefix+"{}", out)
 		return
 	case t == reflect.TypeFor[time.Time]():
@@ -332,6 +335,7 @@ func TestCachingEveryKnobKeysTheCurves(t *testing.T) {
 		"assume.routerHop":      {Assume: &Assume{RouterHop: f64(0.01)}, SLO: base.SLO},
 		"mix.promptTokens":      {Traffic: &Traffic{Mix: &Mix{PromptTokens: 2000}}, SLO: base.SLO},
 		"mix.outputTokens":      {Traffic: &Traffic{Mix: &Mix{OutputTokens: 500}}, SLO: base.SLO},
+		"mix.prefixHitRate":     {Traffic: &Traffic{Mix: &Mix{PrefixHitRate: f64(0.5)}}, SLO: base.SLO},
 		"ttft.statistic":        {SLO: &SLORequest{TTFT: &Objective{Statistic: "p95"}, TPOT: base.SLO.TPOT}},
 		"tpot asked":            {SLO: &SLORequest{TPOT: &Objective{Statistic: "mean", Target: f64(0.012)}}},
 		"tpot.statistic":        {SLO: &SLORequest{TPOT: &Objective{Statistic: "p90", Target: f64(0.012)}}},

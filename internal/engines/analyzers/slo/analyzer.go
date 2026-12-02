@@ -255,7 +255,8 @@ type Analyzer struct {
 	v2HeldOutFoldSpread bool
 	// latencyEstimates is SwitchLatencyEstimates (latency_estimates.go):
 	// off from the constructor; the planner's replay turns it on
-	// (learnreplay.PlannerSwitches). Analyze does not read it.
+	// (learnreplay.PlannerSwitches). Analyze reads it only to band the
+	// report-only v2 figures (predictionBand).
 	latencyEstimates bool
 	// v2NLLine, v2KVHold and v2RemainderSpread are SwitchV2NLLine,
 	// SwitchV2KVHold and SwitchV2RemainderSpread (model_learners.go): the
@@ -280,6 +281,12 @@ type Analyzer struct {
 	// constructor; the planner's replay turns it on
 	// (learnreplay.PlannerSwitches).
 	tpotBelowBand bool
+	// onlineLatency is SwitchOnlineLatency (latency_online.go): off from the
+	// constructor; the planner's replay turns it on
+	// (learnreplay.PlannerSwitches). online is each model's online latency
+	// state, keyed namespace|model. Under mu.
+	onlineLatency bool
+	online        map[string]*onlineModel
 	// kvOutputDispersion is SwitchKVPerRequestOutputDispersion (issue ev-shindin/llm-scaling-manager#276,
 	// output_dispersion.go): on from the constructor; a replay turns it off
 	// (SetSwitchesForReplay).
@@ -412,6 +419,7 @@ func New(router RouterLatencySource, store *capacity.Store) *Analyzer {
 		decodeTerms:          make(map[string]*decodeTermWindow),
 		joint:                make(map[string]*jointWindow),
 		models:               make(map[string]*modelWindow),
+		online:               make(map[string]*onlineModel),
 		modelRefitEvery:      ModelRefitEvery,
 		modelRefitBackground: true,
 		fitMixtureWindow:     whatif.FitMixtureWindow,
@@ -619,6 +627,19 @@ func (a *Analyzer) analyze(ctx context.Context, input domain.AnalyzerInput) (*do
 			"allMark", t.all.reason, "allMarkAt", t.all.at, "generatingMark", t.generating.reason,
 			"generatingMarkAt", t.generating.at, "holdFor", window+grace,
 			"cyclesSinceAnalyzed", t.cyclesSinceAnalyzed, "pendingSince", t.pendingSince)
+	}
+	// The online latency learner (latency_online.go): the figures at the
+	// running fleet, and an ask where the analyzer's own model left a
+	// variant no-data.
+	online := a.observeOnline(input, fleet, j.Latency, cfg.SLO,
+		map[string]bool{constants.SLOObjectiveTTFT: onlineExcludes(ttftExcluded), constants.SLOObjectiveTPOT: onlineExcludes(tpotExcluded)},
+		now)
+	if online != nil {
+		snap.Predicted = append(snap.Predicted, online.predicted...)
+		if shapeKnown {
+			sizeOnline(result, online, modelArrival(input, fleet))
+		}
+		logOnline(logger, input, online)
 	}
 	for i := range snap.Objectives {
 		o := &snap.Objectives[i]
@@ -1065,6 +1086,15 @@ func (a *Analyzer) evictStale(now time.Time) Evicted {
 			ev.TTFTWindows++
 		}
 	}
+	for key, m := range a.online {
+		if now.Sub(m.seen) > a.stateTimeout {
+			delete(a.online, key)
+			// A model whose v2 learners go too is counted once, below.
+			if w, ok := a.models[key]; !ok || now.Sub(w.seen) <= a.stateTimeout {
+				ev.Models++
+			}
+		}
+	}
 	for key, w := range a.models {
 		if now.Sub(w.seen) > a.stateTimeout {
 			if ns, model, ok := strings.Cut(key, "|"); ok {
@@ -1083,7 +1113,8 @@ type Evicted struct {
 	Lines, Baselines, Transients, Accelerators int
 	// TTFTWindows counts the imbalance, decode-TTFT and prompt windows.
 	TTFTWindows int `learnrec:"omitzero"`
-	// Models counts the models whose v2 latency learners were evicted.
+	// Models counts the models whose v2 latency learners, or whose online
+	// latency state (SwitchOnlineLatency), were evicted.
 	Models int `learnrec:"omitzero"`
 }
 

@@ -151,6 +151,28 @@ type State struct {
 	// replicaStartSeconds seed, no replica of it measured.
 	RoleStartSeconds map[string]float64
 	RoleStartSeeded  map[string]bool
+	// StartLead is the terms of a role's scale-up lead the replay read at
+	// the cycle (saturation.SwitchStartKeepsAdmittedStarts); nil with the
+	// switch off.
+	StartLead *StartLead
+}
+
+// StartLead is what a scale-up waits on besides the mean start (issue
+// llm-d-incubation/llm-d-scaling-manager#556): the controller's detection delay, a high quantile of the
+// starts, and the settle a new replica waits before its reading counts.
+type StartLead struct {
+	// DetectionSeconds is the controller's optimize interval, as its
+	// recorded observations last carried it (the settle replay's): an order
+	// due at an instant is placed on the next cycle.
+	DetectionSeconds float64
+	// RoleStartQuantileSeconds is, per role with an admitted start, the
+	// saturation.StartLeadQuantile quantile of each variant's last 13
+	// admitted starts, the largest over the role's variants
+	// (saturation.StartQuantileSecondsByRole).
+	RoleStartQuantileSeconds map[string]float64
+	// WarmUpSeconds is how long a replica must have been Ready before its
+	// reading counts, saturation.JoinedReplicaWindow.
+	WarmUpSeconds float64
 }
 
 // VariantState is one variant's learned state at the cycle: everything the
@@ -445,6 +467,11 @@ type shapeSample struct {
 //     which the planner's state does not read; it is on here so the
 //     planner's replay runs the model the controller is to run once the
 //     switch is validated live.
+//   - saturation.SwitchStartKeepsAdmittedStarts: every admitted start kept,
+//     so the day plan's learned lead is the controller's interval, plus the
+//     p90 of the role's starts (never under the start it sizes on), plus
+//     the settle a new replica waits (State.StartLead, issue llm-d-incubation/llm-d-scaling-manager#556).
+//     Off, the lead is the start alone. Only the day plan reads it.
 //   - slo.SwitchTTFTRouterWaitInPrefill: the router's wait past the prefill
 //     onset priced inside the processor-sharing prefill price, at
 //     whatif.DefaultRouterWaitInPrefill (issue
@@ -467,7 +494,17 @@ type shapeSample struct {
 //     a calibrated band: the model's figure, else the source's measured
 //     trend against load per pod, else that trend as a bound past the load
 //     measured. No figure moves. Off from the controller's constructor:
-//     the controller still refuses and holds.
+//     the controller still refuses and holds; on there, its report-only v2
+//     figures carry the same band for a priced figure
+//     (llmsm_slo_predicted_band_seconds).
+//   - slo.SwitchOnlineLatency: the slo analyzer's online latency learner,
+//     the same code the controller runs on its live series, run over the
+//     recording's cycles: a TTFT and TPOT at the running fleet every cycle a
+//     router reading stands, and an ask where the analyzer's own model left
+//     a variant no-data (only on the band's upper bound; never a hold or a
+//     scale-down on an anchored or prior-only figure). Off from the
+//     controller's constructor. Nothing the planner answers reads the slo
+//     analyzer's results, so it moves no planner answer.
 //   - slo.SwitchV2NLLine, slo.SwitchV2KVHold and slo.SwitchV2RemainderSpread:
 //     the v2 TTFT learner fits the planner's default TTFT, v2nl-line with
 //     the KV-deferral hold and the remainder spread
@@ -708,6 +745,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchITLAggregatedPrefillShare:    false,
 		saturation.SwitchITLLineRowWeighted:           false,
 		saturation.SwitchFloorTrustOnShrinkingQueue:   true,
+		saturation.SwitchStartKeepsAdmittedStarts:     true,
 		saturation.SwitchITLBaselineFromFloor:         false,
 		saturation.SwitchITLFloorBaselineHeld:         false,
 	}, PackageSLO: {
@@ -724,6 +762,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		slo.SwitchV2RemainderSpread:         true,
 		slo.SwitchClassTable:                true,
 		slo.SwitchTPOTBelowBand:             true,
+		slo.SwitchOnlineLatency:             true,
 	}}
 }
 
@@ -995,6 +1034,10 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 			// result is the cycle's.
 			if res, ok := r.Result(domain.SaturationAnalyzerName, in.Namespace, in.ModelID); ok {
 				s.RoleStartSeconds, s.RoleStartSeeded = maps.Clone(res.RoleStartSeconds), maps.Clone(res.RoleStartSeeded)
+			}
+			if q, on := r.sat.StartQuantileSecondsByRole(in, saturation.StartLeadQuantile); on {
+				s.StartLead = &StartLead{DetectionSeconds: r.settle.interval.Seconds(), RoleStartQuantileSeconds: q,
+					WarmUpSeconds: saturation.JoinedReplicaWindow.Seconds()}
 			}
 			if n == cycle {
 				st = s

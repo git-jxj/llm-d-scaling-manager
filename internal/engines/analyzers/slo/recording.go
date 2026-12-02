@@ -112,7 +112,8 @@ func (a *Analyzer) SlopeHoldFor() time.Duration { return a.slopeHoldFor }
 // SwitchKVPerRequestOutputDispersion, SwitchV2Inputs,
 // SwitchV2EmptyGateAbstains, SwitchV2HeldOutFoldSpread, SwitchLatencyEstimates,
 // SwitchV2NLLine, SwitchV2KVHold, SwitchV2RemainderSpread,
-// SwitchClassTable, SwitchV2WindowEvidence and SwitchTPOTBelowBand; a name it
+// SwitchClassTable, SwitchV2WindowEvidence, SwitchTPOTBelowBand and
+// SwitchOnlineLatency; a name it
 // does not know is an error, and sets nothing. Never called on a production
 // path; a test holds that.
 func (a *Analyzer) SetSwitchesForReplay(switches map[string]bool) error {
@@ -283,6 +284,10 @@ func (a *Analyzer) switchFields() map[string]*bool {
 		// floor below the band (tpot_mean.go, #169 item 3). Off from the
 		// constructor.
 		SwitchTPOTBelowBand: &a.tpotBelowBand,
+		// The online latency learner: a figure at the running fleet every
+		// cycle, and an ask where the analyzer's own model left a variant
+		// no-data (latency_online.go). Off from the constructor.
+		SwitchOnlineLatency: &a.onlineLatency,
 
 		// Issue ev-shindin/llm-scaling-manager#276: the spread of output lengths in the KV per request
 		// (output_dispersion.go).

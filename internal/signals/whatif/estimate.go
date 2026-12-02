@@ -174,6 +174,62 @@ func (t Trend) At(x float64) (v float64, src EstimateSource, side BoundSide, why
 	return v, src, side, why, true
 }
 
+// EstimateLoadFactorCap is the band factor a load read off a trend at a
+// latency target (Trend.LoadAt) is held at where a side of the latency
+// band carried through the line reaches no load (Trend.LoadQuantile): past
+// EstimateWideFactor, so the band reads as too wide to plan on, never as a
+// figure to plan on.
+const EstimateLoadFactorCap = 1000.0
+
+// LoadAt is the load per pod at which the trend reads latency y: the trend
+// inverted, the estimate of a limit (a rate at a latency target) where the
+// model refused it. Inside the measured range it is the line's
+// (EstimateTrend); where the trend still meets y at the highest load
+// measured, at least that load (EstimateBound, AtLeast); where it misses y
+// at the lowest, at most that load (AtMost). ok is false, with why, where y
+// is not a latency above 0 or no load above 0 is left.
+func (t Trend) LoadAt(y float64) (x float64, src EstimateSource, side BoundSide, why string, ok bool) {
+	if !(y > 0) || math.IsInf(y, 0) {
+		return 0, "", "", fmt.Sprintf("a latency target of %.3g s", y), false
+	}
+	switch {
+	case t.line(t.Hi) <= y:
+		x, src, side = t.Hi, EstimateBound, AtLeast
+		why = fmt.Sprintf("the trend meets %.3g s at the highest load measured, %.3g per pod: at least that load", y, t.Hi)
+	case t.line(t.Lo) > y:
+		x, src, side = t.Lo, EstimateBound, AtMost
+		why = fmt.Sprintf("the trend misses %.3g s at the lowest load measured, %.3g per pod: at most that load", y, t.Lo)
+	default:
+		// line(Lo) <= y < line(Hi): the line rises, so Slope > 0.
+		x, src = (y-t.Intercept)/t.Slope, EstimateTrend
+	}
+	if !(x > 0) || math.IsInf(x, 0) {
+		return 0, "", "", fmt.Sprintf("the trend misses %.3g s at every load measured, down to %.3g per pod", y, t.Lo), false
+	}
+	return x, src, side, why, true
+}
+
+// LoadQuantile is the log quantile of the band of a load x read at latency
+// target y (LoadAt), from a latency band of log quantile q: the loads at
+// which the line reads y/e^q (the latency may be e^q higher than the line,
+// so the target is met only up to there) and y*e^q, the latency band
+// carried through the line to the load. The wider side is taken, so the
+// band is two-sided and holds both; a side inside x is none. Where a side
+// reaches no load (the line does not rise, or reads y/e^q at no load above
+// 0) the band is held at EstimateLoadFactorCap.
+func (t Trend) LoadQuantile(x, y, q float64) float64 {
+	capQ := math.Log(EstimateLoadFactorCap)
+	if !(t.Slope > 0) || !(x > 0) || !(q >= 0) {
+		return capQ
+	}
+	lo := (y*math.Exp(-q) - t.Intercept) / t.Slope
+	hi := (y*math.Exp(q) - t.Intercept) / t.Slope
+	if !(lo > 0) {
+		return capQ
+	}
+	return min(capQ, max(math.Log(x/lo), math.Log(hi/x), 0))
+}
+
 // OwnQuantile is the conformal quantile of the line's own leave-one-out
 // scores (ConformalQuantile at EstimateCoverage): the band of a trend no
 // calibration covers. ok is false with too few steps for it.
@@ -261,6 +317,63 @@ type EstimateBandRow struct {
 // one fewer, too few to calibrate it, so no fold ever scored a band of its
 // own quantile. A row with more clusters was.
 func (r EstimateBandRow) HeldOutTested() bool { return r.Clusters > MinCalibrationClusters }
+
+// The calibrations an estimate's band names (EstimateBandRow.Calibration).
+const (
+	// EstimateCalibratedClass is a band calibrated on held-out figures of
+	// the figure's own statistic and topology.
+	EstimateCalibratedClass = "class"
+	// EstimateCalibratedPooled is one calibrated on a pool wider than the
+	// figure's class: its class had too few recording clusters
+	// (MinCalibrationClusters).
+	EstimateCalibratedPooled = "pooled"
+	// EstimateCalibratedOwnFit is a trend's band from the trend's own steps,
+	// each left out in turn: no calibration covers it, and the steps are of
+	// one recording, so it may hold less than it says.
+	EstimateCalibratedOwnFit = "own-fit"
+	// EstimateCalibratedUntested is a band calibrated on a cell of exactly
+	// MinCalibrationClusters clusters: it meets the rule, but no
+	// leave-one-cluster-out fold had enough clusters to calibrate it, so
+	// its coverage was never tested on held-out recordings (HeldOutTested).
+	EstimateCalibratedUntested = "untested"
+)
+
+// Calibration is what the row calibrates a figure of statistic stat on: a
+// cell no held-out fold tested (EstimateCalibratedUntested), a cell of its
+// class at its statistic (EstimateCalibratedClass), or a pool
+// (EstimateCalibratedPooled).
+func (r EstimateBandRow) Calibration(stat string) string {
+	if !r.HeldOutTested() {
+		return EstimateCalibratedUntested
+	}
+	if r.Axis != "" && r.Statistic == stat {
+		return EstimateCalibratedClass
+	}
+	return EstimateCalibratedPooled
+}
+
+// EstimateClass is the class axes a figure's band is read by
+// (EstimateBand), with the class matrix's values: the serving role
+// (AxisRole, "pd" or "agg"); on a P/D fleet, how V_P was learned (AxisVP,
+// vp, left out where empty) and the prefill pods (AxisPrefillPods, "single"
+// or "multi", left out with none).
+func EstimateClass(pd bool, vp string, prefill int) map[string]string {
+	c := map[string]string{AxisRole: "agg"}
+	if !pd {
+		return c
+	}
+	c[AxisRole] = "pd"
+	if vp != "" {
+		c[AxisVP] = vp
+	}
+	switch {
+	case prefill == 1:
+		c[AxisPrefillPods] = "single"
+	case prefill > 1:
+		c[AxisPrefillPods] = "multi"
+	}
+	return c
+}
 
 // EstimateBand is the calibrated cell an estimate's band is read from,
 // for a figure whose class holds a value for some axes: of the cells with

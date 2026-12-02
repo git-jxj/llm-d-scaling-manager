@@ -291,6 +291,7 @@ LEARNED_STATE_EPISODE_GAP
 LEARNED_STATE_SNAPSHOT
 LEARNED_STATE_VARIANT_TIMEOUT
 LLMSM_ANALYZER_SWITCHES
+LLMSM_KEDA
 LLMSM_KEDA_NAMESPACE
 LLMSM_LIMITED_MODE
 LLMSM_LIMITER
@@ -718,6 +719,7 @@ analyzerDefinitions
 analyzerTuning
 analyzerTuning.itlBand
 analyzers
+anchored
 and
 annotation
 annotation_
@@ -1503,6 +1505,7 @@ folds
 for
 forbidden
 force
+forced
 foreign
 foreignTriggers
 forget
@@ -1660,11 +1663,13 @@ hopPerToken
 hopRefused
 horizon
 horizons
+horizontalpodautoscaler
 host
 hot-rank-hold
 hotRankHeld
 hotRankHolds
 hotReplicas
+hpa
 hqq
 http
 http_request_duration_seconds_count
@@ -1886,6 +1891,8 @@ kPrice
 kSpread
 kSpreadOverThreshold
 kSpreadThreshold
+keda
+keda-hpa-
 keda-namespace
 kedaNamespace
 keep
@@ -1909,6 +1916,8 @@ known-truth
 kube-state-metrics
 kube_deployment_annotations
 kube_deployment_spec_replicas
+kube_horizontalpodautoscaler_info
+kube_horizontalpodautoscaler_labels
 kube_node_labels
 kube_pod_container_info
 kube_pod_container_resource_requests
@@ -1970,6 +1979,7 @@ l4
 l40
 label
 label_
+label_app_kubernetes_io_part_of
 labelled
 labels
 ladder
@@ -2210,6 +2220,7 @@ mark
 marked
 marks
 match
+matched
 matches
 matrix
 max
@@ -2565,6 +2576,7 @@ one-sided
 one-sided-line
 one-token
 ones
+online
 only
 onset
 onsetDecode
@@ -2623,6 +2635,7 @@ overriddenSource
 override
 overrides
 own
+own-fit
 own-k1
 ownCapacity
 ownPerReplicaCapacity
@@ -3237,6 +3250,8 @@ scaledobject
 scalefromzero
 scaler
 scales
+scaletargetref_kind
+scaletargetref_name
 scaling
 scaling-decision
 scaling-manager
@@ -3357,6 +3372,7 @@ shorten
 shorter
 shortfall
 should
+shows
 sibling
 siblingRate
 siblingRateNow
@@ -3408,6 +3424,8 @@ slo-itl-waits-after-controller-restart
 slo-kv-per-request-output-dispersion
 slo-latency-estimates
 slo-model
+slo-online
+slo-online-latency
 slo-tpot
 slo-tpot-below-band
 slo-transient
@@ -3456,6 +3474,7 @@ slo.flowControl
 slo.tpot
 sloEntries
 slope
+slope-prior
 slopeAge
 slopeAgeSeconds
 slopeBound
@@ -3521,7 +3540,9 @@ start-blends-first-samples
 start-confirms-by-distinct-pod
 start-counted-pods-restored
 start-held-through-rollout
+start-keeps-admitted-starts
 start-reads-replica-start-seed
+startAdmitted
 startAdmittedAt
 startCountedReady
 startCountedRestored
@@ -3755,7 +3776,10 @@ tpot-distribution
 tpot-ratio-censored
 tpot.percentile
 tpot.target
+tpotAsk
+tpotAskReason
 tpotExcluded
+tpotVariant
 trace
 traffic
 transfer
@@ -3779,9 +3803,12 @@ ttft
 ttft-mixture
 ttft.percentile
 ttft.target
+ttftAsk
+ttftAskReason
 ttftExcluded
 ttftModel
 ttftRefused
+ttftVariant
 turn
 turns
 twice
@@ -3828,6 +3855,7 @@ unsigned
 unsizable
 unsteady
 unsupported
+untested
 until
 unusable
 unusually

@@ -22,12 +22,20 @@ type pageFile struct {
 // type is set here, not guessed from the extension: a Windows registry can
 // map .js to text/plain.
 var pageFiles = map[string]pageFile{
-	"/":                 {"page/index.html", "text/html; charset=utf-8"},
-	"/page/planner.js":  {"page/planner.js", "text/javascript; charset=utf-8"},
-	"/page/scenario.js": {"page/scenario.js", "text/javascript; charset=utf-8"},
-	"/page/dayplan.js":  {"page/dayplan.js", "text/javascript; charset=utf-8"},
-	"/page/backtest.js": {"page/backtest.js", "text/javascript; charset=utf-8"},
-	"/page/planner.css": {"page/planner.css", "text/css; charset=utf-8"},
+	"/":                  {"page/index.html", "text/html; charset=utf-8"},
+	"/page/planner.js":   {"page/planner.js", "text/javascript; charset=utf-8"},
+	"/page/scenario.js":  {"page/scenario.js", "text/javascript; charset=utf-8"},
+	"/page/dayplan.js":   {"page/dayplan.js", "text/javascript; charset=utf-8"},
+	"/page/backtest.js":  {"page/backtest.js", "text/javascript; charset=utf-8"},
+	"/page/panelcore.js": {"page/panelcore.js", "text/javascript; charset=utf-8"},
+	"/page/panel.js":     {"page/panel.js", "text/javascript; charset=utf-8"},
+	"/page/replay.js":    {"page/replay.js", "text/javascript; charset=utf-8"},
+	"/page/planner.css":  {"page/planner.css", "text/css; charset=utf-8"},
+	// The capacity panel (panelview.html): the Live and What-if tabs of the
+	// capacity panel mock, on the same API and the same shared scripts.
+	"/panel":              {"page/panelview.html", "text/html; charset=utf-8"},
+	"/page/panelview.js":  {"page/panelview.js", "text/javascript; charset=utf-8"},
+	"/page/panelview.css": {"page/panelview.css", "text/css; charset=utf-8"},
 }
 
 // pageCSP is the page's Content-Security-Policy: its own script and style

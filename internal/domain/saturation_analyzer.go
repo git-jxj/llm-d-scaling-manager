@@ -334,4 +334,37 @@ type VariantReplicaState struct {
 	StartSeedSeconds float64 `learnrec:"omitzero"`
 	// StartSeedSet says StartSeedSeconds holds a seed.
 	StartSeedSet bool `learnrec:"omitzero"`
+	// Controller is what the controller published for the variant at the
+	// cycle's step, as a capacity-planner capture read it
+	// (internal/whatifsource). No analyzer reads it; the planner's pages
+	// show it beside their own figures. Nil where the source had no
+	// controller or its series could not be read: never a 0. Left out of a
+	// recording while nil (omitzero).
+	Controller *ControllerReading `learnrec:"omitzero"`
+}
+
+// ControllerReading is what the controller published for one variant at one
+// step (internal/constants/replica_gap_metrics.go, slo_metrics.go). Each
+// figure has a presence bit or is a map: a series the step did not carry is
+// unset, never 0.
+type ControllerReading struct {
+	// Suggested is X, the replicas the analyzers asked for before the
+	// limiters, maxReplicas and the utilization share
+	// (llmsm_replicas_suggested); SuggestedSet says it was published.
+	Suggested    int
+	SuggestedSet bool
+	// Provided is Y, the replicas after them (llmsm_replicas_provided): in
+	// active mode the target the controller set, in passive or shadow mode
+	// the one it would set. ProvidedSet says it was published.
+	Provided    int
+	ProvidedSet bool
+	// Short is the part of X minus Y each reason accounts for
+	// (llmsm_replicas_short, by constants.ReplicasShortReason*); nil where
+	// nothing held the variant below X.
+	Short map[string]int
+	// TTFTSeconds and TPOTSeconds are the latency the slo analyzer predicted
+	// for the variant at its running replicas, by statistic
+	// (llmsm_slo_predicted_ttft_seconds, _tpot_seconds, learner slo); nil
+	// where it published none.
+	TTFTSeconds, TPOTSeconds map[string]float64
 }

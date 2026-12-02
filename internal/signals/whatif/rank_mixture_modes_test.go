@@ -101,9 +101,9 @@ func TestFitRankMixtureNL_KVHoldAtTheFitQuantile(t *testing.T) {
 		require.False(t, p.priceError)
 		rhos = append(rhos, p.d.Checks.Rho...)
 	}
-	assert.InDelta(t, sampleQuantile(rhos, KVHoldQuantile), on.KV.RhoHold, 1e-12)
+	assert.InDelta(t, SampleQuantile(rhos, KVHoldQuantile), on.KV.RhoHold, 1e-12)
 	assert.Less(t, on.KV.RhoHold, slices.Max(rhos))
-	assert.Greater(t, on.KV.RhoHold, sampleQuantile(rhos, 0.5))
+	assert.Greater(t, on.KV.RhoHold, SampleQuantile(rhos, 0.5))
 	assert.Equal(t, offDiag, onDiag, "the hold never moves the fit window's checks")
 	same := on
 	same.KV.RhoHold, same.KVHold = 0, false
@@ -125,15 +125,15 @@ func TestFitRankMixtureNL_KVHoldAtTheFitQuantile(t *testing.T) {
 	assert.Contains(t, noKV.Assumed(), "KV-deferral hold not applied: no KV-deferral line fitted")
 }
 
-// sampleQuantile is linear between order statistics, as numpy's default.
+// SampleQuantile is linear between order statistics, as numpy's default.
 func TestSampleQuantile(t *testing.T) {
 	xs := []float64{3, 1, 4, 2}
-	assert.InDelta(t, 3.85, sampleQuantile(xs, 0.95), 1e-12)
-	assert.Equal(t, 1.0, sampleQuantile(xs, 0))
-	assert.Equal(t, 4.0, sampleQuantile(xs, 1))
-	assert.Equal(t, 2.5, sampleQuantile(xs, 0.5))
+	assert.InDelta(t, 3.85, SampleQuantile(xs, 0.95), 1e-12)
+	assert.Equal(t, 1.0, SampleQuantile(xs, 0))
+	assert.Equal(t, 4.0, SampleQuantile(xs, 1))
+	assert.Equal(t, 2.5, SampleQuantile(xs, 0.5))
 	assert.Equal(t, []float64{3, 1, 4, 2}, xs, "the sample is not sorted in place")
-	assert.Zero(t, sampleQuantile(nil, 0.95))
+	assert.Zero(t, SampleQuantile(nil, 0.95))
 }
 
 // A time histogram's first bucket runs from 0, uniform; a bucket above it is
@@ -194,7 +194,7 @@ func TestDrawParts_ShapeKeepsTheMeanAndReadsItsP95(t *testing.T) {
 	}
 	mean /= float64(len(z))
 	assert.InEpsilon(t, 1, mean, 0.01)
-	assert.InEpsilon(t, 0.6+0.4*shapeAt(shape, 0.95), sampleQuantile(z, 0.95), 0.02)
+	assert.InEpsilon(t, 0.6+0.4*shapeAt(shape, 0.95), SampleQuantile(z, 0.95), 0.02)
 	assert.InDelta(t, 0.4*shapeAt(shape, 0.95), part.ShapeMean*part.ShapeQuantile(0.95), 1e-12)
 
 	part.A = 0.1

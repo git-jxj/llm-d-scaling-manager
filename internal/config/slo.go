@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -151,6 +152,44 @@ func (c ScalingPolicy) PricesTTFT() bool {
 // SLOAnalyzerListed reports whether the policy runs the SLO analyzer.
 func (c ScalingPolicy) SLOAnalyzerListed() bool {
 	return c.AnalyzerEnabled(sloAnalyzerName)
+}
+
+// WithDefaultSLO is c as a policy configured with the targets s where c sets
+// none: its SLO set to a copy of s, and the SLO analyzer that reads the
+// targets listed beside the analyzers c runs (saturation alone where c lists
+// none, as SaturationListed reads an empty list). A target set with the
+// analyzer unlisted is read by nothing, saturation's TPOT bound and decode
+// fill included. A policy with an SLO of its own, or an empty s, is c as it
+// is; so is the analyzer list of a policy that lists the SLO analyzer, even
+// disabled. c's analyzer list is copied, never written in place.
+func (c ScalingPolicy) WithDefaultSLO(s *SLOPolicy) ScalingPolicy {
+	if s.Empty() || !c.SLO.Empty() {
+		return c
+	}
+	slo := SLOPolicy{FlowControl: s.FlowControl}
+	if s.TPOT != nil {
+		o := *s.TPOT
+		slo.TPOT = &o
+	}
+	if s.TTFT != nil {
+		o := *s.TTFT
+		slo.TTFT = &o
+	}
+	c.SLO = &slo
+	listed := slices.ContainsFunc(c.Analyzers, func(a AnalyzerScoreConfig) bool {
+		return a.EffectiveType() == sloAnalyzerName
+	})
+	if listed {
+		return c
+	}
+	enabled := true
+	analyzers := slices.Clone(c.Analyzers)
+	if len(analyzers) == 0 {
+		analyzers = append(analyzers, AnalyzerScoreConfig{Name: saturationAnalyzer, Score: 1, Enabled: &enabled})
+	}
+	analyzers = append(analyzers, AnalyzerScoreConfig{Name: sloAnalyzerName, Score: 1, Enabled: &enabled})
+	c.Analyzers = analyzers
+	return c
 }
 
 // SLOSummary renders the policy's SLO for a log line: the targets, and whether

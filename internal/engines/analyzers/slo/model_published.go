@@ -115,7 +115,17 @@ func (a *Analyzer) modelPredictions(input domain.AnalyzerInput, lines map[string
 	ttftSel, tpotSel := w.ttft.sel, w.tpot.sel
 	classTable := a.classTable
 	means := a.tpotMeansLocked(w, input.ReplicaMetrics, lines)
+	banded, prefillPods := a.latencyEstimates, w.lastPrefillPods
+	// The TTFT cell was calibrated on the planner's default TTFT,
+	// v2nl-line: a v2 TTFT fitted without that recipe carries no band.
+	// With the class table, which does not read SwitchV2NLLine, the recipe
+	// is the model that priced it.
+	ttftBanded := banded && a.v2NLLine
+	if classTable {
+		ttftBanded = banded && ttftSel.Model == string(whatif.QueueRankMixtureNLLine)
+	}
 	a.mu.Unlock()
+	pd := hasPrefillRole(input.VariantStates)
 	named := func(p metrics.SLOPrediction, sel whatif.ModelSelection) metrics.SLOPrediction {
 		if classTable {
 			p.Model, p.Source, p.Provisional, p.Reason = sel.Model, string(whatif.EstimateModel), sel.Provisional, sel.Reason
@@ -129,7 +139,7 @@ func (a *Analyzer) modelPredictions(input domain.AnalyzerInput, lines map[string
 	for _, s := range slices.Sorted(maps.Keys(ttft)) {
 		if v := ttft[s]; whatif.Finite(v) {
 			out = append(out, named(metrics.SLOPrediction{Objective: constants.SLOObjectiveTTFT, Variant: prefillVariant, Statistic: s,
-				Learner: learn.TTFTMixture, Seconds: v}, ttftSel))
+				Learner: learn.TTFTMixture, Seconds: v, Band: predictionBand(ttftBanded, whatif.EstimateTTFT, s, v, pd, prefillPods)}, ttftSel))
 		}
 	}
 	for _, vs := range input.VariantStates {
@@ -144,6 +154,12 @@ func (a *Analyzer) modelPredictions(input domain.AnalyzerInput, lines map[string
 			if v > 0 && !math.IsInf(v, 0) && !math.IsNaN(v) {
 				p := metrics.SLOPrediction{Objective: constants.SLOObjectiveTPOT, Variant: vs.VariantName,
 					Statistic: statistic, Learner: learner, Seconds: v}
+				// Only the planner's own TPOT is banded: the mean and that
+				// mean times R_q (learn.SLO). The v2 distribution's
+				// percentiles are not the figure the band was calibrated on.
+				if learner == learn.SLO {
+					p.Band = predictionBand(banded, whatif.EstimateTPOT, statistic, v, pd, prefillPods)
+				}
 				if learner == learn.TPOTDistribution {
 					p = named(p, tpotSel)
 				}
@@ -159,6 +175,49 @@ func (a *Analyzer) modelPredictions(input domain.AnalyzerInput, lines map[string
 		}
 	}
 	return out
+}
+
+// hasPrefillRole says the model serves a prefill role (a P/D model), however
+// many variants serve it: the class a band reads (whatif.AxisRole).
+func hasPrefillRole(states []domain.VariantReplicaState) bool {
+	for _, vs := range states {
+		if domain.CanonicalRole(vs.Role) == domain.RolePrefill {
+			return true
+		}
+	}
+	return false
+}
+
+// predictionBand is the band of a figure v of family (whatif.EstimateTTFT,
+// EstimateTPOT) at statistic its model priced, under SwitchLatencyEstimates
+// (on): the capacity planner's band for a figure its model priced, the
+// calibrated cell of the default envelope (whatif.Envelope.EstimateBand,
+// source whatif.EstimateModel) for its class (whatif.EstimateClass: P/D or
+// aggregated, V_P learned for a TTFT, and the serving prefill pods). Nil
+// with the switch off, or where no cell is calibrated for it. The v2 TTFT
+// is the rank mixture's, banded only when fitted with the planner's
+// default recipe (SwitchV2NLLine, v2nl-line; with SwitchClassTable, when
+// the table's model priced it as v2nl-line), which the planner never reads
+// as near its knee, so no near-knee band applies; the mixture prices no
+// V_P, so none rests on a lower bound of it. statistic is the published
+// one (constants.SLOPredictedStatistics, as whatif.StatisticName names
+// them); the objective's own percentile reads the cell pooled over every
+// statistic.
+func predictionBand(on bool, family, statistic string, v float64, pd bool, prefillPods int) *metrics.SLOPredictionBand {
+	if !on {
+		return nil
+	}
+	vp := ""
+	if family == whatif.EstimateTTFT {
+		vp = "learned"
+	}
+	r, ok := whatif.DefaultEnvelope().EstimateBand(whatif.EstimateModel, "", family, statistic, whatif.EstimateClass(pd, vp, prefillPods))
+	if !ok {
+		return nil
+	}
+	lo, hi := whatif.EstimateBounds(v, r.Q, "")
+	return &metrics.SLOPredictionBand{Lower: lo, Upper: hi, Calibration: r.Calibration(statistic),
+		Reason: string(whatif.EstimateModel)}
 }
 
 // modelReports is the v2 learners' reports of a model observed this cycle,

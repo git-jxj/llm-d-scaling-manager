@@ -9,7 +9,8 @@
   is kept out of every cluster that runs another autoscaler, or none.
 - **Decision:** when the KEDA ScaledObject CRD is absent, the controller
   registers labelled Deployments and LeaderWorkerSets itself, and every
-  model is passive. When KEDA is present, nothing changes.
+  model is passive. When KEDA is present, nothing changes, unless the
+  `keda` setting forces the path without KEDA (section 1a).
 
 ## 1. When it applies
 
@@ -39,6 +40,47 @@ start in more than one place: whether the scaler serves mutual TLS, and
 whether the controller writes KEDA's copy of the client certificate. A
 switch in place would leave the scaler on plaintext while KEDA dials it
 with the certificate.
+
+## 1a. Forced: the `keda` setting
+
+The setting `keda` (settings ConfigMap; `LLMSM_KEDA` in the environment or
+`config.yaml`; read at start) is `auto`, the default, which is section 1,
+or `absent`, which takes this proposal's path on a cluster that serves
+KEDA: passive mode on a cluster whose KEDA scales other things. Any other
+value stops the start, from the settings ConfigMap as from `LLMSM_KEDA`,
+since falling back to `auto` would take the KEDA path. With `absent`
+(`config.ResolveKEDA`):
+
+- discovery is not asked, and no `crd.KEDAProber` runs, so nothing
+  restarts the controller onto the KEDA path;
+- the external scaler refuses every call with `FailedPrecondition`
+  (`scaler.Server.Refuse`), before it registers anything or reads a
+  ScaledObject, and logs each ScaledObject once;
+- no ScaledObject, TriggerAuthentication or KEDA copy of the client
+  certificate is read or written; the KEDA HPA repair does not run
+  (`KEDA_HPA_REPAIR` on is logged as an error), and no ScaledObject plan
+  is written;
+- a labelled workload that a ScaledObject also scales is refused, not
+  registered: two owners of its replicas. The source finds them from the
+  HPAs KEDA built, whose controlling owner is a ScaledObject
+  (`hparepair.ScaledObjectTargets`), so it reads HPAs, never a
+  ScaledObject. It logs the refusal once per change and records a
+  `SecondReplicaOwner` Warning event on the workload. A ScaledObject KEDA
+  has built no HPA for is not seen: one paused or not reconciled yet,
+  or one whose only trigger is this scaler, since KEDA (2.21) builds no
+  HPA while every scaler of a ScaledObject refuses its metric spec, and
+  then does not scale that workload either. The HPAs are listed only in a
+  namespace whose pass lists a labelled workload the controller manages,
+  once per pass; on a cluster-scoped install, one list, or none while no
+  workload is labelled. A failed HPA list (Forbidden,
+  a timeout) is never read as "no ScaledObject": it is logged once, and
+  that namespace's pass is a failed list, which registers nothing new and
+  keeps the workloads registered before for 30 minutes;
+- the start logs `KEDA path: absent, forced by the keda setting`, with
+  `"how": "forced"` (`detected` or `assumed` with `auto`); `kedaAbsent`
+  and the in-controller `keda.crd` (`not used: the keda setting is
+  absent`, read from nothing) say so, and the other `keda.*` checks do
+  not apply.
 
 ## 2. The registration source
 
@@ -139,11 +181,13 @@ there.
 
 ## 5. RBAC
 
-None. The controller's role grants `get`, `list` and `watch` on
+The controller's role grants `get`, `list` and `watch` on
 `deployments` and `leaderworkersets` already
 (`config/base/rbac/manager-clusterrole.yaml`,
 `config/components/tenant-installable/manager-role.yaml`, and the release
-files rendered from them). The source uses `list` only.
+files rendered from them). The source uses `list` only. The forced path's
+second-owner check (section 1a) adds `list` on `horizontalpodautoscalers`
+to the same two roles; it is read only on that path.
 
 ## 6. The install
 
@@ -153,6 +197,14 @@ files rendered from them). The source uses `list` only.
   `hack/check-manifest-install.sh` asserts it, with a negative control.
 - `scaling-manager-admin.sh install|upgrade|uninstall --no-keda` skips KEDA's
   side and the ScaledObject delete.
+- `scaling-manager-admin.sh install --keda-absent` writes `keda=absent`.
+  `upgrade` with neither `--no-keda` nor `--keda` reads `keda` from the
+  settings first: `absent` skips KEDA's side and says so; `auto`, no key or
+  no settings ConfigMap applies it. A read that fails (Forbidden or not), or
+  another value, stops it before anything is applied, naming the permission
+  and both flags: it is never read as `absent`.
+  `hack/check-admin-upgrade-keda.sh` checks each case, and breaks a copy of
+  the script one rule at a time.
 - `make deploy-scaling-manager SCALER_BACKEND=none` already installs without
   KEDA.
 
@@ -175,3 +227,14 @@ files rendered from them). The source uses `list` only.
   in-controller preflight fails `keda.crd` while the model is set active,
   and passes it once the model is set passive.
 - The existing e2e suites run with KEDA and cover "nothing changes".
+- Forced (section 1a): unit tests for the setting (an invalid value
+  refused), `ResolveKEDA` forced while the CRD is served and `auto`
+  unchanged, the scaler's refusal, the second-owner refusal and its HPA
+  read, and `keda.crd`. kind e2e with KEDA installed
+  (`test/e2e/passive_keda_forced_absent_test.go`, labels `passive` and
+  `keda-forced-absent`, run with the passive specs): the controller
+  restarted with `LLMSM_KEDA=absent` registers a labelled model passive,
+  refuses a labelled model a ScaledObject (this scaler's trigger and a
+  foreign one, so that KEDA builds its HPA) also scales with a
+  `SecondReplicaOwner` event, refuses KEDA's calls, and never restarts
+  onto the KEDA path (the container's restart count does not move).

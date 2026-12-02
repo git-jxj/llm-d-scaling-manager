@@ -207,10 +207,11 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	// moves; their unit tests hold them (heldBy).
 	slo.SwitchV2EmptyGateAbstains: nil,
 	slo.SwitchV2HeldOutFoldSpread: nil,
-	// The capacity planner's latency estimates beside its figures. Analyze
-	// never reads it: only the planner's answers carry an estimate, and no
-	// golden replay prices one. No golden moves; its unit tests hold it
-	// (heldBy).
+	// The capacity planner's latency estimates beside its figures, and the
+	// band on the controller's report-only v2 figures. Analyze reads it only
+	// to band an SLOPrediction, which only a model observed on the
+	// analyzer's own cycle publishes, and no golden replay observes one. No
+	// golden moves; its unit tests hold it (heldBy).
 	slo.SwitchLatencyEstimates: nil,
 	// The planner's default TTFT recipe in the v2 TTFT learner: v2nl-line,
 	// the KV-deferral hold and the remainder spread. Only a refit of the v2
@@ -1336,6 +1337,11 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// orders lands. Planner-only, as the switches above.
 	saturation.SwitchQueueDrainFluidAfterStart: nil,
 
+	// Issue llm-d-incubation/llm-d-scaling-manager#556: every admitted start kept, for the day plan's lead.
+	// Planner-only, off; it keeps a copy and moves no analyzer output, so
+	// no learner golden moves. Its unit tests hold it.
+	saturation.SwitchStartKeepsAdmittedStarts: nil,
+
 	// llm-d-incubation/llm-d-scaling-manager#307: the bands carry the
 	// pinned line's intercept error. Planner-only, off; read by the
 	// planner's bands, not the replay's learners, so no learner golden
@@ -1573,6 +1579,15 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// prefill is priced; TestGoldens_TTFTSizesPrefillOnTheStaircases holds
 	// what it moves on the staircases, and its unit tests hold it (heldBy).
 	slo.SwitchTTFTSizesPrefill: nil,
+	// llm-d-incubation/llm-d-scaling-manager#169: the online latency learner
+	// (latency_online.go), a figure at the running fleet every cycle and an
+	// ask where the analyzer's own model left a variant no-data. Off from
+	// the constructor, as SwitchTTFTSizesPrefill, so every golden replay
+	// runs it off and off alone from all on moves nothing. On, it moves the
+	// slo analyzer's published figures and results wherever the router
+	// read; TestGoldens_OnlineLatencyOnTheStaircases holds what it publishes
+	// on the staircases, and its unit tests hold it (heldBy).
+	slo.SwitchOnlineLatency: nil,
 	// ev-shindin/llm-scaling-manager#277 prices a resident request at the KV it is measured to hold,
 	// between the prefix-cache hit rate's discount and none. It moves the
 	// derived mu, and the decode demand the floor prices from it, in the two
@@ -1887,6 +1902,18 @@ var heldBy = map[string][]heldTest{
 		{"../../../signals/prefill", "TestImbalance_TooFewBusyMinutesTakeTheBusiest"},
 		{"../../../signals/prefill", "TestImbalance_BusyIsComputedTokensNotRequests"},
 		{"../saturation", "TestPrefillFBusyMinutes_LightMinutesThroughAnalyze"},
+	},
+	saturation.SwitchStartKeepsAdmittedStarts: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../saturation", "TestStartKeepsAdmitted_TheQuantileOfAdmittedStarts"},
+		{"../saturation", "TestStartKeepsAdmitted_OffKeepsNothing"},
+		{"../saturation", "TestStartKeepsAdmitted_AConfirmedChangeRestarts"},
+		{"../saturation", "TestStartKeepsAdmitted_KeepsTheLastKeptStartsMax"},
+		{"../saturation", "TestStartKeepsAdmitted_TheSweepDropsAStaleKey"},
+		{"../saturation", "TestStartKeepsAdmitted_TheControllerStateIsUnmoved"},
+		{".", "TestPlannerSwitches_TheStartLeadIsRead"},
+		{"../../../whatifapi", "TestDayPlanLead_TermsAddDetectionP90AndWarmUp"},
+		{"../../../whatifapi", "TestDayPlanLead_NoTermsIsTheStartAlone"},
 	},
 	saturation.SwitchQueueDrainFluidAfterStart: {
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
@@ -2354,6 +2381,17 @@ var heldBy = map[string][]heldTest{
 	},
 	// The first and last run the switch on and off and assert both; the
 	// others hold the constructor's off and the two halves alone.
+	// The first runs the switch off from the constructor and on through
+	// Analyze at light load; the next two hold the sizing to the upper bound
+	// and to no scale-down on a prior or an anchor, each with its negative
+	// control; the golden row replays the staircases off and on.
+	slo.SwitchOnlineLatency: {
+		{"../slo", "TestOnlineLatency_PublishesAtLightLoadOnlyWithTheSwitch"},
+		{"../slo", "TestOnlineLatency_SizesUpOnlyOnTheUpperBound"},
+		{"../slo", "TestOnlineLatency_NeverScalesDownOnAPriorOrAnAnchor"},
+		{"../slo", "TestOnlineLatency_TTFTStretchesByProcessorSharing"},
+		{".", "TestGoldens_OnlineLatencyOnTheStaircases"},
+	},
 	slo.SwitchTTFTSizesPrefill: {
 		{"../slo", "TestTTFT_TheSizesPrefillSwitch"},
 		{"../slo", "TestTTFT_TheSizesPrefillOffFromTheConstructor"},
@@ -2382,10 +2420,12 @@ var heldBy = map[string][]heldTest{
 		{"../slo", "TestModelLearners_AnEmptyGateWithNoFitInUse"},
 	},
 	// The first holds it off from the constructor and on for the planner;
+	// the second runs the controller's report-only v2 figures off and on;
 	// the others run a backtest and a plan with it off and on, and assert
 	// both.
 	slo.SwitchLatencyEstimates: {
 		{"../slo", "TestLatencyEstimates_OffFromTheConstructor"},
+		{"../slo", "TestLatencyEstimates_TheV2FiguresCarryThePlannersBand"},
 		{"../../../whatifapi", "TestBacktestEstimates_OnlyWithTheSwitch"},
 		{"../../../whatifapi", "TestPlanEstimates_OnlyWithTheSwitch"},
 	},

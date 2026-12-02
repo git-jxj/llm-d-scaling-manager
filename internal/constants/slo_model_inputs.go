@@ -12,6 +12,26 @@ const (
 	// model, p90 and p95 around the default's mean), side by side. Set for
 	// the models the v2 models run for.
 	LLMSMSLOPredictedTPOTSeconds = "llmsm_slo_predicted_tpot_seconds"
+	// LLMSMSLOPredictedBandSeconds is the calibrated band around a figure
+	// of llmsm_slo_predicted_ttft_seconds or llmsm_slo_predicted_tpot_seconds
+	// (same variant, statistic and learner; objective names which), the
+	// capacity planner's band for a figure its model priced
+	// (whatif.Envelope.EstimateBand): its lower and upper bound, and the
+	// calibration it rests on. Set only with the slo-latency-estimates
+	// replay switch on, and only where a band is calibrated for the figure.
+	// Labels: namespace, model_name, variant_name, objective, statistic,
+	// learner, bound, calibration.
+	LLMSMSLOPredictedBandSeconds = "llmsm_slo_predicted_band_seconds"
+	// LabelCalibration is the calibration label of
+	// LLMSMSLOPredictedBandSeconds: what its band was calibrated on
+	// (whatif.EstimateCalibratedClass, EstimateCalibratedPooled or
+	// EstimateCalibratedUntested).
+	LabelCalibration = "calibration"
+	// SLOBandLower is the bound label's value of
+	// LLMSMSLOPredictedBandSeconds for the band's lower bound.
+	SLOBandLower = "lower"
+	// SLOBandUpper is the bound label's value for the band's upper bound.
+	SLOBandUpper = "upper"
 	// LLMSMSLOModelCoverage is 1 for why an objective's v2 model stands
 	// where it does for a model (SLOModelReasons), 0 for the others.
 	LLMSMSLOModelCoverage = "llmsm_slo_model_coverage"

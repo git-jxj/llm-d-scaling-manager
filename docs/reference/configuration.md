@@ -65,6 +65,7 @@ controller by itself.
 | `kedaNamespace` | a namespace | `--keda-namespace` (`keda` on the one-manifest install) | `LLMSM_KEDA_NAMESPACE` | restart. Where KEDA runs: the controller writes KEDA's copy of the scaler's client certificate there. Only with `--external-scaler-tls-bootstrap` |
 | `caFromSecret` | `true`, `false` | `prometheusCACertPath` | `prometheusCACertPath` set to `/etc/scaling-manager-prometheus-ca/ca.crt` | restart. Reads Prometheus's CA from Secret `scaling-manager-prometheus-ca` (key `ca.crt`), which the Deployment mounts. Rejected beside a `prometheusCACertPath` that names another file |
 | `dsetRoleWriter` | `true`, `false` | `DSET_ROLE_WRITER`, else `false` | `DSET_ROLE_WRITER` | restart. Needs the role writer's grant |
+| `keda` | `auto`, `absent` | `LLMSM_KEDA`, else `auto` | `LLMSM_KEDA`; `scaling-manager-admin.sh install --keda-absent` (then `upgrade` reads it and skips KEDA's side) | restart. `auto` asks at start whether KEDA's ScaledObject CRD is served. `absent` runs [passive mode without KEDA](../guides/try-in-passive-mode/#3-register-the-models) even where KEDA is installed: every model passive, the labelled workloads registered, no ScaledObject read and no KEDA call answered. Any other value stops the controller from starting, here as from `LLMSM_KEDA`: falling back to `auto` would take the KEDA path the operator meant to refuse |
 
 It also takes the [advanced](configuration-advanced.md) keys
 `GLOBAL_OPT_INTERVAL`, `PROMETHEUS_METRICS_CACHE_*`, `LEARNED_STATE_*`, `KEDA_HPA_REPAIR`,

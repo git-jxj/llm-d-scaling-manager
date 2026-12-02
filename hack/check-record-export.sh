@@ -123,7 +123,7 @@ grep -qx "bad=1" "$out" || { echo "FAIL: a failed cache-tier query passed the ch
 # 4. The check names each empty kube-state-metrics series it reads, with why
 # and what is lost; one the fleet exports is not named.
 out="$TMP/ok.out"
-for m in kube_pod_created kube_pod_deletion_timestamp kube_deployment_annotations kube_node_labels; do
+for m in kube_pod_created kube_pod_deletion_timestamp kube_deployment_annotations kube_node_labels kube_horizontalpodautoscaler_info; do
   grep -q "^EMPTY: $m: " "$out" || { echo "FAIL: the check did not name the empty $m" >&2; fail=1; }
 done
 grep -q "^EMPTY: kube_node_labels: .*--metric-labels-allowlist=nodes=\[nvidia.com/gpu.product\]" "$out" || {
@@ -197,7 +197,41 @@ describe unlabelled dset/unlabelled ""
 [ -e "$TMP/unlabelled/planner-export/window.txt" ] && { echo "FAIL: describe wrote window.txt for an unlabelled role" >&2; fail=1; }
 grep -q "no role labelled llm-d.ai/role=decode" "$TMP/unlabelled.out" || { echo "FAIL: describe did not say the role has no label:" >&2; cat "$TMP/unlabelled.out" >&2; fail=1; }
 
+# 6. Through Grafana's datasource proxy, with the session cookie, as a
+# recording read through Grafana is made: the controller's series are saved
+# by the model's namespace in exported_namespace (Prometheus keeps the
+# controller's own in namespace), read present, and converted with it; the
+# own-namespace answers (a Prometheus that honors the controller's labels)
+# are empty here. An expired session is a failed fetch, not an absent series.
+CTL="llmsm_replicas_suggested llmsm_replicas_provided llmsm_replicas_short llmsm_slo_predicted_ttft_seconds llmsm_slo_predicted_tpot_seconds"
+GPREFIX=/api/datasources/proxy/uid/ds1
+serve --present "$PRESENT $CTL" --path-prefix "$GPREFIX" --cookie grafana_session=fake-session
+GURL="$PROM_URL$GPREFIX"
+record grafana LMCACHE_NAMESPACE=lmc "PROM_URL=$GURL" "CURL_OPTS=--cookie grafana_session=fake-session"
+out="$TMP/grafana.out"
+grep -qx "failed=0" "$out" || { echo "FAIL: the fetch through the Grafana proxy failed:" >&2; tail -5 "$out" >&2; fail=1; }
+grep -qx "bad=0" "$out" || { echo "FAIL: the check of the Grafana fetch failed:" >&2; grep -E "MISSING|FAILED" "$out" | head -5 >&2; fail=1; }
+nctl=0
+for m in $CTL; do
+  nctl=$((nctl + 1))
+  grep -qx "present: $m" "$out" || { echo "FAIL: the check did not report the controller's $m present" >&2; fail=1; }
+  got=$(cat "$TMP/grafana/planner-export/$m".*.json 2>/dev/null | jq -s '[.[].data.result | length] | add // 0')
+  [ "${got:-0}" -ge 2 ] || { echo "FAIL: $m saved ${got:-0} series by exported_namespace, want one a chunk" >&2; fail=1; }
+  got=$(cat "$TMP/grafana/planner-export/$m"-own.*.json 2>/dev/null | jq -s '[.[].data.result | length] | add // 0')
+  [ "${got:-0}" -eq 0 ] || { echo "FAIL: $m saved $got series by the controller's namespace" >&2; fail=1; }
+done
+[ "$nctl" -eq 5 ] || { echo "FAIL: $nctl controller series checked, want 5" >&2; fail=1; }
+if ! python3 "$CONVERT" -o "$TMP/grafana.om" "$TMP"/grafana/planner-export/*.json 2>"$TMP/gconv.err"; then
+  echo "FAIL: the converter refused the Grafana export: $(cat "$TMP/gconv.err")" >&2; fail=1
+else
+  for m in $CTL; do
+    grep -q "^$m{.*exported_namespace=\"llm\"" "$TMP/grafana.om" || { echo "FAIL: $m did not reach the converted file by its exported_namespace" >&2; fail=1; }
+  done
+fi
+record grafana-expired LMCACHE_NAMESPACE=lmc "PROM_URL=$GURL" "CURL_OPTS=--cookie grafana_session=expired"
+grep -qx "failed=1" "$TMP/grafana-expired.out" || { echo "FAIL: an expired Grafana session did not fail the fetch" >&2; fail=1; }
+
 if [ "$fail" -ne 0 ]; then
   exit 1
 fi
-echo "OK: the manual recording saves $n cache-tier series, reads absent ones as absent and failed ones as failed, names each empty kube-state-metrics series, and reads engine arguments from a DisaggregatedSet role, a LeaderWorkerSet and a Deployment"
+echo "OK: the manual recording saves $n cache-tier series and the controller's $nctl through a Grafana proxy, reads absent ones as absent and failed ones as failed, names each empty kube-state-metrics series, and reads engine arguments from a DisaggregatedSet role, a LeaderWorkerSet and a Deployment"

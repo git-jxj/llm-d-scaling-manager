@@ -113,6 +113,35 @@ type CaptureWindow struct {
 	// controller's entry states a field a TTFT reads other than Params do,
 	// Flags says so (whatifsource.FlagEngineConfigDiffers).
 	EngineConfigs []CaptureEngineConfig `learnrec:"omitzero"`
+	// Controller is what the capture found of each of the controller's
+	// series (whatifsource.ControllerSeries: X and Y, the reasons short,
+	// the predicted latency): present, absent (no controller in the
+	// window), or unchecked with the error that stopped the read. Each
+	// cycle carries what it read on its variants' states
+	// (domain.VariantReplicaState.Controller); absent leaves them unset,
+	// never 0. A capture made before it has none.
+	Controller []CaptureSeries `learnrec:"omitzero"`
+	// ControllerVariants is every name the controller published figures
+	// by (its ScaledObject's) and the variant the cycles carry them on,
+	// or why none: a name matched to no variant is listed here with its
+	// steps, never dropped unsaid. A capture made before it has none.
+	ControllerVariants []CaptureScaler `learnrec:"omitzero"`
+}
+
+// CaptureScaler is one name the controller published figures by, as the
+// capture matched it to a variant.
+type CaptureScaler struct {
+	// Name is the series' variant_name: the ScaledObject's name.
+	Name string
+	// Variant is the variant the cycles carry its figures on, "" for none.
+	Variant string `learnrec:"omitzero"`
+	// By is how Variant was found: "hpa" (kube-state-metrics shows the
+	// ScaledObject's HPA scaling it) or "name" (the variant has the
+	// ScaledObject's name). Why, where Variant is "", is why none was.
+	By  string `learnrec:"omitzero"`
+	Why string `learnrec:"omitzero"`
+	// Steps is how many steps of the window held a figure of Name.
+	Steps int
 }
 
 // The sources of a CaptureEngineConfig.

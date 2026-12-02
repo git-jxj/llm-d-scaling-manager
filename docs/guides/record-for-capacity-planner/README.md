@@ -176,6 +176,7 @@ optional series (cache tiers, offloading, KV transfer, TTFT outside the engines)
   present   vllm:external_prefix_cache_hits_total  increase 6.14e+05
   absent    vllm:prompt_tokens_by_source_total
   ...
+controller's series: absent llmsm_replicas_suggested, llmsm_replicas_provided, llmsm_replicas_short, llmsm_slo_predicted_ttft_seconds, llmsm_slo_predicted_tpot_seconds (no controller published it in the window)
 wrote run.capture.jsonl.gz
 generated 57 steps into run.jsonl.gz: 72688 bytes, analyzes map[saturation.Analyze:57]
   caveat: engine parameters from flags, which may differ from the window's workloads
@@ -240,6 +241,9 @@ export CURL_OPTS=""
 # defaults to exported_namespace='<NAMESPACE>'; set it first to select otherwise, for example DCGM_SELECTOR="exported_pod=~'my-model-.*'".
 # If your Prometheus honors the exporter's labels (honorLabels: true), set DCGM_SELECTOR="namespace='<NAMESPACE>'".
 # A name ending in _ (vllm:hisparse_) saves every series whose name starts with it.
+# CONTROLLER_METRICS are the scaling manager's own figures, where it runs: what it asked for and provided, and
+# the latency it predicted. Prometheus keeps the model's namespace on them as exported_namespace; both that and
+# namespace are saved. Absent without the scaling manager, not a failure.
 export METRICS="
 vllm:kv_cache_usage_perc vllm:cache_config_info vllm:inter_token_latency_seconds_sum
 vllm:inter_token_latency_seconds_count vllm:generation_tokens_total vllm:num_requests_running
@@ -294,6 +298,7 @@ kube_pod_info kube_pod_owner kube_replicaset_owner kube_pod_labels kube_pod_stat
 kube_pod_status_ready kube_pod_status_ready_time kube_pod_created kube_pod_start_time
 kube_pod_deletion_timestamp kube_pod_container_resource_requests kube_node_labels
 kube_deployment_spec_replicas kube_pod_container_info kube_deployment_annotations
+kube_horizontalpodautoscaler_info kube_horizontalpodautoscaler_labels
 "
 export CACHE_METRICS="
 vllm:external_prefix_cache_queries_total vllm:external_prefix_cache_hits_total
@@ -392,6 +397,22 @@ for m in ${METRICS} ${CACHE_METRICS}; do
     t=${end}
   done
 done
+export CONTROLLER_METRICS="llmsm_replicas_suggested llmsm_replicas_provided llmsm_replicas_short
+llmsm_slo_predicted_ttft_seconds llmsm_slo_predicted_tpot_seconds"
+for m in ${CONTROLLER_METRICS}; do
+  t=${FROM}
+  while [ "${t}" -lt "${TO}" ]; do
+    end=$(( t + CHUNK )); [ "${end}" -gt "${TO}" ] && end=${TO}
+    for name in "${m}" "${m}-own"; do
+      sel="${m}{exported_namespace='${NAMESPACE}'}"
+      [ "${name}" = "${m}" ] || sel="${m}{namespace='${NAMESPACE}',exported_namespace=''}"
+      curl -sS --fail-with-body ${CURL_OPTS} -G "${PROM_URL}/api/v1/query" -o "planner-export/${name}.${t}.json" \
+        --data-urlencode "query=${sel}[$(( end - t ))s]" --data-urlencode "time=${end}" \
+        || { echo "FAILED: ${m} at ${t}"; failed=1; }
+    done
+    t=${end}
+  done
+done
 echo "failed=${failed}"
 
 # What loading the export needs and Prometheus does not hold: the window, the engine, and the engine
@@ -447,13 +468,19 @@ if grep -E '^[A-Z]+_ARGS=.*([$]|sh -c)' planner-export/window.txt 2>/dev/null; t
 fi
 
 # Every chunk saved and a success, then how many series each metric had. It prints bad=0 when nothing is missing.
-# Zero series is fine for a metric your fleet does not export. Then, which cache-tier series it holds.
+# Zero series is fine for a metric your fleet does not export. Then, which cache-tier and controller series it holds.
 # Last, an EMPTY: line for each kube-state-metrics series the planner reads that came back empty: why, and what is lost.
 want=$(( (TO - FROM + CHUNK - 1) / CHUNK ))
 bad=0
 for m in ${METRICS} ${CACHE_METRICS}; do
   have=$(ls planner-export/"${m//:/_}".*.json 2>/dev/null | wc -l)
   [ "${have}" -eq "${want}" ] || { echo "MISSING: ${m} has ${have} of ${want} chunks"; bad=1; }
+done
+for m in ${CONTROLLER_METRICS}; do
+  for name in "${m}" "${m}-own"; do
+    have=$(ls planner-export/"${name}".*.json 2>/dev/null | wc -l)
+    [ "${have}" -eq "${want}" ] || { echo "MISSING: ${name} has ${have} of ${want} chunks"; bad=1; }
+  done
 done
 for f in planner-export/*.json; do
   jq -e '.status == "success"' "${f}" >/dev/null 2>&1 || { echo "FAILED: ${f}"; bad=1; }
@@ -462,11 +489,12 @@ echo "bad=${bad}"
 for f in planner-export/*.json; do
   echo "$(jq '.data.result | length' "${f}" 2>/dev/null || echo 0) $(basename "${f}" | cut -d. -f1)"
 done | awk '{n[$2] += $1} END {for (m in n) print n[m], m}' | sort -n
-for m in ${CACHE_METRICS}; do
-  n=$(cat planner-export/"${m//:/_}".*.json 2>/dev/null | jq -s '[.[].data.result | length] | add // 0')
+for m in ${CACHE_METRICS} ${CONTROLLER_METRICS}; do
+  n=$(cat planner-export/"${m//:/_}".*.json planner-export/"${m//:/_}"-own.*.json 2>/dev/null | jq -s '[.[].data.result | length] | add // 0')
   if [ "${n:-0}" -gt 0 ]; then echo "present: ${m}"; else echo "absent: ${m}"; fi
 done
-for m in kube_node_labels kube_pod_created kube_pod_deletion_timestamp kube_deployment_annotations; do
+for m in kube_node_labels kube_pod_created kube_pod_deletion_timestamp kube_deployment_annotations \
+  kube_horizontalpodautoscaler_info; do
   n=$(cat planner-export/"${m}".*.json 2>/dev/null | jq -s '[.[].data.result | length] | add // 0')
   [ "${n:-0}" -gt 0 ] && continue
   case "${m}" in
@@ -482,6 +510,9 @@ for m in kube_node_labels kube_pod_created kube_pod_deletion_timestamp kube_depl
     kube_deployment_annotations) echo "EMPTY: kube_deployment_annotations: off unless kube-state-metrics has" \
       "--metric-annotations-allowlist=deployments=[scaling-manager.llmd.ai/vllm-version], or denylisted." \
       "Without it the vLLM release comes from the image tag, or is unknown (vLLM defaults then unknown)." ;;
+    kube_horizontalpodautoscaler_info) echo "EMPTY: kube_horizontalpodautoscaler_info: normal when no" \
+      "ScaledObject scales the namespace; otherwise disabled or denylisted in kube-state-metrics. Without it" \
+      "the controller's figures reach only a variant named as its ScaledObject; the capture lists the rest unmatched." ;;
   esac
 done
 

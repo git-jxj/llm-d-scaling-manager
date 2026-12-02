@@ -29,6 +29,14 @@ func Validate(cfg *Config) error {
 		return fmt.Errorf("scale-from-zero max concurrency must be positive, got %d", cfg.ScaleFromZeroMaxConcurrency())
 	}
 
+	// The keda setting from the environment or config.yaml: a value that is
+	// neither auto nor absent refuses the start, since guessing either way
+	// picks a path the operator did not ask for. (The settings ConfigMap's
+	// keda key is validated where it is read, and a bad one never gets here.)
+	if _, err := ParseKEDAMode(string(cfg.KEDAMode())); err != nil {
+		return fmt.Errorf("%s: %w", KEDAModeKey, err)
+	}
+
 	// Note: the GPU limiter selection is not validated here. It is driven entirely
 	// by the saturation ConfigMap's limiters: list (see ScalingPolicy.
 	// validateLimiters, run at ConfigMap parse time) and is applied live, so there

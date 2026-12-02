@@ -397,3 +397,56 @@ svg .dot.hollow.bt-high { stroke: var(--warning); }
 svg .offaxis { fill: var(--text-secondary); font-size: 10px; }
 .execact { margin: 4px 6px 0 0; }
 .hero .v.vsentence { font-size: 18px; line-height: 1.3; }
+
+/* The capacity panel: the Live view (panel.js) and the tied traffic boxes. */
+#liveout.stale { opacity: 0.45; transition: opacity 0.2s; }
+.live h3 { margin: 14px 0 6px; font-size: 14px; }
+.liverow { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 6px 0; }
+.pmodes button[aria-pressed=true], .pstats button[aria-pressed=true] { border-color: var(--accent); color: var(--text-primary); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.pgrid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
+.pgrid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 10px; }
+.pcell { margin: 0; border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; min-width: 0; }
+.pcell figcaption { font-size: 13px; color: var(--text-primary); }
+.pcell .pval { float: right; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+.pstats { display: inline-flex; gap: 2px; margin-left: 6px; }
+.pstats button { padding: 0 6px; font-size: 12px; }
+.pnow { margin: 4px 0; font-size: 12px; color: var(--text-secondary); }
+svg.pchart { width: 100%; height: auto; display: block; }
+svg.pchart .pgrid { stroke: var(--grid); }
+svg.pchart .ptick { fill: var(--muted); font-size: 10px; }
+svg.pchart .pline { fill: none; stroke-width: 1.6; }
+svg.pchart .pline.measured { stroke: var(--series-1); }
+svg.pchart .pline.predicted { stroke: var(--series-2); }
+svg.pchart .pline.planner { stroke: var(--muted); stroke-width: 1.2; opacity: 0.5; }
+svg.pchart .ptarget { stroke: var(--critical); stroke-width: 1; }
+svg.pchart .pcross { stroke: var(--axis); stroke-width: 1; }
+.pfig .pband { color: var(--text-secondary); }
+.pfig .psrc { margin-left: 4px; font-size: 11px; padding: 0 6px; border: 1px solid var(--border); border-radius: 8px; }
+.pfig .pwhy { display: block; font-size: 11px; color: var(--muted); }
+.pfig .psrc[title] { cursor: help; }
+.pfn { font-size: 10px; color: var(--text-secondary); margin-left: 2px; }
+.pfoot { font-size: 11px; color: var(--muted); margin: 4px 0 0 18px; padding: 0; }
+.pfig.fallback b { color: var(--text-warning); }
+.pfig.refused b { color: var(--critical); }
+.pwhyline { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+.ptable { border-collapse: collapse; font-size: 12px; width: 100%; }
+.ptable caption { text-align: left; color: var(--text-secondary); padding-bottom: 4px; }
+.ptable th, .ptable td { border-bottom: 1px solid var(--border); padding: 4px 6px; text-align: left; vertical-align: top; }
+.ptable tr.pmisses td:last-child { color: var(--critical); }
+.ptable tr.pmeets td:last-child { color: var(--good); }
+.tied { margin-top: 8px; font-size: 13px; }
+.tied summary { cursor: pointer; color: var(--text-secondary); }
+.tierow { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 6px 0; }
+.tierow label { font-size: 12px; color: var(--text-secondary); }
+.tierow input[type=number] { width: 96px; }
+/* Replay mode (replay.js): the badge and the cursor's controls, kept in view. */
+.replaybar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center;
+  background: var(--surface-1); border: 2px solid var(--accent); border-radius: 10px; padding: 8px 12px; margin-bottom: 10px; }
+.replaybadge { font-weight: 600; color: var(--text-primary); }
+.replaybadge.warming { color: var(--text-warning); }
+.replaybar input[type=range] { flex: 1 1 200px; min-width: 120px; }
+.replaysnaps { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; font-size: 12px; }
+.rsnap { border: 1px solid var(--grid); border-radius: 8px; padding: 1px 6px; color: var(--text-secondary); }
+.rsnap.held { color: var(--text-primary); border-color: var(--accent); }
+.rsnap.fitting { color: var(--text-warning); border-color: var(--text-warning); }
+.rsnap.failed { color: var(--critical); }

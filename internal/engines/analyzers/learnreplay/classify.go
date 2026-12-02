@@ -214,9 +214,15 @@ var valueRules = map[string]rule{
 	"VPSource": {class: classVocab}, "Refused": {class: classVocab}, "Flags": {class: classVocab},
 	// The learner a predicted figure is published under (metrics.SLOPrediction).
 	"Learner": {class: classVocab},
+	// What a predicted figure's band was calibrated on
+	// (metrics.SLOPredictionBand, whatif.EstimateBandRow.Calibration).
+	"Band.Calibration": {class: classVocab},
 	// The model that priced it, as the class table chose it: a whatif model
 	// name, not the served model (ModelID).
 	"Predicted.Model": {class: classVocab},
+	// Why a predicted figure stands (metrics.SLOPredictionBand.Reason): a
+	// model priced it, or the online learner anchored it.
+	"Band.Reason":     {class: classVocab},
 	"FlowControl":     {class: classVocab},
 	"FreshnessStatus": {class: classVocab}, "Quantity": {class: classVocab}, "Engine": {class: classVocab},
 	"Scope": {class: classVocab}, "Type": {class: classVocab}, "AnalyzerName": {class: classAnalyzer},
@@ -310,6 +316,10 @@ var keyRules = map[string]rule{
 	"Inputs": {class: classVocab},
 	// The default TTFT model's figures, keyed by statistic (issue #440).
 	"Statistics": {class: classVocab},
+	// The controller's figures a capture records on a variant state
+	// (domain.ControllerReading): the replicas short, keyed by reason, and
+	// the predicted latency, keyed by statistic.
+	"Short": {class: classVocab}, "TTFTSeconds": {class: classVocab}, "TPOTSeconds": {class: classVocab},
 	// The composite's per-role maps, keyed by role.
 	"Holds": {class: classVocab}, "HoldReasons": {class: classVocab}, "ReleaseBound": {class: classVocab},
 	"OtherFrames": {class: classVocab}, "RoleCapacities": {class: classVocab}, "RoleSpare": {class: classVocab},
@@ -354,6 +364,9 @@ var vocabulary = withWords(capacity.ModelConfigWords(), withWords(cacheTierWords
 	string(capacity.AttentionHybrid),
 	// The tier's slo.flowControl.
 	string(config.SLOFlowControlEnabled), string(config.SLOFlowControlDisabled),
+	// Why the controller held a variant below X (llmsm_replicas_short).
+	constants.ReplicasShortReasonQuota, constants.ReplicasShortReasonGPU, constants.ReplicasShortReasonNodeFit,
+	constants.ReplicasShortReasonMaxReplicas, constants.ReplicasShortReasonShareLent,
 	// The redaction marker.
 	"redacted",
 ))))))

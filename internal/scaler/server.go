@@ -51,7 +51,8 @@ type Server struct {
 	// discovery. Nil uses registry.Default, which is what the engines read.
 	Registry *registry.Registry
 	// Elected is closed once this replica holds the leader lease
-	// (manager.Elected()). Nil means always elected. Pass nil when leader
+	// (manager.Elected(), or a channel the leader closes after it, once it
+	// has what decisions read). Nil means always elected. Pass nil when leader
 	// election is off: the manager's channel does close in that case too, but
 	// only after it has started this runnable, so the standby phase would run
 	// for the moments in between and hand off for nothing.
@@ -92,6 +93,15 @@ type Server struct {
 	// Nil serves every
 	// namespace, as every other install does.
 	Admit AdmitFunc
+
+	// Refuse, when set, refuses every call with FailedPrecondition and this
+	// reason, before Admit and before the call registers or reads anything:
+	// the controller whose keda setting forces the path without KEDA
+	// (KEDAForcedAbsentRefusal). Empty serves as usual.
+	Refuse string
+	// refuser is Refuse's handler, built once in Start so the standby and
+	// the full server share what it has logged.
+	refuser *refusing
 
 	// TLSSwitch, when set, delivers a new TLS configuration to serve with,
 	// live: the full server is bound again with it (rebind). The controller
@@ -181,6 +191,10 @@ func (s *Server) Start(ctx context.Context) error {
 	// On every exit, including a cancellation that lands during the hand-off.
 	defer s.listening.Store(false)
 	s.refusals = newRefusalLog(nil)
+	if s.Refuse != "" {
+		s.refuser = &refusing{reason: s.Refuse}
+		logger.Info("KEDA external scaler refuses every call: "+s.Refuse, "addr", s.Addr)
+	}
 	reach := newReachability(nil)
 	s.reach.Store(reach)
 	if s.TLSConfig != nil {
@@ -342,7 +356,7 @@ func (s *Server) bind(ctx context.Context, handler pb.ExternalScalerServer, opts
 			grpc.ChainStreamInterceptor(reach.streamInterceptor))
 	}
 	r := &served{srv: grpc.NewServer(opts...), err: make(chan error, 1), handler: handler}
-	pb.RegisterExternalScalerServer(r.srv, withAdmission(handler, s.Admit))
+	pb.RegisterExternalScalerServer(r.srv, s.serving(handler))
 	go func() { r.err <- r.srv.Serve(lis) }()
 	return r, nil
 }

@@ -214,26 +214,59 @@ func enableSelfCheck() {
 		return
 	}
 	setArgs := func(args []string) {
-		Eventually(func(g Gomega) {
-			d, err := deps.Get(ctx, utils.ControllerDeploymentName, metav1.GetOptions{})
-			g.Expect(err).NotTo(HaveOccurred())
-			d.Spec.Template.Spec.Containers[i].Args = args
-			_, err = deps.Update(ctx, d, metav1.UpdateOptions{})
-			g.Expect(err).NotTo(HaveOccurred())
-		}, 30*time.Second, time.Second).Should(Succeed())
-		Eventually(func(g Gomega) {
-			d, err := deps.Get(ctx, utils.ControllerDeploymentName, metav1.GetOptions{})
-			g.Expect(err).NotTo(HaveOccurred())
-			want := ptr.Deref(d.Spec.Replicas, 1)
-			g.Expect(d.Status.ObservedGeneration).To(BeNumerically(">=", d.Generation))
-			g.Expect(d.Status.UpdatedReplicas).To(Equal(want))
-			g.Expect(d.Status.ReadyReplicas).To(Equal(want))
-			g.Expect(d.Status.Replicas).To(Equal(want), "old controller pods still running")
-		}, 4*time.Minute, 5*time.Second).Should(Succeed())
+		updateControllerContainer(func(c *corev1.Container) { c.Args = args })
 	}
 	setArgs(append(slices.Clone(original), selfCheckArg))
 	GinkgoWriter.Printf("NO-KEDA-EVIDENCE controller args %v at %s\n", append(slices.Clone(original), selfCheckArg), time.Now().UTC().Format(time.RFC3339))
 	DeferCleanup(func() { setArgs(original) })
+}
+
+// updateControllerContainer applies mutate to the controller container of
+// its Deployment and waits until the rollout is complete, no old pod left,
+// a new pod holds the leader lease, and KEDA's route to the scaler leads to
+// it alone. Without the lease wait the next spec starts while the new pod
+// is still standby (11 s in CI after a keda=absent restore), and what it
+// writes in that window reaches the controller only once the lease is won.
+func updateControllerContainer(mutate func(c *corev1.Container)) {
+	GinkgoHelper()
+	deps := k8sClient.AppsV1().Deployments(cfg.LLMSMNamespace)
+	// The stamp names the pods of this rollout, as restartScalingManagerController's does.
+	stamp := time.Now().UTC().Format(time.RFC3339Nano)
+	oldPods, err := scalingManagerControllerPods(ctx)
+	Expect(err).NotTo(HaveOccurred())
+	Eventually(func(g Gomega) {
+		d, err := deps.Get(ctx, utils.ControllerDeploymentName, metav1.GetOptions{})
+		g.Expect(err).NotTo(HaveOccurred())
+		i := slices.IndexFunc(d.Spec.Template.Spec.Containers, func(c corev1.Container) bool {
+			return c.Name == utils.ControllerContainerName
+		})
+		g.Expect(i).To(BeNumerically(">=", 0), "no %s container in the controller", utils.ControllerContainerName)
+		mutate(&d.Spec.Template.Spec.Containers[i])
+		if d.Spec.Template.Annotations == nil {
+			d.Spec.Template.Annotations = map[string]string{}
+		}
+		d.Spec.Template.Annotations[restartedAtAnnotation] = stamp
+		_, err = deps.Update(ctx, d, metav1.UpdateOptions{})
+		g.Expect(err).NotTo(HaveOccurred())
+	}, 30*time.Second, time.Second).Should(Succeed())
+	Eventually(func(g Gomega) {
+		d, err := deps.Get(ctx, utils.ControllerDeploymentName, metav1.GetOptions{})
+		g.Expect(err).NotTo(HaveOccurred())
+		want := ptr.Deref(d.Spec.Replicas, 1)
+		g.Expect(d.Status.ObservedGeneration).To(BeNumerically(">=", d.Generation))
+		g.Expect(d.Status.UpdatedReplicas).To(Equal(want))
+		g.Expect(d.Status.ReadyReplicas).To(Equal(want))
+		g.Expect(d.Status.Replicas).To(Equal(want), "old controller pods still running")
+	}, 4*time.Minute, 5*time.Second).Should(Succeed())
+	rolledOut := time.Now()
+	deadline := rolledOut.Add(time.Duration(cfg.PodReadyTimeout) * time.Second)
+	poll := time.Duration(cfg.PollIntervalSec) * time.Second
+	Expect(waitForScalingManagerLeadership(ctx, stamp, deadline, poll)).To(Succeed())
+	leader := time.Now()
+	Expect(waitForScalerEndpoints(ctx, stamp, oldPods, deadline, poll)).To(Succeed())
+	GinkgoWriter.Printf("CONTROLLER-ROLLOUT %s: rolled out at %s, leader %s at %s (+%s), scaler endpoints at %s\n",
+		stamp, rolledOut.UTC().Format(time.RFC3339), leaderPod(), leader.UTC().Format(time.RFC3339),
+		leader.Sub(rolledOut).Round(time.Second), time.Now().UTC().Format(time.RFC3339))
 }
 
 // preflightStatus reads the in-controller preflight's keda.crd value and
