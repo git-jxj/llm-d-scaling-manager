@@ -107,7 +107,9 @@ const (
 	ModelHoldFor = time.Hour
 	// ModelFitBudget is the time a refit of one model may take, both fits
 	// together. A refit over it is reported (the over-budget count of the
-	// learners' reports) and the next one waits twice as long.
+	// learners' reports) and the next one waits twice as long. Only the
+	// controller's background refits are timed: a replay's, in the
+	// foreground, are not (refitModel).
 	ModelFitBudget = 5 * time.Second
 	// ModelMinHeldOutShare is the least share of held-out steps a fit must
 	// put inside modelHeldOutTolerance to be used.
@@ -519,6 +521,12 @@ func windowCycle(c whatif.FitCycle) whatif.FitCycle {
 // refitModel refits a model's two learners on a copy of its window, off the
 // lock, and installs what passes; a refit that does not pass leaves the fit
 // in use held for ModelHoldFor.
+//
+// Only a background refit, the controller's, is timed against
+// ModelFitBudget. A foreground refit (WithModelRefits) is a replay's or a
+// test's: its next refit is the cycle's now plus the refit interval, on the
+// recording's clock alone, so that the same recording replayed twice refits
+// on the same cycles however long each fit took on the host.
 func (a *Analyzer) refitModel(namespace, modelID string, w *modelWindow, now time.Time) {
 	a.mu.Lock()
 	w.fitting = true
@@ -529,20 +537,24 @@ func (a *Analyzer) refitModel(namespace, modelID string, w *modelWindow, now tim
 	if a.classTable {
 		sel = choiceOf(whatif.SelectModels(classOf(pv, w.decodeRole, w.pods), "", "", a.modelTable()))
 	}
+	timed := a.modelRefitBackground
 	a.mu.Unlock()
 
-	start := time.Now()
+	var start time.Time
+	if timed {
+		start = time.Now()
+	}
 	if asSteps {
 		steps = append(steps, openSteps(cycles, steps)...)
 	}
 	tt, tp, defaultRatio := a.fitModel(namespace, modelID, pv, dv, cycles, steps, asSteps, sel)
-	cost := time.Since(start)
+	overBudget := timed && time.Since(start) > ModelFitBudget
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	w.fitting = false
 	w.refitAt = now.Add(a.modelRefitEvery)
-	if cost > ModelFitBudget {
+	if overBudget {
 		w.refitAt = now.Add(2 * a.modelRefitEvery)
 		if w.counts != nil {
 			w.counts[modelOverBudget]++
@@ -955,7 +967,9 @@ func (a *Analyzer) RefitModel(namespace, modelID string) (ModelFit, bool) {
 // long whatever it is. A replay that refits at the one cycle it reads
 // (learnreplay.ModelV2At) sets it past the recording, in the foreground, so
 // as not to fit every half hour of a day it never reads; tests run refits in
-// the foreground to read their outcome on the same cycle.
+// the foreground to read their outcome on the same cycle. A foreground
+// refit is not timed against ModelFitBudget (refitModel): a replay's refits
+// fall on the recording's clock, never on the host's speed.
 func (a *Analyzer) WithModelRefits(every time.Duration, background bool) *Analyzer {
 	a.modelRefitEvery, a.modelRefitBackground = every, background
 	return a
