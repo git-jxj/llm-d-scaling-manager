@@ -1938,6 +1938,7 @@ kSpreadOverThreshold
 kSpreadThreshold
 keda
 keda-hpa-
+keda-hpa-NAME
 keda-namespace
 kedaNamespace
 keep
@@ -2723,6 +2724,7 @@ parse
 parsed
 parses
 part
+part-of
 partner
 parts
 pass

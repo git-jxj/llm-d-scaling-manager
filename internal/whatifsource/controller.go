@@ -539,8 +539,12 @@ func setReplicaBounds(cycles []stepCycle, targets scalerTargets) []string {
 	}
 	why := targets.why
 	if why == "" {
-		why = "kube-state-metrics shows no HPA of a ScaledObject that scales it (" + kedaHPAPrefix +
-			"<name>, or one labelled app.kubernetes.io/part-of=<name>), as without KEDA"
+		// Words the learner export can place (learnreplay.MessageWords): the
+		// prefix written out, as a word joined at run time is in no literal,
+		// and the label named without its domain, which the export reads as
+		// a host.
+		why = "kube-state-metrics shows no HPA of a ScaledObject that scales it (keda-hpa-NAME, " +
+			"or one whose part-of label names it), as without KEDA"
 	}
 	var out []string
 	for _, v := range slices.Sorted(maps.Keys(unbounded)) {
