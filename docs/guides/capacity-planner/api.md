@@ -382,7 +382,7 @@ an uncertain knee". Show it as "≥ value", never as a point or with a "±".
 
 | Key | What it is |
 | --- | --- |
-| `value`, `unit` | The estimate, in seconds. Absent for `none`. For a bound it is the bound, not a point. |
+| `value`, `unit` | The estimate: in seconds for a latency, in r/s for a limit or the headroom (see [Limit estimates](#limit-estimates)). Absent for `none`. For a bound it is the bound, not a point. |
 | `source` | Where the value came from, strongest first: `model` (the figure's own value), `model-near-knee` (a TTFT the planner's own model priced at 0.85 or more of its knee, where its queue term is not reliable), `trend` (a line of the source's own measured latency against load per pod, read inside the load it measured), `bound` (that line at the edge of the measured load, past it), `none` (nothing could read one). |
 | `bound` | Set only for a bound: `atLeast` (from below: the load is above any measured, or the figure is near the knee) or `atMost` (from above: the load is below any measured). Test `bound`, not `source`, to tell a bound from a point: a `model-near-knee` estimate with no band of its own is a bound from below whose `value` is the figure's no-queue floor (`floor`), not its `value`. |
 | `reason` | Why each stronger source refused, what the value rests on, and what its band does not rest on. |
@@ -418,24 +418,40 @@ Coverage 0.80 means about 1 in 5 measured figures falls outside the band.
 
 A plan's limits the model refused (`limits.prefill`, `limits.decode`,
 `limits.fleet`) carry an `estimate` too, in r/s, so that the maximum rate and
-the headroom read off it still have a figure. A priced limit carries none.
+the headroom read off it still have a figure. A priced limit carries none,
+and so does `limits.fleet.withoutHeadroom`.
 
 - A role's limit is the rate at which the source's own trend of that role's
   latency reads the SLO's target, at the SLO's statistic: the TTFT trend for
   `limits.prefill`, the TPOT trend for `limits.decode`, times the pods the
-  load is per pod of. Inside the measured load it is a point (`trend`). Where
-  the trend still meets the target at the highest load measured, it is a
-  bound from below at that load; where it misses the target at the lowest, a
-  bound from above. The band is the latency band of that trend, carried
-  through the line to the rate: the rates at which the line reads the target
-  divided and multiplied by the latency band's factor, the wider side taken.
-  Where a side reaches no rate (the line does not rise), the factor is held
-  at 1000, `wide`.
+  load is per pod of. Inside the measured load it is a point (`trend`).
+  `bound` reads on the rate: `atLeast` where the trend still meets the target
+  at the highest load measured (the limit is that rate or more), `atMost`
+  where it misses the target at the lowest (that rate or less).
+- The band is the trend's latency band (its point row: the latency is read
+  inside the measured load), carried through the line to the rate: the rates
+  at which the line reads the target divided and multiplied by the latency
+  band's factor. A point takes the wider side. A bound takes only the side it
+  reaches, the low side for `atLeast` and the high side for `atMost`, so a
+  target the edge clears by more than the band is a bound with factor 1,
+  never a wider band the looser the target. Where a side reaches no rate (the
+  line does not rise), the factor is held at 1000, `wide`. The band is
+  calibrated on latencies and is not itself tested on rates; `calibration`
+  names the latency band's.
 - The fleet's limit is the lower of the roles': a priced role's own value,
-  its band its span (`span`), or a refused role's estimate. The band reaches
-  down to the other role's where that one reads lower. There is no
-  operating-point cap: a refused knee leaves none. `reason` names the role
-  that binds.
+  its band its span (`span`), or a refused role's estimate. Its `bound`
+  follows the roles': `atMost` where another role is known only as at most
+  its value, `atLeast` where the lower role is known only as at least its
+  value (an estimate bound from below, or a prefill limit priced from a lower
+  bound of V_P, flag `VPLowerBound` or `KneeAtServedWork`), and a point with a
+  band spanning both where it is neither. The band reaches down to the other
+  role's where that one reads lower. There is no operating-point cap: a
+  refused knee leaves none. `reason` names the role that binds, and never
+  says a role known only as at least its value binds.
+- `limits.chosen.headroom` the model refused carries the fleet's estimate
+  less the chosen rate, on the same side, its band's ends moved by the rate
+  and with no `spread`: a headroom can be 0 or below, so no share of it is a
+  band.
 
 ## The size
 

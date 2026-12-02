@@ -41,7 +41,7 @@ function fake() {
 const ctx = vm.createContext({document: fake(), window: fake(), location: {hash: ""}, localStorage: fake(), fetch: fake(),
   AbortController, DOMException, setTimeout, clearTimeout, setInterval, clearInterval, URLSearchParams, performance, console});
 for (const f of files) vm.runInContext(fs.readFileSync(f, "utf8"), ctx, {filename: f});
-const {figPlain, estimatePlain, estimateBandPlain, fmtSec} = ctx;
+const {figPlain, estimatePlain, estimateBandPlain, fmtSec, fmtRate} = ctx;
 
 let passed = 0;
 const failures = [];
@@ -97,6 +97,26 @@ try {
   check("with no band and no ±", /no calibrated band/.test(k) && !/±/.test(k), k);
   const kf = figPlain({value: 1.82, floor: 0.93, estimate: knee}, fmtSec);
   check("a priced near-knee figure is the bound, not its own value", kf.startsWith("≥ 930 ms") && /near an uncertain knee/.test(kf) && !/1\.82/.test(kf) && !/±/.test(kf), kf);
+
+  // A limit's estimate (limits.*.estimate) is in r/s, its band too: never
+  // seconds, never "refused" for an open end.
+  const lim = {value: 6.74, unit: "r/s", source: "bound", bound: "atLeast", modelRefused: "PinnedDefaultB",
+    band: {lo: 5.2, factor: 1.3, coverage: 0.8, calibration: "class", clusters: 4}};
+  const lp = figPlain({refused: {reason: "PinnedDefaultB"}, estimate: lim}, fmtRate);
+  check("a refused limit is its bound in r/s", lp.startsWith("≥ 6.74 r/s"), lp);
+  check("its band is in r/s, not seconds", /at least 5\.20 r\/s/.test(lp) && !/ ms|\d s\b/.test(lp), lp);
+  const widePoint = {value: 4.4, unit: "r/s", source: "trend", band: {lo: 0.0044, factor: 1000, spread: 999, wide: true, coverage: 0.8, calibration: "class"}};
+  const wp = estimatePlain(widePoint, fmtRate);
+  check("a wide rate band with no high end says unbounded, not refused", /between 0\.00 r\/s and unbounded/.test(wp) && !/refused/.test(wp), wp);
+  const fleet = {value: 18.8, unit: "r/s", source: "model", modelRefused: "PinnedDefaultB",
+    band: {lo: 13, hi: 27.2, factor: 1.446, spread: 0.446, coverage: 0.8, calibration: "span"}};
+  const fp = estimatePlain(fleet, fmtRate);
+  check("a fleet estimate off a priced role names it so", /the model's figure for the lower role/.test(fp) && !/\(model;/.test(fp), fp);
+  check("a span band says it is not tested", /span over V_P and f, not tested/.test(fp), fp);
+  const head = {value: -1.5, unit: "r/s", source: "trend", modelRefused: "PinnedDefaultB",
+    band: {lo: -3, hi: 0.5, factor: 1.25, coverage: 0.8, calibration: "class"}};
+  const hp = estimatePlain(head, fmtRate);
+  check("a headroom estimate is its two ends, no ±", /between -3\.00 r\/s and 0\.50 r\/s/.test(hp) && !/±/.test(hp), hp);
 } catch (e) {
   failures.push("threw: " + (e.stack || e));
 }

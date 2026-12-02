@@ -183,7 +183,9 @@ func TestPlanEstimates_OnlyWithTheSwitch(t *testing.T) {
 	require.NotNil(t, on.Limits.Fleet.Estimate, "the refused fleet limit")
 	assert.Nil(t, off.Limits.Prefill.Estimate)
 	assert.Nil(t, off.Limits.Fleet.Estimate)
-	on.Limits.Prefill.Estimate, on.Limits.Fleet.Estimate = nil, nil
+	require.NotNil(t, on.Limits.Chosen.Headroom.Estimate, "the refused headroom")
+	assert.Nil(t, off.Limits.Chosen.Headroom.Estimate)
+	on.Limits.Prefill.Estimate, on.Limits.Fleet.Estimate, on.Limits.Chosen.Headroom.Estimate = nil, nil, nil
 	if d := on.Limits.Decode; d != nil {
 		assert.Nil(t, d.Estimate, "the priced decode limit carries none")
 	}
@@ -443,6 +445,139 @@ func TestFleetLimitEstimate_IsTheLowerRole(t *testing.T) {
 	one := fleetLimitEstimate(refused, []roleLimit{{role: rolePrefill, f: refused}, {role: roleDecode, f: refused, est: low}})
 	require.NotNil(t, one)
 	assert.Contains(t, one.Reason, "no figure for the prefill limit")
+
+	// The other role known only as at most 25: the fleet is at most the
+	// prefill's 18.8, never a point, and its band has no low end.
+	atMost := &Estimate{Value: ptr(25.0), Unit: unitRate, Source: string(whatif.EstimateBound), Bound: string(whatif.AtMost),
+		Band: &EstimateBand{Lo: 0, Hi: ptr(30.0), Factor: 1.2, Coverage: whatif.EstimateCoverage, Calibration: EstimateCalibratedClass}}
+	m := fleetLimitEstimate(refused, []roleLimit{{role: rolePrefill, f: prefill}, {role: roleDecode, f: refused, est: atMost}})
+	require.NotNil(t, m.Value)
+	assert.Equal(t, 18.8, *m.Value)
+	assert.Equal(t, string(whatif.AtMost), m.Bound, "at most: decode may be lower")
+	require.NotNil(t, m.Band)
+	assert.Zero(t, m.Band.Lo)
+	assert.Nil(t, m.Band.Spread)
+	require.NotNil(t, m.Band.Hi)
+	assert.Contains(t, m.Reason, "known only as at most")
+
+	// A prefill limit priced from a lower bound of V_P is at least its value
+	// and never said to bind.
+	lb := prefill
+	lb.Flags = []string{string(whatif.VPLowerBound)}
+	l := fleetLimitEstimate(refused, []roleLimit{{role: rolePrefill, f: lb}, {role: roleDecode, f: refused, est: high}})
+	require.NotNil(t, l.Value)
+	assert.Equal(t, 18.8, *l.Value)
+	assert.Equal(t, string(whatif.AtLeast), l.Bound)
+	assert.NotContains(t, l.Reason, "the prefill limit binds")
+	assert.Contains(t, l.Reason, "not said to bind")
+	require.NotNil(t, l.Band)
+	assert.Nil(t, l.Band.Hi, "a bound from below is open above")
+
+	// The lower-bound prefill under a decode point it may pass: neither a
+	// point nor a bound, its band reaching down to 0 and up past
+	// the value, never a bare point.
+	pt := &Estimate{Value: ptr(25.0), Unit: unitRate, Source: string(whatif.EstimateTrend),
+		Band: &EstimateBand{Lo: 20, Hi: ptr(31.25), Factor: 1.25, Spread: ptr(0.25), Coverage: whatif.EstimateCoverage, Calibration: EstimateCalibratedClass}}
+	am := &Estimate{Value: ptr(30.0), Unit: unitRate, Source: string(whatif.EstimateBound), Bound: string(whatif.AtMost)}
+	x := fleetLimitEstimate(refused, []roleLimit{{role: rolePrefill, f: lb}, {role: roleDecode, f: refused, est: am}, {role: "extra", f: refused, est: pt}})
+	require.NotNil(t, x.Value)
+	assert.Equal(t, 18.8, *x.Value)
+	assert.Empty(t, x.Bound)
+	assert.Contains(t, x.Reason, "neither a point nor a bound")
+	require.NotNil(t, x.Band)
+	assert.Zero(t, x.Band.Lo, "the at-most role may read 0")
+	require.NotNil(t, x.Band.Hi, "a point's band has both ends")
+	assert.Equal(t, 25.0, *x.Band.Hi, "and never past the lowest upper end")
+	assert.True(t, x.Band.Wide)
+	require.NotNil(t, x.Band.Spread, "a point's band carries a spread")
+
+	// The prefill limit priced from a lower bound with no span, under a
+	// decode point that reads lower in its band: an at-least fleet whose
+	// band reaches down to decode's, still one-sided.
+	bare := Figure{Value: ptr(3.0), Unit: unitRate, Flags: []string{string(whatif.VPLowerBound)}}
+	dp := &Estimate{Value: ptr(4.0), Unit: unitRate, Source: string(whatif.EstimateTrend),
+		Band: &EstimateBand{Lo: 2, Hi: ptr(6.0), Factor: 1.5, Spread: ptr(0.5), Coverage: whatif.EstimateCoverage, Calibration: EstimateCalibratedClass}}
+	g := fleetLimitEstimate(refused, []roleLimit{{role: rolePrefill, f: bare}, {role: roleDecode, f: refused, est: dp}})
+	require.NotNil(t, g.Value)
+	assert.Equal(t, 3.0, *g.Value)
+	assert.Equal(t, string(whatif.AtLeast), g.Bound)
+	require.NotNil(t, g.Band)
+	assert.Equal(t, 2.0, g.Band.Lo)
+	assert.Nil(t, g.Band.Hi, "a bound from below has no high end")
+	assert.Nil(t, g.Band.Spread, "nor a spread")
+
+	// A role whose value is not a finite rate is read as none.
+	nan := &Estimate{Value: ptr(math.NaN()), Unit: unitRate, Source: string(whatif.EstimateTrend)}
+	n := fleetLimitEstimate(refused, []roleLimit{{role: rolePrefill, f: refused, est: nan}, {role: roleDecode, f: refused, est: low}})
+	require.NotNil(t, n.Value)
+	assert.Equal(t, 10.0, *n.Value)
+	assert.Contains(t, n.Reason, "no figure for the prefill limit")
+	assert.Nil(t, fleetLimitEstimate(refused, []roleLimit{{role: rolePrefill, f: refused, est: nan}}))
+}
+
+// A point band moved down to 0 keeps its high end, as a point's band must.
+func TestWidenedDown_ToZeroKeepsAPointTwoSided(t *testing.T) {
+	other := &EstimateBand{Lo: 0, Factor: 2, Coverage: whatif.EstimateCoverage, Calibration: EstimateCalibratedClass}
+	b := widenedDown(nil, 10, 0, other, "")
+	require.NotNil(t, b.Hi)
+	require.NotNil(t, b.Spread)
+	assert.True(t, b.Wide)
+	assert.Zero(t, b.Lo)
+	atLeast := &EstimateBand{Lo: 8, Factor: 1.25, Coverage: whatif.EstimateCoverage, Calibration: EstimateCalibratedClass}
+	c := widenedDown(atLeast, 10, 5, other, whatif.AtLeast)
+	assert.Nil(t, c.Hi, "a bound from below stays open above")
+	assert.Equal(t, 5.0, c.Lo)
+	assert.InDelta(t, 2, c.Factor, 1e-12)
+	assert.Nil(t, c.Spread)
+	// A bound from below with no band of its own, widened off a point's
+	// band, stays a bound: no high end, no spread.
+	pt := &EstimateBand{Lo: 2, Hi: ptr(6.0), Factor: 1.5, Spread: ptr(0.5), Coverage: whatif.EstimateCoverage, Calibration: EstimateCalibratedClass}
+	d := widenedDown(nil, 3, 2, pt, whatif.AtLeast)
+	assert.Nil(t, d.Hi)
+	assert.Nil(t, d.Spread)
+	assert.Equal(t, 2.0, d.Lo)
+	// A point widened from a bound's band gains its spread.
+	e := widenedDown(atLeast, 10, 5, other, "")
+	require.NotNil(t, e.Spread)
+	require.NotNil(t, e.Hi)
+}
+
+// The headroom the model refused is the fleet's estimate less the rate, on
+// its side, its band's ends moved by the rate and no spread.
+func TestHeadroomEstimate_IsTheFleetLessTheRate(t *testing.T) {
+	assert.Nil(t, headroomEstimate(nil, 4))
+	assert.Nil(t, headroomEstimate(&Estimate{Source: EstimateNone}, 4))
+	fl := &Estimate{Value: ptr(10.0), Unit: unitRate, Source: string(whatif.EstimateTrend), ModelRefused: "PinnedDefaultB", Reason: "r",
+		Band: &EstimateBand{Lo: 8, Hi: ptr(12.5), Factor: 1.25, Spread: ptr(0.25), Coverage: whatif.EstimateCoverage, Calibration: EstimateCalibratedClass}}
+	h := headroomEstimate(fl, 4)
+	require.NotNil(t, h.Value)
+	assert.Equal(t, 6.0, *h.Value)
+	assert.Equal(t, unitRate, h.Unit)
+	assert.Equal(t, "PinnedDefaultB", h.ModelRefused)
+	require.NotNil(t, h.Band)
+	assert.Equal(t, 4.0, h.Band.Lo)
+	require.NotNil(t, h.Band.Hi)
+	assert.Equal(t, 8.5, *h.Band.Hi)
+	assert.Nil(t, h.Band.Spread, "no share of a headroom is a band")
+	assert.Contains(t, h.Reason, "less the chosen rate")
+	am := &Estimate{Value: ptr(10.0), Unit: unitRate, Source: string(whatif.EstimateBound), Bound: string(whatif.AtMost),
+		Band: &EstimateBand{Lo: 0, Hi: ptr(12.0), Factor: 1.2, Coverage: whatif.EstimateCoverage, Calibration: EstimateCalibratedClass}}
+	ha := headroomEstimate(am, 4)
+	assert.Equal(t, string(whatif.AtMost), ha.Bound)
+	assert.Equal(t, -4.0, ha.Band.Lo, "a limit of at least 0: a headroom of at least -rate")
+
+	neg := headroomEstimate(fl, 15)
+	assert.Equal(t, -5.0, *neg.Value, "a rate past the limit: a negative headroom")
+	require.NotNil(t, neg.Band.Hi)
+	assert.Equal(t, -2.5, *neg.Band.Hi)
+	al := &Estimate{Value: ptr(10.0), Unit: unitRate, Source: string(whatif.EstimateBound), Bound: string(whatif.AtLeast),
+		Band: &EstimateBand{Lo: 8, Factor: 1.25, Coverage: whatif.EstimateCoverage, Calibration: EstimateCalibratedClass}}
+	hl := headroomEstimate(al, 4)
+	assert.Equal(t, string(whatif.AtLeast), hl.Bound)
+	assert.Nil(t, hl.Band.Hi, "an at-least fleet: no high end")
+	assert.Equal(t, 4.0, hl.Band.Lo)
+	nb := headroomEstimate(&Estimate{Value: ptr(10.0), Unit: unitRate, Source: string(whatif.EstimateModel)}, 4)
+	assert.Nil(t, nb.Band, "a band-less fleet: a band-less headroom")
 }
 
 // End to end: on a decode line pinned on the default intercept
@@ -467,9 +602,175 @@ func TestPlanEstimates_ARefusedLimitStillHasAFigure(t *testing.T) {
 	f := lim.Fleet.Estimate
 	require.NotNil(t, f, "so does the fleet's")
 	require.NotNil(t, f.Value, f.Reason)
-	require.NotNil(t, f.Band, f.Reason)
 	require.NotNil(t, lim.Prefill.Value)
+	// The stub's prefill limit is priced with no span, and the decode bound's
+	// band (its low side alone) stays above it: the fleet's carries none,
+	// and says so.
+	assert.GreaterOrEqual(t, d.Band.Lo, *lim.Prefill.Value, d.Reason)
+	assert.Nil(t, f.Band, f.Reason)
+	assert.Contains(t, f.Reason, "no band calibrated on limits")
 	assert.Equal(t, min(*lim.Prefill.Value, *d.Value), *f.Value, "the lower of the roles'")
 	assert.Nil(t, lim.Prefill.Estimate, "the priced prefill limit carries none")
+	require.NotNil(t, lim.Chosen.Headroom.Refused, "the headroom stays refused")
+	hr := lim.Chosen.Headroom.Estimate
+	require.NotNil(t, hr, "and carries the fleet's estimate less the rate")
+	require.NotNil(t, hr.Value)
+	assert.InDelta(t, *f.Value-lim.Chosen.Rate, *hr.Value, 1e-9)
+	assert.Equal(t, f.Bound, hr.Bound)
+	require.Equal(t, string(whatif.AtLeast), d.Bound, "the stub's TPOT trend meets the target at its highest load")
+	assert.InDelta(t, 6.74, *d.Value, 0.005, d.Reason)
+	assert.Nil(t, d.Band.Hi, "a bound from below is open above")
+	assert.LessOrEqual(t, d.Band.Lo, *d.Value, "lo is the one side")
+	assert.Empty(t, f.Bound, "the priced prefill limit binds as a point")
+	assert.Nil(t, hr.Band, "the fleet's estimate has no band, so the headroom's has none")
 	t.Logf("decode %s %.3g r/s (%s); fleet %.3g r/s (%s)", d.Source, *d.Value, d.Reason, *f.Value, f.Reason)
+}
+
+// limitEstimates reads each role's limit off its own family's trend, at the
+// knobs' statistic and the scenario's target, over that role's pods; the
+// fleet's is the lower role's and the headroom the fleet's less the rate.
+// With no TPOT objective the decode limit carries none.
+func TestLimitEstimates_ReadsPercentileTargetAndPods(t *testing.T) {
+	// TTFT p90: 0.1 + 0.1 s per r/s per prefill pod; the TTFT mean reads
+	// a different line, so a limit read at the wrong statistic shows.
+	p90, _, ok := whatif.FitTrend([]whatif.TrendPoint{{X: 1, Y: 0.2}, {X: 2, Y: 0.3}, {X: 3, Y: 0.4}, {X: 4, Y: 0.5}})
+	require.True(t, ok)
+	mean, _, ok := whatif.FitTrend([]whatif.TrendPoint{{X: 1, Y: 0.1}, {X: 2, Y: 0.15}, {X: 3, Y: 0.2}, {X: 4, Y: 0.25}})
+	require.True(t, ok)
+	tpot, _, ok := whatif.FitTrend([]whatif.TrendPoint{{X: 1, Y: 0.006}, {X: 2, Y: 0.007}, {X: 3, Y: 0.008}, {X: 4, Y: 0.009}})
+	require.True(t, ok)
+	ts := &trendSet{trends: map[trendKey]whatif.Trend{{whatif.EstimateTTFT, 0.9}: p90, {whatif.EstimateTTFT, 0}: mean, {whatif.EstimateTPOT, 0}: tpot},
+		why: map[trendKey]string{}, pd: true}
+	refused := Figure{Refused: &Refusal{Reason: string(whatif.PinnedDefaultB), Detail: "stub"}}
+	k := Knobs{Prefill: 3, Decode: 5, TTFTPercentile: 0.9, TPOTPercentile: 0}
+	out := func() *PlanResponse {
+		d := refused
+		return &PlanResponse{Limits: Limits{Prefill: refused, Decode: &d, Fleet: FleetLimit{Figure: refused},
+			Chosen: Chosen{Rate: 2, Headroom: refused}}}
+	}
+
+	p := &planner{sc: Scenario{TTFT: ResolvedObjective{Statistic: "p90", Target: 0.25}, TPOT: &ResolvedObjective{Statistic: "mean", Target: 0.0075}}}
+	o := out()
+	p.limitEstimates(ts, o, k)
+	lim := o.Limits
+	require.NotNil(t, lim.Prefill.Estimate)
+	require.NotNil(t, lim.Prefill.Estimate.Value, lim.Prefill.Estimate.Reason)
+	assert.InDelta(t, 1.5*3, *lim.Prefill.Estimate.Value, 1e-9, "p90 reads 0.25 s at 1.5 per prefill pod, over 3")
+	require.NotNil(t, lim.Decode.Estimate)
+	require.NotNil(t, lim.Decode.Estimate.Value, lim.Decode.Estimate.Reason)
+	assert.InDelta(t, 2.5*5, *lim.Decode.Estimate.Value, 1e-9, "the mean TPOT reads 7.5 ms at 2.5 per decode pod, over 5")
+	require.NotNil(t, lim.Fleet.Estimate)
+	assert.InDelta(t, 4.5, *lim.Fleet.Estimate.Value, 1e-9, "the prefill limit binds")
+	require.NotNil(t, lim.Chosen.Headroom.Estimate)
+	assert.InDelta(t, 2.5, *lim.Chosen.Headroom.Estimate.Value, 1e-9, "4.5 less the rate 2")
+
+	noTPOT := &planner{sc: Scenario{TTFT: ResolvedObjective{Statistic: "p90", Target: 0.25}}}
+	o = out()
+	noTPOT.limitEstimates(ts, o, k)
+	assert.Nil(t, o.Limits.Decode.Estimate, "no TPOT objective: no decode limit estimate")
+	require.NotNil(t, o.Limits.Fleet.Estimate)
+	assert.Contains(t, o.Limits.Fleet.Estimate.Reason, "no figure for the decode limit")
+
+	// A priced headroom carries none.
+	o = out()
+	o.Limits.Chosen.Headroom = Figure{Value: ptr(1.0), Unit: unitRate}
+	p.limitEstimates(ts, o, k)
+	assert.Nil(t, o.Limits.Chosen.Headroom.Estimate, "a priced headroom")
+}
+
+// On an aggregated fleet (no prefill role) a TTFT limit is read over the
+// pods that serve both roles, the decode ones.
+func TestLimitEstimate_AggregatedReadsTTFTOverTheDecodePods(t *testing.T) {
+	tr, _, ok := whatif.FitTrend([]whatif.TrendPoint{{X: 1, Y: 0.2}, {X: 2, Y: 0.3}, {X: 3, Y: 0.4}, {X: 4, Y: 0.5}})
+	require.True(t, ok)
+	ts := &trendSet{trends: map[trendKey]whatif.Trend{{whatif.EstimateTTFT, 0}: tr}, why: map[trendKey]string{}, pd: false}
+	refused := Figure{Refused: &Refusal{Reason: string(whatif.PinnedDefaultB), Detail: "stub"}}
+	e := ts.limitEstimate(refused, whatif.EstimateTTFT, 0, 0.25, 0, 4)
+	require.NotNil(t, e.Value, e.Reason)
+	assert.InDelta(t, 1.5*4, *e.Value, 1e-9)
+}
+
+// The fleet's side and value do not depend on the roles' order, and a tie
+// takes the tighter side: an at-most role tied with anything makes the
+// fleet at most that value.
+func TestFleetLimitEstimate_TiesAndOrder(t *testing.T) {
+	refused := Figure{Refused: &Refusal{Reason: string(whatif.PinnedDefaultB), Detail: "stub"}}
+	est := func(v float64, side whatif.BoundSide) *Estimate {
+		return &Estimate{Value: ptr(v), Unit: unitRate, Source: string(whatif.EstimateTrend), Bound: string(side)}
+	}
+	for _, c := range []struct {
+		name      string
+		a, b      *Estimate
+		value     float64
+		wantBound whatif.BoundSide
+	}{
+		{"point and point", est(10, ""), est(10, ""), 10, ""},
+		{"at least and at most", est(10, whatif.AtLeast), est(10, whatif.AtMost), 10, whatif.AtMost},
+		{"point and at most", est(10, ""), est(10, whatif.AtMost), 10, whatif.AtMost},
+		{"at least and at least", est(10, whatif.AtLeast), est(12, whatif.AtLeast), 10, whatif.AtLeast},
+		{"at least under at most", est(5, whatif.AtLeast), est(20, whatif.AtMost), 5, ""},
+	} {
+		for _, order := range [][2]*Estimate{{c.a, c.b}, {c.b, c.a}} {
+			e := fleetLimitEstimate(refused, []roleLimit{{role: rolePrefill, f: refused, est: order[0]}, {role: roleDecode, f: refused, est: order[1]}})
+			require.NotNil(t, e, c.name)
+			require.NotNil(t, e.Value, c.name)
+			assert.Equal(t, c.value, *e.Value, c.name)
+			assert.Equal(t, string(c.wantBound), e.Bound, c.name)
+		}
+	}
+}
+
+// A priced prefill limit known only as a lower bound, by either flag, is at
+// least its value, and is never said to bind.
+func TestFleetLimitEstimate_ALowerBoundPrefillByEitherFlag(t *testing.T) {
+	refused := Figure{Refused: &Refusal{Reason: string(whatif.PinnedDefaultB), Detail: "stub"}}
+	high := &Estimate{Value: ptr(40.0), Unit: unitRate, Source: string(whatif.EstimateBound), Bound: string(whatif.AtLeast)}
+	for _, flag := range []whatif.Flag{whatif.VPLowerBound, whatif.KneeAtServedWork} {
+		pf := Figure{Value: ptr(18.8), Unit: unitRate, Flags: []string{string(flag)}}
+		e := fleetLimitEstimate(refused, []roleLimit{{role: rolePrefill, f: pf}, {role: roleDecode, f: refused, est: high}})
+		require.NotNil(t, e.Value, flag)
+		assert.Equal(t, string(whatif.AtLeast), e.Bound, flag)
+		assert.Contains(t, e.Reason, "not said to bind", flag)
+	}
+}
+
+// A role whose value is not a finite rate is read as none, and the fleet's
+// estimate marshals.
+func TestFleetLimitEstimate_SkipsNonFiniteRoles(t *testing.T) {
+	refused := Figure{Refused: &Refusal{Reason: string(whatif.PinnedDefaultB), Detail: "stub"}}
+	good := &Estimate{Value: ptr(10.0), Unit: unitRate, Source: string(whatif.EstimateTrend)}
+	for _, bad := range []*Estimate{
+		{Value: ptr(math.NaN()), Unit: unitRate, Source: string(whatif.EstimateTrend)},
+		{Value: ptr(math.Inf(1)), Unit: unitRate, Source: string(whatif.EstimateTrend)},
+		{Unit: unitRate, Source: EstimateNone},
+	} {
+		e := fleetLimitEstimate(refused, []roleLimit{{role: rolePrefill, f: refused, est: bad}, {role: roleDecode, f: refused, est: good}})
+		require.NotNil(t, e.Value)
+		assert.Equal(t, 10.0, *e.Value)
+		assert.Contains(t, e.Reason, "no figure for the prefill limit")
+		_, err := json.Marshal(e)
+		assert.NoError(t, err)
+	}
+}
+
+// onSide puts a band on the fleet's side: an at-most bound's has no low end
+// and gains a high one, an at-least bound's loses its high end, neither has
+// a spread; a point's is as it was.
+func TestOnSide_PutsABandOnItsSide(t *testing.T) {
+	assert.Nil(t, onSide(nil, 10, whatif.AtMost))
+	pt := &EstimateBand{Lo: 8, Hi: ptr(12.5), Factor: 1.25, Spread: ptr(0.25), Coverage: whatif.EstimateCoverage, Calibration: EstimateCalibratedClass}
+	m := onSide(&EstimateBand{Lo: 8, Factor: 1.25}, 10, whatif.AtMost)
+	assert.Zero(t, m.Lo)
+	require.NotNil(t, m.Hi)
+	assert.InDelta(t, 12.5, *m.Hi, 1e-12)
+	assert.Nil(t, m.Spread)
+	l := onSide(pt, 10, whatif.AtLeast)
+	assert.Nil(t, l.Hi)
+	assert.Nil(t, l.Spread)
+	assert.Equal(t, 8.0, l.Lo)
+	assert.Equal(t, *pt, *onSide(pt, 10, ""))
+	// widenedDown keeps a point's higher high end.
+	w := widenedDown(&EstimateBand{Lo: 8, Hi: ptr(100.0), Factor: 1.25, Spread: ptr(0.25)}, 10, 5, pt, "")
+	require.NotNil(t, w.Hi)
+	assert.Equal(t, 100.0, *w.Hi)
 }
