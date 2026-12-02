@@ -178,6 +178,11 @@ flow control and the router's own latency go unread.
 | `llm_d_coordinator_request_ttft_seconds_count` | histogram count | `model_name` | as above | optional |
 | `llm_d_epp_request_output_tokens_sum` | histogram sum | `job` | behind a coordinator: which routers serve the prefill phase only | optional |
 | `llm_d_epp_request_output_tokens_count` | histogram count | `job` | as above | optional |
+| `llm_d_epp_request_duration_seconds_bucket` | histogram buckets | `le`, `job` | behind a coordinator with no TTFT of its own: the prefill phase's share of the client's TTFT | optional |
+| `llm_d_epp_request_duration_seconds_sum` | histogram sum | `job` | as above, and the coordinator's time outside the routers | optional |
+| `llm_d_epp_request_duration_seconds_count` | histogram count | `job` | as above | optional |
+| `llm_d_coordinator_request_duration_seconds_sum` | histogram sum | `model_name` | behind a coordinator: its time outside the routers | optional |
+| `llm_d_coordinator_request_duration_seconds_count` | histogram count | `model_name` | as above | optional |
 | `llm_d_epp_flow_control_queue_size` | gauge | `inference_pool`, `job` | flow control on or off; scheduler queue; which pool serves a model | TTFT |
 | `inference_extension_flow_control_queue_size` | gauge | `job` | as above, older routers | TTFT |
 | `llm_d_epp_flow_control_queue_bytes` | gauge | | scheduler queue in bytes | optional |
@@ -232,9 +237,29 @@ where the coordinator exports it. Every other per-request router series it
 reads only from the routers that serve the decode phase. A router that
 serves only the prefill phase reports one output token per request, which
 is how the planner tells it apart, so keep
-`llm_d_epp_request_output_tokens_sum` and `_count`. Without the
-coordinator's TTFT, the router's TTFT is the decode phase's alone, and reads
-low by the prefill phase. See [Troubleshooting](troubleshooting.md#a-recording-is-refused-engine-rows-do-not-stand-for-the-fleet).
+`llm_d_epp_request_output_tokens_sum` and `_count`. See
+[Troubleshooting](troubleshooting.md#a-recording-is-refused-engine-rows-do-not-stand-for-the-fleet).
+
+Without the coordinator's TTFT, the router's TTFT is the decode phase's
+alone: it starts when the prefill phase has ended, so it reads low by the
+whole prefill phase (about 5 times low on a live fleet). The planner and
+the controller then combine the client's TTFT from the phases:
+
+- the prefill phase: `llm_d_epp_request_duration_seconds` of the routers
+  that serve the prefill phase only;
+- the coordinator's time outside the routers (its own work, its render
+  call and the gateway hops): `llm_d_coordinator_request_duration_seconds`
+  less every router call's `llm_d_epp_request_duration_seconds`, per
+  request;
+- the decode phase's streamed TTFT, as before.
+
+The mean is the sum of the three means. The percentiles are read from the
+distribution of the sum, with the two phases taken as independent and the
+coordinator's time as a constant at its mean. The answer says where its
+measured TTFT came from: the coordinator's, combined from the phases, the
+decode phase alone (one router serving both phases, which cannot be
+split), or the router's. Where the coordinator exports
+`llm_d_coordinator_request_ttft_seconds`, nothing is combined.
 
 A recording also keeps the router's view of each model-server Pod and each
 prefix producer's counts per role, each cycle. They are read only from the

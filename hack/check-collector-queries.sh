@@ -74,8 +74,8 @@ if [ ! -f "$LFIXTURE" ]; then
   exit 1
 fi
 LN=$(grep -c '^      - expr:' "$LFIXTURE")
-if [ "$LN" -ne 38 ]; then
-  echo "FAIL: $LN query cases in $(basename "$LFIXTURE"), not 38. Update the count deliberately." >&2
+if [ "$LN" -ne 49 ]; then
+  echo "FAIL: $LN query cases in $(basename "$LFIXTURE"), not 49. Update the count deliberately." >&2
   exit 1
 fi
 if ! (cd "$(dirname "$LFIXTURE")" && "$PROMTOOL" test rules "$(basename "$LFIXTURE")"); then

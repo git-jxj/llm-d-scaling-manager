@@ -1016,6 +1016,7 @@ func (s *Server) refit(ctx context.Context, in InputsRequest) (*inputsEntry, err
 	}
 	doc := res.Inputs
 	doc.SchemaVersion, doc.WhatifSchema = SchemaVersion, s.whatifSchema
+	doc.Assumed = withTTFTSourceLines(doc.Assumed, res.Latency)
 	doc.InputsID = contentID("inputs", res.Content)
 	if in.TTFTModel != "" || in.TPOTModel != "" {
 		// A fit read with the models' series is another entry than one read
@@ -1736,7 +1737,8 @@ func (q *backtestQuestion) run(ctx context.Context) (*BacktestResponse, error) {
 		return nil, err
 	}
 	out := &BacktestResponse{Banner: backtestBanner, Split: q.split, Config: q.config, Step: q.step.Seconds(), Settle: q.settle.Seconds(),
-		Measured: source, MeasuredNote: measuredNote(source, q.pd()), Assumed: append([]string{}, q.assumed...), TTFT: q.targetAsked,
+		Measured: source, MeasuredNote: measuredNote(source, q.pd()),
+		Assumed: withTTFTSourceLines(append([]string{}, q.assumed...), test.latency), TTFT: q.targetAsked,
 		Steps: []BacktestStep{}, Notes: []string{}}
 	out.Fit = windowOf(q.fit, nil, q.cutoff)
 	out.Test = windowOf(test, q.testIndices, time.Time{})

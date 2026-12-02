@@ -1011,6 +1011,7 @@ collect
 collecting
 collinear
 combined
+combined-phases
 come
 comes
 comma-separated
@@ -1087,6 +1088,7 @@ controller-namespace-unverified
 controllers
 cooldown
 cooldowns
+coordinator
 copy
 corrupt
 cost
@@ -1156,6 +1158,7 @@ decode-burst-fill
 decode-knee
 decode-landed-queue-needs-a-bound
 decode-only
+decode-phase
 decode-pods
 decode-queue-unknown
 decode-request-rate
@@ -2118,6 +2121,9 @@ llm-d.ai/model-namespace
 llm-d.ai/role
 llm-d.ai/utilization-share-transfer
 llm_config
+llm_d_coordinator_execution_path_total
+llm_d_coordinator_request_error_total
+llm_d_coordinator_upstream_request_total
 llm_d_disagg_sidecar_prefill_duration_seconds_count
 llm_d_disagg_sidecar_prefill_duration_seconds_sum
 llm_d_epp_flow_control_capacity_utilization_bytes
@@ -2751,6 +2757,7 @@ period
 persist
 persisted
 phase
+phases
 physical
 physicalGroups
 physicsKey
@@ -3925,6 +3932,7 @@ update
 updated
 updating
 upper
+upstream
 urgent
 us
 usable

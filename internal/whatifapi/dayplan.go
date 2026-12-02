@@ -1793,6 +1793,9 @@ func (q *dayQuestion) plan(ctx context.Context) (*DayPlanResponse, error) {
 		}
 		db.SizedFor, db.SizedRate = stat, ptr(rate)
 		db.MeasuredTTFT = q.measuredTTFT(b.samples[len(b.samples)-1].At, lat)
+		if f := ttftSourceFlag(lat[b.samples[len(b.samples)-1].At]); db.MeasuredTTFT != nil && f != "" {
+			db.Flags = appendNew(db.Flags, f)
+		}
 		g, err := groupFor(k, models, model)
 		if err != nil {
 			return nil, err
