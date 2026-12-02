@@ -18,6 +18,13 @@
 # returned one summed series, and the idle namespace read the busy one's queue
 # as its own demand (TestEPPQueueQueriesMatchPromtoolFixture pins its exprs).
 #
+# A third fixture evaluates the router queries in every router layout: one
+# EPP, EPP replicas with a standby, one EPP per pool, and a coordinator in
+# front of a prefill and a decode EPP, where each EPP counts a request once
+# per phase (internal/collector/registration/router_layout.go). It is
+# generated from the Go test TestRouterLayoutFixture, which fails if the
+# fixture and the registry's queries disagree.
+#
 # PROMTOOL is the promtool binary (make promtool installs a pinned one).
 set -u
 
@@ -60,3 +67,19 @@ if ! (cd "$(dirname "$QFIXTURE")" && "$PROMTOOL" test rules "$(basename "$QFIXTU
   exit 1
 fi
 echo "ok: the scheduler queue queries keep each namespace's queue apart ($QN queries)"
+
+LFIXTURE="$ROOT/internal/collector/registration/testdata/router-layouts.test.yaml"
+if [ ! -f "$LFIXTURE" ]; then
+  echo "FAIL: $LFIXTURE is missing" >&2
+  exit 1
+fi
+LN=$(grep -c '^      - expr:' "$LFIXTURE")
+if [ "$LN" -ne 38 ]; then
+  echo "FAIL: $LN query cases in $(basename "$LFIXTURE"), not 38. Update the count deliberately." >&2
+  exit 1
+fi
+if ! (cd "$(dirname "$LFIXTURE")" && "$PROMTOOL" test rules "$(basename "$LFIXTURE")"); then
+  echo "FAIL: a router query counts a request more than once, or not at all, in some router layout" >&2
+  exit 1
+fi
+echo "ok: the router queries count each request once in every router layout ($LN queries)"

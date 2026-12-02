@@ -1,0 +1,121 @@
+package registration
+
+import "strings"
+
+// The router layouts every query on the router's series must read
+// correctly, and the rule each kind of series follows in them. The layouts
+// are llm-d router's (llm-d/llm-d-router docs/operations.md, "High
+// Availability (HA)"; docs/coordinator_architecture.md; docs/metrics.md and
+// docs/metrics.coord.md):
+//
+//   - one EPP, one replica: the baseline every rule below leaves unchanged;
+//   - one EPP, several replicas (HA): active-active replicas share the
+//     requests, and an active-passive standby (priority routing, GKE
+//     preferred backends, or a leader-elected standby) serves none, so it
+//     exports zeros or nothing on its request series;
+//   - several EPPs in one namespace, one per InferencePool: each serves its
+//     own pool's requests, so its series are its pool's and its model's;
+//   - a coordinator in front of the EPPs (llm_d_coordinator_*): it sends
+//     each client request to the gateway once per disaggregation phase
+//     (x-llm-d-epp-profile encode, prefill, decode), so an EPP request
+//     counter, summed over the EPPs, counts a disaggregated request once per
+//     phase it took. That holds whether one EPP runs every phase's profile
+//     or each phase has its own role-scoped EPP. The coordinator is
+//     stateless and runs active-active (coordinator_architecture.md), so
+//     its counters sum over its replicas.
+//
+// The rules:
+//
+//   - A request is counted once. Where a coordinator serves the model, its
+//     own counter (llm_d_coordinator_request_total, one per inbound client
+//     request, model_name from the body) is the model's request rate;
+//     elsewhere the EPPs' counters summed over replicas and EPPs, as before
+//     (coordinatorRequestRate, preferCoordinator).
+//   - A per-request EPP series (a latency or token histogram, one
+//     observation per request) is read from the EPPs that serve decode-phase
+//     calls. Every coordinated request takes exactly one decode call
+//     (llm_d_coordinator_execution_path_total: decode-only, prefill-decode,
+//     encode-prefill-decode), so the decode phase counts each request once.
+//     A prefill-phase call is a non-streaming request for one output token
+//     (pkg/coordinator/steps/prefill.go: stream false, max_tokens 1), so an
+//     EPP that serves prefill-phase calls only reports at most one output
+//     token a request: prefillPhaseEPPs reads that, and only in a namespace
+//     whose coordinator serves requests, and only while some EPP there
+//     reports more (a model whose own outputs are one token keeps its
+//     series). An EPP that runs every phase's profile serves both, and its
+//     series cannot be split: its per-request histograms keep one
+//     observation per phase.
+//   - Where the coordinator exports the client's time to first token
+//     (llm_d_coordinator_request_ttft_seconds), it is the model's TTFT; the
+//     decode-phase EPP's TTFT starts when the prefill phase has ended, so
+//     it reads low by the prefill phase.
+//   - A gauge each replica holds for itself (a queue, the requests in
+//     flight) is summed over the replicas: a standby holds none. A gauge
+//     every replica reads from the same model servers (a pool's average, an
+//     endpoint's queue, a saturation score) is the highest replica's, never
+//     the sum.
+//   - A per-pool or per-endpoint series is its pool's or endpoint's: the
+//     role-scoped EPPs schedule disjoint pools and endpoints, so nothing is
+//     counted twice by keeping them apart.
+
+// coordinatorRequestTotal is the coordinator's per-request counter
+// (llm-d-router docs/metrics.coord.md, "Request family").
+const coordinatorRequestTotal = "llm_d_coordinator_request_total"
+
+// coordinatorUnknownModel is the model_name the coordinator records for a
+// request it could not parse (docs/metrics.coord.md): no model's request.
+const coordinatorUnknownModel = `model_name!="unknown"`
+
+// coordinatorRate is the rate of a coordinator series per model over
+// window, summed over the coordinator's replicas and labeled the way the
+// EPP's series are: target_model_name set to the request's model_name, the
+// coordinator having no model rewrite of its own. by is the grouping
+// (namespace, model_name, target_model_name, le as the caller's query
+// groups); matchers are extra label matchers, comma-led.
+func coordinatorRate(metric, matchers, window string, by ...string) string {
+	return `sum by (` + strings.Join(by, ", ") + `) (label_replace(rate(` + metric +
+		`{namespace="{{.namespace}}",` + coordinatorUnknownModel + matchers + `}[` + window + `]), ` +
+		`"target_model_name", "$1", "model_name", "(.+)"))`
+}
+
+// coordinatorServes is the models a coordinator in the namespace served
+// requests for over window, keyed by by: the presence test
+// preferCoordinator joins on. A coordinator that served none (idle, or
+// left running with its traffic sent past it) does not take the model
+// over.
+func coordinatorServes(window string, by ...string) string {
+	return coordinatorRate(coordinatorRequestTotal, "", window, by...) + ` > 0`
+}
+
+// preferCoordinator reads coord for the models present names, and epp for
+// every other model, matched on the labels on. Both arms must be grouped by
+// the same labels. A model is read from one arm only, so two histograms
+// with different bucket bounds are never mixed.
+func preferCoordinator(on []string, coord, present, epp string) string {
+	keys := strings.Join(on, ", ")
+	return `((` + coord + `) and on (` + keys + `) (` + present + `)) or ((` + epp + `) unless on (` + keys + `) (` + present + `))`
+}
+
+// prefillPhaseEPPs is the EPPs (namespace, job) of a coordinated
+// namespace that serve prefill-phase calls only, over window: at most one
+// output token a request, while another EPP in the namespace reports more.
+// See the rules above.
+func prefillPhaseEPPs(window string) string {
+	out := func(suffix string) string {
+		return `sum by (namespace, job) (rate(llm_d_epp_request_output_tokens_` + suffix +
+			`{namespace="{{.namespace}}"}[` + window + `]))`
+	}
+	return `((` + out("sum") + ` <= ` + out("count") + `)` +
+		` and on (namespace) (count by (namespace) (` + out("sum") + ` > ` + out("count") + `))` +
+		` and on (namespace) (sum by (namespace) (rate(` + coordinatorRequestTotal +
+		`{namespace="{{.namespace}}"}[` + window + `])) > 0))`
+}
+
+// eppDecodePhaseRate is the rate over window of an EPP per-request series,
+// selected by metric and matchers (comma-led), without the EPPs that serve
+// prefill-phase calls only (prefillPhaseEPPs). Outside a coordinated
+// namespace it is the plain rate.
+func eppDecodePhaseRate(metric, matchers, window string) string {
+	return `(rate(` + metric + `{namespace="{{.namespace}}"` + matchers + `}[` + window + `])` +
+		` unless on (namespace, job) ` + prefillPhaseEPPs(window) + `)`
+}

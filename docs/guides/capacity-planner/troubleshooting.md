@@ -149,6 +149,16 @@ Fix: scrape every rank's engine metrics (a PodMonitor or ServiceMonitor
 that selects every Pod of the group, not only the leader), then record
 again. Until then the planner cannot price this fleet.
 
+The router's rate can also read high. If a coordinator sits in front of
+the router (series named `llm_d_coordinator_*`), it sends each request to
+the router once per phase, prefill then decode. Every router counter then
+counts a request twice, whether one router runs both phases or each phase
+has its own, and the engine rows read about 50% of the router's rate. The
+planner reads the arrival rate from `llm_d_coordinator_request_total`
+instead, which counts each request once. A recording or capture made
+before the planner did this keeps the doubled rate: keep that series in
+Prometheus and record the window again.
+
 ## Recording a window
 
 The [record guide](../record-for-capacity-planner/) commands exit `0` when

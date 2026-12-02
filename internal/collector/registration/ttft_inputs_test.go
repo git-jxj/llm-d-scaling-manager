@@ -197,7 +197,7 @@ func TestFlowControlPoolQueries(t *testing.T) {
 	for name, wants := range map[string][]string{
 		QueryFlowControlPoolModels: {"by (inference_pool, model_name, target_model_name)",
 			`llm_d_epp_flow_control_queue_size{namespace="ns",inference_pool!=""}`},
-		QueryFlowControlWaitBuckets: {"sum by (model_name, target_model_name, le) (rate(",
+		QueryFlowControlWaitBuckets: {"sum by (model_name, target_model_name, le) ((rate(", "unless on (namespace, job) ",
 			`llm_d_epp_flow_control_request_queue_duration_seconds_bucket{namespace="ns",outcome="Dispatched"}[` + FlowControlWindow + `]`},
 		QueryFlowControlPoolSaturation: {"max by (inference_pool, stage) (avg_over_time(",
 			`llm_d_epp_flow_control_pool_saturation{namespace="ns"}[` + FlowControlWindow + `]`},
