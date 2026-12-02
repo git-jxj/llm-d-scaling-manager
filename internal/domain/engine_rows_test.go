@@ -52,7 +52,29 @@ func TestEngineRows(t *testing.T) {
 		KvUsageInstantKnown: true, AvgITL: 0.03, AvgITLKnown: true, AvgITLEmpty: true, SpecAcceptedPerStep: 1.5,
 		SpecAcceptedPerStepKnown: true, RunningRequests: 7, RunningRequestsKnown: true, QueueLength: 2, MaxRankQueueLength: 1,
 		PreemptionRate: 0.1, PreemptionRateKnown: true, GenerationTokenRate: 50, GenerationTokenRateKnown: true,
-		TokensInUse: 100, TotalKvCapacityTokens: 1000}
+		TokensInUse: 100, TotalKvCapacityTokens: 1000, KvCacheUsage: 0.15, KvCacheUsageKnown: true, MaxRankKvCacheUsage: 0.25}
 	back := EngineReadingOf(full).rowOf(ReplicaMetrics{PodName: "p"})
 	assert.Equal(t, full, back)
+}
+
+// An engine of a LeaderWorkerSet group that runs several data-parallel ranks
+// reads its own busiest/mean ratio: the ranks' mean and busiest one-minute
+// peak fill are carried through EngineReadingOf, so its engine row prices
+// its line at its busiest rank, as the group's merged row's ratio says the
+// group's capacity is read there. Before, the engine row carried neither,
+// read no ratio, and its line was read on the mean while the group's KV was
+// divided by the ratio.
+func TestEngineRows_EachEngineReadsItsBusiestRank(t *testing.T) {
+	pod := ReplicaMetrics{PodName: "g-0", EngineRanks: 2, KvCacheUsage: 0.4, KvCacheUsageKnown: true,
+		MaxRankKvCacheUsage: 0.6, KvUsageMean: 0.4, KvUsageMeanKnown: true}
+	r, ok := pod.BusiestRankFillRatio()
+	require.True(t, ok, "premise: the pod reads a ratio")
+	group := ReplicaMetrics{PodName: "g-0", VariantName: "v", EngineRanks: 4,
+		GroupEngines: []EngineReading{EngineReadingOf(pod), EngineReadingOf(pod)}}
+	for _, e := range EngineRows([]ReplicaMetrics{group}) {
+		got, ok := e.BusiestRankFillRatio()
+		require.True(t, ok, "the engine row reads its ratio")
+		assert.InDelta(t, r, got, 1e-12)
+		assert.InDelta(t, 0.6, e.BusiestRankKvUsageForITL(), 1e-12)
+	}
 }

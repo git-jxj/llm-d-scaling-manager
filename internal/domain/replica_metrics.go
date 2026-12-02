@@ -740,8 +740,12 @@ type SourceRate struct {
 // EngineReading is one engine of a LeaderWorkerSet group, as the ITL line
 // and its admission read it (ReplicaMetrics.GroupEngines): the fill, the
 // ITL and its three states, the tokens a step emits, the batch against the
-// cap, the queue and preemptions, the generation rate and the KV. A field
-// is written to a recording only when set.
+// cap, the queue and preemptions, the generation rate and the KV, its
+// ranks' mean and busiest one-minute peak fill among it (KvCacheUsage,
+// MaxRankKvCacheUsage), so an engine of several data-parallel ranks reads its
+// own busiest/mean ratio (ReplicaMetrics.BusiestRankFillRatio). A field is
+// written to a recording only when set; a recording that predates the
+// ranks' fill reads none, and the engine's fill is its mean.
 //
 // It also keeps the engine's own prefill readings (RequestRate through
 // PrefillComputedTokenRate), which the merged row holds only summed or
@@ -756,6 +760,9 @@ type EngineReading struct {
 	KvUsageMeanKnown         bool    `learnrec:"omitzero"`
 	KvUsageInstant           float64 `learnrec:"omitzero"`
 	KvUsageInstantKnown      bool    `learnrec:"omitzero"`
+	KvCacheUsage             float64 `learnrec:"omitzero"`
+	KvCacheUsageKnown        bool    `learnrec:"omitzero"`
+	MaxRankKvCacheUsage      float64 `learnrec:"omitzero"`
 	AvgITL                   float64 `learnrec:"omitzero"`
 	AvgITLKnown              bool    `learnrec:"omitzero"`
 	AvgITLEmpty              bool    `learnrec:"omitzero"`
@@ -803,6 +810,7 @@ func EngineReadingOf(rm ReplicaMetrics) EngineReading {
 	return EngineReading{PodName: rm.PodName, EngineRanks: rm.EngineRanks,
 		KvUsageMean: rm.KvUsageMean, KvUsageMeanKnown: rm.KvUsageMeanKnown,
 		KvUsageInstant: rm.KvUsageInstant, KvUsageInstantKnown: rm.KvUsageInstantKnown,
+		KvCacheUsage: rm.KvCacheUsage, KvCacheUsageKnown: rm.KvCacheUsageKnown, MaxRankKvCacheUsage: rm.MaxRankKvCacheUsage,
 		AvgITL: rm.AvgITL, AvgITLKnown: rm.AvgITLKnown, AvgITLEmpty: rm.AvgITLEmpty,
 		SpecAcceptedPerStep: rm.SpecAcceptedPerStep, SpecAcceptedPerStepKnown: rm.SpecAcceptedPerStepKnown,
 		RunningRequests: rm.RunningRequests, RunningRequestsKnown: rm.RunningRequestsKnown,
@@ -838,6 +846,7 @@ func (e EngineReading) rowOf(group ReplicaMetrics) ReplicaMetrics {
 		AvgOutputTokensSquared: group.AvgOutputTokensSquared, AvgOutputTokensSquaredKnown: group.AvgOutputTokensSquaredKnown,
 		KvUsageMean: e.KvUsageMean, KvUsageMeanKnown: e.KvUsageMeanKnown,
 		KvUsageInstant: e.KvUsageInstant, KvUsageInstantKnown: e.KvUsageInstantKnown,
+		KvCacheUsage: e.KvCacheUsage, KvCacheUsageKnown: e.KvCacheUsageKnown, MaxRankKvCacheUsage: e.MaxRankKvCacheUsage,
 		AvgITL: e.AvgITL, AvgITLKnown: e.AvgITLKnown, AvgITLEmpty: e.AvgITLEmpty,
 		SpecAcceptedPerStep: e.SpecAcceptedPerStep, SpecAcceptedPerStepKnown: e.SpecAcceptedPerStepKnown,
 		RunningRequests: e.RunningRequests, RunningRequestsKnown: e.RunningRequestsKnown,
