@@ -1028,7 +1028,8 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 		if w, ok := tpotWindow(in.RouterLatency); ok {
 			windows = append(windows, withFill(w, fill, fillOK))
 		}
-		if w, ok := engineTPOTWindow(in.ReplicaMetrics, rolesOf(in)); ok {
+		if w, ok := engineTPOTWindow(in.ReplicaMetrics, rolesOf(in),
+			itlStepsFor(r.store, in), maxAccepted(r.store, in, acceptedAtMostK)); ok {
 			engine = append(engine, withFill(w, fill, fillOK))
 		}
 		noteShapes(shapes, in.ReplicaMetrics, n)
