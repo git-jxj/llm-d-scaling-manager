@@ -598,7 +598,7 @@ honors the controller's labels writes no `exported_namespace`.
 
 | Series | Read by | The panel draws it as |
 | --- | --- | --- |
-| `llmsm_replicas_suggested` | variant (learner empty: the analyzers' own, not the v2 TTFT model's) | Needed: what the analyzers asked for, before the share and limits |
+| `llmsm_replicas_suggested` | variant (learner empty: the analyzers' own, not the v2 TTFT model's) | Needed: what the analyzers asked for, before the share and limits; it keeps the release hysteresis (a replica goes only once demand falls under the scale-down boundary), so it can sit above the planner's demand-sized count |
 | `llmsm_replicas_provided` | variant, `mode` | Planned: what the variant gets after them; mode `passive` replays the model passive (no sticky scale-down hold) |
 | `llmsm_replicas_short` | variant, `reason`, summed over quota entries | the cause named where Needed is not Planned |
 | `llmsm_slo_predicted_ttft_seconds` | variant, `statistic` (learner `slo`) | controller predicted, at the running replicas |

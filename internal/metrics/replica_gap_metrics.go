@@ -36,7 +36,8 @@ func registerReplicaGapMetrics(registry prometheus.Registerer) error {
 	}
 	replicasSuggested = gauge(constants.LLMSMReplicasSuggested,
 		"Replicas the analyzers ask for (X), before the limiters, the variant's maxReplicas ceiling and "+
-			"the utilization share. learner is empty for the analyzers' own ask; ttft-mixture is what they "+
+			"the utilization share. It keeps the release hysteresis, as Y does: a replica is released only once "+
+			"demand falls under the scale-down boundary, so X can sit above the demand-sized count. learner is empty for the analyzers' own ask; ttft-mixture is what they "+
 			"would ask for a passive or shadow model's prefill variant with the slo analyzer sizing it on the "+
 			"v2 TTFT model (would-be only).", append(append([]string{}, variantLabels...), constants.LabelLearner))
 	replicasProvided = gauge(constants.LLMSMReplicasProvided,

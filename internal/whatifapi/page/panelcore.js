@@ -1269,12 +1269,14 @@ function panelControllerReplicasNote(live) {
   if (live && live.controller && live.replayed) {
     return "Needed and Planned: the controller replayed over this recording, " + panelControllerSetLabel(live.replay) +
       " (X before the share and limits, Y after); it has no quota, node inventory, scale targets or router source, and uses the default variant cost." +
+      " Needed keeps the controller's release hysteresis: a replica goes only once demand falls under the scale-down boundary, so on a flat or falling load Needed can sit above the planner's demand-sized line." +
       panelWarmUpNote(live) + panelReplayProgress(live.replay) + " The faint line is the planner's at this SLO.";
   }
   const why = live && live.replay && (live.replay.status === "unavailable" || live.replay.status === "failed") && live.replay.detail ?
     " The controller replay: " + live.replay.detail + "." : "";
   return (live && live.controller ?
-    "Needed and Planned: the controller's (llmsm_replicas_suggested, before the share and limits; llmsm_replicas_provided, after); the faint line is the planner's at this SLO, for comparison." :
+    "Needed and Planned: the controller's (llmsm_replicas_suggested, before the share and limits; llmsm_replicas_provided, after); the faint line is the planner's at this SLO, for comparison." +
+      " Needed keeps the controller's release hysteresis: a replica goes only once demand falls under the scale-down boundary, so on a flat or falling load Needed can sit above the planner's demand-sized line." :
     "Needed and Planned: the controller's (llmsm_replicas_suggested, _provided) are " + PANEL_NOT_ON_SOURCE + ", so both are the planner's at this SLO.") + why;
 }
 
