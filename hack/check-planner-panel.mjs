@@ -574,6 +574,47 @@ try {
   check("absent: no replay state still labels the replay, as shipped, and marks no warm-up", ns.replayed && ns.replay === null &&
     panelControllerSource(ns, "recording") === PANEL_REPLAYED + " · controller as shipped" && panelWarmUps(ns).length === 0, panelControllerSource(ns, "recording"));
 
+  // The controller is replayed at the page's SLO: the note names it, says
+  // where it took the place of the recording policy's own, and what a
+  // controller's policy cannot state. A new SLO replays from the first
+  // cycle: until the replay reaches the cursor the note says it is
+  // re-pricing, and Needed and Planned are the replay's so far, never the
+  // planner's under the controller's name.
+  const atSLO = JSON.parse(JSON.stringify(repDay));
+  atSLO.controllerReplay.slo = {ttft: {statistic: "p90", seconds: 2}, tpot: {statistic: "mean", seconds: 0.02}};
+  atSLO.controllerReplay.caughtUp = true;
+  const al = panelLive(atSLO, bt, {});
+  al.policy = {ttft: {statistic: "p90", seconds: 1}, tpot: {statistic: "mean", seconds: 0.02, from: "server"}};
+  const sloNote = panelControllerReplicasNote(al);
+  check("SLO: the note names the SLO the controller was replayed at", /at this SLO \(TTFT p90 ≤ 2\.00 s, TPOT mean ≤ 20 ms\)/.test(sloNote), sloNote);
+  check("SLO: and the recording policy's target it replaced, not the server's", /in place of the recording policy's TTFT p90 ≤ 1\.00 s/.test(sloNote) &&
+    !/in place of[^.;]*TPOT/.test(sloNote), sloNote);
+  check("SLO: a replay caught up is not re-pricing", !al.pending && !/Re-pricing/.test(sloNote), sloNote);
+  al.policy = {ttft: {statistic: "p90", seconds: 2}};
+  check("SLO: the policy's own SLO is not said to be replaced", !/in place of/.test(panelControllerReplicasNote(al)), panelControllerReplicasNote(al));
+  const unst = JSON.parse(JSON.stringify(atSLO));
+  unst.controllerReplay.slo = {ttft: {statistic: "p90", seconds: 2}, unstated: ["TPOT p90"]};
+  const oddNote = panelControllerReplicasNote(panelLive(unst, bt, {}));
+  check("SLO: a target no controller policy states is said to be left out", /TPOT p90 is not a target a controller's policy states/.test(oddNote), oddNote);
+  const pend = JSON.parse(JSON.stringify(notYet));
+  pend.controllerReplay.caughtUp = false;
+  pend.controllerReplay.slo = {tpot: {statistic: "mean", seconds: 0.02}};
+  const pl2 = panelLive(pend, bt, {});
+  const pendNote = panelControllerReplicasNote(pl2);
+  check("re-pricing: a replay behind the cursor at a new SLO is pending, drawn as the replay", pl2.pending && pl2.controller && pl2.replayed &&
+    panelControllerSource(pl2, "recording") === PANEL_REPLAYED + " · controller as shipped", panelControllerSource(pl2, "recording"));
+  check("re-pricing: Needed and Planned are not the planner's while it replays", pl2.traffic.every(r => r.planned === null && r.needed === null),
+    JSON.stringify(pl2.traffic.map(r => r.planned)));
+  check("re-pricing: the note says so", /^Re-pricing at the new SLO: the controller is replayed again from the recording's first cycle, 0 cycles so far/.test(pendNote) &&
+    !/Replaying: /.test(pendNote), pendNote);
+  const partial = JSON.parse(JSON.stringify(repDay));
+  partial.controllerReplay.caughtUp = false;
+  const pp = panelLive(partial, bt, {});
+  check("re-pricing: the buckets it reached are drawn", pp.pending && pp.traffic.filter(r => r.ctlFrom === "replayed").length === reached.length);
+  const done = JSON.parse(JSON.stringify(pend));
+  done.controllerReplay.status = "done";
+  check("re-pricing: a replay done is not pending", !panelLive(done, bt, {}).pending);
+
   // The choice is remembered where the store works, and the panel draws
   // the default where it does not.
   const mem = {data: {}, getItem(k) { return this.data[k] ?? null; }, setItem(k, v) { this.data[k] = String(v); }};

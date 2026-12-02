@@ -306,10 +306,14 @@ type playback struct {
 	held      func(id string) bool
 	seriesOf  func(id string) []SeriesSample
 	// replayer replays the controller over the recording (nil: the
-	// resolver cannot), and ctl is each switch set's replay
-	// (controller_replay.go).
+	// resolver cannot), and ctl is each replay a day plan asked for, a
+	// switch set at an SLO (controller_replay.go), the least recently asked
+	// dropped past controllerReplaysKept. ctlGone is each replay dropped
+	// whose stepper the work goroutine has yet to close. Both are touched
+	// under mu.
 	replayer ControllerReplayer
-	ctl      map[string]*controllerReplay
+	ctl      *lru[*controllerReplay]
+	ctlGone  []*controllerReplay
 	// fitTurn says the next piece of work goes to a fit or a resolve
 	// before the controller replay. Only the work goroutine reads it.
 	fitTurn bool
@@ -764,7 +768,10 @@ func (s *Server) newPlayback(cfg *PlaybackConfig) *playback {
 				return e.series
 			}
 			return nil
-		}, ctl: map[string]*controllerReplay{}}
+		}, ctl: newLRU[*controllerReplay](controllerReplaysKept)}
+	// Only the work goroutine steps a replay, so a dropped one is closed
+	// there, never under the request that dropped it.
+	p.ctl.evicted = func(c *controllerReplay) { p.ctlGone = append(p.ctlGone, c) }
 	p.replayer, _ = s.resolver.(ControllerReplayer)
 	s.inputs.grow(defaultInputs + p.count() + 1)
 	s.opens.grow(defaultOpens + p.count() + 1)
