@@ -423,14 +423,20 @@ func (k ClassCell) Matches(c ModelClass) bool {
 // alone does. TTFTFallback is the TTFT model fitted in TTFT's place where
 // TTFT abstains on the fit, priced without the modes, before the classic
 // figure and its fallback band: the chain v2, then v2nl-line, then the band.
+// A fallback prices the cell as much as TTFT does, so it is earned the same
+// way: TTFTFallbackEvidence cites its own verdict on the cell, and a
+// fallback with none is refused (ValidateModelTable). Where the chosen
+// model abstains and the cell validates no other, the classic figure and
+// its band price.
 type ClassModels struct {
-	Cell         ClassCell
-	TTFT         string
-	TPOT         string
-	Evidence     string
-	Provisional  bool
-	TTFTNoModes  bool
-	TTFTFallback string
+	Cell                 ClassCell
+	TTFT                 string
+	TPOT                 string
+	Evidence             string
+	Provisional          bool
+	TTFTNoModes          bool
+	TTFTFallback         string
+	TTFTFallbackEvidence string
 }
 
 // ProvisionalPrefix starts a provisional entry's Evidence.
@@ -446,9 +452,12 @@ const ProvisionalPrefix = "provisional:"
 //
 //   - the production P/D class on a long fit window (R=pd,L=long) takes v2
 //     as shipped (the rank mixture, --experimental-ttft=v2) and TPOT v2.
-//     Where v2 abstains on the fit, v2nl-line without its modes is fitted in
-//     its place, and where that abstains too, the classic figure and its
-//     fallback band stand, as on any abstention;
+//     Where v2 abstains on the fit, the classic figure and its fallback band
+//     stand, as on any abstention. It has no fallback model: v2nl-line
+//     without its modes was one, with no verdict of its own on a long
+//     window, and on the production P/D day it read TTFT p90 under 0.8 of
+//     the measured figure on 12 of the 18 steps it priced in v2's place
+//     (median 0.75; the controller's class-table check of 2026-12-02);
 //   - the P/D class on a short fit window (R=pd,L=short) takes v2nl-line
 //     without its modes for TTFT: v2 abstains there. Its TPOT stays classic.
 //
@@ -461,7 +470,6 @@ const ProvisionalPrefix = "provisional:"
 // analyzer reads this same table (its switch slo-class-table, issue #169).
 var ModelByClass = []ClassModels{{
 	Cell: MustClassCell("R=pd,L=long"), TTFT: string(QueueRankMixture), TPOT: TPOTRenewalLognormal, Provisional: true,
-	TTFTFallback: string(QueueRankMixtureNLLine),
 	Evidence: ProvisionalPrefix + " DEV evidence, not a scored verdict (A4.1 part 1: cross-day TTFT mean median 1.06, 93% within 20%; " +
 		"TPOT p90 2 against 317 certain misses)",
 }, {
@@ -475,7 +483,8 @@ var ModelByClass = []ClassModels{{
 // twice, every TTFT is "", ModelOff, QueueRankMixtureNLLine (priced with
 // both its modes) or QueueRankMixture (as shipped), every TPOT is "",
 // ModelOff or a TPOT distribution (IsTPOTDistModel), every entry holds a
-// verdict and cites it, and an entry's Provisional and its Evidence's
+// verdict and cites it, a TTFT fallback cites its own
+// (TTFTFallbackEvidence), and an entry's Provisional and its Evidence's
 // ProvisionalPrefix agree.
 func ValidateModelTable(table []ClassModels) error {
 	seen := map[string]bool{}
@@ -509,11 +518,15 @@ func ValidateModelTable(table []ClassModels) error {
 			return fmt.Errorf("entry %d (%s): no modes is %q's, not TTFT %q's", i, cell, QueueRankMixtureNLLine, e.TTFT)
 		}
 		switch f := e.TTFTFallback; {
+		case f == "" && strings.TrimSpace(e.TTFTFallbackEvidence) != "":
+			return fmt.Errorf("entry %d (%s): fallback evidence cited, but no TTFT fallback", i, cell)
 		case f == "":
 		case e.TTFT != string(QueueRankMixtureNLLine) && e.TTFT != string(QueueRankMixture):
 			return fmt.Errorf("entry %d (%s): TTFT fallback %q, but no TTFT model to fall from", i, cell, f)
 		case f == e.TTFT || f != string(QueueRankMixtureNLLine) && f != string(QueueRankMixture):
 			return fmt.Errorf("entry %d (%s): TTFT fallback %q, want the other of %q and %q", i, cell, f, QueueRankMixture, QueueRankMixtureNLLine)
+		case strings.TrimSpace(e.TTFTFallbackEvidence) == "":
+			return fmt.Errorf("entry %d (%s): TTFT fallback %q cites no verdict of its own on the cell", i, cell, f)
 		}
 		if strings.TrimSpace(e.Evidence) == "" {
 			return fmt.Errorf("entry %d (%s): no evidence cited", i, cell)

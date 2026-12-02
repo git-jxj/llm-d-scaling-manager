@@ -53,7 +53,11 @@ func TestSelectModelsFor_TheProvisionalEntryReachesTheAnswer(t *testing.T) {
 	assert.False(t, req.RankMixtureKVHold || req.RankMixtureRemainderSpread, "v2 as shipped: the variant's modes are not set")
 	assert.Equal(t, whatif.TPOTRenewalLognormal, req.TPOTModel)
 
-	assert.Equal(t, string(whatif.QueueRankMixtureNLLine), day.TTFT.Fallback, "v2nl-line is behind v2")
+	assert.Empty(t, day.TTFT.Fallback, "no model is validated behind v2 on a long window")
+	// Where v2 abstains, the classic model and its band price.
+	abstained := day.PricedBy(&TTFTModelInfo{Model: string(whatif.QueueRankMixture), Abstained: "a0 negative"}, nil)
+	assert.Empty(t, abstained.TTFT.Model)
+	assert.Equal(t, "classic: v2 abstained (a0 negative)", abstained.TTFT.Reason)
 
 	// A short window takes v2nl-line without its modes, and the classic
 	// TPOT model.
@@ -68,13 +72,15 @@ func TestSelectModelsFor_TheProvisionalEntryReachesTheAnswer(t *testing.T) {
 	assert.Equal(t, string(whatif.QueueRankMixtureNLLine), short.TTFTModel)
 	assert.False(t, short.RankMixtureKVHold || short.RankMixtureRemainderSpread, "v2nl-line without its modes")
 
-	// The chain, as the answer names it: v2 abstained and v2nl-line priced
-	// in its place.
-	fell := day.PricedBy(&TTFTModelInfo{Model: string(whatif.QueueRankMixtureNLLine), FellFrom: string(whatif.QueueRankMixture),
+	// The chain of an entry that names a fallback, as the answer names it:
+	// v2 abstained and v2nl-line priced in its place.
+	chain := day
+	chain.TTFT.Fallback = string(whatif.QueueRankMixtureNLLine)
+	fell := chain.PricedBy(&TTFTModelInfo{Model: string(whatif.QueueRankMixtureNLLine), FellFrom: string(whatif.QueueRankMixture),
 		FellWhy: "a0 negative"}, nil)
 	assert.Equal(t, string(whatif.QueueRankMixtureNLLine), fell.TTFT.Model)
 	assert.Contains(t, fell.TTFT.Reason, "v2nl-line without modes, after v2 abstained (a0 negative)")
-	both := day.PricedBy(&TTFTModelInfo{Model: string(whatif.QueueRankMixtureNLLine), Abstained: "too short",
+	both := chain.PricedBy(&TTFTModelInfo{Model: string(whatif.QueueRankMixtureNLLine), Abstained: "too short",
 		FellFrom: string(whatif.QueueRankMixture), FellWhy: "a0 negative"}, nil)
 	assert.Empty(t, both.TTFT.Model, "the classic model and its band")
 	assert.Equal(t, "classic: v2 abstained (a0 negative); v2nl-line without modes abstained (too short)", both.TTFT.Reason)

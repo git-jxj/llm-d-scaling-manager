@@ -560,6 +560,11 @@ func (a *Analyzer) refitModel(namespace, modelID string, w *modelWindow, now tim
 	}
 	w.ttft.last, w.ttft.lastSel = tt, ttSel
 	switch {
+	case sel != nil && sel.fellBack() && w.ttft.holdsChosen(sel.ttftFirst, now):
+		// The chosen model abstained and its fallback priced: the chosen
+		// model's fit in use is held, as it is without the switch, before
+		// any fallback replaces it.
+		w.ttft.held = true
 	case tt.Abstained() == "" && a.heldOutPassesFor(tt.HeldOut):
 		w.ttft.fit, w.ttft.fittedAt, w.ttft.prefill, w.ttft.held, w.ttft.sel = tt, now, prefillPods, false, ttSel
 	case ttNone || w.ttft.fittedAt.IsZero() || now.Sub(w.ttft.fittedAt) > ModelHoldFor:
