@@ -2,6 +2,7 @@ package saturation
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/config"
@@ -31,9 +32,11 @@ import (
 //
 //   - with a TPOT objective (slo.tpot, the SLO analyzer listed), the fill
 //     whatif.RateForTPOT answers: the line inverted at the mean TPOT, held to
-//     the band and to the fill the batch cap lets a replica reach, with no
-//     operating-point cap (the controller's scale-up threshold is its own
-//     headroom);
+//     the band and to the fill the batch cap lets a replica reach, under the
+//     planner's operating-point cap at the saturation analyzer's scale-up
+//     threshold, the headroom the controller divides demand by
+//     (plannerFill: the headroom is applied once, as the planner applies
+//     it);
 //   - with none, the knee's fill (whatif.KneeRate): the band's top, or the
 //     batch cap's fill below it, which is where the planner's decode limit
 //     with no TPOT target is bound.
@@ -227,8 +230,12 @@ func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTok
 		capacityTokens /= r
 	}
 	line := c.itlModels[variant]
-	fill, ok := plannerFill(line, c.cfg, capacityTokens, kvReq, outputTokens,
-		replicaCap, sloTPOTTarget(c.cfg))
+	headroom := 1.0
+	if c.cfg != nil {
+		headroom, _ = c.cfg.AnalyzerThresholds(domain.SaturationAnalyzerName)
+	}
+	fill, scale, ok := plannerFill(line, c.cfg, capacityTokens, kvReq, outputTokens,
+		replicaCap, sloTPOTTarget(c.cfg), headroom)
 	if !ok {
 		return 0
 	}
@@ -236,7 +243,7 @@ func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTok
 	if busiest {
 		now = rm.BusiestRankKvUsageForITL()
 	}
-	return int64(fill * capacityTokens * residenceScale(line, now, fill))
+	return int64(fill * capacityTokens * residenceScale(line, now, fill) * scale)
 }
 
 // residenceScale is the KV a request holds at the fill it is read at now
@@ -261,24 +268,51 @@ func residenceScale(line itl.Model, now, fill float64) float64 {
 
 // plannerFill is the fill the planner's reader answers for a replica of
 // capacityTokens on line, the band the policy's: whatif.RateForTPOT's at a
-// mean TPOT of tpot seconds, or with no objective (tpot 0) whatif.KneeRate's.
-// ok is false where the reader refuses, or answers no fill in (0, 1].
+// mean TPOT of tpot seconds, or with no objective (tpot 0) whatif.KneeRate's;
+// and scale, what the replica's KV at that fill is multiplied by so that the
+// headroom is applied once. ok is false where the reader refuses, or answers
+// no fill in (0, 1].
+//
+// headroom is the saturation analyzer's scale-up threshold, which the engine
+// divides the replica's demand by (applyUniversalThreshold). The planner
+// sizes a rate at min(rate at the target, headroom x knee): the headroom is a
+// cap only, and a rate the target sets is sized as it is. So where the
+// operating point sets the planner's rate, the replica is priced at the
+// knee's fill and the threshold makes it headroom x knee (scale 1); where
+// the target sets it, the replica is priced at the target's fill over the
+// headroom (scale 1/headroom), which the threshold takes back. Priced at the
+// target's fill and divided again, decode was sized at 1/headroom of the
+// planner's figure, 18% more replicas at the default 0.85. A headroom
+// outside (0, 1] is read as 1: no operating point, scale 1, as before.
 func plannerFill(line itl.Model, cfg *config.ScalingPolicy, capacityTokens, kvReq, outputTokens float64,
-	replicaCap int64, tpot float64) (float64, bool) {
+	replicaCap int64, tpot, headroom float64) (fill, scale float64, ok bool) {
 	lo, hi := cfg.ITLBand()
 	d := whatif.Decode{
 		Line: line, Band: whatif.FillBand{Lo: lo, Hi: hi}, CapacityTokens: capacityTokens,
 		KVPerRequest: kvReq, OutputTokens: outputTokens, ReplicaCap: replicaCap, Replicas: 1,
 	}
+	if !(headroom > 0 && headroom <= 1) {
+		headroom = 1
+	}
+	scale = 1
 	var res whatif.Result
 	if tpot > 0 && !math.IsInf(tpot, 0) {
-		res = whatif.RateForTPOT(d, whatif.RateQuery{Target: whatif.TPOTTarget{Seconds: tpot}, Headroom: 1})
+		res = whatif.RateForTPOT(d, whatif.RateQuery{Target: whatif.TPOTTarget{Seconds: tpot}, Headroom: headroom})
+		if a, isAnswer := res.(whatif.Answer); isAnswer {
+			if slices.Contains(a.Basis.BoundBy, whatif.BoundOperatingPoint) {
+				// The planner's rate is headroom x the knee: the
+				// threshold takes the headroom off the knee's fill.
+				res = whatif.KneeRate(d)
+			} else {
+				scale = 1 / headroom
+			}
+		}
 	} else {
 		res = whatif.KneeRate(d)
 	}
-	a, ok := res.(whatif.Answer)
-	if !ok || !(a.Basis.Fill > 0) || a.Basis.Fill > 1 {
-		return 0, false
+	a, isAnswer := res.(whatif.Answer)
+	if !isAnswer || !(a.Basis.Fill > 0) || a.Basis.Fill > 1 {
+		return 0, 0, false
 	}
-	return a.Basis.Fill, true
+	return a.Basis.Fill, scale, true
 }

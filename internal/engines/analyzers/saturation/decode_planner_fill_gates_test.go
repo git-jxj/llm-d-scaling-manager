@@ -12,17 +12,22 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/inferenceengine"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/capacity"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/itl"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
 // fillGateCycle is a cycle of one variant v of role on 8 ms + 40 ms x k, a
 // TPOT objective of 32 ms, with sw set on a fresh analyzer and distrust the
-// variant's k2ITLDistrust entry (absent with ok false).
+// variant's k2ITLDistrust entry (absent with ok false). Its scale-up
+// threshold is 1, no headroom, so the fill is the target's own:
+// TestDecodeAtPlannerFill_TheHeadroomIsAppliedOnce prices the headroom.
 func fillGateCycle(t *testing.T, sw map[string]bool, role, distrust string, ok bool) *cycle {
 	t.Helper()
 	a := NewSaturationAnalyzer(capacity.NewStore())
 	require.NoError(t, a.SetSwitchesForReplay(sw))
+	cfg := tpotFillPolicy(32 * time.Millisecond)
+	cfg.ScaleUpThreshold = 1
 	c := &cycle{a: a, input: domain.AnalyzerInput{Namespace: "ns", ModelID: "m"},
-		cfg: tpotFillPolicy(32 * time.Millisecond), rolesByVariant: map[string]string{"v": role},
+		cfg: cfg, rolesByVariant: map[string]string{"v": role},
 		itlModels: map[string]itl.Model{"v": {A: 0.04, B: 0.008}}, itlDistrust: map[string]string{}}
 	if ok {
 		c.itlDistrust["v"] = distrust
@@ -200,4 +205,33 @@ func TestDecodeAtPlannerFill_TheSummarySaysSo(t *testing.T) {
 	rc := capacity.ReplicaCapacity{PodName: "p", MemoryBoundCapacity: 100, ComputeBoundCapacity: 40,
 		EffectiveCapacity: 80, K2Priority: capacity.K2SrcHistorical, PlannerFill: true}
 	assert.Equal(t, "p=80/planner-fill/P2-hist", replicaSummary(rc, ""))
+}
+
+// The headroom is applied once, as the planner applies it. The planner sizes
+// decode at min(the rate at the target, 0.85 x the knee); the controller
+// divides each replica's demand by its 0.85 scale-up threshold. On
+// 8 ms + 40 ms x k at 24 ms the target sets the rate (fill 0.4, under the
+// operating point); at 32 ms the operating point does (the target's 0.6
+// carries more than 0.85 x the knee). Either way the replicas the controller
+// asks for a rate, its demand at today's ITL over 0.85 x its priced
+// capacity, are the planner's, rate over the rate a replica holds: before,
+// the target's fill was divided by 0.85 again, and decode sized 1/0.85 of
+// the planner where the target set the rate.
+func TestDecodeAtPlannerFill_TheHeadroomIsAppliedOnce(t *testing.T) {
+	line := itl.Model{A: 0.04, B: 0.008}
+	const capTokens, kvReq, out, now, rate = 376_480.0, 1250.0, 500.0, 0.3, 100.0
+	for _, target := range []time.Duration{24 * time.Millisecond, 32 * time.Millisecond} {
+		c := fillGateCycle(t, map[string]bool{SwitchDecodeAtPlannerFill: true}, domain.RoleDecode, "", true)
+		c.cfg = tpotFillPolicy(target)
+		lo, hi := c.cfg.ITLBand()
+		planner, ok := whatif.RateForTPOT(whatif.Decode{Line: line, Band: whatif.FillBand{Lo: lo, Hi: hi},
+			CapacityTokens: capTokens, KVPerRequest: kvReq, OutputTokens: out, ReplicaCap: 256, Replicas: 1},
+			whatif.RateQuery{Target: whatif.TPOTTarget{Seconds: target.Seconds()}, Headroom: 0.85}).(whatif.Answer)
+		require.True(t, ok)
+		priced := c.decodePlannerCapacity(fillGateRowAt(now), kvReq, out, deploymentParams())
+		require.Positive(t, priced)
+		demand := rate * out * line.ITLAt(now) * kvReq
+		assert.InDelta(t, rate/planner.Value, demand/(0.85*float64(priced)), 1e-4,
+			"%v: the controller's replicas are the planner's (bound by %v)", target, planner.Basis.BoundBy)
+	}
 }
