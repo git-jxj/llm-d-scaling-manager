@@ -184,11 +184,13 @@ func TestDecodeAtPlannerFill_PricedAtTodaysResidence(t *testing.T) {
 	assert.Equal(t, 1.0, residenceScale(line, math.NaN(), 0.6), "no reading: unscaled")
 
 	// Little's law on the planner's reader: the rate a replica holds at the
-	// fill, priced as KV at today's ITL, is the KV that rate holds today.
+	// fill, priced as KV at today's ITL, is the KV that rate holds today: at
+	// 36 ms, a fill of 0.7.
 	const capTokens, kvReq, out = 376_480.0, 1250.0, 500.0
-	cfg := tpotFillPolicy(32 * time.Millisecond)
-	fill, ok := plannerFill(line, cfg, capTokens, kvReq, out, 256, 0.032)
+	cfg := tpotFillPolicy(36 * time.Millisecond)
+	fill, ok := plannerFill(line, cfg, capTokens, kvReq, out, 256, 0.036)
 	require.True(t, ok)
+	require.InDelta(t, 0.7, fill, 1e-9, "premise")
 	rate := fill * capTokens / kvReq / (out * line.ITLAt(fill))
 	for _, now := range []float64{0.1, 0.3, 0.6} {
 		heldToday := rate * out * line.ITLAt(now) * kvReq
