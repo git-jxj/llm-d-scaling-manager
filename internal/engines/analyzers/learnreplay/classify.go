@@ -208,9 +208,9 @@ var valueRules = map[string]rule{
 	"WeightClass":   rename("weightclass"),
 	"Limiters.Name": rename("limiter"),
 
-	"Role": {class: classVocab}, "Reason": {class: classVocab}, "K2Source": {class: classVocab},
-	// The analyzers a composite variant was sized by (domain.VariantCapacity.Contributors).
-	"Contributors": {class: classAnalyzer},
+	// Contributors: the analyzers a composite variant was sized by
+	// (domain.VariantCapacity.Contributors).
+	"Role": {class: classVocab}, "Reason": {class: classVocab}, "K2Source": {class: classVocab}, "Contributors": {class: classAnalyzer},
 	"RateSource": {class: classVocab}, "Source": {class: classVocab}, "Excluded": {class: classVocab},
 	"Objective": {class: classVocab}, "Statistic": {class: classVocab}, "LearnedFrom": {class: classVocab},
 	"VPSource": {class: classVocab}, "Refused": {class: classVocab}, "Flags": {class: classVocab},
