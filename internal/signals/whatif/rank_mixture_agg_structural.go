@@ -267,7 +267,7 @@ func FitAggStructural(steps []MixtureStep, mode AggStructuralMode) (AggStructura
 	a := AggStructural{Mode: mode, NEff: make([]float64, k)}
 	var xtx [3][3]float64
 	var xty [3]float64
-	var dev2, lev, wsum [3]float64
+	var sqDev, lev, wsum [3]float64
 	var nw float64
 	var hops []float64
 	for _, st := range steps {
@@ -296,7 +296,7 @@ func FitAggStructural(steps []MixtureStep, mode AggStructuralMode) (AggStructura
 			var d [3]float64
 			for j := range k {
 				d[j] = r.x[j] - mx[j]
-				dev2[j] += c * r.w * d[j] * d[j]
+				sqDev[j] += c * r.w * d[j] * d[j]
 				lev[j] += c * r.w * r.x[j]
 				wsum[j] += c * r.w
 			}
@@ -323,7 +323,7 @@ func FitAggStructural(steps []MixtureStep, mode AggStructuralMode) (AggStructura
 	for j := range k {
 		level := lev[j] / wsum[j]
 		if level > 0 && meanW > 0 {
-			a.NEff[j] = dev2[j] / (meanW * level * level)
+			a.NEff[j] = sqDev[j] / (meanW * level * level)
 		}
 		if a.NEff[j] < MinAggStructuralNEff {
 			why = append(why, fmt.Sprintf("the %s cost's n_eff %.3g under %g", aggCostNames[j], a.NEff[j], MinAggStructuralNEff))
