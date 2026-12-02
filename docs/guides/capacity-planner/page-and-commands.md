@@ -247,7 +247,7 @@ The `kvPerRequest` term says where its figure came from:
 | `measured, scaled to the shape asked` | That reading, scaled to the prompt and output you typed. |
 | `..., above the context` | Added to either one above when the reading is more than twice the whole context. The engine keeps extra KV per request, such as a draft model's. It is priced as read. |
 | `measured below the prefix-hit discount, priced at it` | The reading was below the hit-discounted figure, so the discounted figure is used. |
-| `measured above the context on SGLang, priced at the context` | SGLang reports its busiest rank against the whole pod, so the reading is held at the whole context. |
+| `measured above the context on SGLang, priced at the context` | An SGLang reading above the context is not verified, so it is held at the whole context. |
 | `context, no resident reading` | No usable reading. The whole context is priced: the prompt plus half the output, more where output lengths vary. |
 
 ## The Live tab

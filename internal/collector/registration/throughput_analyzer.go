@@ -395,18 +395,19 @@ func registerSGLangThroughputAnalyzerQueries(registry *source.QueryList) {
 	// The SGLang generation-token rate moved to registerSGLangArrivalRateQueries,
 	// for the reason given at the top of this file.
 
-	// Per-pod instantaneous KV cache utilization (0.0-1.0), no max_over_time.
+	// Per-pod instantaneous KV cache utilization (0.0-1.0), no max_over_time,
+	// weighted over the data-parallel ranks as QueryKvCacheUsage is.
 	registerForEngine(registry, inferenceengine.EngineSGLang, source.QueryTemplate{
 		Name:        QueryKvUsageInstant,
 		Type:        source.QueryTypePromQL,
-		Template:    `max by (model_name, instance, pod) (sglang:token_usage{namespace="{{.namespace}}"})`,
+		Template:    sglangRankUsage(`sglang:token_usage{namespace="{{.namespace}}"}`),
 		Params:      []string{source.ParamNamespace},
 		Description: "Instantaneous KV cache utilization per pod (0.0-1.0), used as k* in the ITL model (SGLang)",
 	})
 	registerForEngine(registry, inferenceengine.EngineSGLang, source.QueryTemplate{
 		Name:        QueryKvUsageMean,
 		Type:        source.QueryTypePromQL,
-		Template:    `max by (model_name, instance, pod) (avg_over_time(sglang:token_usage{namespace="{{.namespace}}"}[` + ITLWindow + `]))`,
+		Template:    sglangRankUsage(`avg_over_time(sglang:token_usage{namespace="{{.namespace}}"}[` + ITLWindow + `])`),
 		Params:      []string{source.ParamNamespace},
 		Description: "KV cache utilization per pod (0.0-1.0) averaged over the ITL window, the k of the ITL(k) fit (SGLang)",
 	})
