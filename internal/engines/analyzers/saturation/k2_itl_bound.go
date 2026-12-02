@@ -126,6 +126,22 @@ type itlBatchBound struct {
 	clamp string
 	// why is empty with a bound, and otherwise why there is none.
 	why string
+	// busiestRatio is the busiest/mean rank fill ratio the replica's KV is
+	// divided by where fill is a busiest rank's (cycle.busiestRatio); 0 or
+	// 1 for a line read on the mean.
+	busiestRatio float64
+}
+
+// kvAt is the KV, of kvTokens in all, a replica holds where its line reads
+// b's fill: the fill times kvTokens, over the busiest/mean ratio where the
+// fill is the busiest rank's. The ranks hold their mean then, the fill over
+// the ratio, as the planner's busiestRankCapacity prices them.
+func (b itlBatchBound) kvAt(kvTokens int64) float64 {
+	kv := b.fill * float64(kvTokens)
+	if b.busiestRatio > 1 {
+		kv /= b.busiestRatio
+	}
+	return kv
 }
 
 // applies reports whether b bounds k2.
@@ -182,7 +198,11 @@ func (c *cycle) k2ITLBound(variant string) itlBatchBound {
 		return itlBatchBound{on: true, why: itlBoundPerStep}
 	}
 	lo, hi := c.cfg.ITLBand()
-	return itlBoundFor(c.itlModels[variant], tpot, lo, hi)
+	b := itlBoundFor(c.itlModels[variant], tpot, lo, hi)
+	if r, ok := c.busiestRatio(variant, params); ok {
+		b.busiestRatio = r
+	}
+	return b
 }
 
 // sloTPOTTarget is the policy's TPOT objective in seconds, or 0 with none.
@@ -227,13 +247,14 @@ func itlBoundFor(m itl.Model, tpot, lo, hi float64) itlBatchBound {
 	return b
 }
 
-// itlBoundedK2 is k2 held at the KV the replica holds at the bound's fill,
-// kvTokens of it in all, and whether the bound held it there.
+// itlBoundedK2 is k2 held at the KV the replica holds at the bound's fill
+// (itlBatchBound.kvAt), kvTokens of it in all, and whether the bound held it
+// there.
 func itlBoundedK2(k2 int64, b itlBatchBound, kvTokens int64) (int64, bool) {
 	if !b.applies() || kvTokens <= 0 {
 		return k2, false
 	}
-	if at := int64(b.fill * float64(kvTokens)); at > 0 && at < k2 {
+	if at := int64(b.kvAt(kvTokens)); at > 0 && at < k2 {
 		return at, true
 	}
 	return k2, false
@@ -272,7 +293,8 @@ func decodePackingOf(b itlBatchBound, held bool) (bound, reason string, ok bool)
 // one priced, which bound held it (k2BatchBound), the target, the fill and
 // any clamp to the band, why there was no bound where there was none, and
 // the batch a rank under each: nSteady, the token budget's (steadyBatch),
-// and nITL, the bound's fill of the rank's KV over I + D x O/2.
+// and nITL, the KV a rank holds at the bound's fill (itlBatchBound.kvAt)
+// over I + D x O/2.
 func logITLBound(logger logr.Logger, modelID, namespace, variant string, priority capacity.K2Source,
 	params *capacity.EngineParams, batchCap pricedBatchCap, avgInput, avgOutput, dispersion float64,
 	ranks int, kvTokens, unbounded, k2 int64, held bool) {
@@ -295,7 +317,7 @@ func logITLBound(logger logr.Logger, modelID, namespace, variant string, priorit
 		}
 		nITL := 0.0
 		if kvReq := avgInput + dispersion*avgOutput/2; kvReq > 0 {
-			nITL = b.fill * float64(kvTokens) / float64(max(ranks, 1)) / kvReq
+			nITL = b.kvAt(kvTokens) / float64(max(ranks, 1)) / kvReq
 		}
 		kv = append(kv, "nITL", nITL, "itlTargetSource", b.source, "itlTargetFill", b.fill,
 			"itlTargetSec", b.target, "itlTargetClamp", b.clamp)

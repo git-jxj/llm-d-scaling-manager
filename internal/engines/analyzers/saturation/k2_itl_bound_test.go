@@ -389,3 +389,33 @@ func TestK2BatchAtITLTarget_OnFromTheConstructor(t *testing.T) {
 	assert.True(t, *fields["k2-batch-held-at-itl-target"])
 	assert.Contains(t, ReplaySwitchNames(), SwitchK2BatchAtITLTarget)
 }
+
+// A line read at the busiest rank of a data-parallel MoE engine
+// (SwitchMoEBusiestRank) reaches the target at the busiest rank's fill; the
+// ranks hold their mean then, the fill over the busiest/mean ratio. So the
+// bound carries the variant's ratio (cycle.busiestRatio, the planner's), and
+// at a fill of 0.2 and a ratio of 1.6 a replica of 1,000,000 tokens is held
+// at 125,000, not at the 200,000 that whole KV holds at 0.2: the bound read
+// the busiest rank's fill against every rank's KV, and held k2 too loose by
+// the ratio. A line read on the mean carries no ratio.
+func TestK2BatchAtITLTarget_TheBusiestRankHoldsItsShare(t *testing.T) {
+	sw := map[string]bool{SwitchK2BatchAtITLTarget: true, SwitchMoEBusiestRank: true}
+	c := fillGateCycle(t, sw, domain.RoleDecode, "", true)
+	c.a = busiestRatioAnalyzer(t, sw)
+	c.cfg = tpotFillPolicy(20 * time.Millisecond)
+	c.busiestRatios = map[string]float64{"v": 1.6}
+	b := c.k2ITLBound("v")
+	require.True(t, b.applies(), "premise: %+v", b)
+	assert.InDelta(t, 1.6, b.busiestRatio, 1e-12)
+	onMean := fillGateCycle(t, map[string]bool{SwitchK2BatchAtITLTarget: true}, domain.RoleDecode, "", true)
+	onMean.a = busiestRatioAnalyzer(t, map[string]bool{SwitchK2BatchAtITLTarget: true})
+	onMean.cfg, onMean.busiestRatios = c.cfg, c.busiestRatios
+	assert.Zero(t, onMean.k2ITLBound("v").busiestRatio, "a line read on the mean")
+
+	bound := at(0.2)
+	bound.busiestRatio = 1.6
+	rc, _, line := priceBound(t, boundRow(), deploymentParams(), false, bound)
+	assert.Equal(t, int64(125_000), rc.EffectiveCapacity)
+	assert.Equal(t, k2BoundITL, line["k2BatchBound"])
+	assert.InDelta(t, 125_000.0/1050, line["nITL"], 1e-9)
+}
