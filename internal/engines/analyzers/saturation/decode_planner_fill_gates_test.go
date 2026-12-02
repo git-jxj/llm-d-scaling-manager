@@ -178,6 +178,22 @@ func TestDecodeAtPlannerFill_IdleReadsTheK2(t *testing.T) {
 	assert.True(t, tn.pricedIdle(rm, rc), "the same row priced at 600,000 without the fill reads idle, as before")
 }
 
+// A row whose rank count was not read is priced at the ranks its flags run
+// (engineRanks), as its mu and its k2 are: a pod of two data-parallel ranks
+// at 64 sequences a rank runs 128, so the line's 0.6 is held at
+// 128 x 1,250 tokens, not at one rank's 64.
+func TestDecodeAtPlannerFill_TheCapIsTheFlagsRanksWhereNoneWasRead(t *testing.T) {
+	c := fillGateCycle(t, map[string]bool{SwitchDecodeAtPlannerFill: true}, domain.RoleDecode, "", true)
+	c.podsByVariant = map[string]int{"v": 1}
+	params := deploymentParams()
+	params.MaxNumSeqs, params.DataParallelSize = 64, 2
+	const atCap = 128 * 1250
+	rm := fillGateRowAt(atCap / 376_480.0)
+	require.Zero(t, rm.EngineRanks, "premise: no rank count read")
+	require.Equal(t, 2, c.engineRanks(rm, domain.RoleDecode, params), "premise: the flags run two ranks")
+	assert.InDelta(t, atCap, c.decodePlannerCapacity(rm, 1250, 500, params), 1)
+}
+
 // replica-capacity-summary names the planner's fill where it priced the
 // replica, rather than the k2 the row still carries.
 func TestDecodeAtPlannerFill_TheSummarySaysSo(t *testing.T) {

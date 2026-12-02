@@ -168,7 +168,9 @@ func fillSaturationHorizon(variantTimeout time.Duration) time.Duration {
 // outputTokens are the fleet's shape, params the replica's engine.
 //
 // The batch cap is the one the derived k2 is priced at (pricingBatchCap, read
-// without stamping its use) over the replica's engine ranks, always held to
+// without stamping its use) over the replica's engine ranks (engineRanks:
+// the count the collector read, else the ranks the flags run, as the mu and
+// the k2 are priced at), always held to
 // the batch the step budget runs (atStepBudget), whatever the step-budget
 // switches say: the fill replaces k2, so it must not sell a batch the
 // scheduler cannot run, and the hold only lowers it. A replica whose cap is
@@ -218,7 +220,7 @@ func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTok
 	if batchCap.perRank <= 0 {
 		return 0
 	}
-	replicaCap := batchCap.perRank * int64(rm.Ranks())
+	replicaCap := batchCap.perRank * int64(c.engineRanks(rm, c.rolesByVariant[variant], params))
 	capacityTokens := float64(rm.TotalKvCapacityTokens)
 	busiest := c.a.BusiestRankFillFor(params)
 	if r, ok := rm.BusiestRankFillRatio(); ok && r > 1 && busiest {
