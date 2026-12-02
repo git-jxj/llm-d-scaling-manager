@@ -1449,7 +1449,7 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 		case len(test.mixture) != len(test.series):
 			q.mixture = abstainedMixture("the test source did not give the per-rank series")
 		default:
-			fitted, fitSteps, ferr := fitRankMixtureSteps(fit, fitIdx, q.step, req.PrefillSlots, sw)
+			fitted, fitSteps, ferr := fitRankMixtureLevelled(fit, fitIdx, q.step, req.PrefillSlots, sw)
 			if aggTPOTAxis != whatif.AggTPOTOff {
 				q.aggTPOT = fitAggTPOT(aggTPOTAxis, fitted, fitSteps, ferr)
 			}

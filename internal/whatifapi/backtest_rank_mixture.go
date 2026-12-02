@@ -200,18 +200,26 @@ func backlogged(e *inputsEntry, idx []int, from, to time.Time) string {
 // fit window it cannot be fitted on is fitted by v2 alone, and the answer
 // says why (rankMixtureQ.levelOff).
 func fitRankMixture(fit *inputsEntry, fitIdx []int, step time.Duration, slots int, sw rankMixtureSwitches) (*rankMixtureQ, error) {
-	rq, _, err := fitRankMixtureSteps(fit, fitIdx, step, slots, sw)
+	rq, _, err := fitRankMixtureLevelled(fit, fitIdx, step, slots, sw)
+	return rq, err
+}
+
+// fitRankMixtureLevelled is fitRankMixture, and the steps the model it
+// returns was fitted on (fitRankMixtureSteps).
+func fitRankMixtureLevelled(fit *inputsEntry, fitIdx []int, step time.Duration, slots int, sw rankMixtureSwitches) (
+	*rankMixtureQ, []whatif.MixtureStep, error) {
+	rq, steps, err := fitRankMixtureSteps(fit, fitIdx, step, slots, sw)
 	if err == nil || !sw.structuralLevel || !sw.levelByDefault {
-		return rq, err
+		return rq, steps, err
 	}
 	alone := sw
 	alone.structuralLevel, alone.levelByDefault = false, false
-	rq, _, aerr := fitRankMixtureSteps(fit, fitIdx, step, slots, alone)
+	rq, steps, aerr := fitRankMixtureSteps(fit, fitIdx, step, slots, alone)
 	if aerr != nil {
-		return nil, aerr
+		return nil, nil, aerr
 	}
 	rq.levelOff = err.Error()
-	return rq, nil
+	return rq, steps, nil
 }
 
 // levelAsked says req asks for the structural TTFT's level
