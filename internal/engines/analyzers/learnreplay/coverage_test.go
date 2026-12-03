@@ -103,7 +103,7 @@ var reviewed = map[reflect.Type]buckets{
 		// SwitchValues reads the replay switches as they are set, for the
 		// engine's tests of LLMSM_ANALYZER_SWITCHES; it changes nothing.
 		readers: []string{"Name", "Horizons", "BorrowTickGap", "PathCounts", "LearnerReports", "TakeLearnerReports",
-			"ITLReadings", "PricingBatchCap", "ITLOneSided", "ITLBandFloor", "PrefillEstimate", "TakeDecodePacking",
+			"ITLReadings", "ITLSlopeFittedAt", "PricingBatchCap", "ITLOneSided", "ITLBandFloor", "PrefillEstimate", "TakeDecodePacking",
 			"BusiestRankFillFor", "StartQuantileSecondsByRole", "RoleWiseScaleDown", "SwitchValues"},
 		// WithSettleView hands k2 the engine's settle tracker; the replay hands
 		// it its own, observed from the settle events (settle.go).

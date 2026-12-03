@@ -602,6 +602,10 @@ type SaturationAnalyzer struct {
 	// constructor, planner-only; the analyzer accepts it for the planner's
 	// replay (learnreplay.StatesFrom reads it) and reads it nowhere.
 	itlBandConformal bool
+	// itlBandHeldTier is SwitchITLBandHeldTier: off from the constructor,
+	// planner-only; the analyzer accepts it for the planner's replay
+	// (learnreplay.StatesFrom reads it) and reads it nowhere.
+	itlBandHeldTier bool
 	// tpotRatioCensored is SwitchTPOTRatioCensored: off from the
 	// constructor, and never read here (the planner reads R_q).
 	tpotRatioCensored bool
