@@ -1,6 +1,7 @@
 package learnreplay
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -3347,31 +3348,22 @@ func TestGoldens_TheSwitchRuns(t *testing.T) {
 	// logged with the replay's one-line summary of how.
 	moved := func(name string, from, to map[string][]byte) []string {
 		var out []string
-		for f, b := range to {
-			d, err := compareOutput(f, from[f], b)
+		for _, f := range slices.Sorted(maps.Keys(to)) {
+			d, err := compareOutput(f, from[f], to[f])
 			require.NoError(t, err)
 			if d != nil {
 				out = append(out, f)
 				t.Logf("%s: %s", name, d)
 			}
 		}
-		slices.Sort(out)
 		return out
 	}
 
-	for f, b := range off {
-		if named[f] {
-			sum := sha256.Sum256(b)
-			require.Equal(t, switchBase[f], hex.EncodeToString(sum[:]),
-				"all off: %s is not the base commit's golden", f)
-			continue
-		}
-		committed, err := os.ReadFile(filepath.Join(goldenDir, filepath.FromSlash(f)))
-		require.NoError(t, err)
-		d, err := compareOutput(f, committed, b)
-		require.NoError(t, err)
-		require.Nil(t, d, "all off: %s moved, and no switch names it", f)
-	}
+	// The all-off and all-on checks read the outputs in order and name
+	// every output that fails before they fail, so a tree fails the same
+	// way on every run: read in map order and stopping at the first, a run
+	// named whichever failing output it met first.
+	require.Empty(t, allOffMisses(t, off, named), "all off: each of these is not the base commit's golden, or moved and no switch names it")
 	for i, name := range mine {
 		got := moved(name, off, alone[i])
 		// Exactly what it names: a named output that does not move is an off
@@ -3379,13 +3371,7 @@ func TestGoldens_TheSwitchRuns(t *testing.T) {
 		require.ElementsMatch(t, replaySwitches[name], got, "%s alone must move exactly the outputs it names", name)
 		t.Logf("%s alone moves %d outputs: %v", name, len(got), got)
 	}
-	for f, b := range on {
-		committed, err := os.ReadFile(filepath.Join(goldenDir, filepath.FromSlash(f)))
-		require.NoError(t, err)
-		d, err := compareOutput(f, committed, b)
-		require.NoError(t, err)
-		require.Nil(t, d, "all on: %s is not the committed golden", f)
-	}
+	require.Empty(t, committedMisses(t, on), "all on: each of these is not the committed golden")
 	for i, name := range earlier {
 		got := moved(name, on, earlierOff[i])
 		require.ElementsMatch(t, earlierSeams[name], got, "%s off alone must move exactly the outputs its PR named", name)
@@ -3446,6 +3432,89 @@ var switchInteractions = []switchInteraction{{
 // per set, its outputs by fixture/file. Each fixture's recording is read
 // once; the replays run on GOMAXPROCS workers, since each builds its own
 // analyzers and touches no state another shares.
+// allOffMisses is each output of off, the all-off run, that fails its check,
+// sorted: a named output whose digest is not its switchBase digest, or an
+// output no switch names that is not the committed golden. Each is logged
+// with what moved.
+func allOffMisses(t *testing.T, off map[string][]byte, named map[string]bool) []string {
+	t.Helper()
+	var miss []string
+	for _, f := range slices.Sorted(maps.Keys(off)) {
+		if named[f] {
+			sum := sha256.Sum256(off[f])
+			if got := hex.EncodeToString(sum[:]); got != switchBase[f] {
+				miss = append(miss, f)
+				t.Logf("all off: %s digest %s, base %s", f, got, switchBase[f])
+			}
+			continue
+		}
+		if d := committedDiff(t, f, off[f]); d != nil {
+			miss = append(miss, f)
+			t.Logf("all off: %s: %s", f, d)
+		}
+	}
+	return miss
+}
+
+// committedMisses is each output of run that is not the committed golden,
+// sorted, each logged with what moved.
+func committedMisses(t *testing.T, run map[string][]byte) []string {
+	t.Helper()
+	var miss []string
+	for _, f := range slices.Sorted(maps.Keys(run)) {
+		if d := committedDiff(t, f, run[f]); d != nil {
+			miss = append(miss, f)
+			t.Logf("%s: %s", f, d)
+		}
+	}
+	return miss
+}
+
+// committedDiff is how output f, as a run replayed it, differs from the
+// committed golden, nil when it does not.
+func committedDiff(t *testing.T, f string, b []byte) *OutputDiff {
+	t.Helper()
+	committed, err := os.ReadFile(filepath.Join(goldenDir, filepath.FromSlash(f)))
+	require.NoError(t, err)
+	d, err := compareOutput(f, committed, b)
+	require.NoError(t, err)
+	return d
+}
+
+// A replay is a function of its recording and switches: every golden
+// replayed twice at once, all off and all on, gives the same bytes. The
+// switch runs replay many recordings in parallel and compare each output to
+// a digest, so a replay that read the host's clock or a map's order, or
+// shared state across replays, would fail them on a different output each
+// run.
+func TestGoldens_AReplayRepeatsItself(t *testing.T) {
+	t.Parallel() // reads the goldens, writes nowhere
+	m, err := ReadManifest(goldenDir)
+	require.NoError(t, err)
+	set := func(on bool) map[string]bool {
+		sw := map[string]bool{}
+		for name := range replaySwitches {
+			sw[name] = on
+		}
+		return sw
+	}
+	sets := []map[string]bool{set(false), set(false), set(true), set(true)}
+	runs := replaySets(t, m, sets)
+	for i, label := range []string{"all off", "all on"} {
+		a, b := runs[2*i], runs[2*i+1]
+		require.NotEmpty(t, a, "%s: a replay with no outputs compares nothing", label)
+		require.ElementsMatch(t, slices.Collect(maps.Keys(a)), slices.Collect(maps.Keys(b)), label)
+		var differ []string
+		for _, f := range slices.Sorted(maps.Keys(a)) {
+			if !bytes.Equal(a[f], b[f]) {
+				differ = append(differ, f)
+			}
+		}
+		require.Empty(t, differ, "%s, replayed twice: these outputs differ", label)
+		t.Logf("%s: %d outputs replayed twice, byte for byte the same", label, len(a))
+	}
+}
+
 func replaySets(t *testing.T, m *Manifest, sets []map[string]bool) []map[string][]byte {
 	t.Helper()
 	recs := make([][]byte, len(m.Goldens))
