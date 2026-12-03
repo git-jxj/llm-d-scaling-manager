@@ -197,10 +197,21 @@ const (
 	// below the true one. No such fleet has been seen, and `max` of the two
 	// arms would cover that case as well — at the cost of reporting a drain
 	// rate as demand after traffic stops, which this form already does.
-	modelArrivalRateQuery = `sum by (namespace, target_model_name) (` +
+	eppArrivalRateQuery = `sum by (namespace, target_model_name) (` +
 		arrivalEnqueueRate + ` * on (namespace, job) group_left(target_model_name) ` +
 		arrivalModelLabel + `) > 0 or ` + arrivalPlacementRate
 )
+
+// modelArrivalRateQuery puts the coordinator's arm before the EPPs'
+// (router_layout.go). Where a coordinator serves the model, every EPP
+// behind it counts a request once per disaggregation phase, so both EPP
+// arms read a multiple of the true rate: measured at 22.9 r/s from a
+// prefill and a decode EPP of 11.4 each, against the coordinator's 11.45
+// and the engines' 11.5. The coordinator counts each client request once,
+// as it arrives, so it is not capacity-bound either. `> 0` as on the
+// enqueue arm, so a coordinator that serves nothing does not mask the EPPs.
+var modelArrivalRateQuery = coordinatorServes("1m", "namespace", "target_model_name") +
+	` or ` + eppArrivalRateQuery
 
 // RegisterAlwaysOnQueries registers the queries the demand floor needs on every
 // cycle, whether or not the throughput analyzer is enabled: how fast work is
