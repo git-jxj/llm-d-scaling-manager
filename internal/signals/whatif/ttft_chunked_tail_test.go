@@ -111,8 +111,9 @@ func TestChunkedTail_MeanIsTheBodyQueueBehindTheTail(t *testing.T) {
 		wait := lb * sb * sb * (1 + body.CV*body.CV) / (2 * (1 - rhoT) * (1 - rho))
 		own := mean / vp
 		stretch := own*body.WorkShare/(1-rhoT) + own*(1-body.WorkShare)/(1-rho) - own
-		nearRel(t, "engine wait", got.Parts.EngineWait, wait, 1e-9)
-		nearRel(t, "tail stretch", got.Parts.TailStretch, stretch, 1e-9)
+		// The stretch beyond the own work is the time a prompt waits on its
+		// pod: EngineWait holds both.
+		nearRel(t, "engine wait", got.Parts.EngineWait, wait+stretch, 1e-9)
 		nearRel(t, "mean TTFT", got.Seconds, p.FixedLatency+own+wait+stretch, 1e-9)
 		whole := mustTTFT(t, TTFTAt(prefillOnly(3), rate, 0))
 		if !(got.Seconds < whole.Seconds) {
@@ -143,6 +144,7 @@ func TestChunkedTail_PercentilesStretchTheOwnTime(t *testing.T) {
 	if !ok {
 		t.Fatal("no chunked plan")
 	}
+	nearRel(t, "stretch", ct.scale, 1/(1-rho*(1-0.7)), 1e-12)
 	w, _ := ct.queue.engineWait(ct.rho)
 	want := fl.Prefill.FixedLatency + block{wait: w, own: pl.own().scaled(ct.scale)}.quantile(0.1)
 	nearRel(t, "p90", got.Seconds, want, 1e-9)

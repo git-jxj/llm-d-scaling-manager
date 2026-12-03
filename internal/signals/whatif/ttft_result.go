@@ -396,11 +396,6 @@ type TTFTParts struct {
 	// (ttft_gate.go). Both are 0 unless TTFTFleet.PriceRouterWait prices the
 	// gate, past the prefill onset (FlowControlWaitPriced).
 	RouterWait, BurstWait float64
-	// TailStretch is the mean stretch of the own prefill time by the share
-	// of the pod the prompts past the step budget hold, priced as processor
-	// sharing (Prefill.ChunkedTail): 0 without, and then left out of a
-	// freeze's JSON, so its output does not move with the switch off.
-	TailStretch float64 `json:",omitempty"`
 	// TierLoad is the load of a request's cached KV from a tier outside the
 	// GPU (Prefill.TierLoadSeconds), a part of OwnPrefill; 0 with none, and
 	// then left out of a freeze's JSON, which writes these parts as they

@@ -1206,12 +1206,12 @@ type backtestQuestion struct {
 	// bodyCut is the step budget each step's prompt body is read at
 	// (chunkedTailCut), 0 for none; promptBody is the test's whole body
 	// there, for a step whose own reads none.
-	bodyCut    float64
-	promptBody *whatif.PromptBody
-	config        BacktestConfig
-	assumed       []string
-	testIndices   []int
-	assume        Assume
+	bodyCut     float64
+	promptBody  *whatif.PromptBody
+	config      BacktestConfig
+	assumed     []string
+	testIndices []int
+	assume      Assume
 	// targetAsked is the target as the answer names it.
 	targetAsked *Objective
 	// source is the latency scored against; measureWindow, when above 0,

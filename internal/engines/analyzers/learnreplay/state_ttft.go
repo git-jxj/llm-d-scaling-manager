@@ -182,8 +182,8 @@ type ttftSamples struct {
 	// chunkedTail is slo.SwitchTTFTChunkedTailPS (PrefillState.ChunkedTailPS).
 	chunkedTail bool
 	prompts     map[string]*whatif.PromptWindow
-	shares        map[string]*shareWindow
-	engineTTFT    map[string][]whatif.DecodeTTFT
+	shares      map[string]*shareWindow
+	engineTTFT  map[string][]whatif.DecodeTTFT
 	// backlogs is each decode variant's latest backlog (backlogTrack.note).
 	backlogs  map[string]*backlogTrack
 	transfers map[string]*prefill.TransferWindow

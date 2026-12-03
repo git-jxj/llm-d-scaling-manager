@@ -1865,10 +1865,12 @@ func (pl ttftPlan) priceOne(rate, q float64, withDecodeWait, extras bool) priced
 		// The first-come queue: the whole prompt mix's, or with a prompt body
 		// (Prefill.ChunkedTail) the body's behind the tail's share
 		// (chunkedTail).
-		wq, wrho, scale := pf, rho, 1.0
+		// The tail's share stretches the own time beyond its work, so its
+		// mean is in EngineWait, the time a prompt waits on its pod.
+		wq, wrho, scale, tailStretch := pf, rho, 1.0, 0.0
 		if ct, ok := pf.chunkedTail(rho); ok {
 			wq, wrho, scale = ct.queue, ct.rho, ct.scale
-			out.Parts.TailStretch = own.mean*(scale-1) + ct.tailExtra*own.mean
+			tailStretch = own.mean*(scale-1) + ct.tailExtra*own.mean
 		}
 		theta := wq.waitScale(wrho)
 		var tail float64
@@ -1881,7 +1883,7 @@ func (pl ttftPlan) priceOne(rate, q float64, withDecodeWait, extras bool) priced
 		if len(wait.s) > 0 {
 			out.WaitOffset = wait.s[0]
 		}
-		out.Parts.EngineWait = wrho * theta
+		out.Parts.EngineWait = wrho*theta + tailStretch
 		own = own.scaled(scale)
 		side = func(old, pooled bool) (quantiler, *Unanswerable) {
 			p := pf
@@ -1896,7 +1898,7 @@ func (pl ttftPlan) priceOne(rate, q float64, withDecodeWait, extras bool) priced
 	}
 	// stretch is the mean of the waits on the prefill side, the KV pull's
 	// stretch with them.
-	stretch := out.Parts.EngineWait + out.Parts.KVPullWait + out.Parts.RouterWait + out.Parts.BurstWait + out.Parts.TailStretch
+	stretch := out.Parts.EngineWait + out.Parts.KVPullWait + out.Parts.RouterWait + out.Parts.BurstWait
 	b1, _ := side(false, false)
 
 	var dec waitTail

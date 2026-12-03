@@ -147,6 +147,7 @@ CV
 Ca
 Cannot
 Check
+ChunkedTailShared
 Closing
 ClusterQueue
 CoarseTPOTBucket
@@ -3489,6 +3490,7 @@ slo-tpot-below-band
 slo-transient
 slo-ttft
 slo-ttft-cached-token-cost
+slo-ttft-chunked-tail-ps
 slo-ttft-computed-hit
 slo-ttft-decode-gate-charge
 slo-ttft-decode-speculating-held
