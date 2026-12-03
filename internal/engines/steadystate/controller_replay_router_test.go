@@ -65,7 +65,7 @@ func replaySLO(t *testing.T, golden string, switches map[string]map[string]bool,
 			break
 		}
 		for _, s := range c.Restored {
-			r.Restore(s)
+			r.Restore(s.At, s.State)
 		}
 		for _, d := range c.Filed {
 			r.FileScaleTarget(c.At, d)

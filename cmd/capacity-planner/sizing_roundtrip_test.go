@@ -375,14 +375,16 @@ func roundTripSLO(p whatifapi.PolicyInfo) *whatifapi.SLORequest {
 
 // replayRoundTripController replays the controller over f's recording with
 // set's switches, as the replay server does (servedSources.ReplayController),
-// at the replay server's SLO where the recording's policy sets none.
+// at the SLO the page opens at where the recording's policy sets none: the
+// server's.
 func replayRoundTripController(f roundTripFleet, set string) (out []whatifapi.ReplayedCycle, err error) {
 	ctx := context.Background()
-	src := &servedSources{recordings: filepath.Join(stairDir, f.golden), warn: io.Discard,
-		sloTTFT: &whatifapi.PolicyObjective{Statistic: "p90", Seconds: roundTripTTFT, From: whatifapi.PolicyFromServer},
-		sloTPOT: &whatifapi.PolicyObjective{Statistic: "mean", Seconds: roundTripTPOT, From: whatifapi.PolicyFromServer}}
+	src := &servedSources{recordings: filepath.Join(stairDir, f.golden), warn: io.Discard}
+	slo := whatifapi.ControllerSLO{
+		TTFT: &whatifapi.PolicyObjective{Statistic: "p90", Seconds: roundTripTTFT, From: whatifapi.PolicyFromServer},
+		TPOT: &whatifapi.PolicyObjective{Statistic: "mean", Seconds: roundTripTPOT, From: whatifapi.PolicyFromServer}}
 	st, err := src.ReplayController(ctx, whatifapi.InputsRequest{Model: f.model, DecodeVariant: f.decode,
-		Source: &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: "recording.jsonl.gz"}}, set)
+		Source: &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: "recording.jsonl.gz"}}, set, slo)
 	if err != nil {
 		return nil, err
 	}
