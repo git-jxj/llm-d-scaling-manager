@@ -68,7 +68,7 @@ func TestReadPromptSizes_NoneWithoutAHistogram(t *testing.T) {
 
 // queueTailFleet is the worked fleet with sizes: 90% at half the mean, 8% at
 // twice it, 2% at 15 times it, the last past an 8192-token budget at a
-// 1000-token mean, on pods pods at imbalance f.
+// 1000-token mean, on the given count of pods at imbalance f.
 func queueTailFleet(pods int, f float64) TTFTFleet {
 	fl := prefillOnly(3)
 	fl.Prefill.Replicas, fl.Prefill.Imbalance = pods, f
