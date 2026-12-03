@@ -1308,7 +1308,7 @@ function panelControllerReplicasNote(live) {
       panelReplaySLONote(live.replay, live.policy) +
       " (X before the share and limits, Y after); it has no quota, node inventory, scale targets or router source, and uses the default variant cost." +
       " Needed keeps the controller's release hysteresis: a replica goes only once demand falls under the scale-down boundary, so on a flat or falling load Needed can sit above the planner's demand-sized line." +
-      panelWarmUpNote(live) + (live.pending ? "" : panelReplayProgress(live.replay)) + " The faint line is the planner's at this SLO.";
+      panelWarmUpNote(live) + (live.pending ? "" : panelReplayProgress(live.replay)) + panelReplayDetail(live.replay) + " The faint line is the planner's at this SLO.";
   }
   const why = live && live.replay && (live.replay.status === "unavailable" || live.replay.status === "failed") && live.replay.detail ?
     " The controller replay: " + live.replay.detail + "." : "";
@@ -1366,6 +1366,15 @@ function panelRepricingNote(replay) {
   const through = replay && replay.through ? " through " + new Date(replay.through).toISOString().slice(11, 16) + " UTC" : "";
   return "Re-pricing at the new SLO: the controller is replayed again from the recording's first cycle, " + ((replay && replay.cycles) || 0) +
     " cycles so far" + through + "; Needed and Planned fill in as it reaches each bucket. ";
+}
+
+// panelReplayDetail is what the server says of a replay that runs or ran
+// to its end (DayControllerReplay.detail): cycles replayed with no
+// ScaledObject floor or ceiling. A failed replay's detail is in
+// panelReplayProgress.
+function panelReplayDetail(replay) {
+  if (!replay || !replay.detail || (replay.status !== "replaying" && replay.status !== "done")) return "";
+  return " The controller replay: " + replay.detail + ".";
 }
 
 // panelReplayProgress says how far the replayed controller has got, where

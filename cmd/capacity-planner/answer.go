@@ -65,8 +65,12 @@ type answerFlags struct {
 	// to self-check (selfCheckOn). folds is the states read at the folds'
 	// cuts, and checked the self-check the answer prints with it.
 	noSelfCheck, serveSelfCheck bool
-	folds                       map[int]*learnreplay.State
-	checked                     *whatifapi.SelfCheck
+	// replayFleet says the request is serve --replay's own
+	// (whatifapi.InPlayback): a refusal that asks for the fleet names
+	// --replay-model, --replay-decode-variant and --replay-prefill-variant.
+	replayFleet bool
+	folds       map[int]*learnreplay.State
+	checked     *whatifapi.SelfCheck
 	// snapshotPick, when set, picks the earlier cycles the replay also
 	// reads the state at, into snapshots, in place of the folds'
 	// (servedSources.ResolveCycles).
@@ -503,6 +507,8 @@ func (f *answerFlags) stateOf(ctx context.Context, name string, src *recordingSo
 	}
 	var qe *learnreplay.QueryError
 	switch {
+	case errors.As(err, &qe) && qe.Models != nil && f.replayFleet:
+		return nil, usagef("%s: %s", name, replayModelRefusal(qe.Models, f.model))
 	case errors.As(err, &qe):
 		return nil, usagef("%s: %v", name, err)
 	case err != nil:

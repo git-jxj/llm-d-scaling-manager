@@ -20,12 +20,14 @@ import (
 type fakeReplayer struct {
 	mu      sync.Mutex
 	n, warm int
-	// failAt is a cycle whose analysis fails (0: none).
-	failAt  int
-	opens   map[string]int
-	stepped map[string]int
-	slos    []ControllerSLO
-	closed  int
+	// failAt is a cycle whose analysis fails (0: none), and unboundedFrom
+	// the first cycle replayed with no ScaledObject floor or ceiling (0:
+	// none).
+	failAt, unboundedFrom int
+	opens                 map[string]int
+	stepped               map[string]int
+	slos                  []ControllerSLO
+	closed                int
 }
 
 func (f *fakeReplayer) ReplayController(_ context.Context, _ InputsRequest, set string, slo ControllerSLO) (ControllerStepper, error) {
@@ -62,7 +64,7 @@ func (s *fakeStepper) Next(context.Context) (ReplayedCycle, bool, error) {
 	if s.slo.TPOT != nil && s.slo.TPOT.Seconds < 0.03 {
 		x += 1000
 	}
-	return ReplayedCycle{Cycle: s.i, At: s.times[s.i-1], WarmUp: s.i <= s.f.warm,
+	return ReplayedCycle{Cycle: s.i, At: s.times[s.i-1], WarmUp: s.i <= s.f.warm, Unbounded: s.f.unboundedFrom > 0 && s.i >= s.f.unboundedFrom,
 		Controller: SeriesController{DecodeSuggested: x, DecodeProvided: x - 1, SuggestedRead: true, ProvidedRead: true}}, true, nil
 }
 
@@ -265,6 +267,27 @@ func TestControllerReplay_GoesOnPastAFailedCycle(t *testing.T) {
 	}
 	require.Len(t, said, 2, "logged once per switch set: %v", logs)
 	assert.Contains(t, said[0], "decided nothing at cycle 7")
+}
+
+// A replay over cycles the recording carries no ScaledObject floor or
+// ceiling for says so in its state, which the panel's note shows: the
+// controller ran unbounded there. One with bounds says nothing.
+func TestControllerReplay_SaysWhereItRanUnbounded(t *testing.T) {
+	e := &inputsEntry{doc: InputsResponse{Source: SourceInfo{Kind: SourceRecording, Name: "day.jsonl.gz"}}}
+	s, r := newReplayedPlayback(t, 100, 100)
+	r.unboundedFrom = 61
+	for s.playback.work(context.Background()) {
+	}
+	_, st := s.playback.controllerCycles(e, ControllerAsShipped)
+	assert.Equal(t, ControllerDone, st.Status)
+	assert.Equal(t, "it ran with no ScaledObject floor or ceiling at 40 of the 100 cycles replayed, "+
+		"where the recording carries none (no HPA in the capture)", st.Detail)
+
+	s, _ = newReplayedPlayback(t, 100, 100)
+	for s.playback.work(context.Background()) {
+	}
+	_, st = s.playback.controllerCycles(e, ControllerAsShipped)
+	assert.Empty(t, st.Detail, "bounded at every cycle")
 }
 
 // A bucket whose samples carry a controller with no figure in it (replayed

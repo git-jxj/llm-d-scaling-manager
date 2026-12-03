@@ -89,9 +89,24 @@ func (c *controllerStepper) Next(ctx context.Context) (whatifapi.ReplayedCycle, 
 		}
 		// As the controller: a model whose analysis fails decides
 		// nothing this cycle, and the next cycle goes on.
-		return whatifapi.ReplayedCycle{Cycle: in.Cycle, At: in.At, Failed: err.Error()}, true, nil
+		return whatifapi.ReplayedCycle{Cycle: in.Cycle, At: in.At, Unbounded: unbounded(in.Input), Failed: err.Error()}, true, nil
 	}
-	return whatifapi.ReplayedCycle{Cycle: in.Cycle, At: in.At, WarmUp: got.WarmUp, Controller: replayedSample(got, in.Input, c.v)}, true, nil
+	return whatifapi.ReplayedCycle{Cycle: in.Cycle, At: in.At, WarmUp: got.WarmUp, Unbounded: unbounded(in.Input),
+		Controller: replayedSample(got, in.Input, c.v)}, true, nil
+}
+
+// unbounded says a variant of the cycle's model has no ScaledObject floor
+// or ceiling: the recording carried none (a capture that saw no HPA of
+// it), so the controller is replayed with none. A ceiling is always read
+// where an HPA was (KEDA writes 100 for a ScaledObject that sets none),
+// while a floor of 1 is not kept, so the ceiling alone says it.
+func unbounded(in domain.AnalyzerInput) bool {
+	for _, vs := range in.VariantStates {
+		if vs.MaxReplicas == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // replayedSample is a replayed cycle's X and Y over the variants v counts,

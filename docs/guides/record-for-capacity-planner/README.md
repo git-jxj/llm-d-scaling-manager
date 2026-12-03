@@ -43,8 +43,79 @@ For an operator collecting a window for someone else to plan from.
    feature you do not run; `present` should cover the ones you do. An
    `EMPTY:` line names a kube-state-metrics series that came back empty, the
    kube-state-metrics setting that turns it on, and what is lost without it.
-7. Send `planner-export.tgz`, and the router version and LMCache config
+7. **The scaling policy, for a replay on the capacity panel:** the model's
+   entry from the scaling-policy ConfigMap, as a file. Set `POLICY_FILE` to
+   it in the describe step: it is packed as `planner-export/policy.yaml`,
+   and the load step passes it to `capture --policy`
+   ([Record a day for the replay](#record-a-day-for-the-replay)).
+8. Send `planner-export.tgz`, and the router version and LMCache config
    beside it.
+
+## Record a day for the replay
+
+The capacity panel can play a recorded day back
+([Replay a recorded day](../capacity-planner/replay-a-recording.md)). Record
+it with Path 1, or Path 2 and then load it, as below. The replay needs:
+
+1. **Which fleet to play.** The replay plays one model with one decode
+   variant and at most one prefill variant. `capture` records every model in
+   `--namespace`; where it holds more than one, name it at replay time with
+   `serve --replay-model`, `--replay-decode-variant` and
+   `--replay-prefill-variant`. Without them the replay does not start:
+   `/v1/replay` reads `"status": "failed"`, and `detail` names what it found
+   and the flag to pick one with. The one case no flag picks is one model
+   served in two namespaces: record one namespace.
+2. **Each Pod's role, for a P/D fleet**: kube-state-metrics with the
+   `llm-d.ai/role` label ([Prerequisites](#prerequisites)), or `--role-of`.
+   Without them each variant is recorded as serving both roles, and two of
+   them do not replay.
+3. **24 hours at the default `--step 15s`**, from 5 minutes before the
+   start. Take more than the panel's Live window (6 hours,
+   `serve --replay-window`): the cursor starts one window into the day. A
+   day is about 5,800 cycles, within the capture's bounds
+   ([Load on Prometheus](#load-on-prometheus)).
+4. **Engine arguments for each role**: `--engine-args`, and
+   `--prefill-engine-args` for prefill (without it, prefill takes
+   `--engine-args`). The capture reads them only from these flags: what the
+   flags leave out, the replay reads as the engine's defaults.
+5. **The SLO**: `--policy <file>`, the model's entry from the
+   scaling-policy ConfigMap (a Path 2 export carries it as
+   `planner-export/policy.yaml`). The panel opens at its targets, and the
+   replayed controller runs at them. Without it, give `serve --ttft-target`
+   and `--tpot-target` at replay time.
+6. **kube-state-metrics** (`--kube-state-metrics`). Besides readiness and
+   roles, it gives each variant its ScaledObject's floor and ceiling, read
+   from the HPA that KEDA made (`kube_horizontalpodautoscaler_*`). An HPA
+   that a ScaledObject names itself is matched by its
+   `app.kubernetes.io/part-of` label: add
+   `horizontalpodautoscalers=[app.kubernetes.io/part-of]` to
+   `--metric-labels-allowlist` for it. Without KEDA (passive mode with
+   labelled workloads) there is no HPA, and the variant has no floor or
+   ceiling in the replay. The capture then prints a `flag:` line per variant
+   (`variant <name> has no ScaledObject floor or ceiling at N of M steps`),
+   and the panel's Needed and Planned note says at how many cycles the
+   replayed controller ran unbounded.
+
+`--record-engine-detail` and `--record-router-detail` are not needed: the
+panel reads neither.
+
+**Check the capture's controller lines.** Where the scaling manager ran in
+the window, `capture` prints which of its series it found, then one line per
+name it published under:
+
+```
+controller's series: present llmsm_replicas_suggested, llmsm_replicas_provided, ...
+  controller's my-model-decode is variant my-model-decode at 5761 steps (its HPA scales it)
+```
+
+`(the variant has its name)` is the match without KEDA. A line that reads
+`matched no variant` says why: those figures are not in the recording, and
+the panel draws a replayed controller instead of the recorded one. A model
+the controller ran in passive mode is replayed passive.
+
+**Check the recording before you hand it over.** Start the replay on it
+([Replay a recorded day, step 2](../capacity-planner/replay-a-recording.md#2-start-the-server-on-the-recording))
+and wait for `"status": "ready"`.
 
 ## Prerequisites
 
@@ -206,6 +277,8 @@ How to read their answers: [Read the command-line answers](#read-the-command-lin
 To look at the recording in the planner's page, put `run.jsonl.gz` (the
 recording, not `run.capture.jsonl.gz`) in a directory and serve it:
 [Start the planner](../capacity-planner/install-options.md#start-the-planner).
+To play a day back on the capacity panel, see
+[Record a day for the replay](#record-a-day-for-the-replay).
 
 **Go easy on Prometheus.** A capture asks one range query per planner query
 over the whole window: about 56 for one vLLM model. An hour is light; a day
@@ -429,11 +502,14 @@ echo "failed=${failed}"
 # A workload is deploy/NAME, lws/NAME (a LeaderWorkerSet), dset/NAME (a DisaggregatedSet: the role whose
 # llm-d.ai/role label is decode, or prefill, on the role or its leader or worker template), or pod/NAME (a leader Pod).
 # ENGINE is vllm or sglang; ENGINE_CONTAINER is the engine's container name.
+# POLICY_FILE, optional, is the model's scaling-policy entry as a file (its SLO, for the capacity panel's replay);
+# it is packed as planner-export/policy.yaml. Leave it empty without one.
 # It stops, and writes no window.txt, when a workload or its container is not found.
 export ENGINE=vllm
 export ENGINE_CONTAINER=vllm
 export DECODE_WORKLOAD=deploy/<decode deployment>
 export PREFILL_WORKLOAD=
+export POLICY_FILE=
 engine_args() {
   obj=$1
   case "${obj}" in dset/*) obj=disaggregatedsets.disaggregatedset.x-k8s.io/${obj#dset/} ;; esac
@@ -454,9 +530,10 @@ engine_args() {
     "(or, for a DisaggregatedSet, no role labelled llm-d.ai/role=$2)" >&2; return 1; }
   echo "${out}"
 }
-rm -f planner-export/window.txt
+rm -f planner-export/window.txt planner-export/policy.yaml
 (
   [ -n "${DECODE_WORKLOAD}" ] || { echo "set DECODE_WORKLOAD" >&2; exit 1; }
+  if [ -n "${POLICY_FILE}" ]; then cp "${POLICY_FILE}" planner-export/policy.yaml || exit 1; fi
   decode_args=$(engine_args "${DECODE_WORKLOAD}" decode) || exit 1
   prefill_args=
   if [ -n "${PREFILL_WORKLOAD}" ]; then prefill_args=$(engine_args "${PREFILL_WORKLOAD}" prefill) || exit 1; fi
@@ -600,10 +677,13 @@ while IFS='=' read -r k v; do
   case "${k}" in NAMESPACE|FROM|TO|FROM_ISO|TO_ISO|CAPTURE_FROM|ENGINE|DECODE_ARGS|PREFILL_ARGS) export "${k}=${v}" ;; esac
 done < planner-export/window.txt
 [ -n "${PREFILL_ARGS:-}" ] || unset PREFILL_ARGS
+unset POLICY
+if [ -f planner-export/policy.yaml ]; then export POLICY=planner-export/policy.yaml; fi
 case "${FROM}:${TO}:${CAPTURE_FROM}" in *[!0-9:]*|:*|*::*|*:) echo "STOP: FROM, TO and CAPTURE_FROM in window.txt must be Unix seconds" ;; esac
 case "${ENGINE}" in vllm|sglang) ;; *) echo "STOP: ENGINE in window.txt must be vllm or sglang" ;; esac
 echo "namespace ${NAMESPACE}, engine ${ENGINE}, decode arguments: ${DECODE_ARGS}"
 echo "prefill arguments: ${PREFILL_ARGS-none, prefill takes the decode arguments}"
+echo "scaling policy: ${POLICY-none in the export}"
 
 # Writes TSDB blocks.
 ${PROMTOOL} tsdb create-blocks-from openmetrics planner-export.om planner-tsdb
@@ -621,9 +701,10 @@ until curl -sf http://127.0.0.1:9091/-/ready >/dev/null; do sleep 1; done
 # Then capture as in the first path, against the local copy, from 5 minutes into the export.
 # Each role is priced with its own engine arguments: DECODE_ARGS, and PREFILL_ARGS when window.txt has them.
 # With no PREFILL_ARGS line or an empty one (an older export wrote one empty), prefill takes DECODE_ARGS.
+# The export's scaling policy, where it holds one, is the capture's --policy.
 bin/capacity-planner capture --prometheus http://127.0.0.1:9091 --namespace "${NAMESPACE}" --kube-state-metrics \
   --from "${CAPTURE_FROM}" --to "${TO}" --engine "${ENGINE}" --engine-args "${DECODE_ARGS}" \
-  ${PREFILL_ARGS+--prefill-engine-args "${PREFILL_ARGS}"} \
+  ${PREFILL_ARGS+--prefill-engine-args "${PREFILL_ARGS}"} ${POLICY+--policy "${POLICY}"} \
   -o run.capture.jsonl.gz
 ```
 <!-- guide:load end -->
@@ -767,7 +848,11 @@ its owner only (mode 0600).
 
 What a capture cannot know, and flags: engine parameters (always from flags),
 rollouts (never seen), readiness without kube-state-metrics (every Pod reads as
-Ready), and LeaderWorkerSets (use `--role-of`). The `flag:` lines name each.
+Ready), a variant's ScaledObject floor and ceiling where no HPA of it shows,
+and the replicas of a LeaderWorkerSet whose Pods kube-state-metrics exports
+without their `leaderworkerset.sigs.k8s.io/*` labels (add them to the
+allowlist, see [Prerequisites](#prerequisites); with them a LeaderWorkerSet
+is one variant, one group of Pods per replica). The `flag:` lines name each.
 
 ## The model config and the GPU
 

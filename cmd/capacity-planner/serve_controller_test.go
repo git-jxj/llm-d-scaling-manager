@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/whatifapi"
 )
 
@@ -98,4 +99,14 @@ func TestServeController_PlannedMovesWithTheSLOWhereItBinds(t *testing.T) {
 	otherX, otherY := replayedDecode(t, e1Day, "model-03", tpotMean(1))
 	assert.Equal(t, looseX, otherX, "neither loose target binds: the same Needed")
 	assert.Equal(t, looseY, otherY, "and the same Planned")
+}
+
+// A cycle is replayed unbounded where a variant of its model carries no
+// ScaledObject ceiling: a capture that saw no HPA of it. A floor alone of 1
+// is not kept, so a variant with a ceiling and no floor is bounded.
+func TestServeController_UnboundedWhereAVariantHasNoCeiling(t *testing.T) {
+	five := 5
+	assert.False(t, unbounded(domain.AnalyzerInput{VariantStates: []domain.VariantReplicaState{{VariantName: "d", MaxReplicas: &five}}}))
+	assert.True(t, unbounded(domain.AnalyzerInput{VariantStates: []domain.VariantReplicaState{
+		{VariantName: "d", MaxReplicas: &five}, {VariantName: "p"}}}))
 }

@@ -106,6 +106,10 @@ type ReplayedCycle struct {
 	At         time.Time
 	Controller SeriesController
 	WarmUp     bool
+	// Unbounded says a variant of the model had no ScaledObject floor or
+	// ceiling in the recording at the cycle (no HPA a capture saw), so the
+	// controller was replayed with none there.
+	Unbounded bool
 	// Failed says why the controller decided nothing at the cycle, where
 	// its analysis of the model failed. As the controller does, the replay
 	// goes on at the next cycle.
@@ -299,7 +303,9 @@ type DayControllerReplay struct {
 	SLO *ControllerSLO `json:"slo,omitempty"`
 	// Status is "replaying" (it follows the cursor), "done", "failed"
 	// (Detail says why) or "unavailable" (Detail says why: no replay of
-	// this source).
+	// this source). Where cycles replayed ran with no ScaledObject floor or
+	// ceiling (ReplayedCycle.Unbounded), Detail says so too, at any status
+	// but unavailable.
 	Status string `json:"status"`
 	Detail string `json:"detail,omitempty"`
 	// CaughtUp says the replay has reached the cursor: while it is
@@ -371,12 +377,24 @@ func (p *playback) controllerCycles(e *inputsEntry, set string, slo ControllerSL
 		st.Status = ControllerDone
 	}
 	st.Cycles = len(cycles)
+	unbounded := 0
 	for _, c := range cycles {
 		if c.WarmUp {
 			st.WarmUpCycles++
 			at := c.At
 			st.WarmUpThrough = &at
 		}
+		if c.Unbounded {
+			unbounded++
+		}
+	}
+	if unbounded > 0 {
+		note := fmt.Sprintf("it ran with no ScaledObject floor or ceiling at %d of the %d cycles replayed, "+
+			"where the recording carries none (no HPA in the capture)", unbounded, len(cycles))
+		if st.Detail != "" {
+			note = st.Detail + "; " + note
+		}
+		st.Detail = note
 	}
 	if n := len(cycles); n > 0 {
 		at := cycles[n-1].At

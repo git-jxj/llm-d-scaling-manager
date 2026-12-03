@@ -487,6 +487,11 @@ try {
   const repNote = panelControllerReplicasNote(rl);
   check("replayed: the note says what the replay lacks", /no quota, node inventory, scale targets or router source/.test(repNote) && /default variant cost/.test(repNote) &&
     /Replaying: 40 cycles so far/.test(repNote), repNote);
+  check("replayed: no bounds note where the replay ran with them", !/no ScaledObject floor or ceiling/.test(repNote), repNote);
+  const unb = JSON.parse(JSON.stringify(repDay));
+  unb.controllerReplay.detail = "it ran with no ScaledObject floor or ceiling at 40 of the 40 cycles replayed, where the recording carries none (no HPA in the capture)";
+  const unbNote = panelControllerReplicasNote(panelLive(unb, bt, {}));
+  check("replayed: the note says the replay ran unbounded", /The controller replay: it ran with no ScaledObject floor or ceiling at 40 of the 40 cycles/.test(unbNote), unbNote);
   check("replayed: no predicted latency of its own", !rl.controllerLatency && !panelLinesOffered(rl, "lat").some(l => l.key === "controllerLat"));
   check("replayed: the planner's figure is offered beside it", panelLinesOffered(rl, "rep").some(l => l.key === "planner"));
   const both = JSON.parse(JSON.stringify(repDay));
