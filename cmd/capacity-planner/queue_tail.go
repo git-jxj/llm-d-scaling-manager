@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/learnreplay"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
@@ -68,4 +70,18 @@ func (f *answerFlags) queueTailSizes(pf *pricedFleet, st *learnreplay.State, ps 
 	p.QueueTail = s
 	pf.assume("prefill priced from %d measured prompt sizes (%s) at a step budget of %d tokens (--%s)",
 		s.N, source, params.EffectiveMaxBatchedTokens, queueTailFlag)
+	fq, ok := ps.FrontQueue.Law()
+	if !ok {
+		pf.assume("no front or queue law: too few prefill rows with their timing, or no whole-prompt histogram; "+
+			"the body's first-come wait prices the queue and no front is priced (--%s)", queueTailFlag)
+		return
+	}
+	p.FrontQueue = fq
+	sseA := "no load-path series"
+	if fq.SSEA >= 0 {
+		sseA = fmt.Sprintf("%.4g s^2", fq.SSEA)
+	}
+	pf.assume("prefill front %.3g s + %.3g us a whole-prompt token, and the queue law %s (q0 %.3g, q1 %.3g, q2 %.3g) "+
+		"chosen on %d rows by weighted squared error: load path %s, occupancy %.4g s^2 (--%s)",
+		fq.FrontA, fq.FrontB*1e6, fq.Form, fq.Q0, fq.Q1, fq.Q2, fq.Rows, sseA, fq.SSEB, queueTailFlag)
 }

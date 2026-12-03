@@ -1,0 +1,393 @@
+package whatif
+
+import (
+	"math"
+	"slices"
+	"sort"
+
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/prefill"
+)
+
+// This file learns the two measured parts of a prefill pod's TTFT that sit
+// outside the prefill compute (Prefill.FrontQueue, with
+// slo.SwitchTTFTPrefillQueueTail): the front, arrival to queued, and the
+// engine's queue, from the prefill rows' own timing over a window of cycles
+// (FrontQueueWindow).
+//
+//   - Front. Each row's front is its mean TTFT less its mean queue time and
+//     its mean prefill time, and it is fitted against the row's mean whole
+//     prompt (cached tokens included) by request-weighted least squares:
+//     front = a_f + b_f I_whole. Its distribution is the pooled whole-prompt
+//     histogram's points (ReadPromptSizes on PromptTokensBuckets) through
+//     that line.
+//   - Queue. The engine's mean queue time is fitted against a load figure
+//     x by request-weighted least squares, in one of two forms, chosen on
+//     the window by the lower weighted squared error, the first on a tie:
+//     (A) the cached-prefix load path as a server, x = u its busy share
+//     (the offload_load transfer's seconds a second, at most
+//     maxLoadUtilization), Q = q0 + q1 u/(1 - u); (B) the pod's occupancy,
+//     x = L = requests a second times the mean prefill time,
+//     Q = q0 + q1 L + q2 L^2. A has no reading without the load series. The
+//     distribution given the mean is the shape of the pooled queue-time
+//     histogram of the rows in the same quarter of x (by requests), its
+//     points over their mean, times the law's mean.
+
+// FrontQueueWindowCycles is the most cycles a FrontQueueWindow keeps: six
+// hours of one-minute cycles, the controller's learning window.
+const FrontQueueWindowCycles = 360
+
+// FrontQueueMinRows is the fewest rows a law is fitted on.
+const FrontQueueMinRows = 30
+
+// maxLoadUtilization is the most busy share of the load path the queue law
+// reads or prices: u/(1 - u) runs to 19 there.
+const maxLoadUtilization = 0.95
+
+// QueueLawForm names the queue law's form.
+type QueueLawForm string
+
+const (
+	// QueueLawLoadPath is form A, the cached-prefix load path's busy share.
+	QueueLawLoadPath QueueLawForm = "load-path"
+	// QueueLawOccupancy is form B, the pod's occupancy.
+	QueueLawOccupancy QueueLawForm = "occupancy"
+)
+
+// frontQueueBins is the count of quarters of x a queue shape is read in.
+const frontQueueBins = 4
+
+// frontQueueRow is one prefill row of one cycle.
+type frontQueueRow struct {
+	rate, front, queue, prefill, whole, loadBusy float64
+	loadRead                                     bool
+	queueBuckets                                 map[float64]float64
+}
+
+// FrontQueueWindow is a prefill variant's latest cycles of row timing, as
+// the replay keeps them with slo.SwitchTTFTPrefillQueueTail on. The zero
+// value is empty; nil is no window.
+type FrontQueueWindow struct {
+	cycles [][]frontQueueRow
+	// whole is the pooled whole-prompt histogram of each cycle kept.
+	whole []map[float64]float64
+}
+
+// Note folds one cycle's rows into the window: the serving rows that read
+// their request rate, mean TTFT, queue and prefill times and whole prompt.
+func (w *FrontQueueWindow) Note(rows []domain.ReplicaMetrics) {
+	var kept []frontQueueRow
+	whole := map[float64]float64{}
+	for _, rm := range rows {
+		if !prefill.Serving(rm) || !rm.RequestRateKnown || !rm.AvgTTFTKnown || !rm.AvgQueueTimeKnown || !rm.AvgPrefillTimeKnown {
+			continue
+		}
+		r, il := rm.RequestRate, rm.AvgInputTokensRecent
+		if !(r > 0) || !Finite(r) || !(il > 0) || !Finite(il) {
+			continue
+		}
+		row := frontQueueRow{rate: r, queue: rm.AvgQueueTime, prefill: rm.AvgPrefillTime, whole: il,
+			front: rm.AvgTTFT - rm.AvgQueueTime - rm.AvgPrefillTime}
+		if !Finite(row.front) || !Finite(row.queue) || !Finite(row.prefill) || row.queue < 0 || row.prefill < 0 {
+			continue
+		}
+		for _, k := range rm.KVTransferRates {
+			if k.Kind == domain.KVTransferOffloadLoad && Finite(k.SecondsRate) && k.SecondsRate >= 0 {
+				row.loadBusy, row.loadRead = k.SecondsRate, true
+			}
+		}
+		row.queueBuckets = addLatencyBuckets(nil, rm.QueueTimeBuckets)
+		for _, b := range rm.PromptTokensBuckets {
+			if !math.IsNaN(b.UpperBound) && Finite(b.Rate) && b.Rate >= 0 {
+				whole[b.UpperBound] += b.Rate
+			}
+		}
+		kept = append(kept, row)
+	}
+	if len(kept) == 0 {
+		return
+	}
+	w.cycles = append(w.cycles, kept)
+	w.whole = append(w.whole, whole)
+	if len(w.cycles) > FrontQueueWindowCycles {
+		w.cycles = w.cycles[len(w.cycles)-FrontQueueWindowCycles:]
+		w.whole = w.whole[len(w.whole)-FrontQueueWindowCycles:]
+	}
+}
+
+// Clone is a copy that a later Note does not reach. Nil stays nil.
+func (w *FrontQueueWindow) Clone() *FrontQueueWindow {
+	if w == nil {
+		return nil
+	}
+	return &FrontQueueWindow{cycles: slices.Clone(w.cycles), whole: slices.Clone(w.whole)}
+}
+
+// FrontQueue is the front and queue laws a FrontQueueWindow read
+// (FrontQueueWindow.Law). It is comparable; the zero value is none.
+type FrontQueue struct {
+	// FrontA and FrontB are a_f, seconds, and b_f, seconds a whole-prompt
+	// token; Whole is the whole prompt's points (ratios to WholeMean, the
+	// window's mean whole prompt).
+	FrontA, FrontB float64
+	Whole          PromptSizes
+	WholeMean      float64
+	// Form is the queue law's form, Q0..Q2 its coefficients (Q2 for
+	// QueueLawOccupancy only); LoadPerRequest is the load path's busy
+	// seconds a request (QueueLawLoadPath).
+	Form           QueueLawForm
+	Q0, Q1, Q2     float64
+	LoadPerRequest float64
+	// Edges are the x bounds of the queue shape's quarters (the top
+	// quarter runs on), Shapes each quarter's points over its mean.
+	Edges  [frontQueueBins - 1]float64
+	Shapes [frontQueueBins]PromptSizes
+	// SSEA and SSEB are the two forms' request-weighted mean squared errors
+	// on the window, seconds squared (SSEA -1 where A had no reading); Rows
+	// the rows fitted.
+	SSEA, SSEB float64
+	Rows       int
+}
+
+// Set says q holds both laws.
+func (q FrontQueue) Set() bool { return q.Form != "" && q.Whole.N > 0 }
+
+// Law fits the front and the queue on the window (the file's comment);
+// false below FrontQueueMinRows, with no whole-prompt histogram, or a fit
+// that is not finite.
+func (w *FrontQueueWindow) Law() (FrontQueue, bool) {
+	if w == nil {
+		return FrontQueue{}, false
+	}
+	var rows []frontQueueRow
+	whole := map[float64]float64{}
+	for i, c := range w.cycles {
+		rows = append(rows, c...)
+		for b, r := range w.whole[i] {
+			whole[b] += r
+		}
+	}
+	if len(rows) < FrontQueueMinRows {
+		return FrontQueue{}, false
+	}
+	var q FrontQueue
+	q.Rows = len(rows)
+	// The front against the whole prompt.
+	wt := func(r frontQueueRow) float64 { return r.rate }
+	fa, _, ok := fitRows(rows, wt, func(r frontQueueRow) []float64 { return []float64{1, r.whole} }, func(r frontQueueRow) float64 { return r.front })
+	if !ok {
+		return FrontQueue{}, false
+	}
+	q.FrontA, q.FrontB = fa[0], max(fa[1], 0)
+	var sw, swi float64
+	for _, r := range rows {
+		sw += r.rate
+		swi += r.rate * r.whole
+	}
+	q.WholeMean = swi / sw
+	s, ok := ReadPromptSizes(whole, q.WholeMean, 0)
+	if !ok {
+		return FrontQueue{}, false
+	}
+	q.Whole = s
+	// The queue: form A where every row reads the load path, and form B.
+	occ := func(r frontQueueRow) float64 { return r.rate * r.prefill }
+	cb, sseB, okB := fitRows(rows, wt, func(r frontQueueRow) []float64 { l := occ(r); return []float64{1, l, l * l} },
+		func(r frontQueueRow) float64 { return r.queue })
+	q.SSEA = -1
+	allLoad := true
+	var sLoad float64
+	for _, r := range rows {
+		allLoad = allLoad && r.loadRead
+		sLoad += r.loadBusy
+	}
+	load := func(r frontQueueRow) float64 { return min(r.loadBusy, maxLoadUtilization) }
+	var ca []float64
+	var sseA float64
+	okA := false
+	if allLoad && sLoad > 0 {
+		ca, sseA, okA = fitRows(rows, wt, func(r frontQueueRow) []float64 { u := load(r); return []float64{1, u / (1 - u)} },
+			func(r frontQueueRow) float64 { return r.queue })
+		if okA {
+			q.SSEA = sseA
+		}
+	}
+	if !okA && !okB {
+		return FrontQueue{}, false
+	}
+	q.SSEB = sseB
+	var x func(frontQueueRow) float64
+	if okA && (!okB || sseA <= sseB) {
+		q.Form, q.Q0, q.Q1, x = QueueLawLoadPath, ca[0], ca[1], load
+		var rr float64
+		for _, r := range rows {
+			rr += r.rate
+		}
+		q.LoadPerRequest = sLoad / rr
+	} else {
+		q.Form, q.Q0, q.Q1, q.Q2, x = QueueLawOccupancy, cb[0], cb[1], cb[2], occ
+	}
+	// The shapes: quarters of x by requests.
+	sort.SliceStable(rows, func(i, j int) bool { return x(rows[i]) < x(rows[j]) })
+	var acc float64
+	bin := 0
+	pooled := make([]map[float64]float64, frontQueueBins)
+	means := make([][2]float64, frontQueueBins)
+	for _, r := range rows {
+		for bin < frontQueueBins-1 && acc >= sw*float64(bin+1)/frontQueueBins {
+			q.Edges[bin] = x(r)
+			bin++
+		}
+		acc += r.rate
+		if pooled[bin] == nil {
+			pooled[bin] = map[float64]float64{}
+		}
+		for b, v := range r.queueBuckets {
+			pooled[bin][b] += v
+		}
+		means[bin][0] += r.rate * r.queue
+		means[bin][1] += r.rate
+	}
+	for b := range frontQueueBins {
+		if means[b][1] > 0 && means[b][0] > 0 {
+			if sh, ok := ReadPromptSizes(pooled[b], means[b][0]/means[b][1], 0); ok {
+				q.Shapes[b] = sh
+			}
+		}
+		if q.Shapes[b].N == 0 && b > 0 {
+			q.Shapes[b] = q.Shapes[b-1]
+		}
+	}
+	for b := frontQueueBins - 1; b >= 0; b-- {
+		if q.Shapes[b].N == 0 && b < frontQueueBins-1 {
+			q.Shapes[b] = q.Shapes[b+1]
+		}
+	}
+	if q.Shapes[0].N == 0 {
+		return FrontQueue{}, false
+	}
+	return q, true
+}
+
+// queueMean is the law's mean queue time at load x, at least 0.
+func (q FrontQueue) queueMean(x float64) float64 {
+	switch q.Form {
+	case QueueLawLoadPath:
+		u := min(max(x, 0), maxLoadUtilization)
+		return max(q.Q0+q.Q1*u/(1-u), 0)
+	default:
+		x = max(x, 0)
+		return max(q.Q0+q.Q1*x+q.Q2*x*x, 0)
+	}
+}
+
+// shapeAt is the queue shape of the quarter x falls in.
+func (q FrontQueue) shapeAt(x float64) PromptSizes {
+	b := 0
+	for b < frontQueueBins-1 && x >= q.Edges[b] {
+		b++
+	}
+	return q.Shapes[b]
+}
+
+// fitRows is the request-weighted least-squares fit of y on the features
+// (wls), and its weighted mean squared error; false on a singular or not
+// finite fit.
+func fitRows(rows []frontQueueRow, w func(frontQueueRow) float64, feat func(frontQueueRow) []float64, y func(frontQueueRow) float64) ([]float64, float64, bool) {
+	if len(rows) == 0 {
+		return nil, 0, false
+	}
+	k := len(feat(rows[0]))
+	// x is by column, as wls reads it.
+	x := make([][]float64, k)
+	for j := range x {
+		x[j] = make([]float64, len(rows))
+	}
+	ys, ws := make([]float64, len(rows)), make([]float64, len(rows))
+	for i, r := range rows {
+		for j, v := range feat(r) {
+			x[j][i] = v
+		}
+		ys[i], ws[i] = y(r), w(r)
+	}
+	cols := make([]int, k)
+	for i := range cols {
+		cols[i] = i
+	}
+	coef, ok := wls(x, ys, ws, cols)
+	if !ok {
+		return nil, 0, false
+	}
+	var sse, sw float64
+	for i := range rows {
+		var p float64
+		for j, c := range coef {
+			if !Finite(c) {
+				return nil, 0, false
+			}
+			p += c * x[j][i]
+		}
+		d := ys[i] - p
+		sse += ws[i] * d * d
+		sw += ws[i]
+	}
+	return coef, sse / sw, true
+}
+
+// convolve is the discrete sum of two discrete times, held to at most n
+// points (compress).
+func convolve(a, b sizeOwn, n int) sizeOwn {
+	out := sizeOwn{t: make([]float64, 0, len(a.t)*len(b.t)), p: make([]float64, 0, len(a.t)*len(b.t))}
+	for i, x := range a.t {
+		for j, y := range b.t {
+			out.t = append(out.t, x+y)
+			out.p = append(out.p, a.p[i]*b.p[j])
+		}
+	}
+	out.sortByTime()
+	return out.compress(n)
+}
+
+// compress holds a sorted discrete time to at most n points, each run of
+// about equal mass made one point at its mean: the mean is kept exactly,
+// and no point moves past its run.
+func (o sizeOwn) compress(n int) sizeOwn {
+	if len(o.t) <= n {
+		return o
+	}
+	var tot float64
+	for _, p := range o.p {
+		tot += p
+	}
+	out := sizeOwn{t: make([]float64, 0, n), p: make([]float64, 0, n)}
+	step := tot / float64(n)
+	var m, s, acc float64
+	next := step
+	for i, t := range o.t {
+		m += o.p[i]
+		s += o.p[i] * t
+		acc += o.p[i]
+		if acc >= next || i == len(o.t)-1 {
+			if m > 0 {
+				out.t = append(out.t, s/m)
+				out.p = append(out.p, m)
+			}
+			m, s = 0, 0
+			for next <= acc {
+				next += step
+			}
+		}
+	}
+	return out
+}
+
+// discrete is the points of s scaled to mean, as a discrete time.
+func (s PromptSizes) discrete(mean float64) sizeOwn {
+	ratio, share := s.normalized()
+	o := sizeOwn{t: make([]float64, len(ratio)), p: share}
+	for i, r := range ratio {
+		o.t[i] = r * mean
+	}
+	o.sortByTime()
+	return o
+}

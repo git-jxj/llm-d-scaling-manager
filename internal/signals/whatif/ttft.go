@@ -213,6 +213,13 @@ type Prefill struct {
 	// price, TTFTFleet.ProcessorSharing), not the knee. Figures carry
 	// PrefillQueueTail.
 	QueueTail PromptSizes
+	// FrontQueue is the measured front (arrival to queued) and engine queue
+	// laws (FrontQueueWindow.Law), read with QueueTail; the zero value is
+	// none. Set with QueueTail, each pod's TTFT is the front's, the queue's
+	// and the own time's discrete times convolved (ttft_queue_tail.go), in
+	// place of the body's first-come wait; the front and queue means are
+	// in TTFTParts.EngineWait.
+	FrontQueue FrontQueue
 }
 
 // QueueModel names a model of the prefill pods' queue. The planner chooses one

@@ -56,6 +56,9 @@ type PrefillState struct {
 	// (whatif.Prefill.QueueTail). Off unless the replay's options turn it
 	// on.
 	QueueTail bool
+	// FrontQueue is the variant's latest cycles of row timing
+	// (whatif.FrontQueueWindow), kept with QueueTail only; nil otherwise.
+	FrontQueue *whatif.FrontQueueWindow
 	// PrefixAttention is slo.SwitchTTFTPrefixAttention: the planner prices a
 	// prefix hit's cost (whatif.Prefill.PrefixAttention, the prefill
 	// variant's hit on the prefill work, the decode variant's on the KV
@@ -188,6 +191,7 @@ type ttftSamples struct {
 	chunkedTail bool
 	// queueTail is slo.SwitchTTFTPrefillQueueTail (PrefillState.QueueTail).
 	queueTail  bool
+	frontQueue map[string]*whatif.FrontQueueWindow
 	prompts    map[string]*whatif.PromptWindow
 	shares     map[string]*shareWindow
 	engineTTFT map[string][]whatif.DecodeTTFT
@@ -457,6 +461,15 @@ func (t *ttftSamples) note(in domain.AnalyzerInput, cycle int, at time.Time) {
 			t.prompts[v] = &whatif.PromptWindow{}
 		}
 		t.prompts[v].Note(rowsOfVariant(in.ReplicaMetrics, v), cycle, at)
+		if t.queueTail {
+			if t.frontQueue == nil {
+				t.frontQueue = map[string]*whatif.FrontQueueWindow{}
+			}
+			if t.frontQueue[v] == nil {
+				t.frontQueue[v] = &whatif.FrontQueueWindow{}
+			}
+			t.frontQueue[v].Note(rowsOfVariant(in.ReplicaMetrics, v))
+		}
 		t.prompts[v].NoteRouterPrefix(cycle, in.RouterLatency)
 	}
 	for v, d := range decode {
@@ -564,6 +577,7 @@ func (r *replayer) fillTTFT(st *State, in domain.AnalyzerInput, t *ttftSamples) 
 		ps.PromptSupport = t.promptSupport
 		ps.ChunkedTailPS = t.chunkedTail
 		ps.QueueTail = t.queueTail
+		ps.FrontQueue = t.frontQueue[v].Clone()
 		ps.PrefixAttention = t.prefixAttention
 		ps.ComputedHit = t.computedHit
 		ps.TierLoad = t.tierLoad

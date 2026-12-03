@@ -29,6 +29,13 @@ import (
 //     for the body, exact; the exponential law given a wait is exact at an
 //     exponential body and the approximation otherwise.
 //
+// With the measured front and queue laws (Prefill.FrontQueue) the queue of
+// term 3 is the measured one instead, and a fourth term joins: each pod's
+// front time (a_f + b_f x the whole prompt, at the whole-prompt histogram's
+// points) and queue time (the law's mean at the pod's load, in the shape of
+// the measured queue-time histogram at that load) are discrete times,
+// convolved with the stretched own time (front_queue.go).
+//
 // rho is each pod's own utilization: the pods' shares of the requests are
 // the plan's imbalance spread as podShares spreads it (the busiest at f/N),
 // so the busiest pod's rho is the plan's, and the TTFT is the mixture of the
@@ -113,6 +120,34 @@ func (pl prefillPlan) queueTail(rate float64, pooled bool) (queueTailPlan, bool)
 			stretched += share[i] * own.t[i]
 		}
 		own.sortByTime()
+		if fq := pl.p.FrontQueue; fq.Set() {
+			// The measured front and queue (FrontQueue): their discrete
+			// times convolved with the own time, no exponential wait.
+			lam := rate * w
+			x := lam * fq.LoadPerRequest
+			if fq.Form == QueueLawOccupancy {
+				x = lam * (pl.p.FixedLatency + stretched)
+			}
+			qm := fq.queueMean(x)
+			whole := fq.WholeMean
+			if pl.p.WholePromptTokens > 0 {
+				whole = pl.p.WholePromptTokens
+			}
+			front := fq.Whole.discrete(whole)
+			for i := range front.t {
+				front.t[i] = max(fq.FrontA+fq.FrontB*front.t[i], 0)
+			}
+			queue := sizeOwn{t: []float64{0}, p: []float64{1}}
+			if qm > 0 {
+				queue = fq.shapeAt(x).discrete(qm)
+			}
+			all := convolve(convolve(front, queue, frontQueuePoints), own, 4*frontQueuePoints)
+			q.pods.parts = append(q.pods.parts, sizeBlock{own: all})
+			q.pods.w = append(q.pods.w, weights[k])
+			q.wait += weights[k] * (front.mean() + queue.mean())
+			q.stretch += weights[k] * (stretched - ownMean)
+			continue
+		}
 		var wait waitTail
 		if rho > 0 && bodyWork > 0 {
 			u := rho * (1 - wt) / (1 - rho*wt)
@@ -125,6 +160,11 @@ func (pl prefillPlan) queueTail(rate float64, pooled bool) (queueTailPlan, bool)
 	}
 	return q, len(q.pods.parts) > 0
 }
+
+// frontQueuePoints is the most points the front and queue's convolution
+// keeps (compress); the convolution with the own time keeps four times as
+// many.
+const frontQueuePoints = 64
 
 // sizeOwn is a discrete own time: t[i] with probability p[i], t increasing.
 type sizeOwn struct {
