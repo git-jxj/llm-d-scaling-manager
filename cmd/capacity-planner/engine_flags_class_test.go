@@ -14,7 +14,7 @@ import (
 // not a class (issue #541). Each name below is one a name list once matched.
 func TestEngineNotes_NoConfigReadsNoAttentionFromTheName(t *testing.T) {
 	for _, model := range []string{"openai/gpt-oss-120b", "google/gemma-3-27b-it", "meta-llama/Llama-4-Scout-17B-16E",
-		"Qwen/Qwen3-Next-80B-A3B", "deepseek-ai/DeepSeek-V3", "moonshotai/Kimi-K2-Instruct", "org/some-mamba-fine-tune"} {
+		"Qwen/Qwen3-Next-80B-A3B", "moonshotai/Moonlight-16B-A3B", "moonshotai/Kimi-K2-Instruct", "org/some-mamba-fine-tune"} {
 		pv := denseVariant()
 		p := *pv.state.Params
 		p.ModelPath, pv.model = model, model
