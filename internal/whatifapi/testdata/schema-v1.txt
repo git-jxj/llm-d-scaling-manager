@@ -1646,6 +1646,7 @@ inputs.policy.ttft object
 inputs.policy.ttft.from string
 inputs.policy.ttft.seconds number
 inputs.policy.ttft.statistic string
+inputs.prefillChunkedTailPS boolean
 inputs.prefillFLoadCurve boolean
 inputs.prefillHitAtCount boolean
 inputs.prefillHitModel object
@@ -2049,6 +2050,7 @@ inputsRequest.decodeLoopGain boolean
 inputsRequest.decodeVariant string
 inputsRequest.experimentalTTFT boolean
 inputsRequest.model string
+inputsRequest.prefillChunkedTailPS boolean
 inputsRequest.prefillFLoadCurve boolean
 inputsRequest.prefillHitAtCount boolean
 inputsRequest.prefillVPPlateau boolean
@@ -2415,6 +2417,7 @@ replay.inputs.decodeLoopGain boolean
 replay.inputs.decodeVariant string
 replay.inputs.experimentalTTFT boolean
 replay.inputs.model string
+replay.inputs.prefillChunkedTailPS boolean
 replay.inputs.prefillFLoadCurve boolean
 replay.inputs.prefillHitAtCount boolean
 replay.inputs.prefillVPPlateau boolean

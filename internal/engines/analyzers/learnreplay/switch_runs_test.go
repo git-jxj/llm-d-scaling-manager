@@ -717,6 +717,11 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	// from the constructor) and not in PlannerSwitches, so it moves no
 	// golden: no replay turns it on. Its unit tests hold it (heldBy).
 	slo.SwitchTTFTPromptSupport: nil,
+	// The prompt body at the step budget, planner-only (off from the
+	// constructor; the analyzer prices no body) and not in PlannerSwitches,
+	// so it moves no golden: no replay turns it on. Its unit tests hold it
+	// (heldBy).
+	slo.SwitchTTFTChunkedTailPS: nil,
 	// A prefix hit's cost in the planner (issue
 	// llm-d-incubation/llm-d-scaling-manager#311), planner-only and off,
 	// not in PlannerSwitches: the analyzer prices nothing with it, and no
@@ -2667,6 +2672,22 @@ var heldBy = map[string][]heldTest{
 	},
 	// The prompt's support: the second runs the switch on and off and
 	// asserts both; the whatif tests hold what the bound prices.
+	// The prompt body at the step budget: off from the constructor, the
+	// body's reading, its price against the two-class queue worked by hand,
+	// and the planner reading it at the engines' budget.
+	slo.SwitchTTFTChunkedTailPS: {
+		{"../slo", "TestTTFTChunkedTailPS_OffFromTheConstructor"},
+		{"../../../signals/whatif", "TestReadPromptBody_SplitsAtTheFirstBoundPastTheCut"},
+		{"../../../signals/whatif", "TestReadPromptBody_NoTailIsNoBody"},
+		{"../../../signals/whatif", "TestChunkedTail_AWholeBodyPricesAsBefore"},
+		{"../../../signals/whatif", "TestChunkedTail_MeanIsTheBodyQueueBehindTheTail"},
+		{"../../../signals/whatif", "TestChunkedTail_PercentilesStretchTheOwnTime"},
+		{"../../../signals/whatif", "TestChunkedTail_ProcessorSharingPriceUnmoved"},
+		{"../../../signals/whatif", "TestChunkedTail_RefusesAnInvalidBody"},
+		{"../../../whatifapi", "TestChunkedTailCut_OnlyWhereThePricerPricesABody"},
+		{"../../../whatifapi", "TestPromptBodyOf_PoolsTheStepOnItsGrids"},
+		{"../../../../cmd/capacity-planner", "TestChunkedTailPS_TheBodyAtTheStepBudget"},
+	},
 	slo.SwitchTTFTPromptSupport: {
 		{"../slo", "TestTTFT_ThePromptSupportOffFromTheConstructor"},
 		{"../slo", "TestTTFT_ThePromptSupportSwitch"},

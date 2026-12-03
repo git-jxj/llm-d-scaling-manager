@@ -106,6 +106,9 @@ var (
 		// V_P from the prefill service line failed the public cross-validation
 		// (vp_service_line.go), and its figures carry no flag of their own.
 		vpServiceLineFlag,
+		// The prompt body at the step budget is not validated
+		// (chunked_tail.go): set, the figures read outside.
+		chunkedTailPSFlag,
 		// f against the load passed one offline test on the lab's own
 		// recordings (f_load_curve.go), and its figures carry no flag of
 		// their own.
@@ -141,6 +144,12 @@ func (f *answerFlags) statedOutside() []string {
 			continue
 		}
 		// Read from the field, which the server sets from its request too.
+		if name == chunkedTailPSFlag {
+			if f.chunkedTailPS {
+				out = append(out, "--"+name)
+			}
+			continue
+		}
 		if name == vpServiceLineFlag {
 			if f.vpServiceLine {
 				out = append(out, "--"+name)

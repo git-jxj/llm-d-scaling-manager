@@ -614,6 +614,7 @@ func (f *answerFlags) readFleet(st *learnreplay.State, ps *learnreplay.PrefillSt
 	if c := contextOf(st.Variants, ps.Variant); c.Value != nil {
 		pf.contextTokens = *c.Value
 	}
+	f.chunkedTail(pf, st, ps, &pf.fleet.Prefill)
 	f.prefillShape(pf, ps)
 	if ps.PSByEngine {
 		pf.psByEngine(st, ps)

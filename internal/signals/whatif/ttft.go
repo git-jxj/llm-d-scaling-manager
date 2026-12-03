@@ -191,6 +191,16 @@ type Prefill struct {
 	// TTFTFleet.ProcessorSharing, processor sharing, or the larger of it and
 	// first come past MaxPSPromptCV (BeyondProcessorSharing).
 	Queue QueueChoice
+	// ChunkedTail is the computed prompt split at the prefill step's token
+	// budget (ReadPromptBody), set with slo.SwitchTTFTChunkedTailPS; the
+	// zero value is none, and the first-come queue prices the whole mix as
+	// before. Set, the first-come wait is the body's alone behind the tail's
+	// share of the pod, and the tail is priced as processor sharing
+	// (prefillPlan.chunkedTail): a prompt longer than the budget is computed
+	// a chunk a step beside the others, not ahead of them. Processor
+	// sharing's own price (TTFTFleet.ProcessorSharing) does not read it.
+	// Figures carry ChunkedTailShared.
+	ChunkedTail PromptBody
 }
 
 // QueueModel names a model of the prefill pods' queue. The planner chooses one
@@ -924,6 +934,10 @@ func (p Prefill) check() (prefillPlan, *Unanswerable) {
 		u = refuse(InvalidInput, fmt.Sprintf("curve b %g, c %g, want finite values of at least 0", p.CurveSlope, p.CurveCurvature))
 	case !(p.VPMargin >= 0 && p.VPMargin <= MaxVPMargin):
 		u = refuse(InvalidInput, fmt.Sprintf("V_P margin %g, want 0 <= margin <= %g", p.VPMargin, MaxVPMargin))
+	case p.ChunkedTail != (PromptBody{}) && !p.ChunkedTail.valid():
+		b := p.ChunkedTail
+		u = refuse(InvalidInput, fmt.Sprintf("prompt body cv %g, request share %g, work share %g, want 0 <= cv <= %d and shares in (0, 1]",
+			b.CV, b.RequestShare, b.WorkShare, maxPromptCV))
 	case p.RunningCap < 0 || p.RunningCap > MaxRunningCap:
 		u = refuse(InvalidInput, fmt.Sprintf("running cap %d, want 0 <= cap <= %d (0 is not known)", p.RunningCap, MaxRunningCap))
 	default:
@@ -949,6 +963,7 @@ func (p Prefill) check() (prefillPlan, *Unanswerable) {
 			{p.promptNotCovered(), VPPromptNotCovered},
 			{p.ImbalanceAssumed, AssumedImbalance}, {p.PromptCVAssumed, AssumedPromptSpread},
 			{p.TransferSecondsPerToken == 0, TransferOmitted},
+			{p.ChunkedTail.Set(), ChunkedTailShared},
 		} {
 			if c.on {
 				pl.flags = append(pl.flags, c.f)
@@ -1847,10 +1862,18 @@ func (pl ttftPlan) priceOne(rate, q float64, withDecodeWait, extras bool) priced
 		mixes[key{}] = withGate(m, false)
 		out.Parts.EngineWait, out.Parts.KVPullWait, out.Parts.KVPullUtilization = parts.prefill, parts.pull, parts.pullRho
 	} else {
-		theta := pf.waitScale(rho)
+		// The first-come queue: the whole prompt mix's, or with a prompt body
+		// (Prefill.ChunkedTail) the body's behind the tail's share
+		// (chunkedTail).
+		wq, wrho, scale := pf, rho, 1.0
+		if ct, ok := pf.chunkedTail(rho); ok {
+			wq, wrho, scale = ct.queue, ct.rho, ct.scale
+			out.Parts.TailStretch = own.mean*(scale-1) + ct.tailExtra*own.mean
+		}
+		theta := wq.waitScale(wrho)
 		var tail float64
-		wait, tail = pf.engineWait(rho)
-		if rho > 0 && (!Finite(tail) || !(tail > 0)) {
+		wait, tail = wq.engineWait(wrho)
+		if wrho > 0 && (!Finite(tail) || !(tail > 0)) {
 			u := refuse(Saturated, fmt.Sprintf("no finite wait tail at %.4g r/s (decay rate %.3g)", rate, tail))
 			return priced{u: &u}
 		}
@@ -1858,21 +1881,22 @@ func (pl ttftPlan) priceOne(rate, q float64, withDecodeWait, extras bool) priced
 		if len(wait.s) > 0 {
 			out.WaitOffset = wait.s[0]
 		}
-		out.Parts.EngineWait = rho * theta
+		out.Parts.EngineWait = wrho * theta
+		own = own.scaled(scale)
 		side = func(old, pooled bool) (quantiler, *Unanswerable) {
 			p := pf
 			if old {
 				p = pf.withTransfer(pl.term.oldTransfer)
 			}
 			if pooled {
-				return block{wait: pf.pooledWait(rate), own: p.own()}, nil
+				return block{wait: pf.pooledWait(rate), own: p.own().scaled(scale)}, nil
 			}
-			return block{wait: wait, own: p.own()}, nil
+			return block{wait: wait, own: p.own().scaled(scale)}, nil
 		}
 	}
 	// stretch is the mean of the waits on the prefill side, the KV pull's
 	// stretch with them.
-	stretch := out.Parts.EngineWait + out.Parts.KVPullWait + out.Parts.RouterWait + out.Parts.BurstWait
+	stretch := out.Parts.EngineWait + out.Parts.KVPullWait + out.Parts.RouterWait + out.Parts.BurstWait + out.Parts.TailStretch
 	b1, _ := side(false, false)
 
 	var dec waitTail

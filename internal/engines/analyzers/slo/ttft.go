@@ -214,6 +214,18 @@ const SwitchTTFTMeasuredSpread = "slo-ttft-measured-spread"
 // says why).
 const SwitchTTFTPromptSupport = "slo-ttft-prompt-support"
 
+// SwitchTTFTChunkedTailPS is the replay switch for the prompt tail under
+// chunked prefill: on, the computed-prompt histogram is split at the prefill
+// engines' step budget (max_num_batched_tokens, the release's default where
+// the flag is unset), the first-come prefill wait is priced from the body's
+// spread alone, and the prompts past the budget as processor sharing, a
+// share of the pod (whatif.Prefill.ChunkedTail, whatif.ReadPromptBody). Off,
+// the whole mix's spread prices the wait, as before. Planner-only: off from
+// the constructor, and the controller prices no body (issue
+// llm-d-incubation/llm-d-scaling-manager#169 tracks the backport); the
+// capacity planner's --prefill-chunked-tail-ps turns it on.
+const SwitchTTFTChunkedTailPS = "slo-ttft-chunked-tail-ps"
+
 // SwitchTTFTPrefixAttention is the replay switch for a prefix hit's cost in
 // the capacity planner (issue llm-d-incubation/llm-d-scaling-manager#311).
 // On: V_P's rescale along the curve reads the attention over the cached

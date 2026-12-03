@@ -48,6 +48,12 @@ type InputsRequest struct {
 	// --prefill-vp-service-line): opt-in, off by default, and not validated,
 	// so every figure reads outside the validated region.
 	PrefillVPServiceLine bool `json:"prefillVPServiceLine,omitempty"`
+	// PrefillChunkedTailPS prices the first-come prefill wait from the
+	// computed prompt's body up to the step budget, the prompts past it as
+	// processor sharing (the CLI's --prefill-chunked-tail-ps): opt-in, off
+	// by default, and not validated, so every figure reads outside the
+	// validated region.
+	PrefillChunkedTailPS bool `json:"prefillChunkedTailPS,omitempty"`
 	// PrefillFLoadCurve prices f, the prefill imbalance, against the load
 	// per pod at each prefill count whose fit is identified (the CLI's
 	// --prefill-f-load-curve): opt-in, off by default, validated on lab
@@ -166,6 +172,10 @@ type InputsResponse struct {
 	// prefill service line (InputsRequest.PrefillVPServiceLine); absent
 	// otherwise.
 	PrefillVPServiceLine bool `json:"prefillVPServiceLine,omitempty"`
+	// PrefillChunkedTailPS says the source was read with the prompt body
+	// at the step budget priced (InputsRequest.PrefillChunkedTailPS);
+	// absent otherwise.
+	PrefillChunkedTailPS bool `json:"prefillChunkedTailPS,omitempty"`
 	// PrefillFLoadCurve says the source was read with f against the load
 	// (InputsRequest.PrefillFLoadCurve); absent otherwise.
 	PrefillFLoadCurve bool `json:"prefillFLoadCurve,omitempty"`

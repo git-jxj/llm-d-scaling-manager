@@ -46,6 +46,11 @@ type PrefillState struct {
 	// PromptSupport is slo.SwitchTTFTPromptSupport: the longest prompt the
 	// window's histogram allows (whatif.PromptSpread.MaxRatio) is priced.
 	PromptSupport bool
+	// ChunkedTailPS is slo.SwitchTTFTChunkedTailPS: the window's histogram
+	// is split at the prefill engines' step budget and the first-come wait
+	// priced from the body (whatif.Prefill.ChunkedTail). Off unless the
+	// replay's options turn it on.
+	ChunkedTailPS bool
 	// PrefixAttention is slo.SwitchTTFTPrefixAttention: the planner prices a
 	// prefix hit's cost (whatif.Prefill.PrefixAttention, the prefill
 	// variant's hit on the prefill work, the decode variant's on the KV
@@ -174,7 +179,9 @@ func (w *shareWindow) read() (largest, least float64, full bool) {
 type ttftSamples struct {
 	// promptSupport is slo.SwitchTTFTPromptSupport (PrefillState.PromptSupport).
 	promptSupport bool
-	prompts       map[string]*whatif.PromptWindow
+	// chunkedTail is slo.SwitchTTFTChunkedTailPS (PrefillState.ChunkedTailPS).
+	chunkedTail bool
+	prompts     map[string]*whatif.PromptWindow
 	shares        map[string]*shareWindow
 	engineTTFT    map[string][]whatif.DecodeTTFT
 	// backlogs is each decode variant's latest backlog (backlogTrack.note).
@@ -548,6 +555,7 @@ func (r *replayer) fillTTFT(st *State, in domain.AnalyzerInput, t *ttftSamples) 
 		ps.PromptTokens, ps.PromptFromCycle, ps.PromptToCycle, ps.PromptCycles = t.prompts[v].Prompt()
 		ps.PromptWindow = t.prompts[v].Clone()
 		ps.PromptSupport = t.promptSupport
+		ps.ChunkedTailPS = t.chunkedTail
 		ps.PrefixAttention = t.prefixAttention
 		ps.ComputedHit = t.computedHit
 		ps.TierLoad = t.tierLoad

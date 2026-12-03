@@ -182,6 +182,12 @@ type answerFlags struct {
 	// vpServiceLine is --prefill-vp-service-line: the replay turns
 	// saturation.SwitchPrefillVPServiceLine on (replayOptions); off by default.
 	vpServiceLine bool
+	// chunkedTailPS is --prefill-chunked-tail-ps: the replay turns
+	// slo.SwitchTTFTChunkedTailPS on (replayOptions); off by default.
+	chunkedTailPS bool
+	// statedPromptBody is the prompt body a backtest step states
+	// (whatifapi.Knobs.PromptBody); nil is none.
+	statedPromptBody *whatif.PromptBody
 	// fLoadCurve is --prefill-f-load-curve: the replay turns
 	// saturation.SwitchPrefillFLoadCurve on (replayOptions), and f is priced
 	// against the load (f_load_curve.go); off by default.
@@ -287,6 +293,7 @@ func (f *answerFlags) register(fs *flag.FlagSet) {
 	fs.BoolVar(&f.vpPlateau, vpPlateauFlag, false, vpPlateauUsage)
 	fs.BoolVar(&f.hitAtCount, hitAtCountFlag, false, hitAtCountUsage)
 	fs.BoolVar(&f.vpServiceLine, vpServiceLineFlag, false, vpServiceLineUsage)
+	fs.BoolVar(&f.chunkedTailPS, chunkedTailPSFlag, false, chunkedTailPSUsage)
 	fs.BoolVar(&f.fLoadCurve, fLoadCurveFlag, false, fLoadCurveUsage)
 	fs.BoolVar(&f.decodeLoopGain, decodeLoopGainFlag, false, decodeLoopGainUsage)
 	fs.Var(experimentalTTFTValue{switches: &f.experimentalTTFT, v2: &f.rankMixtureTTFT, nlLine: &f.rankMixtureNLLine, agg: &f.rankMixtureAgg}, experimentalTTFTFlag,

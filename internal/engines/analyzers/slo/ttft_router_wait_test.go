@@ -140,6 +140,7 @@ var notOnTheTTFTPath = map[string]string{
 	"VPPromptNotCovered":            "planner only: prefill-vp-prompt-coverage is off from the analyzer's constructor",
 	"ExperimentalTTFT":              "planner only: the CLI's --experimental-ttft",
 	"PSSlotsExceeded":               "planner only: slo-ttft-ps-by-engine, which the analyzer never prices with",
+	"ChunkedTailShared":             "planner only: slo-ttft-chunked-tail-ps, off from the constructor, and the analyzer prices no body",
 	"RankMixtureTTFT":               "planner backtest only: --experimental-ttft=v2",
 	"RankMixtureAbstained":          "planner backtest only: --experimental-ttft=v2",
 	"RankMixtureShortFitWindow":     "planner only: --rank-mixture-min-fit-window or --rank-mixture-ident-spread",

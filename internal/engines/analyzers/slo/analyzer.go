@@ -176,6 +176,11 @@ type Analyzer struct {
 	// ttftPromptSupport is SwitchTTFTPromptSupport (ttft.go): off from the
 	// constructor, planner-only (learnreplay.PlannerSwitches).
 	ttftPromptSupport bool
+	// ttftChunkedTailPS is SwitchTTFTChunkedTailPS (ttft.go): off from the
+	// constructor, planner-only; the analyzer holds it for the name, and
+	// prices no body (issue llm-d-incubation/llm-d-scaling-manager#169
+	// tracks the backport).
+	ttftChunkedTailPS bool
 	// ttftPrefixAttention is SwitchTTFTPrefixAttention (ttft.go): off from
 	// the constructor, planner-only; the analyzer holds it for the name.
 	ttftPrefixAttention bool
