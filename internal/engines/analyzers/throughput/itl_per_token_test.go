@@ -60,14 +60,14 @@ func TestITLPerToken_ASpeculatingFleetsLineIsPerToken(t *testing.T) {
 }
 
 // The counter alone decides the division where the store knows no engine
-// (the analyzer's Observe, or a variant with no record): a row that read one
-// accepted draft a step is read per token all the same.
+// (the analyzer's Observe, or a variant with no record): a row that read two
+// accepted drafts a step is read per token all the same.
 func TestITLPerToken_TheCounterDividesWithNoEngineKnown(t *testing.T) {
 	plain := newLineRun(t, NewThroughputAnalyzer())
 	spec := newLineRun(t, NewThroughputAnalyzer())
 	for range 12 {
 		plain.step(steadyFleet())
-		spec.step(specFleet(1, true))
+		spec.step(specFleet(2, true))
 	}
 	require.InDelta(t, plain.slope(), spec.slope(), 1e-9*plain.slope())
 }
