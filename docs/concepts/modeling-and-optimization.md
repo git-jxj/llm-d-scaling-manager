@@ -209,9 +209,9 @@ figure outside the validated region. Removing the name fallback is issue #541.
 | Role (prefill or decode) | the engine's own signals | behind a controller switch, off by default: labels decide |
 
 The planner also picks its TTFT and TPOT models by class (prefill/decode or
-not, and how long a window they fit on). The controller's shadow v2 models can
-pick the same models by the same table, with the replay switch
-`slo-class-table` (off by default), so the two converge on the same model and
+not, and how long a window they fit on). The controller's shadow v2 models
+pick the same models by the same table (the replay switch `slo-class-table`,
+on by default), so the two converge on the same model and
 figure for the same fleet; see
 [SLO analyzer v2 latency models](../reference/prometheus.md#slo-analyzer-v2-latency-models).
 
