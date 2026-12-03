@@ -49,19 +49,60 @@ bound_by_r = the x (or the x's, on a tie) that gave the minimum
   seen), `stated` (the engine's own configuration fixes it), `derived` (a
   model of the other learners), or `lower-bound` (never saturated; at least
   the most it carried). It also carries a band.
+- **Units.** Each limit is computed per engine rank (per pod for a link).
+  `max_num_seqs`, the step budget and the KV pool are per DP rank. Ranks of a
+  DP and EP replica step together, so a replica's limit is the number of ranks
+  times its lowest rank's limit, not the sum.
+- **A missing series drops the resource.** A resource with no capacity
+  reading (no connector, SGLang, an older vLLM, a Forbidden query) is left out
+  of the minimum and shown as "not seen". It is never a zero limit.
 - **A lower bound is never the minimum on its own.** It is reported, and the
   planner marks its knee "at least" (the existing `PastLowerBoundKnee` refusal
   and the lower knee). It becomes `bound_by` only when it is lower than every
   measured, stated or derived limit, and then the knee keeps the flag.
+- **A lower bound never floors the controller.** A window max that only rises
+  equals the most a replica ever carried. Flooring on it gives `N / headroom`
+  replicas at every new high, so the fleet would ratchet up for a resource
+  that never saturated. The controller's floor uses measured, stated and
+  derived limits only.
+- **Band and ties.** The knee's band is the lowest low and the lowest high of
+  the limits. `bound_by` lists every resource whose band overlaps the
+  winner's, so the name does not flip on noise.
+- **The minimum is optimistic where resources interact.** A transfer or
+  tier-load wait lengthens residence, and a longer residence lowers the KV
+  limit. Each limit is computed with the measured residence, which carries the
+  other resources' waits. What is left of the interaction is inside the band.
 - **The controller uses it as a floor, not a count.** Latency (the slo
-  analyzer) sets the count. Saturation's need, `ceil(demand rate / (headroom x
-  knee_r))`, is a floor on it. The composite already takes the largest need
+  analyzer) sets the count. Saturation's need, `ceil(demand rate x imbalance /
+  (headroom x knee_r))`, is a floor on it. `imbalance` is the role's measured
+  max-to-mean load (`llmsm_load_kv_max_to_mean_ratio`, at least 1): with
+  prefix-aware routing the hottest replica reaches its knee first. The planner
+  prices the same factor. Headroom stays the burst allowance; no new
+  parameter. The composite already takes the largest need
   ([composite analyzer](composite-analyzer.md), step 1), so a floor needs no
   new combining rule. On scale-down the floor stops the fleet before any
   resource passes its knee.
 - **The planner uses it as its knee.** `Basis.KneeRate`, the operating-point
   cap (`headroom x` the lower knee), the `Saturated` refusal and the panel's
   knee marker all read `knee_r`. `Basis.BoundBy` names the resource.
+
+## Which resource a saturation event names
+
+A saturation event (a queue standing at a replica: the k2 write and, with it,
+measured mu) is **one** reading of the whole replica, not of one resource. The
+symptom that came with it names the resource:
+
+| Symptom in the same window | `bound_by` |
+| --- | --- |
+| `waiting_by_reason{reason="capacity"}` or preemptions | GPU KV |
+| `running` at the step cap | batch and step budget |
+| `waiting_by_reason{reason="deferred"}`, or `num_requests_kv_fetch_by_stage{stage="waiting_to_start"}` above zero | KV transfer, or the tier when the load is a tier load |
+| a router-held queue (EPP flow control) | the role's flow-control onset, reported beside the knee as a policy limit |
+| none of these | compute and latency |
+
+Without this, one event would be two "measured" limits under two names. The
+router case matters because EPP flow control that queues before the engine
+does keeps every engine limit a lower bound for ever.
 
 ## What is new, and why each piece is needed
 
@@ -76,7 +117,7 @@ What this proposal adds:
 | A tier mode of `prefill.FitHitModel` | The hit model is already Che's horizon over a reuse-gap law for the GPU cache. A second cache level is the same law with the tier's blocks. No new learner |
 | A transfer-capacity window, kept beside the prefill throughput bound (`LowerBounds` in the snapshot) | It has the same shape as row 7 of the learner inventory: a window max that only rises while unsaturated. It reuses that fold and its persistence |
 | One info query, `vllm:kv_offload_config_info`, read into `capacity.EngineParams` | It is the only series that states the tier's size in tokens and bytes. `cache_config_info` is read the same way today |
-| A `resource` label on `llmsm_service_rate_per_replica`, and a `bound_by` label on its minimum series | The family is already the per-replica saturated rate. Five more series per variant and role. No new family |
+| A `resource` label on `llmsm_service_rate_per_replica`, and a `bound_by` label on its minimum series | The family is already the per-replica saturated rate. Five more series per variant and role, about 12 with `source`. No new family. The minimum keeps today's labels plus `bound_by`; a query that reads the family without a selector would now sum six series, so the shipped dashboards select `resource=""` and the release notes say so |
 
 Nothing else is new: no package, no learner, no metric family.
 
@@ -104,18 +145,28 @@ Nothing else is new: no package, no learner, no metric family.
 
 ### 2. KV memory on the GPU
 
-- **Unit.** Tokens a replica holds: `k = min(k1, k2)`. That is converted to a
-  rate by the residence time, `slots = k / KV per request` and `rate = slots /
-  residence`, the same conversion `Decode.full()` makes for the band top.
+- **Unit.** Tokens a rank holds: k1 from the stated size. That is converted
+  to a rate by the residence time, `slots = k / KV per request` and `rate =
+  slots / residence`, the same conversion `Decode.full()` makes for the band
+  top. "KV per request" is the occupancy averaged over the residence (the
+  prompt plus about half the output on decode), over the mix, not the final
+  length. On the prefill side the residence includes the wait for decode to
+  pull the blocks.
+- **Models whose state is not linear in context.** For hybrid (Mamba) and
+  sliding-window models the token count covers the full-attention layers only,
+  and a sequence's state does not grow with its length. Take the concurrency
+  from the engine's own figure where it states one, and the per-sequence state
+  from the model config.
 - **Demand series.** `vllm:kv_cache_usage_perc` times the stated size,
   `vllm:num_requests_running`, `vllm:num_requests_waiting_by_reason{reason="capacity"}`,
   `vllm:num_preemptions_total`.
 - **Capacity series.** `vllm:cache_config_info` (`kv_cache_size_tokens`,
-  `num_gpu_blocks`): stated and exact. k2 is the measured saturation point
-  (row 3, KV-full events at `kvCacheThreshold`, `kvFull`); a borrowed k2 is a
-  lower bound (row 4).
+  `num_gpu_blocks`): stated and exact. k2 (row 3) is the occupancy at which a
+  queue stood, whatever caused it; it names GPU KV only when the event shows
+  the KV symptom (see "Which resource a saturation event names"). A borrowed
+  k2 is a lower bound (row 4).
 - **Learned or bounded.** `stated` for the physical size, `measured` for k2
-  where a queue stood under a full cache, otherwise k1.
+  where a queue stood with a capacity wait or preemptions, otherwise k1.
 - **Persistence.** k2 and the borrowed k2 are in the snapshot, keyed by output
   bucket.
 - **Change.** The planner reads k2 where one is measured (#169 items 1 and 3,
@@ -139,8 +190,8 @@ knee_prefill,tier = V_P / computed tokens per request at hit(tier, rate, N)
   `vllm:prompt_tokens_by_source`, `vllm:kv_offload_tiering_chunk_hits` and
   `_queries` by tier, the store rate `vllm:kv_offload_total_bytes{transfer_type="GPU_to_CPU"}`,
   the reuse gaps `vllm:kv_block_reuse_gap_seconds`, and the eviction idle
-  time `vllm:kv_block_idle_before_evict_seconds`. LMCache's `lmcache_*`
-  series where it is the connector.
+  time `vllm:kv_block_idle_before_evict_seconds` (sampled, off by default).
+  LMCache's own series where it is the connector.
 - **Capacity series.** `vllm:kv_offload_config_info` (`cpu_kv_cache_size_tokens`,
   `cpu_kv_cache_size_bytes`, per tier): stated. Where only the flags are
   known, `EngineParams.KVOffloadingSize`.
@@ -164,24 +215,30 @@ knee_prefill,tier = V_P / computed tokens per request at hit(tier, rate, N)
   NIXL, offload load, tier read). It is converted through bytes per token and
   the tokens each request moves: `knee_x = bandwidth / (bytes per token x
   tokens moved per request)`.
-- **Bytes per token.** Stated from the model config (`capacity.ModelConfig`):
-  layers x KV heads x head dimension x 2 x dtype bytes, or layers x
-  (`kv_lora_rank` + rope dimension) x dtype bytes for MLA. It is checked
-  against the engine's own figure (`cpu_kv_cache_size_bytes /
-  cpu_kv_cache_size_tokens`) and against the counters (`TierTransfer.BytesPerToken`,
-  bytes moved over the tokens of the tier). On the production days the
-  counters read 1.02 to 1.05 of the engine's figure for tier loads, but 0.66 to
-  1.03 of it for P to D pulls. So the counters are the source, and the formula
-  is the prior.
+- **Bytes per token.** The counters are the source (`TierTransfer.BytesPerToken`,
+  bytes moved over the tokens of the tier). The prior is the engine's own
+  figure (`cpu_kv_cache_size_bytes / cpu_kv_cache_size_tokens`, or the GPU
+  pool's bytes over `kv_cache_size_tokens`). The model-config formula
+  (`capacity.ModelConfig`: layers x KV heads x head dimension x 2 x dtype
+  bytes, or layers x (`kv_lora_rank` + rope dimension) x dtype bytes for MLA)
+  is only the fallback: it misses a sparse-attention indexer cache, fp8 scales
+  and draft-model layers, which the engine's figure includes. On the
+  production days the counters read 1.02 to 1.05 of the engine's figure for
+  tier loads, but 0.66 to 1.03 of it for P to D pulls.
 - **Demand series.** `vllm:nixl_bytes_transferred_sum`, `vllm:nixl_xfer_time_seconds_*`,
   `vllm:kv_offload_load_*`, `vllm:kv_offload_total_*`, `vllm:kv_offload_tiering_read_*`;
   the tokens moved come from `prompt_tokens_by_source{source="external_kv_transfer"}`
   and the tier sources.
-- **Capacity.** No series states a link's bandwidth. The capacity is learned:
-  - **measured**: the bytes a second stop rising while the transfer time per
-    byte rises, at a steady mix. That is a queue on the link.
+- **Capacity.** No vLLM series states a link's bandwidth (node and DCGM
+  series can, see "Data and metrics"). The capacity is learned:
+  - **measured**: a queue on the path, read from the engine: KV fetches
+    waiting to start, or requests deferred for their KV, standing while the
+    bytes a second stop rising. The steady-mix test is the analyzer's existing
+    admission (row 3), not a new one.
   - **lower bound** otherwise: the most bytes a second a pod carried, held as
-    a window max that only rises, like the prefill throughput bound.
+    a window max that only rises, like the prefill throughput bound. Its band
+    is one-sided: at least that much. It is kept in process from each cycle's
+    reading, never a `max_over_time` query.
   - Do not read NIXL's transfer seconds a second as a utilization. Handles
     overlap, and it reached 4 to 6 seconds a second on the production days.
     The offload load's seconds a second do behave as a busy share (0.25 to
@@ -208,9 +265,11 @@ knee_prefill,tier = V_P / computed tokens per request at hit(tier, rate, N)
   has it on.
 - **Caution.** On the production days the prefill `iteration_tokens` mean per
   minute went past its stated 8192-token budget (p99 two to four times it).
-  So that series counts more than the scheduler's budget, perhaps the
-  context-parallel ranks or cached tokens. Do not read it as budget fill
-  until a lab run explains it.
+  The likely cause: vLLM adds a request's whole prompt length, cached tokens
+  included, on the step its prefill finishes, so a chunked long prompt lands
+  as one large sample. It is not budget fill on any engine with chunked
+  prefill. The lab run confirms it; until then the plateau of `running` is the
+  only check.
 
 ## How it reaches each caller
 
@@ -218,8 +277,11 @@ knee_prefill,tier = V_P / computed tokens per request at hit(tier, rate, N)
 | --- | --- | --- |
 | Planner day plan (`whatifapi/dayplan.go`) | `knee_r` per bucket | a bucket past the knee is refused under the existing term `decodeKnee`, or the prefill knee. Its `DayRefusal.Detail` names `bound_by` |
 | Planner sizing (`replicas-to-slo`, at-replicas) | the operating-point cap from `knee_r` | `Basis.BoundBy` with the new values |
-| Planner panel | `markers.decodeKnee`, `markers.prefillKnee` | the knee marker labelled with its resource, "at least" for a lower bound |
-| Controller composite | saturation's need `ceil(rate / (headroom x knee_r))` | `llmsm_service_rate_per_replica{resource}` and `{bound_by}` |
+| Planner panel | `markers.decodeKnee`, `markers.prefillKnee` | the knee marker labelled with its resource, "at least" for a lower bound, and the runner-up ("bound by GPU KV at 3.1 req/s; next: compute at 3.4"); a resource without data shows "not seen" |
+| Controller composite | saturation's need `ceil(rate x imbalance / (headroom x knee_r))` | `llmsm_service_rate_per_replica{resource}` and `{bound_by}`; a floor that raises the count logs all five limits and the winner in one line |
+
+The operator sets nothing new. Each resource arrives behind its own switch, so
+a wrong limit is turned off without a release.
 
 The controller and the planner call the same function with the same learned
 state, so a recording replayed through `learnreplay` gives the same `knee_r`
@@ -248,6 +310,39 @@ in 9 to 16% of minutes, and preemptions over the day. So passive production
 data can measure k2 for some models, but not the tier, the transfer or the
 step budget. Those need lab runs.
 
+## Data and metrics
+
+**No new metric is required.** The engine already states every capacity but a
+link's. Node and GPU exporter series help only with the link and with
+warnings, so they are used when present and never required.
+
+| Data | What it adds | Where it comes from | Verdict |
+| --- | --- | --- | --- |
+| KV pool on the GPU | the stated KV limit, exact | `vllm:cache_config_info` (`num_gpu_blocks`, `block_size`, `gpu_memory_utilization`, `cache_dtype`) and the engine flags | required; read today |
+| GPU memory total and used | nothing to the knee: the pool is allocated up front, so used is about `gpu_memory_utilization` x total. Only a planner what-if ("KV at a higher `gpu_memory_utilization`") | DCGM `DCGM_FI_DEV_FB_USED`, `_FREE`; per GPU, joined to the pod by the exporter's pod labels | skip for the knee; use when present in the what-if |
+| Host memory and the pod's limit | not a knee: a check that the CPU tier's bytes plus pinned buffers fit under the container limit, or the pod is killed. Caps a "bigger tier" what-if | the tier's bytes from `kv_offload_config_info`; kube-state-metrics `kube_pod_container_resource_limits{resource="memory"}`; cAdvisor `container_memory_working_set_bytes` | use when present: a panel warning |
+| CPU limit and throttling | explains a worse ITL line; already inside the compute limit | kube-state-metrics CPU limit; cAdvisor `container_cpu_cfs_throttled_periods_total` | use when present: a flag on the compute limit's band |
+| PCIe bytes and link speed | the tier load's link use and capacity, turning its lower bound into a stated limit | DCGM `DCGM_FI_PROF_PCIE_TX_BYTES`, `_RX_BYTES` (profiling fields, not on every install), `DCGM_FI_DEV_PCIE_LINK_GEN`, `_WIDTH` | use when present |
+| NVLink bytes | tensor and expert parallel traffic, inside the compute limit | DCGM `DCGM_FI_PROF_NVLINK_TX_BYTES`, `_RX_BYTES` | skip |
+| RDMA and NIC bytes and speed | the P to D link's capacity, and its use by every pod on the node (the shared-link question) | node_exporter infiniband and netclass collectors (`node_network_speed_bytes`), joined to the pod by `kube_pod_info{node}` | use when present, per node |
+| KV fetch and deferred queues | the measured saturation signal for transfer and tier loads | `vllm:num_requests_kv_fetch_by_stage`, `vllm:num_requests_waiting_by_reason{reason="deferred"}` | required where a connector is configured |
+| Disk or remote tier throughput | a disk or remote tier's limit | node_exporter `node_disk_*`; LMCache's or the store's own series | skip until a fleet uses one |
+
+Known holes on the production days:
+
+- No series states a link's capacity. Without the node or DCGM rows the
+  transfer limit stays a lower bound.
+- The peer tier's read time is listed but empty: bytes, no busy share. Its
+  limit is a lower bound; worth raising upstream.
+- NIXL transfer seconds overlap across handles (up to 5.7 seconds a second a
+  pod), so they are not a utilization. Use the fetch queue and the time per
+  transfer.
+- The NIXL series on prefill are zero: decode pulls, so only decode counts.
+
+Query cost: the tier and transfer queries run only for variants whose
+arguments name a connector or an offload (step 5 below). Histograms (reuse
+gap, idle before evict) are read only where the hit model needs them.
+
 ## Validation
 
 Each resource needs a run that saturates it, and a control run where it is
@@ -269,7 +364,8 @@ Two rules from the existing protocol apply:
   today's knee past the measured one, and the failing figure goes in the PR.
 - **Lower bounds stay honest.** On every run where a resource did not
   saturate, its lower bound must sit at or under the rate where the
-  saturating run saw it saturate.
+  saturating run saw it saturate. A control run at a rising rate that never
+  saturates must not move the controller's floor (no ratchet).
 
 ## Order of work
 
@@ -306,7 +402,15 @@ recordings it needs listed in its description.
   the controller uses one window.
 - **A link shared by pods.** A NIC or PCIe switch shared by several GPUs
   saturates for all of them together. The per-pod window cannot see that.
-  It needs the node, which the collector does not read today.
+  It needs the node, which the collector does not read today (the node rows
+  in "Data and metrics").
+- **What "deferred" counts.** On a connector pod it includes requests waiting
+  for their KV to load. Whether it also counts other deferrals depends on the
+  vLLM version, and decides whether it alone can name the tier.
+- **Which imbalance factor.** KV max-to-mean or queue max-to-mean, and over
+  which window. The floor is sensitive to it.
+- **Flow-control onset.** A sixth `bound_by` value, or a policy line beside
+  the knee as written here.
 - **The peer tier.** Its hit (0.46 to 0.55 a day) depends on other pods'
   tiers, so its horizon is the fleet's, not the pod's. The tier mode may need
   the pod count as an input, as the GPU hit model already has.
