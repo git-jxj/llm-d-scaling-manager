@@ -39,8 +39,8 @@ var (
 // resolveKey names what resolve reads from a recording: the recording, the
 // inputs request the flags ask (the model, the variants, the self-check,
 // every switch and the experimental TTFT and TPOT models) and how those
-// models are fitted, and the class table, which chooses the models a source
-// is read with. Two command lines that resolve differently never share a
+// models are fitted, the class table, which chooses the models a source is
+// read with, and the switches a test turned (testReplaySwitches). Two command lines that resolve differently never share a
 // Resolved: one that left out the TPOT model handed a request another
 // model's decode series, or none.
 func resolveKey(f *dayPlanFlags) string {
@@ -52,7 +52,8 @@ func resolveKey(f *dayPlanFlags) string {
 		TTFT      whatifapi.TTFTModelOptions
 		TPOTSteps int
 		Classes   string
-	}{f.recording, in, ttft, tpotSteps, fmt.Sprintf("%+v", whatif.ModelByClass)})
+		Test      map[string]map[string]bool
+	}{f.recording, in, ttft, tpotSteps, fmt.Sprintf("%+v", whatif.ModelByClass), testReplaySwitches})
 	if err != nil {
 		panic(err)
 	}
