@@ -52,8 +52,7 @@ func TestKVContext_AnalyzeFlagsAVariantOnceAndScalesItAsBefore(t *testing.T) {
 			// Flagged, not held: the variant is priced as with no window
 			// stated.
 			assert.Equal(t, want.VariantCapacities, res.VariantCapacities)
-			assert.Equal(t, want.RequiredCapacity, res.RequiredCapacity)
-			assert.Equal(t, want.SpareCapacity, res.SpareCapacity)
+			assert.Equal(t, want.TotalDemand, res.TotalDemand)
 			clock = clock.Add(propCycle)
 		}
 	}

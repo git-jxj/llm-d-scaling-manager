@@ -279,6 +279,7 @@ KUEUE_NAMESPACE
 KV
 KV-cache
 KV-deferral
+KVBelowContext
 KVBoundSlots
 KVDeferralOutside
 KVreq
@@ -1983,6 +1984,8 @@ kueue.releaseToNonReclaimingLenders
 kueueBorrow
 kueueBorrowedGPUs
 kueueNamespace
+kv-below-context
+kv-below-context-ended
 kv-bound
 kv-cache-utilization-scorer
 kv-per-request-above-context
@@ -1991,12 +1994,14 @@ kv-per-request-output-dispersion
 kvCacheThreshold
 kvCacheUsagePct
 kvCeiling
+kvContextLogged
 kvFromInstant
 kvFullPods
 kvMaxToMean
 kvPullWait
 kvReqFleet
 kvReqPerSeq
+kvTokensPerRank
 kvTokensPerRequest
 kvUsageDemand
 kvUsageInstant
@@ -2268,6 +2273,7 @@ max-num-seqs
 maxAgeSeconds
 maxBytes
 maxHeadroomReplicas
+maxModelLen
 maxNumActiveSeqs
 maxNumSeqs
 maxRatio
@@ -3437,6 +3443,7 @@ sigmaOK
 signal
 signals
 silent
+simulator
 since
 single
 single-accelerator
