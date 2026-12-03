@@ -59,7 +59,7 @@ weights](../../reference/workload-preparation.md#gate-replicas-on-the-weights)).
 <!-- guide:tools.setup start -->
 ```bash
 # Once per machine. The release's tools image, by the digest the release prints.
-TOOLS=ghcr.io/llm-d-incubation/llm-d-scaling-manager/tools:v0.14.0-rc1
+TOOLS=ghcr.io/llm-d-incubation/llm-d-scaling-manager/tools:v0.14.0-rc2
 mkdir -p ~/.smt && kubectl config view --minify --flatten > ~/.smt/kubeconfig && chmod 600 ~/.smt/kubeconfig
 smt() { docker run --rm --user "$(id -u):$(id -g)" \
   -v "${SMT_KUBECONFIG:-$HOME/.smt/kubeconfig}:/kube/config:ro" -v "$PWD:/work" "$TOOLS" "$@"; }
