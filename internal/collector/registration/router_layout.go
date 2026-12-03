@@ -4,9 +4,9 @@ import "strings"
 
 // The router layouts every query on the router's series must read
 // correctly, and the rule each kind of series follows in them. The layouts
-// are llm-d router's (llm-d/llm-d-router docs/operations.md, "High
-// Availability (HA)"; docs/coordinator_architecture.md; docs/metrics.md and
-// docs/metrics.coord.md):
+// are llm-d router's (the llm-d/llm-d-router repository's operations.md,
+// "High Availability (HA)"; its coordinator_architecture.md, metrics.md and
+// metrics.coord.md):
 //
 //   - one EPP, one replica: the baseline every rule below leaves unchanged;
 //   - one EPP, several replicas (HA): active-active replicas share the
@@ -66,11 +66,12 @@ import "strings"
 //     counted twice by keeping them apart.
 
 // coordinatorRequestTotal is the coordinator's per-request counter
-// (llm-d-router docs/metrics.coord.md, "Request family").
+// (llm-d-router's metrics.coord.md, "Request family").
 const coordinatorRequestTotal = "llm_d_coordinator_request_total"
 
 // coordinatorUnknownModel is the model_name the coordinator records for a
-// request it could not parse (docs/metrics.coord.md): no model's request.
+// request it could not parse (llm-d-router's metrics.coord.md): no model's
+// request.
 const coordinatorUnknownModel = `model_name!="unknown"`
 
 // coordinatorRate is the rate of a coordinator series per model over
