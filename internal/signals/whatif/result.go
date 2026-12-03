@@ -95,7 +95,7 @@ const (
 func Reasons() []Reason {
 	r := []Reason{NoLine, PinnedDefaultB, NoCapacity, NoBatchCap, NoTraffic, TokenGapPercentile,
 		NoTPOTHistogram, TPOTQuantileUnbounded, TPOTBucketTooWide, TargetBelowFloor, Saturated,
-		NoDecodeReplicas, MalformedHistogram, TooManySlots, InvalidInput}
+		NoDecodeReplicas, MalformedHistogram, TooManySlots, KVBelowContext, InvalidInput}
 	return append(r, ttftReasons()...)
 }
 

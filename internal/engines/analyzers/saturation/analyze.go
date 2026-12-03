@@ -396,6 +396,8 @@ func (a *SaturationAnalyzer) newCycle(
 	c.fillBelowBand = a.noteDecodeBelowBand(input.Namespace, input.ModelID, input.ReplicaMetrics,
 		c.rolesByVariant, cfg)
 	c.busiestRatios = a.noteBusiestRatios(input.Namespace, input.ModelID, input.ReplicaMetrics, cfg)
+	// Flagged, not held (kv_context.go).
+	a.noteKVBelowContext(input.Namespace, input.ModelID, input.ReplicaMetrics, c.logger)
 	c.busyNowRoles = c.tune.rolesBusyNow(input.ReplicaMetrics, c.rolesByVariant)
 
 	return c

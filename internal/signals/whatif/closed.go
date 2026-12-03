@@ -79,6 +79,12 @@ type Decode struct {
 	// every fill (itlAt). The zero value prices Line alone. The capacity
 	// planner sets it from a term it fitted; the controller never does.
 	Batch BatchTerm
+	// Context is one engine rank's KV cache against the engine's context
+	// window (ContextFit): a rank that cannot hold one request at
+	// max_model_len is refused (KVBelowContext), since vLLM does not start
+	// it. The zero value checks nothing, as the controller prices; the
+	// capacity planner sets it.
+	Context ContextFit
 	// Prefill is the prefill share of an aggregated replica's GPU time
 	// (PrefillShare): Line is then the decode step's own, and every price at
 	// a rate reads it stretched by 1/(1 - rho) at that rate. The zero value
@@ -157,6 +163,10 @@ func (d Decode) check() *Unanswerable {
 		u = refuse(PinnedDefaultB, fmt.Sprintf("a %s line on the default intercept %g s", d.Tier, itl.DefaultBaselineSec))
 	case !Finite(d.CapacityTokens) || !(d.CapacityTokens > 0):
 		u = refuse(NoCapacity, fmt.Sprintf("KV capacity %g tokens", d.CapacityTokens))
+	// A rank that cannot hold one request of the full context is an engine
+	// vLLM does not start: its figures describe no replica that serves.
+	case d.Context.Refused():
+		u = refuse(KVBelowContext, d.Context.String())
 	case d.ReplicaCap <= 0:
 		u = refuse(NoBatchCap, fmt.Sprintf("replica cap %d", d.ReplicaCap))
 	case !Finite(d.OutputTokens) || !(d.OutputTokens > 0) || !Finite(d.KVPerRequest) || !(d.KVPerRequest > 0):
