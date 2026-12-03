@@ -108,7 +108,8 @@ func (a *Analyzer) SlopeHoldFor() time.Duration { return a.slopeHoldFor }
 // SwitchTTFTDecodeGateCharge, SwitchTTFTImbalanceAcrossCounts,
 // SwitchTTFTLowLoadDecodeTTFT, SwitchTTFTHopUnqueued, SwitchTTFTHopWindowMeans,
 // SwitchTTFTDecodeSpeculatingHeld, SwitchTTFTJointInputs,
-// SwitchTTFTPromptSupport, SwitchTTFTChunkedTailPS, SwitchSpecAcceptedAtMostK,
+// SwitchTTFTPromptSupport, SwitchTTFTChunkedTailPS, SwitchTTFTPrefillQueueTail,
+// SwitchSpecAcceptedAtMostK,
 // SwitchKVPerRequestOutputDispersion, SwitchV2Inputs,
 // SwitchV2EmptyGateAbstains, SwitchV2HeldOutFoldSpread, SwitchLatencyEstimates,
 // SwitchV2NLLine, SwitchV2KVHold, SwitchV2RemainderSpread,
@@ -192,6 +193,7 @@ func (a *Analyzer) switchFields() map[string]*bool {
 		SwitchTTFTMeasuredSpread:   &a.ttftMeasuredSpread,
 		SwitchTTFTPromptSupport:    &a.ttftPromptSupport,
 		SwitchTTFTChunkedTailPS:    &a.ttftChunkedTailPS,
+		SwitchTTFTPrefillQueueTail: &a.ttftPrefillQueueTail,
 		SwitchTTFTMeasuredTransfer: &a.ttftMeasuredTransfer,
 		SwitchTTFTQuietTransfer:    &a.ttftQuietTransfer,
 		// The KV pull's work, not its stretched time, from each decode row

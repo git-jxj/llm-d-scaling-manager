@@ -201,6 +201,18 @@ type Prefill struct {
 	// sharing's own price (TTFTFleet.ProcessorSharing) does not read it.
 	// Figures carry ChunkedTailShared.
 	ChunkedTail PromptBody
+	// QueueTail is the measured computed-prompt size distribution with the
+	// prefill engine's step budget (ReadPromptSizes), set with
+	// slo.SwitchTTFTPrefillQueueTail; the zero value is none. Set, the
+	// prefill side is priced from it alone (ttft_queue_tail.go): each
+	// prompt's own time at its measured size stretched by its pod's
+	// contention, the prompts past the budget as processor sharing, behind
+	// the pod's queue wait as a mixture, mixed over the pods by their
+	// requests; the percentiles are the quantiles of that convolution. It takes the
+	// place of both queue models (ChunkedTail and processor sharing's
+	// price, TTFTFleet.ProcessorSharing), not the knee. Figures carry
+	// PrefillQueueTail.
+	QueueTail PromptSizes
 }
 
 // QueueModel names a model of the prefill pods' queue. The planner chooses one
@@ -938,6 +950,10 @@ func (p Prefill) check() (prefillPlan, *Unanswerable) {
 		b := p.ChunkedTail
 		u = refuse(InvalidInput, fmt.Sprintf("prompt body cv %g, request share %g, work share %g, want 0 <= cv <= %d and shares in (0, 1]",
 			b.CV, b.RequestShare, b.WorkShare, maxPromptCV))
+	case p.QueueTail != (PromptSizes{}) && !p.QueueTail.valid():
+		s := p.QueueTail
+		u = refuse(InvalidInput, fmt.Sprintf("prompt sizes: %d points, budget %g, want 1 to %d points of positive ratio "+
+			"and share and a finite budget above 0", s.N, s.Budget, MaxPromptSizePoints))
 	case p.RunningCap < 0 || p.RunningCap > MaxRunningCap:
 		u = refuse(InvalidInput, fmt.Sprintf("running cap %d, want 0 <= cap <= %d (0 is not known)", p.RunningCap, MaxRunningCap))
 	default:
@@ -963,7 +979,8 @@ func (p Prefill) check() (prefillPlan, *Unanswerable) {
 			{p.promptNotCovered(), VPPromptNotCovered},
 			{p.ImbalanceAssumed, AssumedImbalance}, {p.PromptCVAssumed, AssumedPromptSpread},
 			{p.TransferSecondsPerToken == 0, TransferOmitted},
-			{p.ChunkedTail.Set(), ChunkedTailShared},
+			{p.ChunkedTail.Set() && !p.QueueTail.Set(), ChunkedTailShared},
+			{p.QueueTail.Set(), PrefillQueueTail},
 		} {
 			if c.on {
 				pl.flags = append(pl.flags, c.f)
@@ -1689,6 +1706,12 @@ type priced struct {
 // queues' prices (the plan carries SpreadBeyondProcessorSharing): the figure
 // and its parts are the larger one's. A refusal from either is the answer.
 func (pl ttftPlan) price(rate, q float64, withDecodeWait, extras bool) priced {
+	if pl.pf.p.QueueTail.Set() {
+		// The measured sizes price the prefill side alone, in place of both
+		// queues (Prefill.QueueTail): its tail is the processor-sharing part.
+		pl.ps = false
+		return pl.priceOne(rate, q, withDecodeWait, extras)
+	}
 	overSlots := pl.ps && pl.pf.overSlots(rate)
 	if !pl.psCapped && !overSlots {
 		return pl.priceOne(rate, q, withDecodeWait, extras)
@@ -1805,6 +1828,9 @@ func (pl ttftPlan) priceOne(rate, q float64, withDecodeWait, extras bool) priced
 	// worked out once a price, and a refusal of any is the price's.
 	var side func(old, pooled bool) (quantiler, *Unanswerable)
 	var wait waitTail
+	// qtMix is the pods' mixture from the measured sizes
+	// (Prefill.QueueTail), nil where they do not price the side.
+	var qtMix *mixBlock
 	if pl.ps {
 		m, parts, u := pf.psStages(rate, pl.decodePods(), false)
 		if u != nil {
@@ -1861,6 +1887,28 @@ func (pl ttftPlan) priceOne(rate, q float64, withDecodeWait, extras bool) priced
 		}
 		mixes[key{}] = withGate(m, false)
 		out.Parts.EngineWait, out.Parts.KVPullWait, out.Parts.KVPullUtilization = parts.prefill, parts.pull, parts.pullRho
+	} else if qt, ok := pf.queueTail(rate, false); ok {
+		// The measured sizes (Prefill.QueueTail): each pod's queue wait, and
+		// each prompt's own time stretched as it shares its pod, mixed over
+		// the pods; the mean beyond the own work is in EngineWait, the time a
+		// prompt waits on its pod.
+		out.Parts.EngineWait = qt.wait + qt.stretch
+		if r := qt.pods.minRate(); r > 0 {
+			out.WaitScale = 1 / r
+		}
+		side = func(old, pooled bool) (quantiler, *Unanswerable) {
+			p := pf
+			if old {
+				p = pf.withTransfer(pl.term.oldTransfer)
+			}
+			q, ok := p.queueTail(rate, pooled)
+			if !ok {
+				u := refuse(Saturated, fmt.Sprintf("no finite prefill wait at %.4g r/s", rate))
+				return nil, &u
+			}
+			return q.pods, nil
+		}
+		qtMix = &qt.pods
 	} else {
 		// The first-come queue: the whole prompt mix's, or with a prompt body
 		// (Prefill.ChunkedTail) the body's behind the tail's share
@@ -2085,6 +2133,19 @@ func (pl ttftPlan) priceOne(rate, q float64, withDecodeWait, extras bool) priced
 				old, _ := side(true, false)
 				if withDec, ok := old.(stageMix).withWait(dec); ok {
 					out.Independent = max(out.Independent, a+withDec.quantile(1-q)+oldFirst)
+				}
+			}
+		} else if qtMix != nil {
+			if len(dec.w) > 0 {
+				if withDec, ok := qtMix.withWait(dec); ok {
+					out.Independent = a + withDec.quantile(1-q) + first
+				}
+				if oldCounts {
+					if old, u := side(true, false); u == nil {
+						if withDec, ok := old.(mixBlock).withWait(dec); ok {
+							out.Independent = max(out.Independent, a+withDec.quantile(1-q)+oldFirst)
+						}
+					}
 				}
 			}
 		} else if both, ok := wait.sum(dec); ok && len(dec.w) > 0 && !pl.ps {

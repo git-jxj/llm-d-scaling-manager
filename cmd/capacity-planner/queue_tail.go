@@ -1,0 +1,71 @@
+package main
+
+import (
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/learnreplay"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
+)
+
+// --prefill-queue-tail prices the prefill side from the measured prompt
+// sizes for one answer: the replay switch slo.SwitchTTFTPrefillQueueTail,
+// which is not in learnreplay.PlannerSwitches, so it is off unless asked.
+// The computed-prompt histogram is read as a size distribution
+// (whatif.ReadPromptSizes), and the prefill engines' step budget
+// (capacity.EngineParams.EffectiveMaxBatchedTokens, the release's default
+// where the flag is unset) splits it into the body and the chunked tail
+// (whatif.Prefill.QueueTail). A backtest reads each step's sizes from its
+// own histograms (whatifapi.QueueTailPricer). It is not validated, so the
+// flag is in flagsOutside: set, every figure reads OUTSIDE VALIDATED REGION,
+// and each priced from the sizes carries whatif.PrefillQueueTail.
+
+// queueTailFlag is the flag's name.
+const queueTailFlag = "prefill-queue-tail"
+
+// queueTailUsage is the flag's help, on every command that takes it.
+const queueTailUsage = "opt-in, not validated: price the prefill side from the measured computed-prompt sizes " +
+	"(each prompt's own time at its size stretched by its pod's contention, the prompts past the step budget as " +
+	"processor sharing, behind each pod's queue wait as a mixture, mixed over the pods). " +
+	"Every figure reads OUTSIDE VALIDATED REGION. Off by default"
+
+// PricesQueueTail says the state was replayed with --prefill-queue-tail
+// (whatifapi.QueueTailPricer).
+func (s *servedState) PricesQueueTail() bool { return s.queueTail }
+
+// queueTailSizes sets p's prompt sizes (whatif.Prefill.QueueTail) where the
+// replay turned the switch on: the sizes a backtest step states, or the
+// window's, at the prefill engines' step budget. A typed cv with no sizes
+// stated prices none. Where no budget, no chunked prefill or no histogram is
+// read, the queue models price as before, and the assumed line says so.
+func (f *answerFlags) queueTailSizes(pf *pricedFleet, st *learnreplay.State, ps *learnreplay.PrefillState, p *whatif.Prefill) {
+	if !ps.QueueTail {
+		return
+	}
+	if f.set["assume-prompt-cv"] && f.statedPromptSizes == nil {
+		pf.assume("no prompt sizes with a typed prompt cv (--%s)", queueTailFlag)
+		return
+	}
+	params := variantParams(st, ps.Variant)
+	switch {
+	case params == nil || params.EffectiveMaxBatchedTokens <= 0:
+		pf.assume("no prompt sizes: the prefill engines' step budget is not known (--%s)", queueTailFlag)
+		return
+	case !params.ChunkedPrefillEnabled:
+		pf.assume("no prompt sizes: the prefill engines run no chunked prefill (--%s)", queueTailFlag)
+		return
+	}
+	var s whatif.PromptSizes
+	source := "the step's histogram"
+	if f.statedPromptSizes != nil {
+		s = *f.statedPromptSizes
+	} else {
+		var ok bool
+		if s, ok = ps.PromptWindow.SizesWithin(pf.contextTokens); !ok {
+			pf.assume("no prompt sizes: no computed-prompt histogram read (--%s)", queueTailFlag)
+			return
+		}
+		source = "the window's histogram"
+	}
+	s.Budget = float64(params.EffectiveMaxBatchedTokens)
+	p.QueueTail = s
+	pf.assume("prefill priced from %d measured prompt sizes (%s) at a step budget of %d tokens (--%s)",
+		s.N, source, params.EffectiveMaxBatchedTokens, queueTailFlag)
+}

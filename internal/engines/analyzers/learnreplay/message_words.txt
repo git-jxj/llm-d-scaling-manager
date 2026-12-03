@@ -445,6 +445,7 @@ Pods
 Poisson
 Pre-populated
 Preemptions
+PrefillQueueTail
 PrefixHitAtCount
 PrefixHitHeld
 Preserving
@@ -2804,6 +2805,7 @@ podsNeeded
 podsOmitted
 point
 pointer
+points
 policies
 policy
 policy-namespace
@@ -3503,6 +3505,7 @@ slo-ttft-joint-inputs
 slo-ttft-low-load-decode-ttft
 slo-ttft-measured-spread
 slo-ttft-measured-transfer
+slo-ttft-prefill-queue-tail
 slo-ttft-prefix-attention
 slo-ttft-price
 slo-ttft-processor-sharing

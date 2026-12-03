@@ -226,6 +226,20 @@ const SwitchTTFTPromptSupport = "slo-ttft-prompt-support"
 // capacity planner's --prefill-chunked-tail-ps turns it on.
 const SwitchTTFTChunkedTailPS = "slo-ttft-chunked-tail-ps"
 
+// SwitchTTFTPrefillQueueTail is the replay switch for the prefill side
+// priced from the measured prompt sizes: on, the computed-prompt
+// histogram is read as a size distribution (whatif.ReadPromptSizes),
+// never a fitted gamma; each prompt's own time is priced at its size, the
+// prompts past the prefill engines' step budget (max_num_batched_tokens)
+// as processor sharing holding the engine's slots (max_num_seqs a rank),
+// and the slot wait as a mixture of no wait and an exponential a state,
+// the percentiles the quantiles of their convolution
+// (whatif.Prefill.QueueTail). Off, the queue models price as before.
+// Planner-only: off from the constructor, and the controller prices no
+// sizes (issue llm-d-incubation/llm-d-scaling-manager#169 tracks the
+// backport); the capacity planner's --prefill-queue-tail turns it on.
+const SwitchTTFTPrefillQueueTail = "slo-ttft-prefill-queue-tail"
+
 // SwitchTTFTPrefixAttention is the replay switch for a prefix hit's cost in
 // the capacity planner (issue llm-d-incubation/llm-d-scaling-manager#311).
 // On: V_P's rescale along the curve reads the attention over the cached

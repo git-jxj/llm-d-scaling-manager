@@ -1666,6 +1666,7 @@ inputs.prefillHitModel.tiers[] object
 inputs.prefillHitModel.tiers[].ratio number
 inputs.prefillHitModel.tiers[].shared boolean
 inputs.prefillHitModel.totalHit number
+inputs.prefillQueueTail boolean
 inputs.prefillVPPlateau boolean
 inputs.prefillVPServiceLine boolean
 inputs.schemaVersion number
@@ -2053,6 +2054,7 @@ inputsRequest.model string
 inputsRequest.prefillChunkedTailPS boolean
 inputsRequest.prefillFLoadCurve boolean
 inputsRequest.prefillHitAtCount boolean
+inputsRequest.prefillQueueTail boolean
 inputsRequest.prefillVPPlateau boolean
 inputsRequest.prefillVPServiceLine boolean
 inputsRequest.prefillVariant string
@@ -2420,6 +2422,7 @@ replay.inputs.model string
 replay.inputs.prefillChunkedTailPS boolean
 replay.inputs.prefillFLoadCurve boolean
 replay.inputs.prefillHitAtCount boolean
+replay.inputs.prefillQueueTail boolean
 replay.inputs.prefillVPPlateau boolean
 replay.inputs.prefillVPServiceLine boolean
 replay.inputs.prefillVariant string

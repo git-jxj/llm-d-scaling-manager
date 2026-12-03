@@ -51,6 +51,11 @@ type PrefillState struct {
 	// priced from the body (whatif.Prefill.ChunkedTail). Off unless the
 	// replay's options turn it on.
 	ChunkedTailPS bool
+	// QueueTail is slo.SwitchTTFTPrefillQueueTail: the prefill side is
+	// priced from the window's measured prompt sizes
+	// (whatif.Prefill.QueueTail). Off unless the replay's options turn it
+	// on.
+	QueueTail bool
 	// PrefixAttention is slo.SwitchTTFTPrefixAttention: the planner prices a
 	// prefix hit's cost (whatif.Prefill.PrefixAttention, the prefill
 	// variant's hit on the prefill work, the decode variant's on the KV
@@ -181,9 +186,11 @@ type ttftSamples struct {
 	promptSupport bool
 	// chunkedTail is slo.SwitchTTFTChunkedTailPS (PrefillState.ChunkedTailPS).
 	chunkedTail bool
-	prompts     map[string]*whatif.PromptWindow
-	shares      map[string]*shareWindow
-	engineTTFT  map[string][]whatif.DecodeTTFT
+	// queueTail is slo.SwitchTTFTPrefillQueueTail (PrefillState.QueueTail).
+	queueTail  bool
+	prompts    map[string]*whatif.PromptWindow
+	shares     map[string]*shareWindow
+	engineTTFT map[string][]whatif.DecodeTTFT
 	// backlogs is each decode variant's latest backlog (backlogTrack.note).
 	backlogs  map[string]*backlogTrack
 	transfers map[string]*prefill.TransferWindow
@@ -556,6 +563,7 @@ func (r *replayer) fillTTFT(st *State, in domain.AnalyzerInput, t *ttftSamples) 
 		ps.PromptWindow = t.prompts[v].Clone()
 		ps.PromptSupport = t.promptSupport
 		ps.ChunkedTailPS = t.chunkedTail
+		ps.QueueTail = t.queueTail
 		ps.PrefixAttention = t.prefixAttention
 		ps.ComputedHit = t.computedHit
 		ps.TierLoad = t.tierLoad

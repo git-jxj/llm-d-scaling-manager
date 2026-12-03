@@ -1153,7 +1153,7 @@ func earlierCycleOf(fit, test *inputsEntry) (int, bool) {
 func refitRequest(e *inputsEntry, cycle int, cutoff time.Time, req BacktestRequest) (InputsRequest, error) {
 	d := e.doc
 	in := InputsRequest{Model: d.Model, DecodeVariant: d.Fleet.Decode.Variant, PrefillVPPlateau: d.PrefillVPPlateau, PrefillHitAtCount: d.PrefillHitAtCount,
-		PrefillVPServiceLine: d.PrefillVPServiceLine, PrefillChunkedTailPS: d.PrefillChunkedTailPS, PrefillFLoadCurve: d.PrefillFLoadCurve, ExperimentalTTFT: d.ExperimentalTTFT,
+		PrefillVPServiceLine: d.PrefillVPServiceLine, PrefillChunkedTailPS: d.PrefillChunkedTailPS, PrefillQueueTail: d.PrefillQueueTail, PrefillFLoadCurve: d.PrefillFLoadCurve, ExperimentalTTFT: d.ExperimentalTTFT,
 		DecodeLoopGain: d.DecodeLoopGain}
 	if d.Fleet.Prefill != nil {
 		in.PrefillVariant = d.Fleet.Prefill.Variant
@@ -1206,8 +1206,12 @@ type backtestQuestion struct {
 	// bodyCut is the step budget each step's prompt body is read at
 	// (chunkedTailCut), 0 for none; promptBody is the test's whole body
 	// there, for a step whose own reads none.
-	bodyCut     float64
-	promptBody  *whatif.PromptBody
+	bodyCut    float64
+	promptBody *whatif.PromptBody
+	// sizesOn says each step's prompt sizes are read (pricesQueueTail);
+	// promptSizes is the test's whole, for a step whose own reads none.
+	sizesOn     bool
+	promptSizes *whatif.PromptSizes
 	config      BacktestConfig
 	assumed     []string
 	testIndices []int
@@ -1372,6 +1376,10 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 	// The test's prompt spread is an input, its lengths, never its latency:
 	// pooled over the test's cycles, for a step whose own reads none.
 	q.contextTokens, _ = contextWindowOf(&test.doc)
+	q.sizesOn = pricesQueueTail(fit.pricer)
+	if q.sizesOn {
+		q.promptSizes = promptSizesOf(seriesAt(test.series, q.testIndices), q.contextTokens)
+	}
 	q.bodyCut = chunkedTailCut(fit.pricer, &test.doc)
 	if q.bodyCut > 0 {
 		q.promptBody = promptBodyOf(seriesAt(test.series, q.testIndices), q.contextTokens, q.bodyCut)
@@ -1717,7 +1725,7 @@ func (q *backtestQuestion) predictSteps(ctx context.Context) ([]stepOf, []Backte
 	steps, changes, first := q.layout()
 	p := &predictor{pricer: q.fit.pricer, fleets: map[predictKey]Fleet{}, cv2: q.cv2, promptCV: q.promptCV, promptMaxRatio: q.promptMaxRatio,
 		headroom: q.fit.doc.Policy.Headroom, assume: q.assume, cachedCost: q.cachedCost, aggregated: !q.pd(),
-		bodyOn: q.bodyCut > 0, promptBody: q.promptBody}
+		bodyOn: q.bodyCut > 0, promptBody: q.promptBody, sizesOn: q.sizesOn, promptSizes: q.promptSizes}
 	out := make([]BacktestStep, 0, len(steps))
 	var fl fluid
 	for _, st := range steps {
@@ -1962,6 +1970,9 @@ func (q *backtestQuestion) stepOf(p *predictor, st stepOf, changes []time.Time, 
 	if q.bodyCut > 0 {
 		in.body = promptBodyOf(seriesAt(q.test.series, st.window), q.contextTokens, q.bodyCut)
 	}
+	if q.sizesOn {
+		in.sizes = promptSizesOf(seriesAt(q.test.series, st.window), q.contextTokens)
+	}
 	out.Rate, out.Prefill, out.Decode = in.rate, in.prefill, in.decode
 	if in.hasShape {
 		out.PromptTokens, out.OutputTokens = ptr(in.prompt), ptr(in.output)
@@ -2173,6 +2184,9 @@ type stepInputs struct {
 	// body is the step's prompt body at the step budget (promptBodyOf), on
 	// its grids; nil where it reads none or none is asked.
 	body *whatif.PromptBody
+	// sizes is the step's prompt sizes (promptSizesOf), on their grid;
+	// nil where it reads none or none is asked.
+	sizes *whatif.PromptSizes
 }
 
 // stepInputsOf is the step's inputs: its mean rate, the median serving pods
@@ -2275,6 +2289,9 @@ type predictKey struct {
 	// body is the prompt body priced (Knobs.PromptBody), the zero value for
 	// none.
 	body whatif.PromptBody
+	// sizes is the prompt sizes priced (Knobs.PromptSizes), the zero
+	// value for none.
+	sizes whatif.PromptSizes
 }
 
 // predictor prices steps from the fit alone: the Pricer, and the inputs of
@@ -2299,6 +2316,10 @@ type predictor struct {
 	// step's own or, where it reads none, promptBody, the test's.
 	bodyOn     bool
 	promptBody *whatif.PromptBody
+	// sizesOn says each step's prompt sizes are priced (pricesQueueTail),
+	// the step's own or, where it reads none, promptSizes, the test's.
+	sizesOn     bool
+	promptSizes *whatif.PromptSizes
 }
 
 // prediction is one step's figures at each statistic of backtestStats.
@@ -2352,6 +2373,14 @@ func (p *predictor) predict(in stepInputs) (prediction, error) {
 		if cv != nil {
 			k.promptCV = *cv
 		}
+		if p.sizesOn {
+			switch {
+			case in.sizes != nil:
+				k.sizes = *in.sizes
+			case p.promptSizes != nil:
+				k.sizes = *p.promptSizes
+			}
+		}
 		if p.bodyOn {
 			switch {
 			case in.body != nil:
@@ -2372,6 +2401,10 @@ func (p *predictor) predict(in stepInputs) (prediction, error) {
 			kn.OutputDispersion = k.outputDispersion
 			kn.CachedTokenCost = p.cachedCost
 			kn.PrefillComputedTokens = k.computed
+			if k.sizes.N > 0 {
+				s := k.sizes
+				kn.PromptSizes = &s
+			}
 			if k.body.Set() {
 				b := k.body
 				kn.PromptBody = &b

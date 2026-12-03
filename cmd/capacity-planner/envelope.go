@@ -109,6 +109,9 @@ var (
 		// The prompt body at the step budget is not validated
 		// (chunked_tail.go): set, the figures read outside.
 		chunkedTailPSFlag,
+		// The measured prompt sizes' queue is not validated
+		// (queue_tail.go): set, the figures read outside.
+		queueTailFlag,
 		// f against the load passed one offline test on the lab's own
 		// recordings (f_load_curve.go), and its figures carry no flag of
 		// their own.
@@ -144,6 +147,12 @@ func (f *answerFlags) statedOutside() []string {
 			continue
 		}
 		// Read from the field, which the server sets from its request too.
+		if name == queueTailFlag {
+			if f.queueTail {
+				out = append(out, "--"+name)
+			}
+			continue
+		}
 		if name == chunkedTailPSFlag {
 			if f.chunkedTailPS {
 				out = append(out, "--"+name)

@@ -592,6 +592,13 @@ type shapeSample struct {
 // spread of the service time that no term prices. It stays off until one
 // does (docs/proposals/slo-capacity-planner-ttft.md).
 //
+// slo.SwitchTTFTPrefillQueueTail is planner-only and not listed: it prices
+// the prefill side from the measured computed-prompt sizes, the long
+// prompts' slots and the slot wait as a mixture. It is scored under a
+// pre-registration on recorded client folds before it goes on; off from
+// the controller's constructor until then and after (issue
+// llm-d-incubation/llm-d-scaling-manager#169 tracks the backport).
+//
 // slo.SwitchTTFTChunkedTailPS is planner-only and not listed: it splits the
 // computed-prompt histogram at the prefill engines' step budget, prices the
 // first-come prefill wait from the body up to it and the longer prompts as
@@ -986,6 +993,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	)
 	ttft.promptSupport = opts.Switches[PackageSLO][slo.SwitchTTFTPromptSupport]
 	ttft.chunkedTail = opts.Switches[PackageSLO][slo.SwitchTTFTChunkedTailPS]
+	ttft.queueTail = opts.Switches[PackageSLO][slo.SwitchTTFTPrefillQueueTail]
 	ttft.hopWindowMeans = opts.Switches[PackageSLO][slo.SwitchTTFTHopWindowMeans]
 	// Read once: the switches are set before the replay starts.
 	lineAtFloor := opts.Switches[PackageSaturation][saturation.SwitchITLLineAtFloor]
