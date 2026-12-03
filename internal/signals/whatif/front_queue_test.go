@@ -14,7 +14,7 @@ import (
 // time P_i, front 0.35 s + 3 us a whole token, and the queue the given law
 // of the row.
 func frontQueueRows(cycle int, load bool, queue func(u, l float64) float64) []domain.ReplicaMetrics {
-	var rows []domain.ReplicaMetrics
+	rows := make([]domain.ReplicaMetrics, 0, 6)
 	for i := range 6 {
 		x := float64((cycle*7+i*3)%17) / 17
 		r := 1 + 3*x
