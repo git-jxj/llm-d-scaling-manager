@@ -137,7 +137,7 @@ func (a *SaturationAnalyzer) WithRecorder(rec *learnrec.Recorder) *SaturationAna
 // SwitchPrefillFLoadCurve,
 // SwitchPrefillALowLoadByRate, SwitchPrefillAMedianOverhead,
 // SwitchITLAdaptiveBandFloor,
-// SwitchITLHoldSteadySlope, SwitchITLLineAtFloor, SwitchITLBandIntercept, SwitchITLBandConformal, SwitchMoEBusiestRank,
+// SwitchITLHoldSteadySlope, SwitchITLLineAtFloor, SwitchITLBandIntercept, SwitchITLBandConformal, SwitchITLBandHeldTier, SwitchMoEBusiestRank,
 // SwitchITLLineRowWeighted,
 // SwitchITLBatchTerm, SwitchTPOTRatioCensored,
 // SwitchDecodeResidencePull, SwitchDecodeBurstFill,
@@ -372,6 +372,7 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// does not read it.
 		SwitchITLBandIntercept: &a.itlBandIntercept,
 		SwitchITLBandConformal: &a.itlBandConformal,
+		SwitchITLBandHeldTier:  &a.itlBandHeldTier,
 		// The planner's R_q by interval-censored maximum likelihood
 		// (tpot_ratio_censored.go). Off from the constructor; the analyzer
 		// does not read it.
@@ -384,6 +385,9 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// (decode_burst_fill.go). Off from the constructor; the analyzer
 		// does not read it.
 		SwitchDecodeBurstFill: &a.decodeBurstFill,
+		// The planner's decode fallback line (decode_fallback_line.go). Off
+		// from the constructor; the analyzer does not read it.
+		SwitchDecodeFallbackLine: &a.decodeFallbackLine,
 		// The planner's backtest prices each step at its own output spread
 		// (backtest_step_dispersion.go). Off from the constructor; the
 		// analyzer does not read it.

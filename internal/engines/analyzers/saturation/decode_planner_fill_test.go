@@ -2,6 +2,7 @@ package saturation
 
 import (
 	"context"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -42,9 +43,10 @@ func tpotFillPolicy(target time.Duration) *config.ScalingPolicy {
 func TestDecodeAtPlannerFill_TheFillIsThePlanners(t *testing.T) {
 	line := itl.Model{A: 0.04, B: 0.008}
 	cfg := tpotFillPolicy(32 * time.Millisecond)
-	fill, ok := plannerFill(line, cfg, 376_480, 1250, 500, 256, 0.032)
+	fill, scale, ok := fillOK(plannerFill(fillDecode(line, cfg, 376_480, 1250, 500, 256), 0.032, 1))
 	require.True(t, ok)
 	assert.InDelta(t, 0.6, fill, 1e-9)
+	assert.Equal(t, 1.0, scale, "a headroom of 1: no operating point")
 
 	lo, hi := cfg.ITLBand()
 	want, ok := whatif.RateForTPOT(whatif.Decode{Line: line, Band: whatif.FillBand{Lo: lo, Hi: hi}, CapacityTokens: 376_480,
@@ -53,23 +55,23 @@ func TestDecodeAtPlannerFill_TheFillIsThePlanners(t *testing.T) {
 	require.True(t, ok)
 	assert.InDelta(t, want.Basis.Fill, fill, 1e-12, "the fill does not depend on the replicas")
 
-	fill, ok = plannerFill(line, cfg, 376_480, 1250, 500, 64, 0.032)
+	fill, _, ok = fillOK(plannerFill(fillDecode(line, cfg, 376_480, 1250, 500, 64), 0.032, 1))
 	require.True(t, ok)
 	assert.InDelta(t, 64*1250/376_480.0, fill, 1e-9, "the batch cap holds the fill")
 
 	knee, ok := whatif.KneeRate(whatif.Decode{Line: line, Band: whatif.FillBand{Lo: lo, Hi: hi}, CapacityTokens: 376_480,
 		KVPerRequest: 1250, OutputTokens: 500, ReplicaCap: 256, Replicas: 1}).(whatif.Answer)
 	require.True(t, ok)
-	fill, ok = plannerFill(line, cfg, 376_480, 1250, 500, 256, 0)
+	fill, _, ok = fillOK(plannerFill(fillDecode(line, cfg, 376_480, 1250, 500, 256), 0, 1))
 	require.True(t, ok)
 	assert.InDelta(t, knee.Basis.Fill, fill, 1e-12, "no target: the knee's fill")
 	assert.InDelta(t, 240*1250/376_480.0, fill, 1e-9)
-	_, ok = plannerFill(line, cfg, 376_480, 1250, 500, 0, 0)
+	_, _, ok = fillOK(plannerFill(fillDecode(line, cfg, 376_480, 1250, 500, 0), 0, 1))
 	assert.False(t, ok, "a zero cap is the reader's NoBatchCap")
 
-	_, ok = plannerFill(line, cfg, 376_480, 1250, 500, 256, 0.008)
+	_, _, ok = fillOK(plannerFill(fillDecode(line, cfg, 376_480, 1250, 500, 256), 0.008, 1))
 	assert.False(t, ok, "a target at the intercept is met at no fill")
-	_, ok = plannerFill(itl.Model{}, cfg, 376_480, 1250, 500, 256, 0.032)
+	_, _, ok = fillOK(plannerFill(fillDecode(itl.Model{}, cfg, 376_480, 1250, 500, 256), 0.032, 1))
 	assert.False(t, ok, "no line, no fill")
 }
 
@@ -134,11 +136,16 @@ func tpotFillRun(t *testing.T, sw map[string]bool, role string, tpot, quiet time
 const pastTheWindow = time.Duration(config.DefaultPlannerFillRecentSaturation) + time.Minute
 
 // Through Analyze, with decode's saturation 31 minutes back: the line meets
-// 32 ms at 0.6, 225,888 of a replica's 376,480 tokens. On, v is priced there
-// although a learned k2 sits at about 37,648; off (the negative control),
-// the k2 prices it, as shipped. k2 itself is kept: the source, and the record
-// the store keeps, are the same either way. With no objective, on prices v at
-// the knee's fill, 300,000, under k1's 301,184.
+// 32 ms at 0.6, which carries more than 0.85 x the knee, so the planner's
+// rate is the operating point's and the replica is priced at the knee's
+// fill, 300,000 of its 376,480 tokens, the threshold taking the 0.85
+// (plannerFill). On, v is priced there although a learned k2 sits at about
+// 37,648; off (the negative control), the k2 prices it, as shipped. Each
+// replica is priced in the KV its requests hold at today's ITL
+// (residenceScale): the median replica, at fill 0.45, steps at 26 ms against
+// 39.9 ms at the knee. k2 itself is kept: the source, and the record the store keeps,
+// are the same either way. With no objective, on prices v at the knee's
+// fill, 300,000 tokens at 0.7969, held the same way.
 func TestDecodeAtPlannerFill_ThroughAnalyze(t *testing.T) {
 	const tpot = 32 * time.Millisecond
 	off, offRec, _ := tpotFillRun(t, map[string]bool{SwitchDecodeAtPlannerFill: false}, domain.RoleDecode, tpot, pastTheWindow)
@@ -146,9 +153,12 @@ func TestDecodeAtPlannerFill_ThroughAnalyze(t *testing.T) {
 	require.Less(t, off.PerReplicaCapacity, 60_000.0, "premise: the learned k2 is under the TPOT fill: %+v", off)
 
 	on, onRec, bounds := tpotFillRun(t, map[string]bool{SwitchDecodeAtPlannerFill: true}, domain.RoleDecode, tpot, pastTheWindow)
-	assert.InDelta(t, 0.6*376_480, on.PerReplicaCapacity, 1, "on, the TPOT fill prices v")
+	knee := 240 * 1250 / 376_480.0
+	assert.InDelta(t, 240*1250*0.026/(0.008+0.04*knee), on.PerReplicaCapacity, 1,
+		"on, the operating point's fill prices v at today's residence")
 	assert.Equal(t, []string{boundPlannerFill, boundPlannerFill, boundPlannerFill}, bounds)
-	assert.Equal(t, off.K2Source, on.K2Source, "k2 is the same learned figure")
+	assert.Equal(t, boundPlannerFill, on.K2Source, "the variant names the fill that priced it, not the k2 under it")
+	assert.NotEqual(t, boundPlannerFill, off.K2Source, "off: the k2 prices v")
 	require.NotNil(t, offRec)
 	require.NotNil(t, onRec)
 	assert.Equal(t, offRec.EffectiveCapacity, onRec.EffectiveCapacity, "the store keeps min(k1, k2) either way")
@@ -156,7 +166,41 @@ func TestDecodeAtPlannerFill_ThroughAnalyze(t *testing.T) {
 	noneOff, _, _ := tpotFillRun(t, map[string]bool{SwitchDecodeAtPlannerFill: false}, domain.RoleDecode, 0, pastTheWindow)
 	noneOn, _, _ := tpotFillRun(t, map[string]bool{SwitchDecodeAtPlannerFill: true}, domain.RoleDecode, 0, pastTheWindow)
 	assert.Equal(t, off.PerReplicaCapacity, noneOff.PerReplicaCapacity, "off, the objective does not move a learned k2")
-	assert.InDelta(t, 240*1250, noneOn.PerReplicaCapacity, 1, "no objective: the knee's fill")
+	assert.InDelta(t, 240*1250*0.026/(0.008+0.04*knee), noneOn.PerReplicaCapacity, 1, "no objective: the knee's fill")
+}
+
+// The planner prices decode by Little's law at the fill it answers: a rate
+// holds rate x output x ITL(fill) requests there. The controller compares the
+// KV its requests hold now with the KV a replica holds at that fill, so it
+// must count the KV at today's ITL: a fleet at a quarter of the fill whose
+// steps are twice as fast holds half the KV the same rate would hold at the
+// fill. Priced at the fill's KV alone, the replica sold twice the rate the
+// planner's reader gives it at the target, and the controller sized decode
+// below the planner. A replica already at the fill is priced at it; one past
+// it at more (its requests hold more KV today than they would there).
+func TestDecodeAtPlannerFill_PricedAtTodaysResidence(t *testing.T) {
+	line := itl.Model{A: 0.04, B: 0.008}
+	assert.InDelta(t, 1.0, residenceScale(line, 0.6, 0.6), 1e-12, "at the fill: the fill's KV")
+	assert.InDelta(t, 0.014/0.032, residenceScale(line, 0.15, 0.6), 1e-12, "below it: the KV the rate holds today")
+	assert.InDelta(t, 0.036/0.032, residenceScale(line, 0.7, 0.6), 1e-12, "past it: more")
+	assert.InDelta(t, 0.008/0.032, residenceScale(line, -1, 0.6), 1e-12, "a fill under 0 is read at 0")
+	assert.InDelta(t, 0.048/0.032, residenceScale(line, 2, 0.6), 1e-12, "a fill over 1 is read at 1")
+	assert.Equal(t, 1.0, residenceScale(itl.Model{}, 0.3, 0.6), "no line: unscaled")
+	assert.Equal(t, 1.0, residenceScale(line, math.NaN(), 0.6), "no reading: unscaled")
+
+	// Little's law on the planner's reader: the rate a replica holds at the
+	// fill, priced as KV at today's ITL, is the KV that rate holds today: at
+	// 36 ms, a fill of 0.7.
+	const capTokens, kvReq, out = 376_480.0, 1250.0, 500.0
+	cfg := tpotFillPolicy(36 * time.Millisecond)
+	fill, _, ok := fillOK(plannerFill(fillDecode(line, cfg, capTokens, kvReq, out, 256), 0.036, 1))
+	require.True(t, ok)
+	require.InDelta(t, 0.7, fill, 1e-9, "premise")
+	rate := fill * capTokens / kvReq / (out * line.ITLAt(fill))
+	for _, now := range []float64{0.1, 0.3, 0.6} {
+		heldToday := rate * out * line.ITLAt(now) * kvReq
+		assert.InDelta(t, heldToday, fill*capTokens*residenceScale(line, now, fill), 1e-6, "fill now %v", now)
+	}
 }
 
 // The k2 guard: while decode's saturation is recent (the saturated cycles
@@ -210,7 +254,7 @@ func TestDecodeAtPlannerFill_RecentDecodeSaturation(t *testing.T) {
 	assert.Empty(t, held(row("v", 4, 0), row("w", 0, 0)), "none: under the threshold, no preemption")
 	c := fillGateCycle(t, map[string]bool{SwitchDecodeAtPlannerFill: true}, domain.RoleDecode, "", true)
 	c.fillHeld = held(row("v", 0, 0))
-	assert.Equal(t, plannerFillPrice{capacity: 225_888}, c.decodePlannerPrice(fillGateRow(), 1250, 500, deploymentParams()),
+	assert.Equal(t, plannerFillPrice{capacity: 225_888}, c.decodePlannerPrice(fillGateRowAt(0.6), 1250, 500, deploymentParams()),
 		"none: the planner's fill")
 
 	assert.Equal(t, map[string]bool{"v": true}, held(row("v", 5, 0), row("w", 0, 0)), "the queue at the threshold")

@@ -353,14 +353,14 @@ func InitMetrics(registry prometheus.Registerer) error {
 	learnedStateK2Source = prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Name: constants.LLMSMLearnedStateK2Source,
-			Help: "1 for the source of the k2 a variant is priced on, as the cycle log names it: P1-obs (measured this cycle), P2-hist (the variant's own earlier measurement), P2-borrow (a sibling's, lower than the variant's own), P2-prior (the variant's own, measured under engine arguments it no longer runs, lower than what it would get now), P3-k2 (derived from engine flags), P4-k1 (no k2: the KV cache, or the stored estimate for an engine that publishes no cache config) or P1-obs-unadmitted (a saturated warm-pool bridge, or a saturated Ready replica of a variant mid-rollout, priced at its reading for one cycle, never recorded); k1-bound when the k2 is at or above k1, so the KV cache prices the replica. Taken from the lower-median replica, the one the cycle log's reason names. Absent when no replica of the variant reported this cycle.",
+			Help: "1 for the source of the k2 a variant is priced on, as the cycle log names it: P1-obs (measured this cycle), P2-hist (the variant's own earlier measurement), P2-borrow (a sibling's, lower than the variant's own), P2-prior (the variant's own, measured under engine arguments it no longer runs, lower than what it would get now), P3-k2 (derived from engine flags), P4-k1 (no k2: the KV cache, or the stored estimate for an engine that publishes no cache config) or P1-obs-unadmitted (a saturated warm-pool bridge, or a saturated Ready replica of a variant mid-rollout, priced at its reading for one cycle, never recorded); k1-bound when the k2 is at or above k1, so the KV cache prices the replica; planner-fill when the capacity planner's fill priced the replica (decode-at-planner-fill). Taken from the lower-median replica, the one the cycle log's reason names. Absent when no replica of the variant reported this cycle.",
 		},
 		learnedK2Labels,
 	)
 	learnedStateK2Age = prometheus.NewGaugeVec(
 		prometheus.GaugeOpts{
 			Name: constants.LLMSMLearnedStateK2AgeSeconds,
-			Help: "Seconds since the k2 a variant is priced on was last measured -- written, not read: a figure in use every cycle is read every cycle and still ages. The variant's own window for source P1-obs and P2-hist, the donor's for P2-borrow, the window the previous figure came from for P2-prior; absent for P3-k2, P4-k1, P1-obs-unadmitted and k1-bound, where no measured k2 prices the replica. Keeps its last value through a cycle whose collection or analysis failed.",
+			Help: "Seconds since the k2 a variant is priced on was last measured -- written, not read: a figure in use every cycle is read every cycle and still ages. The variant's own window for source P1-obs and P2-hist, the donor's for P2-borrow, the window the previous figure came from for P2-prior; absent for P3-k2, P4-k1, P1-obs-unadmitted, k1-bound and planner-fill, where no measured k2 prices the replica. Keeps its last value through a cycle whose collection or analysis failed.",
 		},
 		learnedK2Labels,
 	)
@@ -1085,6 +1085,9 @@ func InitMetrics(registry prometheus.Registerer) error {
 		return err
 	}
 	if err := registerDecodePackingMetrics(registry); err != nil {
+		return err
+	}
+	if err := registerCompositeMetrics(registry); err != nil {
 		return err
 	}
 	if err := registerSLOModelInputMetrics(registry); err != nil {

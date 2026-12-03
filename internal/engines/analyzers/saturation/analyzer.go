@@ -602,6 +602,10 @@ type SaturationAnalyzer struct {
 	// constructor, planner-only; the analyzer accepts it for the planner's
 	// replay (learnreplay.StatesFrom reads it) and reads it nowhere.
 	itlBandConformal bool
+	// itlBandHeldTier is SwitchITLBandHeldTier: off from the constructor,
+	// planner-only; the analyzer accepts it for the planner's replay
+	// (learnreplay.StatesFrom reads it) and reads it nowhere.
+	itlBandHeldTier bool
 	// tpotRatioCensored is SwitchTPOTRatioCensored: off from the
 	// constructor, and never read here (the planner reads R_q).
 	tpotRatioCensored bool
@@ -611,6 +615,10 @@ type SaturationAnalyzer struct {
 	// decodeBurstFill is SwitchDecodeBurstFill: off from the constructor,
 	// and never read here (the planner prices the fill a request sees).
 	decodeBurstFill bool
+	// decodeFallbackLine is SwitchDecodeFallbackLine: off from the
+	// constructor, on in the planner (learnreplay.PlannerSwitches), and
+	// never read here (the planner prices decode on the fallback line).
+	decodeFallbackLine bool
 	// backtestStepOutputDispersion is SwitchBacktestStepOutputDispersion:
 	// off from the constructor, on in the planner
 	// (learnreplay.PlannerSwitches), and never read here (the planner's
@@ -730,6 +738,13 @@ type SaturationAnalyzer struct {
 	// for SwitchDecodeOwesRouterBacklog and the charge last held
 	// (decodeAtMuWeight). Written only with the switch on.
 	decodeOwing map[string]*decodeOwingMemo
+	// decodeFillReads is, per namespace|model, what decode is priced on
+	// beyond the cycle's rows, as the planner prices it: the readings below
+	// the band the planner's reader floors its line with
+	// (noteDecodeBelowBand, written only with SwitchDecodeAtPlannerFill on),
+	// and the busiest/mean rank fill ratios of a line read at its busiest
+	// rank (noteBusiestRatios, written only with SwitchMoEBusiestRank on).
+	decodeFillReads map[string]*decodeFillMemo
 	// floorTrustCompleted is SwitchFloorTrustReadsCompletions
 	// (llm-d-incubation/llm-d-scaling-manager#54, throughput_floor.go): on
 	// from the constructor; a replay turns it off (SetSwitchesForReplay).
@@ -892,6 +907,7 @@ func NewSaturationAnalyzer(store *capacity.Store) *SaturationAnalyzer {
 		decodeFillSaturatedAt:  make(map[string]time.Time),
 		hotRankHeld:            make(map[string]hotRankMemo),
 		decodeOwing:            make(map[string]*decodeOwingMemo),
+		decodeFillReads:        make(map[string]*decodeFillMemo),
 		k2Settle:               make(map[string]*settleMemo),
 		fleetShape:             make(map[string]*shapeMemo),
 		itlTracker:             itl.NewTracker(),
@@ -1590,6 +1606,10 @@ func (a *SaturationAnalyzer) evictStaleHistory() Evicted {
 	// A P/D decode's evidence for SwitchDecodeOwesRouterBacklog: past
 	// decodeOwingMaxAge it is not read, so it goes with the model.
 	maps.DeleteFunc(a.decodeOwing, func(_ string, m *decodeOwingMemo) bool {
+		return now.Sub(m.seen) > variantTimeout
+	})
+	// What the planner fill reads beyond the rows goes with the model.
+	maps.DeleteFunc(a.decodeFillReads, func(_ string, m *decodeFillMemo) bool {
 		return now.Sub(m.seen) > variantTimeout
 	})
 	settled := len(a.k2Settle)

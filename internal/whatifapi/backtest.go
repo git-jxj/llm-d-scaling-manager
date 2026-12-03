@@ -373,6 +373,15 @@ type BacktestRequest struct {
 	// so. Off by default; only with TTFTModel rank-mixture-nl-line and
 	// RankMixtureRemainderSpread.
 	RankMixtureRemainderServer bool `json:"rankMixtureRemainderServer,omitempty"`
+	// RankMixtureCoordinatorParts fits each step of the TTFT behind an llm-d
+	// coordinator as its own part of the variant's Z: the coordinator's own
+	// time, the prefill phase's return, the decode phase's routing, the KV
+	// transfer and the decode engine's first step
+	// (whatif.RankMixtureOptions.CoordinatorParts). It changes nothing on a
+	// fit window with any step outside a coordinator layout. Off by default
+	// (the slo analyzer's slo-v2-coordinator-parts in
+	// learnreplay.PlannerSwitches); only with TTFTModel rank-mixture-nl-line.
+	RankMixtureCoordinatorParts bool `json:"rankMixtureCoordinatorParts,omitempty"`
 	// RankMixtureMinFitWindow is the shortest fit window the model, v2 or
 	// its variant, prices from, a duration ("4h"): absent, the server's
 	// default, else whatif.MinSpreadFitWindow (12h). A model fitted on a
@@ -1016,6 +1025,7 @@ func (s *Server) refit(ctx context.Context, in InputsRequest) (*inputsEntry, err
 	}
 	doc := res.Inputs
 	doc.SchemaVersion, doc.WhatifSchema = SchemaVersion, s.whatifSchema
+	doc.Assumed = withTTFTSourceLines(doc.Assumed, res.Latency)
 	doc.InputsID = contentID("inputs", res.Content)
 	if in.TTFTModel != "" || in.TPOTModel != "" {
 		// A fit read with the models' series is another entry than one read
@@ -1398,6 +1408,9 @@ func questionOf(fit, test *inputsEntry, req BacktestRequest, cutoff, until time.
 	if err := checkRemainderServer(req.RankMixtureRemainderServer, req.RankMixtureRemainderSpread, req.TTFTModel); err != nil {
 		return nil, err
 	}
+	if err := checkCoordinatorParts(req.RankMixtureCoordinatorParts, req.TTFTModel); err != nil {
+		return nil, err
+	}
 	if (req.RankMixtureMeasuredShape || req.RankMixtureFitP90Closure || req.RankMixtureKVWaitMean || req.RankMixturePerRequestSlope ||
 		req.RankMixtureSlowestPod || req.RankMixtureStructural || levelAsked(req)) &&
 		req.TTFTModel != string(whatif.QueueRankMixture) {
@@ -1736,7 +1749,8 @@ func (q *backtestQuestion) run(ctx context.Context) (*BacktestResponse, error) {
 		return nil, err
 	}
 	out := &BacktestResponse{Banner: backtestBanner, Split: q.split, Config: q.config, Step: q.step.Seconds(), Settle: q.settle.Seconds(),
-		Measured: source, MeasuredNote: measuredNote(source, q.pd()), Assumed: append([]string{}, q.assumed...), TTFT: q.targetAsked,
+		Measured: source, MeasuredNote: measuredNote(source, q.pd()),
+		Assumed: withTTFTSourceLines(append([]string{}, q.assumed...), test.latency), TTFT: q.targetAsked,
 		Steps: []BacktestStep{}, Notes: []string{}}
 	out.Fit = windowOf(q.fit, nil, q.cutoff)
 	out.Test = windowOf(test, q.testIndices, time.Time{})

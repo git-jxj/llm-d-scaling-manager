@@ -55,6 +55,13 @@ const PANEL_NOT_YET = "not yet available";
 const PANEL_NEAR_KNEE = "model-near-knee";
 const PANEL_NEAR_KNEE_WORDS = "near an uncertain knee";
 
+// PANEL_DECODE_FALLBACK is the estimate source of a decode figure the
+// planner priced on its decode fallback line (Figure.estimate.source, flag
+// DecodeFallbackLine): the model's own value, provisional, with a band
+// calibrated where the full line was known. The panel shows it as "≈ x"
+// with that band and the source, as it shows a fallback figure.
+const PANEL_DECODE_FALLBACK = "decode-fallback-line";
+
 // PANEL_MODEL_NAMES are the models' short names, as the panel prints them.
 const PANEL_MODEL_NAMES = {
   "rank-mixture-nl-line": "v2nl-line", "rank-mixture": "v2",
@@ -163,6 +170,12 @@ function panelPct(x) { return Math.round(100 * x) + " %"; }
 // why it is a fallback.
 function panelLimit(lim) {
   lim = lim || {};
+  const fb = lim.estimate && lim.estimate.source === PANEL_DECODE_FALLBACK ? lim.estimate : null;
+  if (lim.value != null && fb) {
+    const band = fb.band && fb.band.wide ? "band too wide to plan on" : fb.band && fb.band.spread != null ? "±" + panelPct(fb.band.spread) : "no band";
+    return {value: lim.value, fallback: true, bound: "", rel: "≈", text: "≈ " + panelNum(lim.value, "r/s"), band, source: PANEL_DECODE_FALLBACK + " (provisional)",
+      note: fb.reason || "priced on the decode fallback line"};
+  }
   if (lim.value != null) return {value: lim.value, fallback: false, bound: "", rel: "", text: panelNum(lim.value, "r/s"), band: "", source: "model", note: ""};
   const why = lim.refused ? lim.refused.reason : "no limit";
   const e = lim.estimate;
@@ -316,7 +329,8 @@ function panelLive(day, bt, win) {
     const row = {t: dayTime(b.start), lambda: lam, I, h, O, shape: sh.source || "", status: b.status || "",
       provided: b.actual || null, controller: c.planned || null, ctlNeeded: c.needed || null, short: c.short || null,
       ctlFrom: own ? "own" : rep ? "replayed" : "", warmUp: !!(rep && b.controllerReplayedWarmUp),
-      ctlLat: {ttft: l.ttft || null, tpot: l.tpot || null}, planner: b.needed || null, verdict: b.verdict || ""};
+      ctlLat: {ttft: l.ttft || null, tpot: l.tpot || null}, planner: b.needed || null, verdict: b.verdict || "",
+      sizedBy: c.sizedBy || null, paths: c.paths || null};
     const ok = x => x != null && isFinite(x);
     row.lI = ok(lam) && ok(I) ? lam * I : null;
     row.C = ok(row.lI) && ok(h) ? row.lI * h : null;
@@ -332,10 +346,16 @@ function panelLive(day, bt, win) {
     }
     latency.push(row);
   }
+  // pending says the replayed controller is still replaying toward the
+  // cursor at the plan's SLO (a new SLO starts it from the recording's
+  // first cycle): its figures so far are drawn and the rest is still to
+  // come, never the planner's under the controller's name.
+  const replay = (day && day.controllerReplay) || null;
+  const pending = !anyOwn && !!replay && replay.status === "replaying" && replay.caughtUp === false;
   // Needed and Planned are the controller's (X and Y) where the source
   // carries them, and the planner's figure for both only where it carries
   // none of the controller's. Running is what served (provided).
-  const controller = traffic.some(r => r.controller != null || r.ctlNeeded != null);
+  const controller = pending || traffic.some(r => r.controller != null || r.ctlNeeded != null);
   for (const r of traffic) {
     r.running = r.provided;
     r.planned = controller ? r.controller : r.planner;
@@ -346,10 +366,9 @@ function panelLive(day, bt, win) {
   // replayed says the controller's figures drawn are the replayed
   // controller's (no bucket carries its own); replay is the replay's state.
   const replayed = controller && !traffic.some(r => r.ctlFrom === "own");
-  const replay = (day && day.controllerReplay) || null;
   const ts = traffic.map(r => r.t).concat(latency.map(r => r.t));
   const step = (day && day.step) || (bt && bt.step) || 300;
-  return {traffic, latency, controller, controllerLatency, replayed, replay, t0: ts.length ? Math.min(...ts) : 0, t1: ts.length ? Math.max(...ts) + step : 1, step};
+  return {traffic, latency, controller, controllerLatency, replayed, replay, pending, t0: ts.length ? Math.min(...ts) : 0, t1: ts.length ? Math.max(...ts) + step : 1, step};
 }
 
 // PANEL_SUGGESTED_CONTROLLER and PANEL_SUGGESTED_PLANNER name the suggested
@@ -954,9 +973,20 @@ function panelReplicaChart(live, role) {
     {fmt: v => v.toFixed(0), aria: role + " replicas, provided and " + panelSuggestedLabel(live) + (live.controller ? ", beside the " + PANEL_PLANNER_LINE + "'s" : "")});
 }
 
+// panelSizedBy is which analyzers the controller's suggestion for role at
+// row r came from and the decision path, as the bucket says
+// (DayController.sizedBy, paths): "" where it says nothing.
+function panelSizedBy(r, role) {
+  const by = (r.sizedBy && r.sizedBy[role]) || [], paths = (r.paths && r.paths[role]) || [];
+  if (!by.length) return "";
+  return "; sized by " + by.join(" and ") + (by.length === 1 ? " alone" : "") + (paths.length ? " (" + paths.join(", ") + ")" : "");
+}
+
 // panelWhy is why the suggested count of a role differs from the one
 // provided, at the latest bucket that has both, naming whose suggestion it
-// is: the controller's, or the planner's at the SLO.
+// is: the controller's, or the planner's at the SLO; and, for the
+// controller's, which analyzers sized it where the bucket says
+// (panelSizedBy).
 function panelWhy(live, role) {
   const who = live.controller ? "suggested by the controller" : "suggested by the planner";
   const slo = live.controller ? "" : " at the SLO";
@@ -965,9 +995,10 @@ function panelWhy(live, role) {
     const has = panelCounts(r.provided, role), wants = panelCounts(r.suggested, role);
     if (has == null || wants == null) continue;
     const at = r.suggested.atLeast ? "at least " : "";
-    if (wants > has) return `${at}${wants} ${who}, ${has} provided: ${wants - has} short${slo}`;
-    if (wants < has) return `${at}${wants} ${who}, ${has} provided: ${has - wants} to spare${slo}`;
-    return `${has} provided, as ${who}`;
+    const by = live.controller ? panelSizedBy(r, role) : "";
+    if (wants > has) return `${at}${wants} ${who}, ${has} provided: ${wants - has} short${slo}${by}`;
+    if (wants < has) return `${at}${wants} ${who}, ${has} provided: ${has - wants} to spare${slo}${by}`;
+    return `${has} provided, as ${who}${by}`;
   }
   return live.controller ? "no bucket of the window has the controller's figure" : "no bucket of the window was sized";
 }
@@ -1008,10 +1039,15 @@ const PANEL_GRID_PLANNER = "planner at this SLO";
 // the TTFT and TPOT there with their provenance, the most it serves under
 // the SLO, and whether that reaches the rate.
 function panelGridRow(cand, plan, rate, ctx) {
-  const ttft = panelProvenance(plan.ttft && plan.ttft.line ? plan.ttft.line.atRate.figure : null, "ttft", ctx, plan.ttft && plan.ttft.statistic);
-  const tpot = plan.tpot ? panelProvenance(plan.tpot.atRate.figure, "tpot", ctx, plan.tpot.statistic) : null;
-  const L = panelLimit(plan.limits && plan.limits.fleet ? plan.limits.fleet : {});
-  const on = L.fallback ? " (on the fallback figure, " + L.text + " r/s)" : "";
+  // A fleet with no prefill role is priced on the aggregated models
+  // (plan.aggregated): its pods' TTFT, TPOT and limit, provisional.
+  const agg = plan.aggregated || null;
+  const ttftFig = agg ? agg.ttftAt || null : plan.ttft && plan.ttft.line ? plan.ttft.line.atRate.figure : null;
+  const ttft = panelProvenance(ttftFig, "ttft", ctx, plan.ttft && plan.ttft.statistic);
+  const tpot = plan.tpot ? panelProvenance(agg ? agg.tpotAt || null : plan.tpot.atRate.figure, "tpot", ctx, plan.tpot.statistic) : null;
+  const L = panelLimit(agg ? agg.limit : plan.limits && plan.limits.fleet ? plan.limits.fleet : {});
+  const on = (L.fallback ? " (on the fallback figure, " + L.text + " r/s)" : "") +
+    (agg ? " · provisional, aggregated" + ((agg.flags || []).includes("TTFTNotPriced") ? ": TTFT not priced, a lower bound" : "") : "");
   let verdict, meets = false;
   if (L.value == null) verdict = "no figure: " + L.note;
   else if (L.bound === "atMost" && L.value >= rate) verdict = "not known: at most " + panelNum(L.value, "r/s") + " r/s" + on;
@@ -1267,14 +1303,18 @@ const PANEL_CONTROLLER_NOTE = panelControllerLatencyNote(null);
 // replicas (llmsm_replicas_suggested and _provided) on live's source.
 function panelControllerReplicasNote(live) {
   if (live && live.controller && live.replayed) {
-    return "Needed and Planned: the controller replayed over this recording, " + panelControllerSetLabel(live.replay) +
+    return (live.pending ? panelRepricingNote(live.replay) : "") +
+      "Needed and Planned: the controller replayed over this recording, " + panelControllerSetLabel(live.replay) +
+      panelReplaySLONote(live.replay, live.policy) +
       " (X before the share and limits, Y after); it has no quota, node inventory, scale targets or router source, and uses the default variant cost." +
-      panelWarmUpNote(live) + panelReplayProgress(live.replay) + " The faint line is the planner's at this SLO.";
+      " Needed keeps the controller's release hysteresis: a replica goes only once demand falls under the scale-down boundary, so on a flat or falling load Needed can sit above the planner's demand-sized line." +
+      panelWarmUpNote(live) + (live.pending ? "" : panelReplayProgress(live.replay)) + panelReplayDetail(live.replay) + " The faint line is the planner's at this SLO.";
   }
   const why = live && live.replay && (live.replay.status === "unavailable" || live.replay.status === "failed") && live.replay.detail ?
     " The controller replay: " + live.replay.detail + "." : "";
   return (live && live.controller ?
-    "Needed and Planned: the controller's (llmsm_replicas_suggested, before the share and limits; llmsm_replicas_provided, after); the faint line is the planner's at this SLO, for comparison." :
+    "Needed and Planned: the controller's (llmsm_replicas_suggested, before the share and limits; llmsm_replicas_provided, after); the faint line is the planner's at this SLO, for comparison." +
+      " Needed keeps the controller's release hysteresis: a replica goes only once demand falls under the scale-down boundary, so on a flat or falling load Needed can sit above the planner's demand-sized line." :
     "Needed and Planned: the controller's (llmsm_replicas_suggested, _provided) are " + PANEL_NOT_ON_SOURCE + ", so both are the planner's at this SLO.") + why;
 }
 
@@ -1287,6 +1327,54 @@ function panelWarmUpNote(live) {
   if (!r || !(r.warmUpCycles > 0) || !r.warmUpThrough) return "";
   return " Its warm-up (" + r.warmUpCycles + " cycles, through " +
     new Date(r.warmUpThrough).toISOString().slice(11, 16) + " UTC) is before this window: every bucket here is past it.";
+}
+
+// panelSLOWords is an SLO's targets in words, "TTFT p90 ≤ 1.00 s, TPOT
+// mean ≤ 50 ms", or "" with none.
+function panelSLOWords(slo) {
+  const of = (name, o) => o ? name + " " + o.statistic + " ≤ " + panelSec(o.seconds) : "";
+  return [of("TTFT", slo && slo.ttft), of("TPOT", slo && slo.tpot)].filter(x => x).join(", ");
+}
+
+// panelReplaySLONote is what the replica note says of the SLO the
+// controller was replayed at (DayControllerReplay.slo): the page's, put in
+// the place of the recording policy's own targets where they differ, as if
+// someone set the SLO analyzer to it. policy is the inputs' (inputs.policy):
+// an objective from the server is not the policy's own.
+function panelReplaySLONote(replay, policy) {
+  const slo = replay && replay.slo;
+  if (!slo) return "";
+  const words = panelSLOWords(slo);
+  let out = words ? ", at this SLO (" + words + ")" : ", at the recording policy's own SLO (the page's targets are not ones a controller's policy states)";
+  const own = o => o && o.from !== "server" ? o : null;
+  const p = policy || {}, pt = own(p.ttft), pd = own(p.tpot);
+  const differs = (mine, theirs) => !!mine && !!theirs && (mine.statistic !== theirs.statistic || Math.abs(mine.seconds - theirs.seconds) > 1e-9);
+  const moved = [differs(slo.ttft, pt) ? "TTFT " + pt.statistic + " ≤ " + panelSec(pt.seconds) : "",
+    differs(slo.tpot, pd) ? "TPOT " + pd.statistic + " ≤ " + panelSec(pd.seconds) : ""].filter(x => x);
+  if (moved.length) out += ", in place of the recording policy's " + moved.join(", ");
+  if (slo.unstated && slo.unstated.length) {
+    out += "; " + slo.unstated.join(" and ") + " " + (slo.unstated.length > 1 ? "are" : "is") +
+      " not a target a controller's policy states (TTFT at p50 to p99, TPOT as a mean), so the replay leaves " + (slo.unstated.length > 1 ? "them" : "it") + " out";
+  }
+  return out;
+}
+
+// panelRepricingNote is what the replica note opens with while the
+// controller is replayed at a new SLO toward the cursor: how far it has
+// got, and that the buckets past it fill in as it reaches them.
+function panelRepricingNote(replay) {
+  const through = replay && replay.through ? " through " + new Date(replay.through).toISOString().slice(11, 16) + " UTC" : "";
+  return "Re-pricing at the new SLO: the controller is replayed again from the recording's first cycle, " + ((replay && replay.cycles) || 0) +
+    " cycles so far" + through + "; Needed and Planned fill in as it reaches each bucket. ";
+}
+
+// panelReplayDetail is what the server says of a replay that runs or ran
+// to its end (DayControllerReplay.detail): cycles replayed with no
+// ScaledObject floor or ceiling. A failed replay's detail is in
+// panelReplayProgress.
+function panelReplayDetail(replay) {
+  if (!replay || !replay.detail || (replay.status !== "replaying" && replay.status !== "done")) return "";
+  return " The controller replay: " + replay.detail + ".";
 }
 
 // panelReplayProgress says how far the replayed controller has got, where

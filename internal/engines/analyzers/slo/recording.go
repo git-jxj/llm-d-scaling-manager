@@ -271,6 +271,9 @@ func (a *Analyzer) switchFields() map[string]*bool {
 		SwitchV2MeasuredShape: &a.v2MeasuredShape,
 		SwitchV2FitP90Closure: &a.v2FitP90Closure,
 		SwitchV2KVWaitMean:    &a.v2KVWaitMean,
+		// v2nl-line's TTFT behind a coordinator, step by step
+		// (model_learners.go). Off from the constructor.
+		SwitchV2CoordinatorParts: &a.v2CoordinatorParts,
 		// v2's per-request slope and slowest pod (model_learners.go). Off
 		// from the constructor.
 		SwitchV2PerRequestSlope: &a.v2PerRequestSlope,

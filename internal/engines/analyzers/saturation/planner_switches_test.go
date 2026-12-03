@@ -26,12 +26,13 @@ func TestPlannerSwitches_OffFromTheConstructor(t *testing.T) {
 	fields := a.switchFields()
 	for _, name := range []string{SwitchPrefillALowLoadPerRank, SwitchPrefillAEngineTiming, SwitchPrefillQueueByCapacity,
 		SwitchPrefillFBusyMinutes, SwitchPrefillFPooledMinutes, SwitchPrefillALowLoadByRate, SwitchPrefillAMedianOverhead,
-		SwitchITLAdaptiveBandFloor, SwitchITLHoldSteadySlope, SwitchITLLineAtFloor, SwitchITLBandIntercept, SwitchITLBandConformal,
+		SwitchITLAdaptiveBandFloor, SwitchITLHoldSteadySlope, SwitchITLLineAtFloor, SwitchITLBandIntercept, SwitchITLBandConformal, SwitchITLBandHeldTier,
 		SwitchTPOTRatioCensored, SwitchDecodeResidencePull, SwitchDecodeBurstFill, SwitchBacktestStepOutputDispersion,
 		SwitchPlannerCapAtStepBudget, SwitchPrefillVPFloorServed, SwitchPrefillVPServedUnqueued, SwitchPrefillVPWindowBest, SwitchPrefillVPAtServedWork, SwitchMoEBusiestRank,
 		SwitchITLBatchTerm, SwitchPrefillVPOccupancyPlateau, SwitchPrefillVPPromptCoverage, SwitchPrefillVPLoneRate, SwitchPrefillVPServiceLine, SwitchPrefillHitAtCount,
 		SwitchPrefillFLoadCurve, SwitchStepBudgetPromptReading, SwitchQueueDrainFluidAfterStart, SwitchITLLineRowWeighted,
-		SwitchFloorTrustOnShrinkingQueue, SwitchShareSplitCappedBacklog, SwitchStartKeepsAdmittedStarts, SwitchITLFloorCapsLearnedB, SwitchRoleWiseScaleDown, SwitchDecodeAtPlannerFill} {
+		SwitchFloorTrustOnShrinkingQueue, SwitchShareSplitCappedBacklog, SwitchStartKeepsAdmittedStarts, SwitchITLFloorCapsLearnedB, SwitchRoleWiseScaleDown, SwitchDecodeAtPlannerFill,
+		SwitchDecodeFallbackLine} {
 		require.Contains(t, fields, name)
 		assert.False(t, *fields[name], "%s is planner-only: off from the constructor", name)
 	}

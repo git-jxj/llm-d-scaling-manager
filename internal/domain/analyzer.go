@@ -367,7 +367,16 @@ type VariantCapacity struct {
 	// recorded), "P2-hist", "P2-prior" (the variant's own figure from engine
 	// arguments it no longer runs), "P2-borrow", "P3-k2", "P4-k1", "no-data",
 	// "error". Throughput uses "T1-ols", "T2-pinned", "T2-default", "T2-failed".
+	// The composite sets it to the decision path that chose the variant's
+	// need (allocation.DecisionPath).
 	Reason string
+
+	// Contributors names, sorted, every analyzer whose need the composite
+	// chose the variant's replicas from this cycle
+	// (allocation.Decision.Contributors): set on the composite's variants
+	// only, nil on an analyzer's own. A listed analyzer missing from it did
+	// not size the variant (llmsm_composite_contributor).
+	Contributors []string `learnrec:"omitzero"`
 
 	// Borrowed lists what this variant was priced from that a sibling
 	// variant learned, this cycle: a k2 below its own capacity (P2-borrow) and
@@ -381,7 +390,9 @@ type VariantCapacity struct {
 	// the replica the variant's per-replica capacity was taken from -- the
 	// lower-median replica, the one Reason names -- or k1-bound when that
 	// replica's k2 is at or above its k1, so the KV cache prices it and the
-	// k2 has no age worth reporting. K2Age is how long ago the window that figure came
+	// k2 has no age worth reporting, or planner-fill when the capacity
+	// planner's fill priced that replica (the saturation analyzer's
+	// decode-at-planner-fill switch), with no age either. K2Age is how long ago the window that figure came
 	// from was last WRITTEN, when HasK2Age: the variant's own window for
 	// P1-obs and P2-hist, the donor's for P2-borrow; P3-k2 and P4-k1 come
 	// from no window. A read does not make a figure younger. K2Source is

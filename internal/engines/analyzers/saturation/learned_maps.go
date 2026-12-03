@@ -126,6 +126,7 @@ func (a *SaturationAnalyzer) learnedMapsLocked() []learnedMap {
 		registered("decodeFillSaturatedAt", scopeITLKey, a.decodeFillSaturatedAt).working(),
 		registered("hotRankHeld", scopeShared, a.hotRankHeld),
 		registered("decodeOwing", scopeShared, a.decodeOwing).working(),
+		registered("decodeFillReads", scopeShared, a.decodeFillReads).working(),
 		registered("k2Settle", scopeShared, a.k2Settle),
 		registered("fleetShape", scopeShared, a.fleetShape),
 		registered("ownSettled", scopeShared, a.ownSettled),

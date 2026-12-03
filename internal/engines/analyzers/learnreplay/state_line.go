@@ -49,11 +49,10 @@ type lineSamples struct {
 	sequences map[string]*itl.SequenceReadings
 	seqAxis   bool
 	// ratios is each variant's latest busiest/mean rank fill ratios
-	// (domain.ReplicaMetrics.BusiestRankFillRatio), at most
-	// busiestRatioRows of them, from rows whose busiest rank fills at least
-	// the band's bottom; kept only for a variant whose line is read at its
-	// busiest rank (saturation.SwitchMoEBusiestRank).
-	ratios map[string][]float64
+	// (itl.BusiestRatios: the saturation analyzer keeps its own by the same
+	// rule), kept only for a variant whose line is read at its busiest rank
+	// (saturation.SwitchMoEBusiestRank).
+	ratios itl.BusiestRatios
 	// fit is each variant's steady rows, off a ramp, in the band and above
 	// it (an above-band line's are there), over a line's whole window
 	// (fitRowsAge) and not its latest shapeCycles cycles alone: the rows a
@@ -69,22 +68,10 @@ type lineSamples struct {
 // (itl.DefaultSteadyCarry).
 const fitRowsAge = itl.DefaultObservationMaxAge + itl.DefaultSteadyCarry
 
-// busiestRatioRows is how many rows a variant's busiest/mean rank fill ratio
-// is the median of: one row a replica a cycle, so an hour of one replica at
-// the default 15 s cycle, 7.5 minutes of eight.
-const busiestRatioRows = 240
-
-// busiestRatio is the median of the variant's ratios, 0 with none.
+// busiestRatio is the median of the variant's ratios, 0 with none
+// (itl.BusiestRatios.Ratio).
 func (l *lineSamples) busiestRatio(variant string) float64 {
-	rs := l.ratios[variant]
-	if len(rs) == 0 {
-		return 0
-	}
-	s := slices.Sorted(slices.Values(rs))
-	if n := len(s); n%2 == 1 {
-		return s[n/2]
-	}
-	return (s[len(s)/2-1] + s[len(s)/2]) / 2
+	return l.ratios.Ratio(variant)
 }
 
 // fillForITL is the k a row's ITL pairs with as the line was read: at the
@@ -100,8 +87,8 @@ func fillForITL(rm domain.ReplicaMetrics, busiest func(variant string) bool) flo
 
 func newLineSamples() *lineSamples {
 	return &lineSamples{steady: map[string][]whatif.LineRow{}, ramps: map[string][]whatif.LineRow{},
-		above:  map[string][]whatif.LineRow{},
-		ratios: map[string][]float64{}, fit: map[string][]whatif.LineRow{}, ownFitAt: map[string]time.Time{},
+		above: map[string][]whatif.LineRow{},
+		fit:   map[string][]whatif.LineRow{}, ownFitAt: map[string]time.Time{},
 		maxFill: map[string]float64{}, sequences: map[string]*itl.SequenceReadings{}}
 }
 
@@ -188,13 +175,20 @@ func (l *lineSamples) rows(variant string) []whatif.LineRow {
 // whose line is read at the busiest rank (fillForITL): their rows are read
 // there too, and their busiest/mean ratios kept. kOf is each variant's k a
 // row's accepted drafts are read against (itl.RowSequences), nil for none.
+//
+// The rows are the engines' (domain.EngineRows): a LeaderWorkerSet group
+// whose Pods each run an engine is read engine by engine, as the analyzer's
+// ITL tracker and its band floor read it. Its merged row is the mean of its
+// engines' fills and ITLs, which hides the spread the line is fitted from,
+// so the planner's line state, fit rows and below-band floor were read off
+// different rows than the line they describe.
 func (l *lineSamples) note(in domain.AnalyzerInput, cycle int, at time.Time, busiest func(variant string) bool,
 	kOf whatif.MaxAccepted) {
 	policy, _ := in.Config.(*config.ScalingPolicy)
 	steady := policy.ITLSteadiness()
 	bottom, top := policy.ITLBand()
 	roles := rolesOf(in)
-	for _, rm := range in.ReplicaMetrics {
+	for _, rm := range domain.EngineRows(in.ReplicaMetrics) {
 		if !prefill.Serving(rm) || domain.CanonicalRole(roles[rm.VariantName]) == domain.RolePrefill {
 			continue
 		}
@@ -206,12 +200,8 @@ func (l *lineSamples) note(in domain.AnalyzerInput, cycle int, at time.Time, bus
 		// The ratio's filter reads the busiest rank's peak, not fillForITL's
 		// k, on purpose: it asks whether the pod was loaded as the band's
 		// bottom counts load, at the rank that sets its step.
-		if r, ok := rm.BusiestRankFillRatio(); ok && busiest != nil && busiest(rm.VariantName) &&
-			rm.BusiestRankKvUsage() >= bottom {
-			l.ratios[rm.VariantName] = append(l.ratios[rm.VariantName], r)
-			if n := len(l.ratios[rm.VariantName]); n > busiestRatioRows {
-				l.ratios[rm.VariantName] = l.ratios[rm.VariantName][n-busiestRatioRows:]
-			}
+		if busiest != nil && busiest(rm.VariantName) {
+			l.ratios.Note(rm, bottom)
 		}
 		s := itl.RowShape(rm)
 		// The ramp gate, and the reading below the band kept by the

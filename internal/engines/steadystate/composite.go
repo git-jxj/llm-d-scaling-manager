@@ -121,6 +121,10 @@ func composeSignal(
 
 		d := allocation.ResolveSO(eligibleAnalyzers, sat, vc.VariantName)
 		vc.Reason = string(d.Path)
+		vc.Contributors = nil
+		if len(d.Contributors) > 0 {
+			vc.Contributors = slices.Sorted(slices.Values(d.Contributors))
+		}
 		for _, name := range d.Contributors {
 			contributors[name] = true
 		}

@@ -92,6 +92,7 @@ controller by default.
 | Switch | Analyzer | Controller | Capacity planner | What it does on |
 | --- | --- | --- | --- | --- |
 | `decode-at-planner-fill` | saturation | off | on | A live decode replica is priced at the fill the planner prices decode at, not at k2, once it has gone `plannerRules.recentSaturation` without a saturation reading. k2 is still computed and stored. |
+| `decode-fallback-line` | saturation | off | on | Where the decode line has no full fit (`NoLine`, `PinnedDefaultB`), the planner prices decode on a line through the floor read below the band with the slope of its readings, and gives every decode figure on it a calibrated band (flag `DecodeFallbackLine`). Provisional. The controller does not read it. |
 | `floor-trust-on-shrinking-queue` | saturation | off | on | While a role's queue shrinks, its arrival rate is trusted in full, so the floor does not lag a drop. |
 | `itl-aggregated-prefill-share` | saturation | off | off | Takes an aggregated pod's prefill share out of the running-sequence ITL line. Does nothing without `itl-sequence-axis`. |
 | `itl-band-conformal` | saturation | off | on | The planner widens a TPOT's ITL band by the conformal quantile calibrated for the fleet's class. The controller prices no ITL band from it. |
@@ -108,6 +109,7 @@ controller by default.
 | `slo-latency-estimates` | slo | off | on | Publishes the calibrated band `llmsm_slo_predicted_band_seconds` beside the v2 figures. |
 | `slo-online-latency` | slo | off | on | The online learner publishes a TTFT and a TPOT every cycle (`learner="online"`). |
 | `slo-tpot-below-band` | slo | off | on | The TPOT mean below the ITL band is read the way the planner reads it. |
+| `slo-v2-coordinator-parts` | slo | off | off | Fits each step of the TTFT behind an llm-d coordinator as its own part of the v2nl-line recipe. Needs `slo-v2-nl-line`. Not validated. |
 | `slo-v2-empty-gate-abstains` | slo | off | on | A v2 fit whose held-out folds scored no step does not pass its gate. |
 | `slo-v2-fit-p90-closure` | slo | off | off | Closes the v2 fit window's own p90 gap and floors its constant. Not validated. |
 | `slo-v2-held-out-fold-spread` | slo | off | on | The v2 held-out folds are priced at a spread fitted inside each fold. |

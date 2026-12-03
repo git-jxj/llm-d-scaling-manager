@@ -63,6 +63,10 @@ func TestEngineNotes_EachUnmodeledConfiguration(t *testing.T) {
 			pv.state.Params.ExpertParallel, pv.state.Params.DataParallelSize = true, 8
 			pv.state.Params.MemoryLayout = "all2all_backend=deepep_low_latency"
 		}, moeDataParallel, "DP 8 with expert parallelism, batched all-to-all: ranks step with the busiest, fill is the mean"},
+		{"MoE DP with EP, read at the busiest rank", func(pv *pricedVariant) {
+			pv.state.Params.ExpertParallel, pv.state.Params.DataParallelSize = true, 8
+			pv.state.BusiestRankFill = true
+		}, moeDataParallel, "DP 8 with expert parallelism: ranks step with the busiest, fill is the busiest rank's"},
 		{"MTP past a wide-EP budget", func(pv *pricedVariant) {
 			pv.state.Params.EffectiveMaxBatchedTokens = 256
 			pv.state.Params.CUDAGraphCaptureMax = 1024 // the graphs hold the batch: the budget alone binds
@@ -103,6 +107,12 @@ func TestEngineNotes_EachUnmodeledConfiguration(t *testing.T) {
 		{"the parser's default cap on an H200", func(pv *pricedVariant) {
 			pv.state.Params.MaxNumSeqsSet, pv.state.BatchCapSource = false, batchCapSourceDefault
 		}, defaultBatchCapBelowRelease, "priced at 256 a rank; vLLM on H200 defaults to 1024: state --max-num-seqs or --batch-cap"},
+		// Set and unread: the figure rests on the default, and telling the
+		// operator to state the flag they stated would be wrong.
+		{"a stated cap the parser could not read", func(pv *pricedVariant) {
+			pv.state.Params.MaxNumSeqsSet, pv.state.BatchCapSource = false, batchCapSourceDefault
+			pv.state.Params.Unresolved = []string{"max_num_seqs"}
+		}, batchCapUnresolved, "--max-num-seqs is set and could not be read: priced at the default 256 a rank; pass --batch-cap"},
 	} {
 		pv := denseVariant()
 		p := *pv.state.Params

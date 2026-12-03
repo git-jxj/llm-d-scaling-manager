@@ -64,6 +64,13 @@ const (
 	// default of 256 where the engine's release runs 1024 on its accelerator:
 	// the decode figures can over-ask up to four times.
 	defaultBatchCapBelowRelease whatif.Flag = "DefaultBatchCapBelowRelease"
+	// batchCapUnresolved is a batch cap priced at the parser's default where
+	// the engine's arguments set --max-num-seqs and the parser could not read
+	// it: the cap the engine runs may be lower, and every decode figure rests
+	// on the default. The controller does not price such a replica at the
+	// fill (its decision line says boundBy=batch-cap-unresolved); the planner
+	// answers, and says so.
+	batchCapUnresolved whatif.Flag = "BatchCapUnresolved"
 	// batchBeyondFit is a decode figure whose fill runs more sequences an
 	// engine rank than the most the rows the ITL line was fitted on held (the
 	// held fit's rows for a held line), whatever the KV a request: ITL also
@@ -126,7 +133,13 @@ func (pv pricedVariant) engineNotes() []engineNote {
 		if p.BatchedDPMoE() {
 			a2a = ", batched all-to-all"
 		}
-		add(moeDataParallel, "DP %d with expert parallelism%s: ranks step with the busiest, fill is the mean", dp, a2a)
+		// The fill the answer names is the busiest rank's where the line is
+		// read there (busiestRankFill), and the mean over the ranks otherwise.
+		fill := "fill is the mean"
+		if pv.state.BusiestRankFill {
+			fill = "fill is the busiest rank's"
+		}
+		add(moeDataParallel, "DP %d with expert parallelism%s: ranks step with the busiest, %s", dp, a2a, fill)
 	}
 	k := p.SpeculativeTokens()
 	if budget := p.StepBudget(); budget > 0 && batch > 0 && batch*int64(1+k) > budget {
@@ -163,8 +176,13 @@ func (pv pricedVariant) engineNotes() []engineNote {
 	if p.ExtensibleKVCacheOn() {
 		add(extensibleKVCache, "vLLM %s: KV capacity can grow past what start-up read", p.VLLMVersion)
 	}
-	if def := capacity.VLLMDefaultMaxNumSeqs(p.VLLMVersion, pv.state.Accelerator); p.Engine == inferenceengine.EngineVLLM &&
-		pv.state.BatchCapSource == batchCapSourceDefault && pv.perRank == pv.state.BatchCap && def > pv.perRank {
+	atDefault := pv.state.BatchCapSource == batchCapSourceDefault && pv.perRank == pv.state.BatchCap
+	switch def := capacity.VLLMDefaultMaxNumSeqs(p.VLLMVersion, pv.state.Accelerator); {
+	case atDefault && p.MaxNumSeqsUnresolved():
+		// Stated and unread: stating it again would not help.
+		add(batchCapUnresolved, "--max-num-seqs is set and could not be read: priced at the default %d a rank; pass --batch-cap",
+			pv.perRank)
+	case atDefault && p.Engine == inferenceengine.EngineVLLM && def > pv.perRank:
 		add(defaultBatchCapBelowRelease, "priced at %d a rank; vLLM on %s defaults to %d: state --max-num-seqs or --batch-cap",
 			pv.perRank, pv.state.Accelerator, def)
 	}

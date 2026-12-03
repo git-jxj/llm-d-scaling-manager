@@ -170,7 +170,7 @@ Any other path is a 404.
 | `--shutdown-timeout` | How long requests in flight may run after Ctrl-C. Default 10s. |
 | `--plan-budget` | How long one plan may be priced. Default 5m; 0 is the default too. At most 9m. See [The plan budget](#the-plan-budget). |
 | `--max-inputs N` | How many sources are loaded at once. Default 2. Each holds its replay's memory while it loads. Past it, `POST /v1/inputs` is a 503 with `Retry-After`. |
-| `--inputs-cache-size SIZE` | The most memory the loaded sources kept may take in all, such as `256Mi` (the default). Each source's memory is an estimate, not a measure. At most 16 are kept. The least used is dropped first; the newest is always kept. |
+| `--inputs-cache-size SIZE` | The most memory the loaded sources kept may take in all, such as `256Mi` (the default). Each source's memory is an estimate, not a measure. At most 16 are kept. The least used is dropped first; the newest is always kept. The replays of the recordings read are kept beside them, so that the same recording is not read again, and take at most as much again. |
 | `--allow-upload` | Lets people upload a recording from the page, or with `POST /v1/recordings`. Off by default. See [Upload a recording](#upload-a-recording). |
 | `--upload-max-size SIZE` | With `--allow-upload`, the largest upload, such as `256Mi` (the default). |
 | `--experimental-ttft[=v2\|=v2nl-line\|=v2agg]` | Alone, every source is read as if the request asked for `experimentalTTFT`. `=v2` instead prices every backtest that names no `ttftModel` with `rank-mixture`, and every source is loaded as if it asked for `ttftModel` `rank-mixture` (the main view's TTFT). `=v2nl-line` does the same with `rank-mixture-nl-line`, and `=v2agg` with `rank-mixture-agg`, the aggregated fleet's model ([how it reads](accuracy.md#the-aggregated-model---experimental-ttftv2agg)). Experimental, not validated. See [Serve with the experimental v2 models](page-and-commands.md#serve-with-the-experimental-v2-models). Not given, each source takes the TTFT model its class earns ([which model prices](accuracy.md#which-model-prices-by-the-fleets-class)); `=off` serves the classic model over that table. |
@@ -184,6 +184,7 @@ Any other path is a 404.
 | `--replay-snapshots N` | With `--replay`: how many snapshots, evenly spaced by cycle, the last cycle the last of them. Default 48, at most 400. Each is a state held in memory, and the inputs kept grow past 16 to hold them all. |
 | `--replay-window D` | With `--replay`: the window the Live graphs draw, ending at the cursor. Default `6h`. |
 | `--replay-start D` | With `--replay`: where the cursor starts, past the first cycle. Default `--replay-window`. |
+| `--replay-model M`, `--replay-decode-variant V`, `--replay-prefill-variant V` | With `--replay`: the fleet to play back where the recording holds more than one, as the request fields `model`, `decodeVariant` and `prefillVariant` name it; the model without its namespace. Default the only one; a recording of several without them fails, and `detail` names the flag to add. |
 | `--ttft-target T[@STAT]`, `--tpot-target T[@STAT]` | The SLO a source whose scaling policy sets none starts from on the page and the panel, such as `8s@p90` and `50ms`: the inputs' `policy.ttft` and `policy.tpot` carry it with `from` `server`. The TTFT statistic is `p90` and the TPOT one the mean where none is named. A source's own policy wins, and anyone on the page can still set another target. Not given, the page starts at TTFT p90 1 s and TPOT mean 50 ms. |
 | `--experimental-tpot=v2` | Every backtest that names no `tpotModel` is priced with `renewal-lognormal`, and every source is loaded as if it asked for `tpotModel` `renewal-lognormal` (the main view's TPOT p90 and p95). `=v2-mix` does the same with `renewal-lognormal-per-length`, the per-length mixture. Experimental, not validated. See [The v2 TPOT curve](page-and-commands.md#the-v2-tpot-curve). Not given, each source takes the TPOT model its class earns; `=off` serves the classic percentiles over that table. |
 
@@ -304,7 +305,7 @@ is the model's own, which the source does not carry.
 | `fleet.prefill`, `fleet.decode` | the recorded counts | 1 to 64. |
 | `traffic.classes.critical.rate` | the operating point | Requests per second over the model: in v1 the total rate. `regular` and `batch` must be 0. With one knee refused, the default is headroom times the other knee, a rate to start from (see `limits.chosen.rateSource`). Required (a 400 without it) only when neither knee is answered. |
 | `traffic.classes.critical.concurrency` | none | The load as requests in the system on average, in place of `rate` (giving both is a 400). The plan prices at the rate at which the scenario's fleet holds that many: rate x (TTFT mean + (OL - 1) x TPOT mean) equals it (Little's law), found below the lower knee. `limits.chosen.rateSource` is then `concurrency`, and `limits.chosen.fromConcurrency` gives the concurrency asked and the rate, with `atKnee: true` where the fleet holds fewer requests than that below its knee: the rate is then the knee's (or where the mean time in system is first refused, short of it), and more concurrency adds queueing, not throughput; `lowerBound` is never set (a TTFT priced from a lower bound of V_P is not an upper bound, #515). A 400 where no knee is answered, where the fleet holds fewer than that below a prefill knee that is only a lower bound (whether it saturates there is not known), where the mean TTFT or TPOT is refused at every rate, or with no output length known. Above 0 and at most 1048576. |
-| `traffic.mix` | `"observed"` | Or `{"promptTokens": N, "outputTokens": N, "prefixHitRate": h}`, priced as the CLI's `--assume-input-tokens` and `--assume-output-tokens` and flagged `AssumedShape`. `prefixHitRate` is a prefix-cache hit from 0 to below 1, priced in place of `observed.prefixHitRate` as a report's `IL/OL/hit` shape is; a plan and a size take it, a day plan refuses it (each bucket is priced at its own). The hit nets the prompt priced, so state `promptTokens` beside it: on a P/D fleet the observed prompt is what the prefill pods computed, already net of their cache, and a hit alone moves no prefill figure. Any key left out stays observed. |
+| `traffic.mix` | `"observed"` | Or `{"promptTokens": N, "outputTokens": N, "prefixHitRate": h}`, priced as the CLI's `--assume-input-tokens` and `--assume-output-tokens` and flagged `AssumedShape`. `prefixHitRate` is a prefix-cache hit from 0 to below 1, priced in place of `observed.prefixHitRate` as a report's `IL/OL/hit` shape is; a plan and a size take it, a day plan refuses it (each bucket's prompt is priced as its own cycles read it). The hit nets the prompt priced, so state `promptTokens` beside it: on a P/D fleet the observed prompt is what the prefill pods computed, already net of their cache, and a hit alone moves no prefill figure. Any key left out stays observed. |
 | `traffic.arrivalCV2` | Poisson | As `--arrival-cv2`. |
 | `slo.ttft` | the policy's | `statistic` `mean` or `pNN`, `target` in seconds. A TTFT target is required. `bucketTargets` sets a target per bucket of the per-bucket view, keyed by bucket name. |
 | `slo.tpot` | the policy's (a mean) | `statistic` `mean`, `pNN` or `none`. |
@@ -392,7 +393,7 @@ an uncertain knee". Show it as "≥ value", never as a point or with a "±".
 | Key | What it is |
 | --- | --- |
 | `value`, `unit` | The estimate: in seconds for a latency, in r/s for a limit or the headroom (see [Limit estimates](#limit-estimates)). Absent for `none`. For a bound it is the bound, not a point. |
-| `source` | Where the value came from, strongest first: `model` (the figure's own value), `model-near-knee` (a TTFT the planner's own model priced at 0.85 or more of its knee, where its queue term is not reliable), `trend` (a line of the source's own measured latency against load per pod, read inside the load it measured), `bound` (that line at the edge of the measured load, past it), `none` (nothing could read one). |
+| `source` | Where the value came from, strongest first: `model` (the figure's own value), `model-near-knee` (a TTFT the planner's own model priced at 0.85 or more of its knee, where its queue term is not reliable), `trend` (a line of the source's own measured latency against load per pod, read inside the load it measured), `bound` (that line at the edge of the measured load, past it), `decode-fallback-line` (a decode figure priced on the decode fallback line, flag `DecodeFallbackLine`: no full ITL line fitted, so the line runs through the floor read below the band with the readings' slope; its band is calibrated on recordings where the full line is known, and the figure is provisional), `none` (nothing could read one). |
 | `bound` | Set only for a bound: `atLeast` (from below: the load is above any measured, or the figure is near the knee) or `atMost` (from above: the load is below any measured). Test `bound`, not `source`, to tell a bound from a point: a `model-near-knee` estimate with no band of its own is a bound from below whose `value` is the figure's no-queue floor (`floor`), not its `value`. |
 | `reason` | Why each stronger source refused, what the value rests on, and what its band does not rest on. |
 | `modelRefused` | The model's refusal reason, where it refused. |
@@ -474,7 +475,8 @@ and so does `limits.fleet.withoutHeadroom`.
 | `sizeOn` | `point` | What the fleet must reach the rate with: `point`, its limit, or `low`, the low end of the limit's span over V_P and f (about five times the cost). |
 | `spare` | `0` | Replicas of each role to add to the answer, 0 to 64: `answer.withSpare` is the fleet that still serves the rate with that many replicas of each role lost. |
 
-The inputs must have a prefill variant; a source with none is a 400. The search
+On a source with no prefill variant the size counts pods instead: see
+[a fleet with no prefill role](#a-fleet-with-no-prefill-role). The search
 finds the fleet of the fewest GPUs whose fleet limit reaches the rate: each
 role's replicas times its GPUs per replica, as the inputs state them
 (`fleet.prefill.gpusPerReplica`, `fleet.decode.gpusPerReplica`). Of two with
@@ -499,6 +501,7 @@ judged must also hold that role at the peak.
 | `answer.fewerPrefill`, `answer.fewerDecode` | The fleet with one replica fewer of that role: its limit, its shortfall (`headroom`, negative), and the role that binds. Absent when the role has one replica. |
 | `answer.plan` | The plan at that fleet, exactly as `POST /v1/plan` returns it. |
 | `unmet` | Instead of `answer` when no fleet within the bound serves the rate: `refused` (the reason, such as `NoPrefillCapacity` or `TargetBelowFloor`, or `ReplicaBoundReached` with the figure the bound reached), `role` (`decode`, `prefill`, or `fleet` when each role alone reaches the rate and the fleet does not), and `atBound`, the fleet at the bound. |
+| `aggregated` | On a source with no prefill variant only: how the pods were priced, as a day plan's `aggregated`, with `ttftAt` and `tpotAt` (the latency at the answer's pods, or the bound's, and the rate), `refused`, `flags` and `notes`. `answer.fleet.prefill` is 0, `answer.plan` is absent, and `fewerDecode` is one pod fewer. |
 
 A size with no fleet within the bound is a 200 with `unmet`, not an error.
 A decode knee the source refuses (such as `NoLine`, `PinnedDefaultB` or
@@ -580,7 +583,9 @@ a 24-hour window. It takes the size's `slo`, `assume`, `headroom` and
 `maxReplicas`, and `traffic` with `mix` and `arrivalCV2` only (a rate is a
 400: each bucket's rate is its own), and three more. Unlike a size, it needs no
 TTFT target: with none in `slo.ttft` or the policy, prefill is not sized,
-decode is sized alone, and the missing target adds nothing to `refused`.
+decode is sized alone, and the missing target adds nothing to `refused`. A
+source with no prefill variant is sized too, its pods counted in
+`needed.decode`: see [a fleet with no prefill role](#a-fleet-with-no-prefill-role).
 
 | Key | Default | Notes |
 | --- | --- | --- |
@@ -588,7 +593,7 @@ decode is sized alone, and the missing target adds nothing to `refused`.
 | `sizeFor` | `p95-modulation` | The rate of a bucket's cycles to size for: `mean`, `p95`, `p95-modulation` (the p95 less the counting noise of a 1-minute rate; the bucket's `rate.p95Modulation`) or `max`. A bucket of fewer than 20 cycles asked for its `p95` or `p95-modulation` is sized for its `mean` and flagged `FewCyclesForP95`; each bucket's `sizedFor` says which. |
 | `lead` | the source's | Each role's scale-up lead time, seconds: `{"prefill": 180, "decode": 90}`. A role left out takes the source's: where the inputs carry `fleet.<role>.startLead`, the controller's interval (`detectionSeconds`) plus the larger of `startSeconds` and `startLead.startP90Seconds` plus `warmUpSeconds`; else the start time the source learned (`fleet.<role>.startSeconds`); else 0. An asked lead is the whole lead. |
 | `minRequests` | 30 | A bucket with fewer requests is `tooLittleData`, not sized. |
-| `experimentalModels` | false | Price the plan with the experimental TTFT and TPOT models the inputs were resolved with (`ttftModel`, `tpotModel` in `POST /v1/inputs`, or a server started with `--experimental-ttft=v2` or `--experimental-tpot=v2`), as a plan and a size on those inputs are. Inputs resolved with no model are refused (400). Where the TTFT model prices a TTFT the planner refuses, prefill is sized on it, each such bucket's `limit` flagged `RankMixtureTTFT`. Where a model prices a target the plan asks, each bucket is sized at its own rate and at its own request shape, read over a window around it of at least 16000 requests and an hour (at most 2 hours; `shape.model` gives the window and its mean prompt and computed tokens and computed-token p90, and `shape.promptTokens` and `outputTokens` are then the window's): the TTFT model draws from that window's prompt and computed-token histograms, so a bucket's own prefix hit is priced; the TPOT model keeps its ratio at the window's output lengths, around the planner's mean at the bucket's own. A bucket whose shape lies outside what the TTFT model's fit steps served (mean prompt or computed tokens outside their rate-weighted 5th to 95th percentile, or a computed-token p90 above the largest step's) is sized at the window's shape, flagged `WindowShape` and `ShapeOutsideFit` (`shape.model.outsideFit` says which and the range); one whose window cannot reach 16000 requests is too, flagged `WindowShape` and `ShapeFewRequests`; a note counts each. A bucket at a stated shape or term is the planner's own, and the TPOT model prices a p90 or p95 target, not the mean; a note says, per model, why each bucket it did not price is the planner's. |
+| `experimentalModels` | false | Require the experimental TTFT and TPOT models the inputs were resolved with (`ttftModel`, `tpotModel` in `POST /v1/inputs`, the class table's choice, or a server started with `--experimental-ttft=v2` or `--experimental-tpot=v2`): inputs resolved with no model are refused (400). Left false, the plan is priced with whatever models the inputs carry all the same, as a plan and a size on those inputs are, so the day plan, the fleets table and the What-if agree; with none, the planner's own. `classicModels: true` prices it with the planner's own whatever the inputs carry; asked with `experimentalModels`, it is refused (400). Where the TTFT model prices a TTFT the planner refuses, prefill is sized on it, each such bucket's `limit` flagged `RankMixtureTTFT`. Where a model prices a target the plan asks, each bucket is sized at its own rate and at its own request shape, read over a window around it of at least 16000 requests and an hour (at most 2 hours; `shape.model` gives the window and its mean prompt and computed tokens and computed-token p90, and `shape.promptTokens` and `outputTokens` are then the window's): the TTFT model draws from that window's prompt and computed-token histograms, so a bucket's own prefix hit is priced; the TPOT model keeps its ratio at the window's output lengths, around the planner's mean at the bucket's own. A bucket whose shape lies outside what the TTFT model's fit steps served (mean prompt or computed tokens outside their rate-weighted 5th to 95th percentile, or a computed-token p90 above the largest step's) is sized at the window's shape, flagged `WindowShape` and `ShapeOutsideFit` (`shape.model.outsideFit` says which and the range); one whose window cannot reach 16000 requests is too, flagged `WindowShape` and `ShapeFewRequests`; a note counts each. A bucket at a stated shape or term is the planner's own, and the TPOT model prices a p90 or p95 target, not the mean; a note says, per model, why each bucket it did not price is the planner's. |
 | `controllerReplay` | none | Replay mode only: also return what the controller, replayed over the recording played back, ordered. `shipped` runs it with its defaults; `planner` with the planner's switches. Anything else is a 400. See [the replayed controller](#the-replayed-controller). |
 
 A term the source cannot price at any rate is not a bucket's refusal. The plan
@@ -620,7 +625,7 @@ bucket when the stated length lies outside what the buckets observed.
 | Key | What it is |
 | --- | --- |
 | `from`, `to`, `step`, `sizeFor`, `sizeForSource`, `lead`, `minRequests`, `ttft`, `tpot`, `headroom`, `maxReplicas` | What was planned. `ttft` is absent when neither the request nor the policy sets a TTFT target: prefill is then not sized, and decode is sized alone (`PrefillNotPriced`, and a note). |
-| `buckets[]` | `start`, `samples` (cycles), `requests`, `rate` (`mean`, `p95`, `max` of its cycle rates, and `p95Modulation` when sized for it), `sizedFor` and `sizedRate`, `shape`, `status`, `needed` and `limit` (sized: the fewest GPUs, or the fewest replicas where the roles' GPUs per replica are equal or not stated, ties to fewer replicas, then fewer decode, and another mix may serve too; `needed.prefill` absent and `needed.atLeast` true when prefill is not priced, decode then a lower bound), `unmet` and `unmetRole` (beyond the bound), `actual` (the median serving pods of the priced prefill and decode variants), `notServing` (the median of each role's replicas asked for and not serving: replicas that exist and are not ready, starting, unschedulable or held by an admission gate; a pod never created is not in the recording; for a LeaderWorkerSet a replica is a group; absent when none), `controller` (what the controller published, each figure the median over the cycles that carried it: `needed`, X, `llmsm_replicas_suggested`, before the share and limits; `planned`, Y, `llmsm_replicas_provided`, after them; `short`, by role, the reasons `llmsm_replicas_short` gave; `ttft` and `tpot`, the latency it predicted at the running replicas by statistic, seconds; each absent where no cycle carried it, and `controller` absent where none carried anything: a source with no controller, or one whose series the capture could not read, never 0), `hadLimit` (the limit of the fleet it had, priced whole), `verdict` (`under` when `hadLimit` falls short of the rate, `over` when one replica fewer of either role still serves it, `match`, `refused`; none, with the flag `MeasuredTTFTOverTarget`, where it would be `over` and the router measured the bucket's TTFT over its target), `scope` (`decode only` where prefill was not priced and decode was judged alone), `measuredTTFT` (the router's TTFT in the bucket at the target's statistic, seconds, read off its last cycle; absent with too few requests), `trust` (what the self-check says of the verdict, as a report's `verdict.trust`: `not trusted: ...` when it rests on figures the self-check found inconsistent, the TTFT figures where the bucket priced prefill and the TPOT figures always; `not covered by the self-check: ...` when the bucket was priced at a stated shape, or its sized rate on the fleet it had is not one it tested (an unmet bucket is not tested for coverage); absent otherwise, on a verdict judged on no figure (a fleet with no replica of a role it prices), and on a bucket refused or not sized) and `flags`. |
+| `buckets[]` | `start`, `samples` (cycles), `requests`, `rate` (`mean`, `p95`, `max` of its cycle rates, and `p95Modulation` when sized for it), `sizedFor` and `sizedRate`, `shape`, `status`, `needed` and `limit` (sized: the fewest GPUs, or the fewest replicas where the roles' GPUs per replica are equal or not stated, ties to fewer replicas, then fewer decode, and another mix may serve too; `needed.prefill` absent and `needed.atLeast` true when prefill is not priced, decode then a lower bound), `unmet` and `unmetRole` (beyond the bound), `actual` (the median serving pods of the priced prefill and decode variants), `notServing` (the median of each role's replicas asked for and not serving: replicas that exist and are not ready, starting, unschedulable or held by an admission gate; a pod never created is not in the recording; for a LeaderWorkerSet a replica is a group; absent when none), `controller` (what the controller published, each figure the median over the cycles that carried it: `needed`, X, `llmsm_replicas_suggested`, before the share and limits, with the release hysteresis kept (a replica goes only once demand falls under the scale-down boundary, so it can exceed the bucket's own `needed`); `planned`, Y, `llmsm_replicas_provided`, after them; `short`, by role, the reasons `llmsm_replicas_short` gave; `ttft` and `tpot`, the latency it predicted at the running replicas by statistic, seconds; each absent where no cycle carried it, and `controller` absent where none carried anything: a source with no controller, or one whose series the capture could not read, never 0), `hadLimit` (the limit of the fleet it had, priced whole), `verdict` (`under` when `hadLimit` falls short of the rate, `over` when one replica fewer of either role still serves it, `match`, `refused`; none, with the flag `MeasuredTTFTOverTarget`, where it would be `over` and the router measured the bucket's TTFT over its target), `scope` (`decode only` where prefill was not priced and decode was judged alone), `measuredTTFT` (the router's TTFT in the bucket at the target's statistic, seconds, read off its last cycle; absent with too few requests), `trust` (what the self-check says of the verdict, as a report's `verdict.trust`: `not trusted: ...` when it rests on figures the self-check found inconsistent, the TTFT figures where the bucket priced prefill and the TPOT figures always; `not covered by the self-check: ...` when the bucket was priced at a stated shape, or its sized rate on the fleet it had is not one it tested (an unmet bucket is not tested for coverage); absent otherwise, on a verdict judged on no figure (a fleet with no replica of a role it prices), and on a bucket refused or not sized) and `flags`. |
 | `hours[]` | Per UTC hour: the rate over its cycles, `needed` (a fleet that holds every sized bucket of the hour, priced again at each bucket's rate and shape: the cheapest of the buckets' own fleets that holds them all, in the order a bucket's need is chosen, else each role's most over them; `notConfirmed` true where it falls short at one; with `atLeast` where any bucket sized decode alone), `busiest` (the fleet of its one bucket of the highest sized rate, which need not hold a bucket of a lower rate but longer requests), the fewest pods it had, `notServing` (for each role, the replicas asked for and not serving in its bucket of the fewest serving, so beside the fewest it had; absent when none), `unmet` (buckets beyond the bound), and the verdict: `under` when any bucket was under or beyond the bound, `refused` when every bucket with data was refused, `over` when every sized bucket was over; `trust` is its worst bucket's opening words, `not trusted` or `not covered by the self-check`. |
 | `summary` | `peakNeeded` (a fleet that holds every sized bucket, as an hour's `needed`; `peakNotConfirmed` as `notConfirmed`), `busiestNeeded` and `minNeeded` (the needs of the busiest and the quietest sized buckets), `sizedOnGpus` (the GPUs per replica the search weighed each role by, present only where they differ between the roles), replica-hours and GPU-hours needed and had over the sized buckets (absent when none was sized; prefill's hours and the GPU-hours also when any sized bucket did not price prefill, `counts.prefillNotPriced`), `hadReplicaHoursAll` and `hadGpuHoursAll` over every bucket with data, `underHours`, `overHours` (whole fleets judged over), `decodeOverHours` (hours over with decode judged alone: no fleet's waste), `refusedHours`, and the counts, including how many buckets were sized for each statistic, and how many the self-check does not trust (`untrusted`: the CLI's `day-plan` then exits 4) or does not cover (`notCovered`); these two are absent at 0, and absent too when no self-check ran. |
 | `searched` | How many fleets the plan priced. |
@@ -629,8 +634,9 @@ bucket when the stated length lies outside what the buckets observed.
 | `controllerReplay`, `buckets[].controllerReplayed`, `buckets[].controllerReplayedWarmUp` | Replay mode, where the request asks for `controllerReplay`: what the replayed controller ordered. See [the replayed controller](#the-replayed-controller). Absent otherwise. |
 | `refused[]` | Every term the source cannot price at any rate, and the busiest bucket refused beside a gap (term `window`), with `role`, `term` (`ttft`, `tpot`, `decodeKnee`, `fleet`, or `window` for the busiest bucket refused `WindowGapAtPeak`), `reason`, `detail`, `hint` (what to do), `effect` (what the plan did instead) and `buckets`. Empty when every term priced. |
 | `lead`, `buckets[].held`, `hours[].held`, `summary.heldReplicaHours`, `summary.heldGpuHours` | With a scale-up lead for either role: `lead.prefill` and `lead.decode` (`seconds`, `source`: `request`, `learned`, `seeded` or `none`, and for a lead from the source's start, `terms`: `detectionSeconds`, `startSeconds` with `startStatistic` `p90` or `estimate`, and `warmUpSeconds`); a bucket's `held`, each role's most need over the bucket and every bucket that starts within the role's lead after it ends (a bucket not sized can hold the replicas of one after it); an hour's, each role's most held over its buckets; and the held replica-hours and GPU-hours, each scale-up's replicas counted from one lead before their bucket. All absent with no lead, but `lead` is present when one is asked, even at 0. |
-| `notes` | What it does not price: the steady state each bucket is sized at, the scale-up lead it holds ahead, and the prefix hit rate. A note names the source's gaps when its cycles do not cover its span. |
+| `notes` | What it does not price: the steady state each bucket is sized at, the scale-up lead it holds ahead, and the prefix hit rate `shape.prefixHitRate` shows, the decode rows', which is not a hit of the prefill pods: a bucket's whole prompt is netted by the prefill pods' computed-token hit, and with the replay's `slo-ttft-prefix-attention` switch on its prefill work is the prompt those pods computed over the bucket's own cycles (the window's where `shape.model` gives the lengths), as a backtest's step's is. A note names the source's gaps when its cycles do not cover its span. |
 | `gaps` | The source's gaps, as the report's `source.gaps`. |
+| `aggregated` | On a source with no prefill variant only: `role` (`aggregated`, pods that serve prefill and decode on one engine; `decode-only`, a decode variant alone), `provisional` (always true), `ttft`, `tpot` and `knee` (what priced each term, in words, with how many buckets), `podLoad` (how a pod's load moves with the count), `ttftModel` (the aggregated TTFT model as fitted, `abstained` saying why it priced nothing) and `tpotLine` (the aggregated TPOT line as fitted, `unidentified` saying why it priced nothing). See [a fleet with no prefill role](#a-fleet-with-no-prefill-role). |
 
 ```bash
 curl -s http://127.0.0.1:8080/v1/dayplan -H 'Content-Type: application/json' -d '{
@@ -638,6 +644,55 @@ curl -s http://127.0.0.1:8080/v1/dayplan -H 'Content-Type: application/json' -d 
   "slo": {"ttft": {"statistic": "p95", "target": 0.5}, "tpot": {"statistic": "mean", "target": 0.004}},
   "assume": {"vp": 30000}}' | jq '.summary'
 ```
+
+### A fleet with no prefill role
+
+A source with no prefill variant is an aggregated fleet (`R=agg`: pods that
+serve prefill and decode on one engine) or a decode variant alone
+(`R=decode-only`). The day plan and the size count its pods, one count, in
+`needed.decode` (`answer.fleet.decode`), with `needed.prefill` absent (`0` in
+a size). This is new pricing for a fleet type the planner did not size
+before: every such answer carries `aggregated.provisional` and a note that
+says so, and every bucket the flag `AggregatedFleet`.
+
+Each bucket is priced at its own cycles (the window's, flagged `WindowShape`,
+where they read no pods), on models fitted once on the inputs' window, as
+the backtest fits them on an aggregated fleet:
+
+- TTFT: the aggregated TTFT model (`rank-mixture-agg`, its classes read
+  from the recording and the engines' flags), at the bucket's prompts,
+  outputs and accepted drafts, with the bucket's rate split evenly over the
+  count. A decode variant alone prices no TTFT.
+- TPOT: the planner's decode line at the count, where it prices both the
+  TPOT and decode's limit; else the aggregated TPOT line (the axis, KV fill
+  or running sequences, read from the data), at the bucket's measured
+  shares, the rate split over the count; else the planner's line on a B
+  read from the floor below its band (`AssumedITLBFromFloor`, an assumed
+  term). The aggregated TPOT line prices the mean only.
+- The knee: the planner's decode knee at the count, else the aggregated
+  TPOT line's (the rate past which a pod's step has no root), times
+  `headroom`.
+
+A pod's KV fill and running batch are not held at what the bucket measured:
+both models solve them from the pod's own rate by Little's law, so they fall
+as the count grows. A count's limit (`limit`, `boundBy` naming the term that
+sets it: `TTFT`, `TPOT` or the operating-point cap) is the highest rate at
+which every priced term holds; the bucket's need is the fewest pods whose
+limit reaches its sized rate, and one pod fewer misses it.
+
+A term that does not price is dropped and named in `refused` (role
+`aggregated`, or `decode` on a decode variant alone), never the count: with
+TTFT not priced (`AggregatedTTFTNotPriced`, `DecodeOnlyFleet`; flag
+`TTFTNotPriced`) the pods are sized on TPOT and the knee alone, the need is a
+lower bound (`needed.atLeast`) and the verdict judges that half alone
+(`scope` `decode only`); with TPOT not priced (`AggregatedTPOTNotPriced`)
+they are sized on TTFT and the knee; with nothing priced
+(`AggregatedNothingPriced`, term `decodeKnee`) nothing is sized. A plan of
+such a fleet's pods (`POST /v1/plan`) carries the same figures in
+`aggregated`: `pods`, `rate`, `ttftAt`, `tpotAt` and `limit` (with
+`withoutHeadroom`, `capApplied` and `binding`), beside the planner's own,
+which price no aggregated TTFT. The experimental models a P/D plan is asked
+for (`experimentalModels`) do not apply to it.
 
 ## The backtest
 
@@ -665,6 +720,7 @@ is in [Check the planner](check.md).
 | `rankMixtureStratified` | the server's (true) | With `rank-mixture`: read each prefill rank's mean service and its spread from the computed-token histogram itself, not from the rank's own random draws ([accuracy](accuracy.md)). On unless the request sends false, or the server runs with `--rank-mixture-stratified=false`. The answer's `rankMixture.stratified` says which way it priced. |
 | `rankMixtureKVHold` | false | With `rank-mixture-nl-line` only (any other model is a 400): read the KV-deferral lines no further than the 0.95 quantile of the fit window's rank utilizations, held past it; `rankMixture.kv.rhoHold` reports it ([accuracy](accuracy.md)). |
 | `rankMixtureRemainderSpread` | false | With `rank-mixture-nl-line` only (any other model is a 400): draw the router's remainder from the router's measured request-processing time where the fit window recorded it; `rankMixture.zParts` adds `remainderShapeMean` and `remainderShapeP95`. Without the series the remainder is its line and the assumed line says so ([accuracy](accuracy.md)). |
+| `rankMixtureCoordinatorParts` | false | With `rank-mixture-nl-line` only (anything else is a 400): `backtest --rank-mixture-coordinator-parts`. Behind an llm-d coordinator, each step of the TTFT is its own part of the variant's non-queue time, fitted on its own series: the coordinator's own time, the prefill phase's return, the decode phase's routing, the KV transfer and the decode engine's first step. `rankMixture.zParts.coordinator` reports each step's line, its prediction at the fit window's mean prompt (`predicted`) and its measured median (`measured`), and the measured end-to-end TTFT (`endToEnd`). A fit window with any step outside a coordinator layout fits as without it ([accuracy](accuracy.md)). Not validated. |
 | `rankMixtureRemainderServer` | false | With `rank-mixture-nl-line` and `rankMixtureRemainderSpread` only (anything else is a 400): draw the router's remainder from the prefill pods' API servers (their render and HTTP handler times against vLLM's end-to-end time) and the router's own work, on the spread's shape, where the fit window recorded them; `rankMixture.zParts.remainderServer` reports the fit, the unmeasured rest's share (`restShare`) among it; with that share over 0.5 a TTFT priced past the fit window's top rate (`topRate`) is flagged `RemainderRestPastFit`. Without the series the remainder is the plain spread, `zParts.remainderServerOff` says why and the assumed line says so ([accuracy](accuracy.md)). |
 | `rankMixtureMinFitWindow` | the server's (`12h`) | With a `ttftModel`: the shortest fit window the model prices from, a duration (`2h`); under it the model abstains. A model fitted on a window under 12 h reports `rankMixture.shortFitWindow` and `minFitWindow`, and every TTFT it prices is flagged `RankMixtureShortFitWindow`. Not a duration, or without a `ttftModel`: a 400. |
 | `rankMixtureKVWaitMean` | false | With `rank-mixture` only (any other model is a 400): `backtest --rank-mixture-kv-wait-mean`, the KV-deferral wait fitted to the engines' measured mean queue time and the 0.3 s edge; `rankMixture.kvWaitMean` reports it, and every TTFT is flagged `RankMixtureKVWaitMean` ([accuracy](accuracy.md)). Not validated. |
@@ -747,15 +803,16 @@ curl -s http://127.0.0.1:8080/v1/replay -H 'Content-Type: application/json' -d '
 
 In replay mode the server also runs the controller's decision chain over
 the recording, a cycle at a time, up to the cursor. It runs once per
-switch set, `shipped` (the controller's defaults) and `planner` (the
-planner's switches), and keeps what each ordered. A day plan of the played
-recording that sends `controllerReplay` gets it back:
+switch set, `shipped` (the controller's defaults) or `planner` (the
+planner's switches), and per SLO, the day plan's, and keeps what each
+ordered. A day plan of the played recording that sends `controllerReplay`
+gets it back:
 
 | Key | What it is |
 | --- | --- |
-| `buckets[].controllerReplayed` | What the replayed controller ordered over the bucket's cycles, as `buckets[].controller`: `needed` (X), `planned` (Y), `short`. No `ttft` or `tpot`. Absent where the replay has not reached the bucket. |
+| `buckets[].controllerReplayed` | What the replayed controller ordered over the bucket's cycles, as `buckets[].controller`: `needed` (X), `planned` (Y), `short`, and `sizedBy` and `paths`: by role, every analyzer whose need the composite chose X from on any of the cycles, and every decision path that chose it (`C0-agree`, `C1-single`, `C4-no-signal`), each sorted; a listed analyzer missing from `sizedBy` sized nothing there. The panel's why line names them. No `ttft` or `tpot`. Absent where the replay has not reached the bucket. |
 | `buckets[].controllerReplayedWarmUp` | True where some of those cycles are a warm-up: the replay starts with nothing learned, and is learning the ITL line, from its first reading until the line is usable. |
-| `controllerReplay` | `label` (`controller (replayed, no quota/inventory)`), `set` and `setLabel`, `status` (`replaying`, `done`, `failed` or `unavailable`; `detail` says why for the last two), `cycles` replayed up to the cursor, `through` (the last one's time), `warmUpCycles` and `warmUpThrough` (the last warm-up cycle's time). After a seek back the replay keeps the cycles past the cursor, but these count to the cursor. |
+| `controllerReplay` | `label` (`controller (replayed, no quota/inventory)`), `set` and `setLabel`, `slo` (the SLO it was replayed at: `ttft` and `tpot`, each `statistic` and `seconds`, and `unstated`, the plan's targets a controller's policy cannot state), `status` (`replaying`, `done`, `failed` or `unavailable`; `detail` says why for the last two), `caughtUp` (false while it is still replaying toward the cursor), `cycles` replayed up to the cursor, `through` (the last one's time), `warmUpCycles` and `warmUpThrough` (the last warm-up cycle's time). After a seek back the replay keeps the cycles past the cursor, but these count to the cursor. |
 
 The replay is not the controller in your cluster. It has no quota, no node
 inventory and no router source, and it uses the default variant cost. It
@@ -764,14 +821,24 @@ parameters (batch cap, step budget, ranks), before the cycle that follows
 them, as the controller files them before it analyzes. The two sets often give the same X and Y: on days bound by
 the KV cache, the switches they differ in rarely move them.
 
-Where the recording's policy sets no SLO and the server was started with
-`--ttft-target` or `--tpot-target`, both sets run as a controller
-configured with the server's targets: the policy's `slo` set to them and
-the `slo` analyzer listed beside `saturation`. Decode is then sized to the
-TPOT target, as the controller sizes it. Only what a policy can state is
-carried: the TPOT target as a mean, and the TTFT target at a whole
-percentile from p50 to p99. A target you set on the page does not reach
-the replay. A recording whose policy sets an SLO is replayed at its own.
+The replay runs at the day plan's SLO, as a controller whose SLO someone
+set to it: each target it carries takes the place of the recording
+policy's own, a policy with none gets them, and the `slo` analyzer is
+listed beside `saturation` where the policy lists neither. Decode is then
+sized to the TPOT target, as the controller sizes it. Only what a policy can
+state is carried: the TPOT target as a mean, and the TTFT target at a whole
+percentile from p50 to p99; any other is named in `slo.unstated`, and the
+policy's own target, if any, stands. The page sends its SLO with every day
+plan, so it opens at the policy's SLO, or the server's `--ttft-target` and
+`--tpot-target` where the policy sets none.
+
+A day plan at an SLO not replayed before starts a replay of its own from the
+recording's first cycle: `caughtUp` is false, and `buckets[].controllerReplayed`
+is absent past `through`, until it reaches the cursor. The server keeps the 8
+replays asked for last; one asked again is read, not replayed again. On a
+24-hour lab recording of 5,840 cycles, a new SLO took 10 to 13 seconds to
+replay to the end with the controller as shipped, and about 24 seconds with
+the planner's recipe.
 
 A day plan of any other source, or from a server not in replay mode, has
 `status` `unavailable`. The replay's figures are kept in memory only; the

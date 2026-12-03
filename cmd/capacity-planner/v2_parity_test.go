@@ -44,11 +44,17 @@ func plannerV2With(t *testing.T, recording string, cycle int, opts whatifapi.TTF
 
 // controllerV2At is the slo analyzer's v2 learners refitted at cycle on the
 // same recording, replayed through learnreplay as the engine feeds a passive
-// model's cycles; edit changes each input first.
+// model's cycles; edit changes each input first. The class table is off, as
+// the planner's experimental v2 fits whatever the class (the table's own
+// parity is class_table_parity_test.go).
 func controllerV2At(t *testing.T, recording string, cycle int, edit func(*domain.AnalyzerInput)) slo.ModelFit {
 	t.Helper()
-	return controllerV2With(t, recording, cycle, nil, edit)
+	return controllerV2With(t, recording, cycle, tableOffSwitches(), edit)
 }
+
+// tableOffSwitches is the controller's constructor switches with the class
+// table off.
+func tableOffSwitches() map[string]bool { return map[string]bool{slo.SwitchClassTable: false} }
 
 // controllerV2With is controllerV2At with the slo replay switches switches.
 func controllerV2With(t *testing.T, recording string, cycle int, switches map[string]bool, edit func(*domain.AnalyzerInput)) slo.ModelFit {
@@ -164,7 +170,7 @@ func TestV2Parity_TheNLLineRecipeAgreesOnTheRecording(t *testing.T) {
 	assert.True(t, got.TTFT.Fitted.M.KVHold, "the KV-deferral hold asked for")
 	assert.True(t, got.TTFT.Fitted.M.RemainderSpread, "the remainder spread asked for")
 
-	off := controllerV2With(t, q32Recording, 0, nil, nil)
+	off := controllerV2With(t, q32Recording, 0, tableOffSwitches(), nil)
 	require.NotNil(t, off.TTFT.Fitted)
 	assert.Equal(t, string(whatif.QueueRankMixture), off.TTFT.Fitted.Report.Model, "switches off: v2, as before")
 

@@ -275,6 +275,10 @@ try {
   check("a bound reads as a bound, its band one side", atLeast.text === "≥ 40.0" && atLeast.band === "may read down to 30.0 r/s", JSON.stringify(atLeast));
   check("a wide band says so", panelLimit({refused: {reason: "X"}, estimate: {value: 40, source: "trend", band: {lo: 0.04, hi: 40000, factor: 1000, spread: 999, wide: true}}}).band === "band too wide to plan on");
   check("a priced limit reads as before", panelLimit({value: 24.4}).text === "24.4" && !panelLimit({value: 24.4}).fallback);
+  const onFallback = panelLimit({value: 16.5, flags: ["DecodeFallbackLine"], estimate: {value: 16.5, unit: "r/s", source: "decode-fallback-line",
+    reason: "priced on the decode fallback line", band: {lo: 6.42, hi: 42.4, factor: 2.57, spread: 1.57, coverage: 0.9, calibration: "pooled"}}});
+  check("a limit priced on the decode fallback line reads with its band and source", onFallback.value === 16.5 && onFallback.fallback &&
+    onFallback.text === "≈ 16.5" && onFallback.band === "±157 %" && /decode-fallback-line \(provisional\)/.test(onFallback.source), JSON.stringify(onFallback));
   const pinRow = panelGridRow(same[0], {ttft: {line: {atRate: {figure: {value: 0.5}}}}, limits: {fleet: pinned}}, 16.6, {});
   check("a fleet on the fallback figure meets the rate it serves, and says so", pinRow.meets && pinRow.max === 18.8 &&
     pinRow.maxText === "≈ 18.8 ±44 %" && /on the fallback figure/.test(pinRow.verdict), JSON.stringify(pinRow));
@@ -316,6 +320,15 @@ try {
   check("controller: live says controller", panelLineLabel("needed", cl, "prometheus") === "Needed · controller", panelLineLabel("needed", cl, "prometheus"));
   check("controller: the planner's figure is offered", panelLinesOffered(cl, "rep").some(l => l.key === "planner"));
   check("controller: never plain suggested", panelSuggestedLabel(cl) !== "suggested" && panelSuggestedLabel(live) !== "suggested");
+  // What sized the controller's X: the composite's contributors and path
+  // (DayController.sizedBy, paths), named in the why; nothing where the
+  // bucket does not say.
+  check("controller: the why names no sizer the source does not carry", !/sized by/.test(panelWhy(cl, "decode")), panelWhy(cl, "decode"));
+  const sized = JSON.parse(JSON.stringify(ctl));
+  for (const b of sized.buckets) if (b.controller) Object.assign(b.controller, {sizedBy: {decode: ["saturation"]}, paths: {decode: ["C1-single"]}});
+  const sl = panelLive(sized, bt, {I: 900, O: 300, h: 0.2});
+  check("controller: the why names the analyzers that sized it", /sized by saturation alone \(C1-single\)/.test(panelWhy(sl, "decode")), panelWhy(sl, "decode"));
+  check("controller: and only for the role they sized", !/sized by/.test(panelWhy(sl, "prefill")), panelWhy(sl, "prefill"));
   check("no controller: Needed and Planned are the planner's, and say so", live.traffic.every(r => r.planned === r.planner && r.needed === r.planner) &&
     panelLineLabel("planned", live, "recording") === "Planned · planner (controller not on this source)", panelLineLabel("planned", live, "recording"));
   check("no controller: no separate planner line", !panelLinesOffered(live, "rep").some(l => l.key === "planner"));
@@ -474,6 +487,11 @@ try {
   const repNote = panelControllerReplicasNote(rl);
   check("replayed: the note says what the replay lacks", /no quota, node inventory, scale targets or router source/.test(repNote) && /default variant cost/.test(repNote) &&
     /Replaying: 40 cycles so far/.test(repNote), repNote);
+  check("replayed: no bounds note where the replay ran with them", !/no ScaledObject floor or ceiling/.test(repNote), repNote);
+  const unb = JSON.parse(JSON.stringify(repDay));
+  unb.controllerReplay.detail = "it ran with no ScaledObject floor or ceiling at 40 of the 40 cycles replayed, where the recording carries none (no HPA in the capture)";
+  const unbNote = panelControllerReplicasNote(panelLive(unb, bt, {}));
+  check("replayed: the note says the replay ran unbounded", /The controller replay: it ran with no ScaledObject floor or ceiling at 40 of the 40 cycles/.test(unbNote), unbNote);
   check("replayed: no predicted latency of its own", !rl.controllerLatency && !panelLinesOffered(rl, "lat").some(l => l.key === "controllerLat"));
   check("replayed: the planner's figure is offered beside it", panelLinesOffered(rl, "rep").some(l => l.key === "planner"));
   const both = JSON.parse(JSON.stringify(repDay));
@@ -574,6 +592,47 @@ try {
   check("absent: no replay state still labels the replay, as shipped, and marks no warm-up", ns.replayed && ns.replay === null &&
     panelControllerSource(ns, "recording") === PANEL_REPLAYED + " · controller as shipped" && panelWarmUps(ns).length === 0, panelControllerSource(ns, "recording"));
 
+  // The controller is replayed at the page's SLO: the note names it, says
+  // where it took the place of the recording policy's own, and what a
+  // controller's policy cannot state. A new SLO replays from the first
+  // cycle: until the replay reaches the cursor the note says it is
+  // re-pricing, and Needed and Planned are the replay's so far, never the
+  // planner's under the controller's name.
+  const atSLO = JSON.parse(JSON.stringify(repDay));
+  atSLO.controllerReplay.slo = {ttft: {statistic: "p90", seconds: 2}, tpot: {statistic: "mean", seconds: 0.02}};
+  atSLO.controllerReplay.caughtUp = true;
+  const al = panelLive(atSLO, bt, {});
+  al.policy = {ttft: {statistic: "p90", seconds: 1}, tpot: {statistic: "mean", seconds: 0.02, from: "server"}};
+  const sloNote = panelControllerReplicasNote(al);
+  check("SLO: the note names the SLO the controller was replayed at", /at this SLO \(TTFT p90 ≤ 2\.00 s, TPOT mean ≤ 20 ms\)/.test(sloNote), sloNote);
+  check("SLO: and the recording policy's target it replaced, not the server's", /in place of the recording policy's TTFT p90 ≤ 1\.00 s/.test(sloNote) &&
+    !/in place of[^.;]*TPOT/.test(sloNote), sloNote);
+  check("SLO: a replay caught up is not re-pricing", !al.pending && !/Re-pricing/.test(sloNote), sloNote);
+  al.policy = {ttft: {statistic: "p90", seconds: 2}};
+  check("SLO: the policy's own SLO is not said to be replaced", !/in place of/.test(panelControllerReplicasNote(al)), panelControllerReplicasNote(al));
+  const unst = JSON.parse(JSON.stringify(atSLO));
+  unst.controllerReplay.slo = {ttft: {statistic: "p90", seconds: 2}, unstated: ["TPOT p90"]};
+  const oddNote = panelControllerReplicasNote(panelLive(unst, bt, {}));
+  check("SLO: a target no controller policy states is said to be left out", /TPOT p90 is not a target a controller's policy states/.test(oddNote), oddNote);
+  const pend = JSON.parse(JSON.stringify(notYet));
+  pend.controllerReplay.caughtUp = false;
+  pend.controllerReplay.slo = {tpot: {statistic: "mean", seconds: 0.02}};
+  const pl2 = panelLive(pend, bt, {});
+  const pendNote = panelControllerReplicasNote(pl2);
+  check("re-pricing: a replay behind the cursor at a new SLO is pending, drawn as the replay", pl2.pending && pl2.controller && pl2.replayed &&
+    panelControllerSource(pl2, "recording") === PANEL_REPLAYED + " · controller as shipped", panelControllerSource(pl2, "recording"));
+  check("re-pricing: Needed and Planned are not the planner's while it replays", pl2.traffic.every(r => r.planned === null && r.needed === null),
+    JSON.stringify(pl2.traffic.map(r => r.planned)));
+  check("re-pricing: the note says so", /^Re-pricing at the new SLO: the controller is replayed again from the recording's first cycle, 0 cycles so far/.test(pendNote) &&
+    !/Replaying: /.test(pendNote), pendNote);
+  const partial = JSON.parse(JSON.stringify(repDay));
+  partial.controllerReplay.caughtUp = false;
+  const pp = panelLive(partial, bt, {});
+  check("re-pricing: the buckets it reached are drawn", pp.pending && pp.traffic.filter(r => r.ctlFrom === "replayed").length === reached.length);
+  const done = JSON.parse(JSON.stringify(pend));
+  done.controllerReplay.status = "done";
+  check("re-pricing: a replay done is not pending", !panelLive(done, bt, {}).pending);
+
   // The choice is remembered where the store works, and the panel draws
   // the default where it does not.
   const mem = {data: {}, getItem(k) { return this.data[k] ?? null; }, setItem(k, v) { this.data[k] = String(v); }};
@@ -628,6 +687,43 @@ try {
   const mods = pvModels({models: {ttft: {model: "rank-mixture", provisional: true}, tpot: {model: "renewal-lognormal", provisional: true}}});
   check("models: no family named twice", mods === "TTFT v2 · provisional · TPOT v2 · provisional", mods);
   check("models: classic on both", pvModels({}) === "TTFT classic · TPOT classic", pvModels({}));
+
+  // A fleet with no prefill role: the day plan's planner count is the pods'
+  // (needed.decode, no prefill), so the Needed line and the planner-vs-
+  // controller card read it on the decode role alone, a lower bound kept;
+  // the fleets table prices each pod count on the aggregated figures its
+  // plan carries (plan.aggregated), provisional, and says a lower bound
+  // where TTFT is not priced.
+  const agg = JSON.parse(JSON.stringify(dayPlan));
+  agg.aggregated = {role: "aggregated", provisional: true, ttft: "not priced", tpot: "the aggregated TPOT line", knee: "the line's", podLoad: ""};
+  for (const b of agg.buckets) {
+    if (b.needed) b.needed = {decode: b.needed.decode + (b.needed.prefill || 0), atLeast: true};
+    if (b.actual) b.actual = {prefill: 0, decode: b.actual.decode + b.actual.prefill};
+  }
+  const aggLive = panelLive(agg, bt, {I: 900, O: 300, h: 0.2});
+  const sizedAgg = aggLive.traffic.filter(r => r.planner && r.planner.decode != null);
+  check("aggregated: the planner's count reaches the panel on every sized bucket", sizedAgg.length === agg.buckets.filter(b => b.needed).length && sizedAgg.length > 0,
+    `${sizedAgg.length} of ${agg.buckets.filter(b => b.needed).length}`);
+  check("aggregated: no prefill count is read", aggLive.traffic.every(r => !r.planner || r.planner.prefill == null));
+  const pvAgg = pvPlannerVsController({traffic: [{t: 1, controller: {prefill: 0, decode: 9}, planner: {decode: 7, atLeast: true}}]}, ["decode"]);
+  check("aggregated: planner vs controller on the pods, the bound kept", pvAgg === "decode: controller 9, planner ≥ 7", pvAgg);
+  const aggFleets = panelGridFleets({prefill: 0, decode: 9}, {prefill: 0, decode: 9}, false, {decode: 7});
+  check("aggregated: the fleets table holds the planner's pod count, no prefill", aggFleets.some(f => f.key === "0/7" && f.labels.includes(vm.runInContext("PANEL_GRID_PLANNER", ctx))) &&
+    aggFleets.every(f => f.fleet.prefill === 0), JSON.stringify(aggFleets.map(f => f.key)));
+  const aggPlan = {ttft: {statistic: "p90", line: {atRate: {figure: {refused: {reason: "NoPrefillReplicas"}}}}}, tpot: {statistic: "mean", atRate: {figure: {refused: {reason: "NoLine"}}}},
+    limits: {fleet: {refused: {reason: "NoLine"}}},
+    aggregated: {pods: 7, rate: 15, ttftAt: null, tpotAt: {value: 0.018, unit: "s", flags: ["AggregatedTPOTLine"]}, limit: {value: 16.4, unit: "r/s", binding: ["operating-point cap"]},
+      flags: ["AggregatedFleet", "TTFTNotPriced"]}};
+  const aggRow = panelGridRow(aggFleets.find(f => f.key === "0/7"), aggPlan, 15, {});
+  check("aggregated: a pod count's row reads the aggregated limit, not the planner's refusal", aggRow.max === 16.4 && aggRow.meets, JSON.stringify({max: aggRow.max, v: aggRow.verdict}));
+  check("aggregated: the row says provisional, and a lower bound with TTFT not priced", /provisional, aggregated: TTFT not priced, a lower bound/.test(aggRow.verdict), aggRow.verdict);
+  check("aggregated: the row's TPOT is the aggregated line's", aggRow.tpot && aggRow.tpot.value === 0.018, JSON.stringify(aggRow.tpot));
+  const short = panelGridRow(aggFleets[0], Object.assign({}, aggPlan, {aggregated: Object.assign({}, aggPlan.aggregated, {limit: {value: 12, unit: "r/s"}})}), 15, {});
+  check("aggregated: a pod count short of the rate misses", !short.meets && /^misses/.test(short.verdict), short.verdict);
+  // Negative control: the same plan without its aggregated block reads the
+  // planner's refusal, as a P/D plan's row does.
+  const noAgg = panelGridRow(aggFleets[0], Object.assign({}, aggPlan, {aggregated: undefined}), 15, {});
+  check("aggregated: without the block, the planner's refusal stands", noAgg.max == null && !noAgg.meets, JSON.stringify({max: noAgg.max, v: noAgg.verdict}));
 } catch (e) {
   failures.push("threw: " + (e.stack || e));
 }

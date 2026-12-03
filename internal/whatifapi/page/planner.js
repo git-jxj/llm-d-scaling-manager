@@ -74,6 +74,7 @@ const FLAG_WORDS = {
   BelowFittedBand: ["The fill is below the band the ITL line was fitted over: TPOT is read at the band's bottom, a safe floor.", "readings at lower fill"],
   KVBoundSlots: ["Decode slots are set by KV capacity, an approximation.", "nothing: a property of the fleet"],
   BorrowedLine: ["The ITL line was borrowed from another variant with the same engine configuration.", "this variant's own readings"],
+  DecodeFallbackLine: ["No full ITL line fits: decode is priced on a line through the floor read below the band with its readings' slope, provisional, with a calibrated band (a factor of 2.57 either way).", "a window where decode ran at more than one load"],
   HeldLine: ["The ITL line was held from an earlier fit: the window had too few readings.", "a window with more steady readings"],
   TierUnstable: ["Resamples fit the ITL line at another tier and move the answer by more than 5%.", "more steady readings"],
   LineNearGate: ["The ITL line sits near the tracker's gate; the answer does not care which side (informational).", "nothing"],
@@ -122,6 +123,7 @@ const FLAG_WORDS = {
   SGLangNoMixedChunk: ["An aggregated SGLang pod without --enable-mixed-chunk: a prefill step stalls every running sequence.", "--enable-mixed-chunk"],
   ExtensibleKVCache: ["vLLM's extensible KV cache: the KV capacity read at start-up can grow while the engine runs.", "--no-enable-extensible-kv-cache, or a recording of the grown cache"],
   DefaultBatchCapBelowRelease: ["The batch cap priced is the parser's default of 256, but this vLLM release runs 1024 on this accelerator: the decode figures can ask for up to 4 times too many replicas.", "--max-num-seqs on the engine, or --batch-cap"],
+  BatchCapUnresolved: ["The engine sets --max-num-seqs, but its value could not be read, so the batch cap priced is the parser's default: the engine may run fewer sequences, and the decode figures can ask for too few replicas.", "--batch-cap with the engine's value, or --max-num-seqs as a plain number"],
   DecodeLoopGain: ["The KV fill this load holds feeds the decode ITL back into itself (the loop gain), so a slope 5% off moves this TPOT by a quarter or more: the figure is priced all the same, but it rests on the slope.", "a lower load, or a recording measured at this load"],
   BatchBeyondFit: ["At this load a decode pod runs more sequences than the most the rows its ITL line was fitted on held: ITL also rises with the batch, which the line does not carry, so TPOT may read low and the decode knee high. The figure is priced all the same.", "a recording that runs this many sequences a pod"],
 };
@@ -1267,9 +1269,12 @@ async function plan() {
       state.priceFailed = false;
       state.size = out;
       if (out.answer) {
-        state.plan = out.answer.plan;
         state.k.prefill = out.answer.fleet.prefill;
         state.k.decode = out.answer.fleet.decode;
+        // A fleet with no prefill role is sized with no plan (the size's
+        // aggregated): the plan is asked at the answer's pods.
+        state.plan = out.answer.plan || await api("POST", "v1/plan", planRequest(), signal);
+        if (stale()) return;
         render();
       } else {
         syncControls();

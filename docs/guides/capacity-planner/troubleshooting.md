@@ -47,12 +47,15 @@ and under **Inputs**; the API puts it in `refused`.
 | `NoCapacity`, `NoBatchCap` | No KV capacity, or no batch cap, for the replica. | Make sure Prometheus keeps `vllm:cache_config_info`; pass the engine arguments (`--engine-args`, and `--prefill-engine-args` for a P/D fleet) or `--batch-cap` when you record or serve. |
 | `NoTPOTHistogram` | A TPOT percentile asked with no ratio R_q of percentile to mean. | Type an assumed ratio (**TPOT percentile**, API `assume.tpotRatio`), or ask for the mean. |
 | `TargetBelowFloor` | The target is under what any number of replicas reaches. | Raise the target. More replicas do not help. |
+| `TargetNearFloor` | The TPOT target is above the decode line's floor by less than the line's own error against its readings. The fill that meets it cannot be read: a little error in the line would move the answer several times over. The controller refuses the same target and keeps its k1/k2 capacity (`boundBy=target-near-floor`). | Raise the TPOT target, or record a window where decode ran at more than one load. |
 | `DecodeTTFTUnderLoad` | Decode has no ITL line, so TTFT uses the decode engine's measured TTFT. That TTFT was measured while requests waited on decode capacity, so it is a queue, not a floor. | For a recording, answer at the cycle the message names: the **Cycle** box (API `source.cycle`). For a Prometheus window, end the window at the time the message names (API `source.to`). On the CLI these are `--cycle` and `--to`. |
 | `Saturated` | The rate is at or past the lower knee. | Lower the rate, or add replicas of the role whose knee is lower. |
 | `PastLowerBoundKnee` | The rate is at or past a prefill knee priced from a V_P that is only a lower bound (the prefill Pods queued for compute only at a light load), so the true knee may be higher. The planner gives no TTFT there and does not call it saturated: `at-replicas` marks the cell `LB` and judges no verdict on that knee (NOT JUDGED, the knee "at least" its rate). Past decode's knee it still reads `Saturated`. Below that knee the TTFT is priced from that lower bound and flagged `VPLowerBound`; it is no bound either way, as only its V_P terms read high: over its target it is marked `LV`, and the verdict is NOT JUDGED, not UNDER-PROVISIONED. In a backtest such a step is scored apart (`vpLowerBound`) unless it read more than 20% low, which is a miss; the score counts how many read under the measured figure, and the self-check fails the TTFT where more than half did. A V_P from the occupancy plateau that has not flattened (`--prefill-vp-plateau`, flagged `VPFromPlateau` too) is such a lower bound. | Record a window in which the prefill Pods queue under load, or assume V_P (**Assume a term**, API `assume.vp`). |
 | `AboveDecodeOnset`, `FlowControlUnknown` | With router flow control on, the rate is at the decode gate's onset, or the onsets cannot be placed. | Lower the rate; record with the router's series ([metrics](metrics.md#router-epp)). |
 | `WindowGapAtPeak` (at-replicas load, day-plan bucket) | A gap in the window at least 2 minutes long (the time between the cycles either side of it, less one cycle; any gap, not only the largest) borders its busiest stretch: a cycle either side of the gap lies in the busiest 2 minutes or is the busiest cycle (at-replicas), or in the busiest sized bucket (day-plan). The gap could hide minutes busier than any the window holds, so the load, or that bucket's need, could read low. at-replicas does not judge the observed load (`NOT JUDGED`, exit 3); day-plan does not size that bucket, takes its need from the next busiest, and exits 3. | Capture the window again so that it holds the gap's minutes. Or, for at-replicas, state the load you plan for with `--load-seen` (API `loadSeen`), which is never refused; for a day plan from Prometheus, plan a window without the gap (`--from` and `--to`). A model parked at zero also leaves a gap, though nothing was lost there: state the load. |
 | `ReplicaBoundReached` (size) | No fleet within **Search up to** serves the rate. | Raise **Search up to** (API `maxReplicas`, at most 64), lower the rate, or raise the target that binds. |
+| `AggregatedTTFTNotPriced`, `DecodeOnlyFleet` (day plan, size: a fleet with no prefill role) | The aggregated TTFT model abstained (its detail says why: too short a window, no router TTFT, its own mean or p90 off on the fit window), the source gave no per-rank series, or the fleet is a decode variant alone. The pods are sized on TPOT and the knee alone: each need is at least (`needed.atLeast`), flagged `TTFTNotPriced`. | Record a longer window with the router's TTFT histogram and the pods' own series ([a fleet with no prefill role](api.md#a-fleet-with-no-prefill-role)), or ask no TTFT target (`--ttft none`). |
+| `AggregatedTPOTNotPriced`, `AggregatedNothingPriced` (day plan, size: a fleet with no prefill role) | Neither the planner's decode line nor the aggregated TPOT line prices the TPOT; with no TTFT priced and no knee read either, nothing bounds the pods and nothing is sized. On a recording of synthetic or simulated pods the pods' own ITL, KV fill and running sequences are often not recorded. | As for `NoLine` and `PinnedDefaultB`; or record the pods' per-rank series, which the aggregated TPOT line is fitted on. |
 | A refused term in a size | The search hit a refusal no replica count changes. | Fix that term as above, or raise the target. With **Size for the worst corner** ticked, untick it. |
 | `NoPerRequestLengths` on the observed rate and bucket shares | Expected: the source carries no per-request lengths. | Nothing; the mix line uses the mean prompt and output. |
 | `NotRecorded`, `UnreadableArgument` on `maxModelLen` | No `--max-model-len` in the recorded arguments, or one the planner cannot read. | Pass the engine arguments as the engine ran them. |
@@ -78,6 +81,7 @@ that point.
 
 | Flag | What it means | What to do |
 | --- | --- | --- |
+| `DecodeFallbackLine` | Decode's KV fill never spread far enough for a full ITL line (`NoLine` or `PinnedDefaultB` before). The planner priced decode anyway, on a line through the floor read below the band with the slope of its readings. Each decode figure carries an estimate with source `decode-fallback-line` and a band of a factor of 2.57 either way, calibrated on recordings where the full line was known. The line reads high, so the counts lean toward more replicas. | Treat the counts as provisional. Record a window where decode ran at more than one load for a full fit. |
 | `MoEDataParallel` | MoE with expert parallelism and more than one data-parallel rank. The ranks step together at the busiest rank's pace, but the fill priced is the mean over ranks, so the busiest rank can run out of KV first. | Leave headroom below the band's top. |
 | `StepBudgetBindsBatch` | The batch priced, times 1 plus the speculative tokens, is more than the step budget (`--max-num-batched-tokens`). The engine runs fewer sequences than the knee assumes. Wide-EP engines with a batched all-to-all default to 256 tokens a step. | Raise the budget, or price at the budget's batch with `--batch-cap`. |
 | `PastCUDAGraphCeiling` | The batch priced is past the largest CUDA graph the engine captures, or the engine runs without graphs (`--enforce-eager`, `-O0`, `cudagraph_mode` NONE, SGLang `--disable-cuda-graph`). Those steps run slower than the line. | Drop `--enforce-eager`; raise `--max-cudagraph-capture-size` (SGLang: `--cuda-graph-max-bs`); or lower `--batch-cap`. |
@@ -88,6 +92,7 @@ that point.
 | `SGLangNoMixedChunk` | An aggregated SGLang Pod without `--enable-mixed-chunk`. Each prefill step stalls every running sequence. | Add `--enable-mixed-chunk`. |
 | `ExtensibleKVCache` | vLLM v0.34's extensible KV cache. The KV capacity read at start-up can grow later. | Record after the cache has grown, or turn it off. |
 | `DefaultBatchCapBelowRelease` | The arguments set no `--max-num-seqs`, so the planner priced 256. This vLLM release runs 1024 on this accelerator, so the decode figures can ask for up to 4x too many replicas. | Set `--max-num-seqs` on the engine, or pass `--batch-cap`. |
+| `BatchCapUnresolved` | The arguments set `--max-num-seqs`, but the planner could not read its value, so it priced the default (256). The engine may run fewer sequences, so the decode figures can ask for too few replicas. The controller does not price such a replica at the planner's fill; its decision line says `boundBy=batch-cap-unresolved`. | Pass `--batch-cap` with the engine's value, or set `--max-num-seqs` to a plain number. |
 | `BatchBeyondFit` | Not an engine setting, and only on the figures it applies to. At the figure's load a decode Pod (each engine rank, on a Pod of several data-parallel ranks) runs more sequences than the most the rows the ITL line was fitted on held (for a held line, the rows of the fit it was held from), at any prompt or output length. ITL also rises with the batch, which the line does not carry, so TPOT may read low and the decode knee high. The flags line says both batches: "the decode line was fitted on up to N sequences a pod; this load runs about M". | Record a window that runs this many sequences a Pod. |
 
 ## The planner and the controller disagree on TPOT
@@ -148,6 +153,46 @@ only one rank's engine is scraped. Every per-replica figure would read low.
 Fix: scrape every rank's engine metrics (a PodMonitor or ServiceMonitor
 that selects every Pod of the group, not only the leader), then record
 again. Until then the planner cannot price this fleet.
+
+The router's rate can also read high. If a coordinator sits in front of
+the router (series named `llm_d_coordinator_*`), it sends each request to
+the router once per phase, prefill then decode. Every router counter then
+counts a request twice, whether one router runs both phases or each phase
+has its own, and the engine rows read about 50% of the router's rate. The
+planner reads the arrival rate from `llm_d_coordinator_request_total`
+instead, which counts each request once. A recording or capture made
+before the planner did this keeps the doubled rate: keep that series in
+Prometheus and record the window again.
+
+## The measured TTFT behind a coordinator
+
+Symptom: the measured TTFT reads far under what clients see, or a day
+plan's buckets carry `TTFTCombinedFromPhases` or `TTFTDecodePhaseOnly`.
+
+Cause: a coordinator (series named `llm_d_coordinator_*`) makes two calls
+for each request. The prefill phase is a non-streaming call for one token
+that returns when the prompt is prefilled and its KV is ready. The decode
+phase is the streamed call, and the router's TTFT for it starts only when
+the prefill phase has ended. Without the coordinator's own
+`llm_d_coordinator_request_ttft_seconds`, the router's TTFT misses the
+whole prefill phase.
+
+What the planner does:
+
+- `TTFTCombinedFromPhases`: the TTFT is combined from the phases, as
+  [Metrics](metrics.md) describes. The mean is exact up to the
+  coordinator's own time; the percentiles take the two phases as
+  independent.
+- `TTFTDecodePhaseOnly`: one router serves both phases, so the prefill
+  phase cannot be told apart, and the TTFT is the decode phase's alone. It
+  reads low by the prefill phase.
+
+Fix: run a coordinator that exports `llm_d_coordinator_request_ttft_seconds`,
+and the planner reads it exactly. Until then, for the combined figure keep
+`llm_d_epp_request_duration_seconds` and
+`llm_d_coordinator_request_duration_seconds` in Prometheus. A recording
+made before the planner combined the phases holds the decode phase alone:
+record the window again.
 
 ## Recording a window
 

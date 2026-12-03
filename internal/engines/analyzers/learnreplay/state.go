@@ -45,7 +45,13 @@ type StateQuery struct {
 // not hold or names ambiguously, or a cycle past its last. It is the
 // caller's question that is wrong, not the replay: every other error of
 // StateAt is a recording that did not replay.
-type QueryError struct{ msg string }
+type QueryError struct {
+	msg string
+	// Models is each namespace/model the query matches, where it matches
+	// more than one: no model named, or one model in two namespaces. Nil
+	// for every other refusal.
+	Models []string
+}
 
 func (e *QueryError) Error() string { return "learnreplay: " + e.msg }
 
@@ -96,6 +102,12 @@ type State struct {
 	// clustered arrivals (saturation.SwitchDecodeBurstFill,
 	// whatif.Decode.ArrivalCV2).
 	DecodeBurstFill bool
+	// DecodeFallbackLine says a decode variant whose tracker fitted no line
+	// of its own, or one on the default intercept, is priced on the line
+	// through the floor below the band and its readings' slope about it
+	// (saturation.SwitchDecodeFallbackLine, itl.FallbackLine), flagged
+	// whatif.DecodeFallbackLine.
+	DecodeFallbackLine bool
 	// StepOutputDispersion says a decode figure priced at a stated output
 	// spread (a backtest step's own, whatifapi.Knobs.OutputDispersion) reads
 	// its KV per request at that spread, not the fit's
@@ -330,6 +342,14 @@ type VariantState struct {
 	// calibrated row (saturation.SwitchITLBandConformal,
 	// whatif.Envelope.CalibrateITLBand).
 	BandConformal bool
+	// HeldBand is, for a held line (Tier TierHeld), the readings and the fit
+	// of the last cycle the replay fitted that same line (the same A and B)
+	// at the full or the pinned tier: what its band is bootstrapped from, at
+	// the tier it holds (saturation.SwitchITLBandHeldTier, issue
+	// llm-d-incubation/llm-d-scaling-manager#565). nil with the switch off,
+	// for a line at any other tier, and for a held line that is not the line
+	// last fitted.
+	HeldBand *HeldBand
 	// MaxFill is the highest KV fill a steady reading of the variant's
 	// replicas read up to the cycle (the fill its line reads, fillForITL), 0
 	// with none: under the line's least fill (itl.DefaultMinObservableK), no
@@ -390,6 +410,10 @@ type shapeSample struct {
 //     the conformal quantile calibrated for the fleet's class cell on
 //     held-out recordings (issue llm-d-incubation/llm-d-scaling-manager#558);
 //     no point figure moves, only bands.
+//   - saturation.SwitchITLBandHeldTier: a held ITL line is banded at the
+//     tier it holds, from the readings of the cycle it was last fitted on
+//     (issue llm-d-incubation/llm-d-scaling-manager#565); no point figure
+//     moves, only bands.
 //   - saturation.SwitchPrefillFPooledMinutes: f from consecutive minutes
 //     pooled to prefill.MinRequestsPerPodMinute requests a pod, where a
 //     minute alone carries fewer (a fleet of long prompts), in place of no
@@ -755,6 +779,14 @@ type shapeSample struct {
 //     analyzerTuning.plannerRules.recentSaturation (30 minutes by default);
 //     until then at the k2. On here, so the replay holds the fill on the
 //     same reading.
+//
+// saturation.SwitchDecodeFallbackLine is planner-only and on here,
+// provisional: a decode variant with no line of its own, or one on the
+// default intercept, is priced on the line through the floor below the band
+// and its readings' slope about it, every figure flagged
+// whatif.DecodeFallbackLine with the band whatif.DecodeFallbackBand
+// calibrates on recordings where the full line is known. The planner always
+// answers; the band says how far off. The analyzer does not read it.
 func PlannerSwitches() map[string]map[string]bool {
 	return map[string]map[string]bool{PackageSaturation: {
 		saturation.SwitchPrefillALowLoadPerRank:       true,
@@ -773,6 +805,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchQueueDrainFluidAfterStart:    true,
 		saturation.SwitchITLBandIntercept:             true,
 		saturation.SwitchITLBandConformal:             true,
+		saturation.SwitchITLBandHeldTier:              true,
 		saturation.SwitchITLSequenceAxis:              false,
 		saturation.SwitchITLAggregatedPrefillShare:    false,
 		saturation.SwitchITLLineRowWeighted:           false,
@@ -782,6 +815,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchITLFloorBaselineHeld:         false,
 		saturation.SwitchRoleWiseScaleDown:            true,
 		saturation.SwitchDecodeAtPlannerFill:          true,
+		saturation.SwitchDecodeFallbackLine:           true,
 	}, PackageSLO: {
 		slo.SwitchTTFTHopUnqueued:           true,
 		slo.SwitchTTFTDecodeSpeculatingHeld: true,
@@ -800,20 +834,21 @@ func PlannerSwitches() map[string]map[string]bool {
 		// --rank-mixture-fit-p90-closure, --rank-mixture-kv-wait-mean,
 		// --rank-mixture-per-request-slope, --rank-mixture-slowest-pod and
 		// --rank-mixture-structural take their defaults from here.
-		slo.SwitchV2MeasuredShape:   false,
-		slo.SwitchV2FitP90Closure:   false,
-		slo.SwitchV2KVWaitMean:      false,
-		slo.SwitchV2PerRequestSlope: false,
-		slo.SwitchV2SlowestPod:      false,
-		slo.SwitchV2Structural:      false,
-		slo.SwitchV2StructuralLevel: false,
-		slo.SwitchLatencyEstimates:  true,
-		slo.SwitchV2NLLine:          true,
-		slo.SwitchV2KVHold:          true,
-		slo.SwitchV2RemainderSpread: true,
-		slo.SwitchClassTable:        true,
-		slo.SwitchTPOTBelowBand:     true,
-		slo.SwitchOnlineLatency:     true,
+		slo.SwitchV2MeasuredShape:    false,
+		slo.SwitchV2FitP90Closure:    false,
+		slo.SwitchV2KVWaitMean:       false,
+		slo.SwitchV2CoordinatorParts: false,
+		slo.SwitchV2PerRequestSlope:  false,
+		slo.SwitchV2SlowestPod:       false,
+		slo.SwitchV2Structural:       false,
+		slo.SwitchV2StructuralLevel:  false,
+		slo.SwitchLatencyEstimates:   true,
+		slo.SwitchV2NLLine:           true,
+		slo.SwitchV2KVHold:           true,
+		slo.SwitchV2RemainderSpread:  true,
+		slo.SwitchClassTable:         true,
+		slo.SwitchTPOTBelowBand:      true,
+		slo.SwitchOnlineLatency:      true,
 	}}
 }
 
@@ -967,9 +1002,15 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	lineAtFloor := opts.Switches[PackageSaturation][saturation.SwitchITLLineAtFloor]
 	bandIntercept := opts.Switches[PackageSaturation][saturation.SwitchITLBandIntercept]
 	bandConformal := opts.Switches[PackageSaturation][saturation.SwitchITLBandConformal]
+	// heldTier keeps, per variant, the last cycle's fit at the full or the
+	// pinned tier, for the band of a line the tracker holds
+	// (VariantState.HeldBand).
+	heldTier := opts.Switches[PackageSaturation][saturation.SwitchITLBandHeldTier]
+	carried := map[string]HeldBand{}
 	censored := opts.Switches[PackageSaturation][saturation.SwitchTPOTRatioCensored]
 	residence := opts.Switches[PackageSaturation][saturation.SwitchDecodeResidencePull]
 	burst := opts.Switches[PackageSaturation][saturation.SwitchDecodeBurstFill]
+	fallback := opts.Switches[PackageSaturation][saturation.SwitchDecodeFallbackLine]
 	acceptedAtMostK := opts.Switches[PackageSLO][slo.SwitchSpecAcceptedAtMostK]
 	stepSpread := opts.Switches[PackageSaturation][saturation.SwitchBacktestStepOutputDispersion]
 	stepBudgetPrompts := opts.Switches[PackageSaturation][saturation.SwitchStepBudgetPromptReading]
@@ -1028,7 +1069,8 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 		if w, ok := tpotWindow(in.RouterLatency); ok {
 			windows = append(windows, withFill(w, fill, fillOK))
 		}
-		if w, ok := engineTPOTWindow(in.ReplicaMetrics, rolesOf(in)); ok {
+		if w, ok := engineTPOTWindow(in.ReplicaMetrics, rolesOf(in),
+			itlStepsFor(r.store, in), maxAccepted(r.store, in, acceptedAtMostK)); ok {
 			engine = append(engine, withFill(w, fill, fillOK))
 		}
 		noteShapes(shapes, in.ReplicaMetrics, n)
@@ -1061,6 +1103,11 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 			if t := saturation.ITLTier(rep.Source, false); t == whatif.TierOLS || t == whatif.TierPinnedB {
 				lines.noteOwnFit(rep.Variant, ev.Now)
 			}
+			if heldTier {
+				if hb, ok := r.heldBandOf(in, rep, ev.Now); ok {
+					carried[rep.Variant] = hb
+				}
+			}
 		}
 		batch.note(in)
 		ttft.noteTerm(in, ev.Now, args)
@@ -1077,6 +1124,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 				if domain.CanonicalRole(v.Role) != domain.RolePrefill {
 					v.Resident = residentOf(resident[v.Variant], v.Shape)
 				}
+				v.HeldBand = heldBandFor(*v, carried, heldTier)
 			}
 			// The window's first cycle, for the age of a V_P read before the
 			// samples kept (PrefillState.WindowFrom); set again below.
@@ -1127,7 +1175,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	st.FirstAt, st.TPOTWindows, st.EngineTPOTWindows, st.Cycles = firstAt, windows, engine, total
 	st.ArrivalRates, st.ServingReplicas = arrivals, servingUpTo(serving, len(arrivals))
 	st.CycleTimes, st.TPOTRatioCensored, st.DecodeResidencePull, st.DecodeBurstFill = times, censored, residence, burst
-	st.StepOutputDispersion = stepSpread
+	st.StepOutputDispersion, st.DecodeFallbackLine = stepSpread, fallback
 	st.SequenceAxis, st.AggregatedPrefillShare = seqAxis, prefillShare
 	for i := range st.Variants {
 		st.Variants[i].ReadingsFrom, st.Variants[i].ReadingsTo = cyclesSpanned(st.Variants[i].LineReadings, cycleAt)
@@ -1153,7 +1201,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 		s.ArrivalRates = slices.Clone(arrivals[:sn.arrived])
 		s.ServingReplicas = servingUpTo(serving, sn.arrived)
 		s.TPOTRatioCensored, s.DecodeResidencePull, s.DecodeBurstFill = censored, residence, burst
-		s.StepOutputDispersion = stepSpread
+		s.StepOutputDispersion, s.DecodeFallbackLine = stepSpread, fallback
 		s.SequenceAxis, s.AggregatedPrefillShare = seqAxis, prefillShare
 		s.CycleTimes = slices.Clone(times[:sn.arrived])
 		for i := range s.Variants {
@@ -1248,7 +1296,8 @@ func (c *ModelCounter) Model() (ns, model string, cycles int, err error) {
 	case len(keys) == 0:
 		return "", "", 0, queryErrorf("the recording holds no cycle of model %q", q.ModelID)
 	case len(keys) > 1:
-		return "", "", 0, queryErrorf("the recording holds %s; name one with its namespace and model", strings.Join(keys, ", "))
+		return "", "", 0, &QueryError{msg: fmt.Sprintf("the recording holds %s; name one with its namespace and model", strings.Join(keys, ", ")),
+			Models: keys}
 	}
 	return ns, model, cycles, nil
 }
@@ -1482,6 +1531,12 @@ func (r *replayer) stateOf(in domain.AnalyzerInput, cycle int, now time.Time, sh
 			vs.PricingKey = rep.PricingKey
 			vs.Readings = r.sat.ITLReadings(rep.PricingKey)
 			vs.analyzerOneSided, vs.analyzerRaised = r.sat.ITLOneSided(rep.PricingKey)
+		} else if domain.CanonicalRole(vs.Role) == domain.RoleDecode {
+			// No line was fitted: the variant's own window is still read, for
+			// the decode fallback line (saturation.SwitchDecodeFallbackLine),
+			// which is for exactly a window too narrow to fit. PricingKey
+			// stays empty: nothing was priced under it.
+			vs.Readings = r.sat.ITLReadings(r.sat.ITLWindowKey(in.Namespace, in.ModelID, vc.VariantName, vs.Accelerator, vs.GPUsPerReplica))
 		}
 		vs.refit()
 		var params *capacity.EngineParams
@@ -1522,6 +1577,17 @@ func (r *replayer) stateOf(in domain.AnalyzerInput, cycle int, now time.Time, sh
 	return st
 }
 
+// heldBandFor is v's HeldBand (VariantState.HeldBand): with the switch on,
+// for a held line that is the line carried for its variant, a copy of what
+// was carried; nil otherwise.
+func heldBandFor(v VariantState, carried map[string]HeldBand, on bool) *HeldBand {
+	hb, ok := carried[v.Variant]
+	if !on || !ok || v.Tier != whatif.TierHeld || !sameLine(hb.Line, v.Line) {
+		return nil
+	}
+	return &hb
+}
+
 // sameLine reports two lines equal to a part in a billion: a refit of the
 // readings a line was fitted from gives it back to the last bits.
 func sameLine(a, b itl.Model) bool {
@@ -1556,6 +1622,61 @@ func (vs *VariantState) refit() {
 	if got := itl.RefitAboveBand(vs.Readings.Above, vs.Readings.AboveSteady, vs.MinSettled); got.Tier != "" && sameLine(got.Model, vs.Line) {
 		vs.Tier, vs.LineReadings, vs.Refitted = whatif.TierAboveBand, got.Read, true
 	}
+}
+
+// HeldBand is the readings and the fit a held line's band is bootstrapped
+// from (VariantState.HeldBand): the key's windows as they stood on the last
+// cycle its line was fitted at the full or the pinned tier (or the above-band
+// fallback), and that fit, as VariantState.refit found it.
+type HeldBand struct {
+	// Readings is the key's windows on that cycle.
+	Readings itl.KeyReadings
+	// Tier is the tier the line was fitted at there: TierOLS, TierPinnedB or
+	// TierAboveBand. Line, Baseline and OneSided are the fit's, as
+	// VariantState's of the same names.
+	Tier     string
+	Line     itl.Model
+	Baseline float64
+	OneSided itl.Admission
+	// At is that cycle's time.
+	At time.Time
+}
+
+// heldBandOf is the HeldBand of rep's variant on this cycle: its line as the
+// cycle's saturation result priced it, refit on the key's windows
+// (VariantState.refit). ok is false for a line at another tier than the full
+// or the pinned one, one that fitted no slope a hold would hold (a full fit
+// resting between the tier's clear and set values teaches none:
+// saturation.SaturationAnalyzer.ITLSlopeFittedAt), or one the refit does not
+// give back.
+func (r *replayer) heldBandOf(in domain.AnalyzerInput, rep learn.Report, at time.Time) (HeldBand, bool) {
+	if rep.PricingKey == "" || !r.sat.ITLSlopeFittedAt(rep.PricingKey).Equal(at) {
+		return HeldBand{}, false
+	}
+	tier := saturation.ITLTier(rep.Source, false)
+	if tier != whatif.TierOLS && tier != whatif.TierPinnedB {
+		return HeldBand{}, false
+	}
+	res := r.results[resultKey(domain.SaturationAnalyzerName, in.Namespace, in.ModelID)]
+	if res == nil {
+		return HeldBand{}, false
+	}
+	policy, _ := in.Config.(*config.ScalingPolicy)
+	for _, vc := range res.VariantCapacities {
+		sr := vc.ServiceRate
+		if vc.VariantName != rep.Variant || sr == nil || !sr.HasLine {
+			continue
+		}
+		vs := VariantState{Line: itl.Model{A: sr.LineSlope, B: sr.LineIntercept}, Tier: tier,
+			MinSettled: policy.ITLSteadiness().MinSettledSamples, Readings: r.sat.ITLReadings(rep.PricingKey)}
+		vs.analyzerOneSided, vs.analyzerRaised = r.sat.ITLOneSided(rep.PricingKey)
+		vs.refit()
+		if !vs.Refitted {
+			return HeldBand{}, false
+		}
+		return HeldBand{Readings: vs.Readings, Tier: vs.Tier, Line: vs.Line, Baseline: vs.Baseline, OneSided: vs.OneSided, At: at}, true
+	}
+	return HeldBand{}, false
 }
 
 // CycleShape is one cycle's shape of a variant: its mean lengths and prefix
