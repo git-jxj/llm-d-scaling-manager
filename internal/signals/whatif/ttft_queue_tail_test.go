@@ -39,6 +39,15 @@ func TestReadPromptSizes_HoldsTheMeasuredSharesAndMean(t *testing.T) {
 	if _, ok := (*PromptWindow)(nil).SizesWithin(0); ok {
 		t.Error("an empty window read sizes")
 	}
+	// Buckets whose edges are not in one ratio: the place t moves the shape,
+	// not only the scale. 900 in (1000, 3000], 100 in (3000, 10000] at a
+	// mean of 3000: t = (3000 - 1200)/(3700 - 1200) = 0.72.
+	s, ok = ReadPromptSizes(map[float64]float64{1000: 0, 3000: 900, 10000: 1000, math.Inf(1): 1000}, 3000, 0)
+	if !ok {
+		t.Fatal("no sizes read")
+	}
+	nearRel(t, "body point", s.Points[0].Ratio*3000, 1000+0.72*2000, 1e-9)
+	nearRel(t, "tail point", s.Points[1].Ratio*3000, 3000+0.72*7000, 1e-9)
 }
 
 // No histogram, no mean, or open mass with no window read no sizes; a mean
