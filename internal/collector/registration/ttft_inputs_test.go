@@ -143,7 +143,8 @@ func TestTTFTInputQueries(t *testing.T) {
 
 // QueueMin is each engine's waiting gauge at its least over the minute, per
 // pod: vLLM's per rank (engine) summed over the pod's ranks, as the queue
-// length sums their peaks; SGLang's a max over duplicate series.
+// length sums their peaks; SGLang's per data-parallel rank (dp_rank) summed
+// the same way.
 func TestQueueMinQuery(t *testing.T) {
 	v := builtQueries(t, inferenceengine.EngineVLLM, QueryQueueMin)[QueryQueueMin]
 	for _, want := range []string{
@@ -156,7 +157,7 @@ func TestQueueMinQuery(t *testing.T) {
 	}
 	s := builtQueries(t, inferenceengine.EngineSGLang, QueryQueueMin)[QueryQueueMin]
 	for _, want := range []string{
-		"max by (model_name, instance, pod) (min_over_time(",
+		"sum by (model_name, instance, pod) (max by (model_name, instance, pod, dp_rank) (min_over_time(",
 		`sglang:num_queue_reqs{namespace="ns"}[1m]`,
 	} {
 		if !strings.Contains(s, want) {
