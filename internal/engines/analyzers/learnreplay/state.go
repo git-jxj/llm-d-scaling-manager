@@ -1498,6 +1498,12 @@ func (r *replayer) stateOf(in domain.AnalyzerInput, cycle int, now time.Time, sh
 			vs.PricingKey = rep.PricingKey
 			vs.Readings = r.sat.ITLReadings(rep.PricingKey)
 			vs.analyzerOneSided, vs.analyzerRaised = r.sat.ITLOneSided(rep.PricingKey)
+		} else if domain.CanonicalRole(vs.Role) == domain.RoleDecode {
+			// No line was fitted: the variant's own window is still read, for
+			// the decode fallback line (saturation.SwitchDecodeFallbackLine),
+			// which is for exactly a window too narrow to fit. PricingKey
+			// stays empty: nothing was priced under it.
+			vs.Readings = r.sat.ITLReadings(r.sat.ITLWindowKey(in.Namespace, in.ModelID, vc.VariantName, vs.Accelerator, vs.GPUsPerReplica))
 		}
 		vs.refit()
 		var params *capacity.EngineParams
