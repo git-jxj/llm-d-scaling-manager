@@ -192,9 +192,9 @@ var (
 // coordinator's series carry TTFTSourceLabel, which the collector reads as
 // the TTFT's source (domain.TTFTSourceCoordinator); the EPPs' carry none.
 func routerTTFT(suffix string, by ...string) string {
-	coord := `label_replace(` + coordinatorRate("llm_d_coordinator_request_ttft_seconds_"+suffix, "", SLORouterWindow, by...) +
+	coord := `label_replace(` + coordinatorRate("llm_d_coordinator_request_ttft_seconds_"+suffix, SLORouterWindow, by...) +
 		`, "` + TTFTSourceLabel + `", "coordinator", "", "")`
-	present := coordinatorRate("llm_d_coordinator_request_ttft_seconds_count", "", SLORouterWindow,
+	present := coordinatorRate("llm_d_coordinator_request_ttft_seconds_count", SLORouterWindow,
 		"model_name", "target_model_name") + ` > 0`
 	epp := `sum by (` + strings.Join(by, ", ") + `) (` +
 		eppDecodePhaseRate("llm_d_epp_request_ttft_seconds_"+suffix, `,streaming="true"`) + `)`

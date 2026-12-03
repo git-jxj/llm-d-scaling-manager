@@ -78,10 +78,10 @@ const coordinatorUnknownModel = `model_name!="unknown"`
 // EPP's series are: target_model_name set to the request's model_name, the
 // coordinator having no model rewrite of its own. by is the grouping
 // (namespace, model_name, target_model_name, le as the caller's query
-// groups); matchers are extra label matchers, comma-led.
-func coordinatorRate(metric, matchers, window string, by ...string) string {
+// groups).
+func coordinatorRate(metric, window string, by ...string) string {
 	return `sum by (` + strings.Join(by, ", ") + `) (label_replace(rate(` + metric +
-		`{namespace="{{.namespace}}",` + coordinatorUnknownModel + matchers + `}[` + window + `]), ` +
+		`{namespace="{{.namespace}}",` + coordinatorUnknownModel + `}[` + window + `]), ` +
 		`"target_model_name", "$1", "model_name", "(.+)"))`
 }
 
@@ -91,7 +91,7 @@ func coordinatorRate(metric, matchers, window string, by ...string) string {
 // left running with its traffic sent past it) does not take the model
 // over.
 func coordinatorServes(window string, by ...string) string {
-	return coordinatorRate(coordinatorRequestTotal, "", window, by...) + ` > 0`
+	return coordinatorRate(coordinatorRequestTotal, window, by...) + ` > 0`
 }
 
 // preferCoordinator reads coord for the models present names, and epp for
@@ -149,8 +149,8 @@ func eppPrefillPhaseRate(metric, matchers string) string {
 func coordinatorOverhead() string {
 	by := []string{"model_name", "target_model_name"}
 	keys := strings.Join(by, ", ")
-	coordSum := coordinatorRate("llm_d_coordinator_request_duration_seconds_sum", "", SLORouterWindow, by...)
-	coordCount := coordinatorRate("llm_d_coordinator_request_duration_seconds_count", "", SLORouterWindow, by...)
+	coordSum := coordinatorRate("llm_d_coordinator_request_duration_seconds_sum", SLORouterWindow, by...)
+	coordCount := coordinatorRate("llm_d_coordinator_request_duration_seconds_count", SLORouterWindow, by...)
 	epp := `sum by (` + keys + `) (rate(llm_d_epp_request_duration_seconds_sum{namespace="{{.namespace}}"}[` + SLORouterWindow + `]))`
 	return `((` + coordSum + `) - on (` + keys + `) (` + epp + `)) / on (` + keys + `) ((` + coordCount + `) > 0)`
 }
