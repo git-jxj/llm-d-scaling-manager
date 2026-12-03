@@ -1108,9 +1108,7 @@ func lineWords(l roundTripLine) string {
 	return strings.Join(out, " ")
 }
 
-// assumedB says a bucket of plan is priced on the planner's decode line with
-// its B read from the floor below its band (whatifapi.FlagAssumedITLBFromFloor).
-// fallbackPricedAt reports whether the plan's bucket starting at at was
+// fallbackPricedAt reports whether the plan's bucket that starts at was
 // priced on the planner's decode fallback line (whatif.DecodeFallbackLine).
 func fallbackPricedAt(plan *whatifapi.DayPlanResponse, at time.Time) bool {
 	return slices.ContainsFunc(plan.Buckets, func(b whatifapi.DayBucket) bool {
@@ -1118,6 +1116,8 @@ func fallbackPricedAt(plan *whatifapi.DayPlanResponse, at time.Time) bool {
 	})
 }
 
+// assumedB says a bucket of plan is priced on the planner's decode line with
+// its B read from the floor below its band (whatifapi.FlagAssumedITLBFromFloor).
 func assumedB(plan *whatifapi.DayPlanResponse) bool {
 	return slices.ContainsFunc(plan.Buckets, func(b whatifapi.DayBucket) bool {
 		return slices.Contains(b.Flags, whatifapi.FlagAssumedITLBFromFloor)
