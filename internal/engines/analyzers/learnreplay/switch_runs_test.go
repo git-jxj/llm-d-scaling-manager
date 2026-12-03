@@ -3086,7 +3086,7 @@ var switchBase = withDigests(staircaseBase, map[string]string{
 	"engine/results.csv":                "fdef165cd21f47deb81d73870af4953c05d9c303180975e713e39e4a138845e9",
 	"engine/variant-capacities.csv":     "bded174c24f569874299866fb541e7f4ac4cc72294adbaf8e626f1e9ea06712f",
 	"mu-paths/results.csv":              "91a410e98c0de050c229df70a3339988b1ac208353a7f710ec1dd4bb4d13c586",
-	"mu-paths/variant-capacities.csv":   "623812ec147882b8685d97c4791f0fefd49e17262de04c313c47d39f2d5c99bf",
+	"mu-paths/variant-capacities.csv":   "909488d5913a0ad5a62375837dbe36873cb80a22ff27adacc29b715b5701c79a",
 
 	// Issue ev-shindin/llm-scaling-manager#467's saturation switch, as main holds them at 602054e98.
 	"e1/lines.csv":                    "d2691a9743301a74e2fdff1b301d2e7f5349edf987604ecadc52a8bddc44fd58",
@@ -3148,13 +3148,17 @@ var switchBase = withDigests(staircaseBase, map[string]string{
 	"start-restored/learned-state.csv":     "7bcb943f4f131f080ab70e27571c1dcffaad974d840ddb11954f9ef79d88afee",
 	"start-restored/results.csv":           "6b7a8e062c42203b92eff8e2a1738a98aafb91c69a29c229dbcbfd3b5821cc0d",
 	// The throughput-sweep goldens, replayed with this PR's switches all off.
+	// composite-release and variant-capacities here, and
+	// mu-paths/variant-capacities.csv above, are read with the throughput
+	// supply held to the stated batch cap: a fix with no switch, so it moves
+	// them with every switch off too.
 	"throughput-sweep-restart/composite-holds.csv":    "e753e8d995badf84c780c9ae9e7f077ef0a6e0d738a1b6e46d330d10964d9092",
-	"throughput-sweep-restart/composite-release.csv":  "25f7d0a50cd3b20f344b3e83aca36ffc9ac74713319ab1dd840ad3f3f7c4f128",
+	"throughput-sweep-restart/composite-release.csv":  "8c280fc7b72adf8312c8ab9d1db615eba738ff93d692d61149da54c4d46fe158",
 	"throughput-sweep-restart/composite-results.csv":  "16c8a61ca02f5a3778ad229b050c859e2890b3defeb148b3b7fa183025dfbd80",
 	"throughput-sweep-restart/composite-roles.csv":    "59600bea0bc8d602c87e06e7578bcf9c5d24b6ee25eb160dd37c4662518e7e45",
 	"throughput-sweep-restart/composite-variants.csv": "5c0e35f0a39c03ea40d80f241de739985e6f0b578cd98f9a045a0d56c234f7ae",
 	"throughput-sweep-restart/results.csv":            "c76fd421028227104c9f50de695dc8fdda959958c2547b1919827157269153cf",
-	"throughput-sweep-restart/variant-capacities.csv": "ff6bac8958d07f45c547edf83028dffac78aea3aeeadcd49eee719a7ef6c48ce",
+	"throughput-sweep-restart/variant-capacities.csv": "e03fd0ad2f1aefd7a9a19d7506fba8aff7ba563d76d089c503d60f11b5fda244",
 	"throughput-sweep/composite-results.csv":          "dde3434231c8217840247e6b379be47cd730063d362a8d2d6eb93a926b48c68a",
 	"throughput-sweep/results.csv":                    "95273482cb748258383bb0dfb1c1f8001eb6dcd3cc1248d62b7d840cef60f241",
 

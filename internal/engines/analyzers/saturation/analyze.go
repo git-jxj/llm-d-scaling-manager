@@ -208,6 +208,14 @@ type cycle struct {
 	// recent-saturation window (recentDecodeSaturation). Nil with the switch
 	// off.
 	fillHeld map[string]bool
+	// fillBelowBand is, per decode variant, the floor below the band the
+	// planner's reader reads its line down to (noteDecodeBelowBand). Nil
+	// with SwitchDecodeAtPlannerFill off.
+	fillBelowBand map[string]whatif.BelowBand
+	// busiestRatios is, per variant whose line is read at its busiest rank,
+	// the busiest/mean rank fill ratio its KV is divided by
+	// (noteBusiestRatios). Nil with SwitchMoEBusiestRank off.
+	busiestRatios map[string]float64
 	// busyNowRoles is the roles with a Ready replica busy NOW by its
 	// instant KV (rolesBusyNow). A sibling idle now is charged its instant
 	// KV, not its one-minute peak, while its role is in it.
@@ -277,6 +285,9 @@ type cycle struct {
 	// itlHeld marks a variant whose own line is its last slope held for want
 	// of readings (itl.Reading.SlopeHeld), not a fit made this cycle.
 	itlHeld map[string]bool
+	// itlTier is, per variant with a line of its own, the what-if tier of
+	// that line (ITLTier), as the planner's state names it.
+	itlTier map[string]string
 	// itlDistrust says, per variant with a line, why the derived k2's batch
 	// may not be held at it (k2ITLDistrust): "" for the variant's own line
 	// fitted this cycle with a measured intercept.
@@ -382,6 +393,9 @@ func (a *SaturationAnalyzer) newCycle(
 	// Decided over every row before any is priced, for the same reason.
 	c.fillHeld = a.recentDecodeSaturation(input.Namespace, input.ModelID, input.ReplicaMetrics,
 		c.rolesByVariant, cfg)
+	c.fillBelowBand = a.noteDecodeBelowBand(input.Namespace, input.ModelID, input.ReplicaMetrics,
+		c.rolesByVariant, cfg)
+	c.busiestRatios = a.noteBusiestRatios(input.Namespace, input.ModelID, input.ReplicaMetrics, cfg)
 	c.busyNowRoles = c.tune.rolesBusyNow(input.ReplicaMetrics, c.rolesByVariant)
 
 	return c
@@ -505,6 +519,7 @@ func (c *cycle) fitLines() {
 	c.itlModels = make(map[string]itl.Model, len(c.gpusByVariant))
 	c.itlBorrowedFrom = make(map[string]string, len(c.gpusByVariant))
 	c.itlHeld = make(map[string]bool, len(c.gpusByVariant))
+	c.itlTier = make(map[string]string, len(c.gpusByVariant))
 	c.itlDistrust = make(map[string]string, len(c.gpusByVariant))
 	c.itlSamples = make(map[string]int, len(c.gpusByVariant))
 	c.agg = make(map[string]*aggCycle)
@@ -711,6 +726,7 @@ func (c *cycle) fitLines() {
 			}
 			c.itlModels[variant] = own
 			c.itlHeld[variant] = reading.SlopeHeld
+			c.itlTier[variant] = ITLTier(itlSource(reading), false)
 			c.itlDistrust[variant] = k2ITLDistrust(reading)
 			if aggOn {
 				c.agg[variant] = c.a.resolveAggregated(aggLine{model: own, g: aggG, sigma: aggSigma, sigmaOK: aggSigmaOK,
@@ -868,8 +884,7 @@ func (c *cycle) priceReplicas(ctx context.Context) ([]capacity.ReplicaCapacity, 
 				// own (capAtMeasured).
 				price = c.priceAggregated(ac, rm, itlModel, engineParams, batchCap.perRank, fleetShape, muShape, kPrice)
 			} else {
-				price.derived = whatif.DeriveMuAtCap(itlModel, engineParams, batchCap.perRank, c.engineRanks(rm, role, engineParams), rm.TotalKvCapacityTokens,
-					muShape, kPrice, c.muDivisor)
+				price.derived = c.deriveMu(itlModel, rm, role, engineParams, batchCap.perRank, muShape, kPrice)
 			}
 			if !price.derived.OK {
 				muMissing[rm.PodName] = price.derived.Why
@@ -911,6 +926,7 @@ func (c *cycle) priceReplicas(ctx context.Context) ([]capacity.ReplicaCapacity, 
 			// order it has earned.
 			rc.SaturatedThroughputLineBorrowed =
 				rc.SaturatedThroughputDerived && c.itlBorrowedFrom[rm.VariantName] != ""
+			rc.KvUnread = raw.KvUnread()
 			replicaCapacities = append(replicaCapacities, *rc)
 			pricedRows = append(pricedRows, raw)
 		}

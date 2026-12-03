@@ -31,7 +31,11 @@ type SeriesController struct {
 // none did: a source with no controller reads as having none, never 0.
 type DayController struct {
 	// Needed is X, what the analyzers asked for before the limiters,
-	// maxReplicas and the utilization share (llmsm_replicas_suggested).
+	// maxReplicas and the utilization share (llmsm_replicas_suggested). It
+	// keeps the controller's release hysteresis, as Planned does: a replica
+	// is released only once demand falls under the scale-down boundary, so
+	// on a flat or falling load it can sit above the demand-sized count the
+	// planner's bucket needs.
 	Needed *FleetCounts `json:"needed,omitempty"`
 	// Planned is Y, what the variants get after them
 	// (llmsm_replicas_provided): in active mode the target the controller

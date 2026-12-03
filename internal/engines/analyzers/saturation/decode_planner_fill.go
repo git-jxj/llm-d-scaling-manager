@@ -2,12 +2,14 @@ package saturation
 
 import (
 	"math"
+	"slices"
 	"time"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/config"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/capacity"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/itl"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/prefill"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
@@ -31,18 +33,25 @@ import (
 //
 //   - with a TPOT objective (slo.tpot, the SLO analyzer listed), the fill
 //     whatif.RateForTPOT answers: the line inverted at the mean TPOT, held to
-//     the band and to the fill the batch cap lets a replica reach, with no
-//     operating-point cap (the controller's scale-up threshold is its own
-//     headroom);
+//     the band and to the fill the batch cap lets a replica reach, under the
+//     planner's operating-point cap at the saturation analyzer's scale-up
+//     threshold, the headroom the controller divides demand by
+//     (plannerFill: the headroom is applied once, as the planner applies
+//     it);
 //   - with none, the knee's fill (whatif.KneeRate): the band's top, or the
 //     batch cap's fill below it, which is where the planner's decode limit
 //     with no TPOT target is bound.
 //
 // The reader is the planner's; the inputs are the controller's own. A
 // data-parallel decode whose line is read at its busiest rank is priced
-// there, as the planner prices it, but on this cycle's ratio; the line is not
-// read below the band, and the fleet's 5-minute shape is priced even while a
-// shape change has mu on the short window.
+// there, as the planner prices it, on the ratio the planner reads
+// (noteBusiestRatios). The line is
+// read below the band as the planner reads it: on its tier, down to the floor
+// the variant's readings below the band give (whatif.BelowBandOf, kept by
+// the planner's admission, itl.BelowBandKeeper: noteDecodeBelowBand), so a
+// target at or under the line at the band's bottom is priced where the
+// planner prices it rather than refused. The fleet's 5-minute shape is
+// priced even while a shape change has mu on the short window.
 //
 // The replica is priced in the KV its requests hold at today's ITL
 // (residenceScale): the planner sizes a rate by Little's law at the fill's
@@ -84,6 +93,13 @@ const SwitchDecodeAtPlannerFill = "decode-at-planner-fill"
 // replica.
 const boundPlannerFill = "planner-fill"
 
+// boundBatchCapUnresolved is the replica-capacity-decision line's boundBy
+// where SwitchDecodeAtPlannerFill would have priced the replica and its
+// engine's --max-num-seqs is set and could not be read: the k1/k2 path
+// stands (decodePlannerPrice), and the line says so. The capacity planner
+// prices the same replica at the default and flags it BatchCapUnresolved.
+const boundBatchCapUnresolved = "batch-cap-unresolved"
+
 // boundK2RecentSaturation is the replica-capacity-decision line's boundBy
 // where SwitchDecodeAtPlannerFill would have priced the replica and its
 // variant's recent saturation held it at min(k1, k2) (decodePlannerPrice).
@@ -104,8 +120,11 @@ type plannerFillPrice struct {
 // boundBy=k2-recent-saturation names exactly the replicas it held.
 func (c *cycle) decodePlannerPrice(rm domain.ReplicaMetrics, kvReq, outputTokens float64, params *capacity.EngineParams) plannerFillPrice {
 	tokens := c.decodePlannerCapacity(rm, kvReq, outputTokens, params)
-	if tokens > 0 && c.fillHeld[rm.VariantName] {
+	switch {
+	case tokens > 0 && c.fillHeld[rm.VariantName]:
 		return plannerFillPrice{heldBy: boundK2RecentSaturation}
+	case tokens == 0 && c.fillApplies(rm, params) && c.fillCapUnresolved(rm.VariantName, params):
+		return plannerFillPrice{heldBy: boundBatchCapUnresolved}
 	}
 	return plannerFillPrice{capacity: tokens}
 }
@@ -152,6 +171,82 @@ func (a *SaturationAnalyzer) recentDecodeSaturation(namespace, modelID string, r
 	return held
 }
 
+// decodeFillMemo is what SwitchDecodeAtPlannerFill keeps of one model's
+// decode across cycles, and when the model was last read (seen): each
+// variant's readings below the band, kept by the admission the planner's
+// replay and the slo analyzer run (itl.BelowBandKeeper); and, for a
+// variant whose line is read at its busiest rank, its busiest/mean rank fill
+// ratios, kept by the planner's rule (itl.BusiestRatios, noteBusiestRatios).
+type decodeFillMemo struct {
+	below  itl.BelowBandKeeper
+	ratios itl.BusiestRatios
+	seen   time.Time
+}
+
+// decodeFillMemoLocked is the model key's memo, made where there is none,
+// read at now. Callers hold a.mu.
+func (a *SaturationAnalyzer) decodeFillMemoLocked(key string, now time.Time) *decodeFillMemo {
+	m := a.decodeFillReads[key]
+	if m == nil {
+		m = &decodeFillMemo{}
+		a.decodeFillReads[key] = m
+	}
+	m.seen = now
+	return m
+}
+
+// noteDecodeBelowBand keeps the cycle's readings below the band and returns
+// each decode variant's floor below the band (whatif.BelowBandOf), the
+// floor the planner's reader reads the line down to: SwitchDecodeAtPlannerFill
+// prices the fill on it, as the planner prices decode on the floor its
+// replay kept (learnreplay's lineSamples, by the same admission). Each
+// serving row of a variant that is not prefill is read at the fill its line
+// pairs with (BusiestRankKvUsageForITL where BusiestRankFillFor, else
+// KvUsageForITL), against the policy's band bottom and steady gate, per
+// token as the line is (domain.ITLStep). A pod unread for the line's horizon
+// is forgotten (itl.BelowBandKeeper.ForgetPodsBefore), as the slo analyzer
+// forgets one. Nil, and nothing kept, with the switch off.
+func (a *SaturationAnalyzer) noteDecodeBelowBand(namespace, modelID string, rows []domain.ReplicaMetrics,
+	rolesByVariant map[string]string, cfg *config.ScalingPolicy) map[string]whatif.BelowBand {
+	if !a.decodeAtPlannerFill {
+		return nil
+	}
+	bottom, _ := cfg.ITLBand()
+	steady := cfg.ITLSteadiness()
+	// The engine of each variant first: the store takes its own lock.
+	steps, busiest := map[string]domain.ITLStep{}, map[string]bool{}
+	for _, rm := range rows {
+		if _, done := steps[rm.VariantName]; done {
+			continue
+		}
+		params := engineParamsFor(a, namespace, modelID, rm.VariantName)
+		steps[rm.VariantName], busiest[rm.VariantName] = params.ITLStep(), a.BusiestRankFillFor(params)
+	}
+	now := a.now()
+	key := namespace + "|" + modelID
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	m := a.decodeFillMemoLocked(key, now)
+	m.below.ForgetPodsBefore(now.Add(-itl.DefaultObservationMaxAge))
+	for _, rm := range rows {
+		if !prefill.Serving(rm) || domain.CanonicalRole(rolesByVariant[rm.VariantName]) == domain.RolePrefill {
+			continue
+		}
+		k := rm.KvUsageForITL()
+		if busiest[rm.VariantName] {
+			k = rm.BusiestRankKvUsageForITL()
+		}
+		m.below.Note(rm, k, steps[rm.VariantName], now, steady, bottom)
+	}
+	out := map[string]whatif.BelowBand{}
+	for variant, role := range rolesByVariant {
+		if domain.CanonicalRole(role) == domain.RoleDecode {
+			out[variant] = whatif.BelowBandOf(m.below.Evidence(variant))
+		}
+	}
+	return out
+}
+
 // fillSaturationHorizon is how long decodeFillSaturatedAt keeps a stamp: past
 // the longest recent-saturation window a policy may set
 // (config.MaxTuningDuration), and never before variantTimeout. A stamp swept
@@ -168,7 +263,9 @@ func fillSaturationHorizon(variantTimeout time.Duration) time.Duration {
 // outputTokens are the fleet's shape, params the replica's engine.
 //
 // The batch cap is the one the derived k2 is priced at (pricingBatchCap, read
-// without stamping its use) over the replica's engine ranks, always held to
+// without stamping its use) over the replica's engine ranks (engineRanks:
+// the count the collector read, else the ranks the flags run, as the mu and
+// the k2 are priced at), always held to
 // the batch the step budget runs (atStepBudget), whatever the step-budget
 // switches say: the fill replaces k2, so it must not sell a batch the
 // scheduler cannot run, and the hold only lowers it. A replica whose cap is
@@ -177,56 +274,50 @@ func fillSaturationHorizon(variantTimeout time.Duration) time.Duration {
 // reader refuses no cap (whatif.NoBatchCap), and the band's top alone would
 // drop the one bound a learned k2 usually carries, so the k1/k2 path stands.
 // Erring there costs replicas, not the SLO
-// (docs/plans/analyzers/k2-capacity-model.md). Nor is a warm-pool bridge,
-// whose KV is the pool engine's.
+// (docs/plans/analyzers/k2-capacity-model.md). An unparsed flag is named on
+// the replica's decision line (boundBy=batch-cap-unresolved); the planner,
+// which always answers, prices the default and flags the figure
+// BatchCapUnresolved, so both say the cap was not read. Nor is a warm-pool
+// bridge, whose KV is the pool engine's.
 //
 // A data-parallel replica whose line is read at its busiest rank
 // (BusiestRankFillFor, SwitchMoEBusiestRank) is priced there, as the planner
 // prices one (busiestRankCapacity, on VariantState.BusiestRankFill): its KV is
-// divided by this cycle's busiest-to-mean fill ratio
-// (domain.ReplicaMetrics.BusiestRankFillRatio) where one is read, since the
-// fill the line answers is then the busiest rank's. A line read on the mean
+// divided by the variant's busiest-to-mean fill ratio, the median of its
+// loaded rows' as the planner reads it (noteBusiestRatios), where one is
+// kept, since the fill the line answers is then the busiest rank's. A line read on the mean
 // over the ranks answers a mean fill, which the replica's whole KV holds: its
 // readings already carry the busiest rank's step at that mean, so dividing
 // again would price the busiest rank twice.
 func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTokens float64, params *capacity.EngineParams) int64 {
-	if !c.a.decodeAtPlannerFill || rm.TotalKvCapacityTokens <= 0 {
+	if !c.fillApplies(rm, params) || c.fillCapUnresolved(rm.VariantName, params) {
 		return 0
 	}
 	variant := rm.VariantName
-	if domain.CanonicalRole(c.rolesByVariant[variant]) != domain.RoleDecode {
-		return 0
-	}
-	if why, ok := c.itlDistrust[variant]; !ok || why != "" {
-		return 0
-	}
-	if params.SpeculatesPerStep() && !c.a.itlPerToken {
-		return 0
-	}
-	if rm.FromWarmPool {
-		// A bridge's KV is the pool engine's, its line and cap the variant's.
-		return 0
-	}
 	batchCap := c.a.pricingBatchCapFor(c.input.Namespace, c.input.ModelID, variant, params,
 		c.cfg.EnableBatchCapLearning, false)
-	if batchCap.source == batchCapDefault && params.MaxNumSeqsUnresolved() {
-		// The flag is set and unreadable: the default stands in for a cap
-		// that may be lower.
-		return 0
-	}
 	batchCap = atStepBudget(batchCap, params, true)
 	if batchCap.perRank <= 0 {
 		return 0
 	}
-	replicaCap := batchCap.perRank * int64(rm.Ranks())
+	replicaCap := batchCap.perRank * int64(c.engineRanks(rm, c.rolesByVariant[variant], params))
 	capacityTokens := float64(rm.TotalKvCapacityTokens)
 	busiest := c.a.BusiestRankFillFor(params)
-	if r, ok := rm.BusiestRankFillRatio(); ok && r > 1 && busiest {
+	if r, ok := c.busiestRatio(variant, params); ok {
 		capacityTokens /= r
 	}
 	line := c.itlModels[variant]
-	fill, ok := plannerFill(line, c.cfg, capacityTokens, kvReq, outputTokens,
-		replicaCap, sloTPOTTarget(c.cfg))
+	headroom := 1.0
+	if c.cfg != nil {
+		headroom, _ = c.cfg.AnalyzerThresholds(domain.SaturationAnalyzerName)
+	}
+	d := fillDecode(line, c.cfg, capacityTokens, kvReq, outputTokens, replicaCap)
+	// On the line's tier and the floor below the band, as the planner reads
+	// it (answer.go's decodeVariants): the controller states no B, so the
+	// line is read below the band wherever its intercept was measured
+	// (whatif.MeasuredIntercept) and a floor was read.
+	d.Tier, d.BelowBand = c.itlTier[variant], c.fillBelowBand[variant]
+	fill, scale, ok := plannerFill(d, sloTPOTTarget(c.cfg), headroom)
 	if !ok {
 		return 0
 	}
@@ -234,7 +325,33 @@ func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTok
 	if busiest {
 		now = rm.BusiestRankKvUsageForITL()
 	}
-	return int64(fill * capacityTokens * residenceScale(line, now, fill))
+	return int64(fill * capacityTokens * residenceScale(line, now, fill) * scale)
+}
+
+// fillApplies reports whether the planner fill may price rm at all: the
+// switch on, a cache size read, a decode variant on a line it may be held at
+// (k2ITLDistrust), not a per-step line on a speculating engine, and not a
+// warm-pool bridge, whose KV is the pool engine's and its line and cap the
+// variant's.
+func (c *cycle) fillApplies(rm domain.ReplicaMetrics, params *capacity.EngineParams) bool {
+	if !c.a.decodeAtPlannerFill || rm.TotalKvCapacityTokens <= 0 || rm.FromWarmPool {
+		return false
+	}
+	if domain.CanonicalRole(c.rolesByVariant[rm.VariantName]) != domain.RoleDecode {
+		return false
+	}
+	if why, ok := c.itlDistrust[rm.VariantName]; !ok || why != "" {
+		return false
+	}
+	return !params.SpeculatesPerStep() || c.a.itlPerToken
+}
+
+// fillCapUnresolved reports a variant whose batch cap would be the parser's
+// default where the flag is set and could not be read: the default stands in
+// for a cap that may be lower (boundBatchCapUnresolved).
+func (c *cycle) fillCapUnresolved(variant string, params *capacity.EngineParams) bool {
+	bc := c.a.pricingBatchCapFor(c.input.Namespace, c.input.ModelID, variant, params, c.cfg.EnableBatchCapLearning, false)
+	return bc.source == batchCapDefault && params.MaxNumSeqsUnresolved()
 }
 
 // residenceScale is the KV a request holds at the fill it is read at now
@@ -257,26 +374,60 @@ func residenceScale(line itl.Model, now, fill float64) float64 {
 	return here / at
 }
 
-// plannerFill is the fill the planner's reader answers for a replica of
-// capacityTokens on line, the band the policy's: whatif.RateForTPOT's at a
-// mean TPOT of tpot seconds, or with no objective (tpot 0) whatif.KneeRate's.
-// ok is false where the reader refuses, or answers no fill in (0, 1].
-func plannerFill(line itl.Model, cfg *config.ScalingPolicy, capacityTokens, kvReq, outputTokens float64,
-	replicaCap int64, tpot float64) (float64, bool) {
+// fillDecode is the whatif.Decode of one replica of capacityTokens on line,
+// the band the policy's, for plannerFill: on no tier, and the line read no
+// lower than the band's bottom (the zero whatif.BelowBand), until the caller
+// says otherwise.
+func fillDecode(line itl.Model, cfg *config.ScalingPolicy, capacityTokens, kvReq, outputTokens float64,
+	replicaCap int64) whatif.Decode {
 	lo, hi := cfg.ITLBand()
-	d := whatif.Decode{
+	return whatif.Decode{
 		Line: line, Band: whatif.FillBand{Lo: lo, Hi: hi}, CapacityTokens: capacityTokens,
 		KVPerRequest: kvReq, OutputTokens: outputTokens, ReplicaCap: replicaCap, Replicas: 1,
 	}
+}
+
+// plannerFill is the fill the planner's reader answers for one replica, d:
+// whatif.RateForTPOT's at a mean TPOT of tpot seconds, or with no objective
+// (tpot 0) whatif.KneeRate's;
+// and scale, what the replica's KV at that fill is multiplied by so that the
+// headroom is applied once. ok is false where the reader refuses, or answers
+// no fill in (0, 1].
+//
+// headroom is the saturation analyzer's scale-up threshold, which the engine
+// divides the replica's demand by (applyUniversalThreshold). The planner
+// sizes a rate at min(rate at the target, headroom x knee): the headroom is a
+// cap only, and a rate the target sets is sized as it is. So where the
+// operating point sets the planner's rate, the replica is priced at the
+// knee's fill and the threshold makes it headroom x knee (scale 1); where
+// the target sets it, the replica is priced at the target's fill over the
+// headroom (scale 1/headroom), which the threshold takes back. Priced at the
+// target's fill and divided again, decode was sized at 1/headroom of the
+// planner's figure, 18% more replicas at the default 0.85. A headroom
+// outside (0, 1] is read as 1: no operating point, scale 1, as before.
+func plannerFill(d whatif.Decode, tpot, headroom float64) (fill, scale float64, ok bool) {
+	if !(headroom > 0 && headroom <= 1) {
+		headroom = 1
+	}
+	scale = 1
 	var res whatif.Result
 	if tpot > 0 && !math.IsInf(tpot, 0) {
-		res = whatif.RateForTPOT(d, whatif.RateQuery{Target: whatif.TPOTTarget{Seconds: tpot}, Headroom: 1})
+		res = whatif.RateForTPOT(d, whatif.RateQuery{Target: whatif.TPOTTarget{Seconds: tpot}, Headroom: headroom})
+		if a, isAnswer := res.(whatif.Answer); isAnswer {
+			if slices.Contains(a.Basis.BoundBy, whatif.BoundOperatingPoint) {
+				// The planner's rate is headroom x the knee: the
+				// threshold takes the headroom off the knee's fill.
+				res = whatif.KneeRate(d)
+			} else {
+				scale = 1 / headroom
+			}
+		}
 	} else {
 		res = whatif.KneeRate(d)
 	}
-	a, ok := res.(whatif.Answer)
-	if !ok || !(a.Basis.Fill > 0) || a.Basis.Fill > 1 {
-		return 0, false
+	a, isAnswer := res.(whatif.Answer)
+	if !isAnswer || !(a.Basis.Fill > 0) || a.Basis.Fill > 1 {
+		return 0, 0, false
 	}
-	return a.Basis.Fill, true
+	return a.Basis.Fill, scale, true
 }

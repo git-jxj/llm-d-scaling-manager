@@ -327,7 +327,7 @@ planner on the same charts.
 | --- | --- | --- |
 | Running | solid grey | the replicas that served |
 | Planned | solid blue | what the controller gives the variant, after the share and the limits (`llmsm_replicas_provided`) |
-| Needed | light dotted | what the analyzers asked for, before them (`llmsm_replicas_suggested`) |
+| Needed | light dotted | what the analyzers asked for, before them (`llmsm_replicas_suggested`); it keeps the release hysteresis, so on a flat or falling load it can sit above the planner's line |
 | planner's figure | faint | what the planner's day plan needs at the SLO |
 
 The gap between Running and Planned is shaded: red where the fleet is short,

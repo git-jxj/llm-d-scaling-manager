@@ -103,6 +103,12 @@ func TestEngineNotes_EachUnmodeledConfiguration(t *testing.T) {
 		{"the parser's default cap on an H200", func(pv *pricedVariant) {
 			pv.state.Params.MaxNumSeqsSet, pv.state.BatchCapSource = false, batchCapSourceDefault
 		}, defaultBatchCapBelowRelease, "priced at 256 a rank; vLLM on H200 defaults to 1024: state --max-num-seqs or --batch-cap"},
+		// Set and unread: the figure rests on the default, and telling the
+		// operator to state the flag they stated would be wrong.
+		{"a stated cap the parser could not read", func(pv *pricedVariant) {
+			pv.state.Params.MaxNumSeqsSet, pv.state.BatchCapSource = false, batchCapSourceDefault
+			pv.state.Params.Unresolved = []string{"max_num_seqs"}
+		}, batchCapUnresolved, "--max-num-seqs is set and could not be read: priced at the default 256 a rank; pass --batch-cap"},
 	} {
 		pv := denseVariant()
 		p := *pv.state.Params

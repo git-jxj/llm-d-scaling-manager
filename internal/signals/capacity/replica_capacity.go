@@ -54,6 +54,12 @@ type ReplicaCapacity struct {
 	// A reader that asks what the k1/k2 bound alone says reads
 	// min(MemoryBoundCapacity, ComputeBoundCapacity) then.
 	PlannerFill bool
+	// KvUnread says the replica's KV was not read this cycle
+	// (domain.ReplicaMetrics.KvUnread): its demand reads zero for want of a
+	// reading, not for an empty cache, so its capacity is not supply the
+	// variant's demand is set against (the saturation analyzer's
+	// aggregateByVariant holds it as pending).
+	KvUnread bool
 	// ReplicaDemand is the replica's resident KV tokens — TokensInUse on the main
 	// path, kvCacheUsage * effectiveCapacity on the fallback path — plus the
 	// role-aware waiting-queue footprint: queueLength * avgInputTokens for

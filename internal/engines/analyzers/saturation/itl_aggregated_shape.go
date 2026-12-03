@@ -971,8 +971,7 @@ func (c *cycle) priceAggregated(ac *aggCycle, rm domain.ReplicaMetrics, line itl
 		return p
 	}
 	p.model = itl.Model{A: ac.a, B: line.B}
-	p.derived = whatif.DeriveMuAtCap(p.model, params, batchCap, c.engineRanks(rm, domain.RoleBoth, params), rm.TotalKvCapacityTokens,
-		muShape, kPrice, c.muDivisor)
+	p.derived = c.deriveMu(p.model, rm, domain.RoleBoth, params, batchCap, muShape, kPrice)
 	if p.derived.OK && ac.sigmaOK {
 		occ, ok := occupancyFactor(ac.decodeSteps(c.muDivisor), c.occupancyILeff(rm.VariantName, muShape), ac.sigma)
 		if !ok {
