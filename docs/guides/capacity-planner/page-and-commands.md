@@ -366,8 +366,10 @@ figure at that SLO shows by itself beside the controller's Planned and
 Needed, in **Check the model** and **Act on it**. That is an SLO you set,
 and one the page starts from where the policy sets none (serve's
 `--ttft-target` and `--tpot-target`, or the page's own). The controller's
-counts are at the SLO it is configured for, and the page never recomputes
-them.
+own counts, live or recorded, are at the SLO it was configured for, and the
+page never recomputes them. The replayed controller is different: it runs
+at the SLO on the page, so changing the SLO recomputes its Needed and
+Planned ([the controller, replayed](#replay-a-recording-as-if-it-were-live)).
 
 Each legend chip turns its line on or off. Your own toggles win over the
 automatic lines. The page remembers your choice in the browser, and works
@@ -478,6 +480,24 @@ the switch set. Pick the set above the charts:
 
 The page asks the day plan again when you switch, and remembers your pick
 in the browser. It works the same where the browser cannot store it.
+
+The replay runs at the SLO on the page, as if someone set the controller's
+SLO analyzer to it. Change the SLO and the controller is replayed again at
+the new one, from the recording's first cycle to the cursor. Until it gets
+there the replica charts say "re-pricing at the new SLO", the note says how
+far the replay has got, and Needed and Planned fill in bucket by bucket.
+Where the recording's policy sets its own SLO, the page's takes its place,
+and the note names the target it replaced. A target a controller's policy
+cannot state (a TTFT mean, a TPOT percentile) is left out of the replay,
+and the note says so. The server keeps the last 8 replays, so going back
+to an SLO you tried is a lookup.
+
+Needed moves with the SLO only where the SLO binds, and Planned only where
+the variant's ceiling leaves it room. On a lab recording held at two
+replicas a variant, a tight TPOT target raised Needed and left Planned at two.
+A TPOT target at or under the decode line's intercept binds nothing, so it
+reads as no target. The replay does not feed the SLO analyzer the router's
+latencies, so a TTFT target does not move prefill.
 
 The replay is not the controller in your cluster. It has no quota, no node
 inventory and no router source, and it uses the default variant cost. It

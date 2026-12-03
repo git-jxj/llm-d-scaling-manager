@@ -21,6 +21,9 @@ type lru[V any] struct {
 	// weight is the entries' total.
 	weigh             func(V) int
 	weight, maxWeight int
+	// evicted, where set, is told each entry evict drops, under the lock:
+	// for an entry that holds something to let go of.
+	evicted func(V)
 }
 
 // lruItem is one entry: its key, for eviction, and its value.
@@ -76,7 +79,21 @@ func (c *lru[V]) evict() {
 		item := last.Value.(lruItem[V])
 		c.weight -= c.weighOf(item.value)
 		delete(c.items, item.key)
+		if c.evicted != nil {
+			c.evicted(item.value)
+		}
 	}
+}
+
+// values is every entry, the most recently used first, none marked as used.
+func (c *lru[V]) values() []V {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]V, 0, c.order.Len())
+	for e := c.order.Front(); e != nil; e = e.Next() {
+		out = append(out, e.Value.(lruItem[V]).value)
+	}
+	return out
 }
 
 // grow raises the entries the cache holds to size, where it held fewer.

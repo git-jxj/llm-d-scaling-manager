@@ -242,9 +242,9 @@ replay:
       cp my-day.jsonl.gz recordings/
   serve:
     note: |
-      Play it back. The targets are what the panel starts from, and what the replayed controller runs at, where the
-      recording's scaling policy sets no SLO: TTFT as 8s@p90 (p90 when no statistic is given), TPOT as 50ms (the mean)
-      or 60ms@p90. Six snapshots of a 24-hour day fit in 8Gi; more snapshots need more. It listens on 127.0.0.1:8080
+      Play it back. The targets are what the panel starts from where the recording's scaling policy sets no SLO, and
+      so what the replayed controller first runs at: TTFT as 8s@p90 (p90 when no statistic is given), TPOT as 50ms
+      (the mean) or 60ms@p90. Six snapshots of a 24-hour day fit in 8Gi; more snapshots need more. It listens on 127.0.0.1:8080
       until Ctrl-C.
     run: |
       bin/capacity-planner serve --recordings ./recordings --replay my-day.jsonl.gz \

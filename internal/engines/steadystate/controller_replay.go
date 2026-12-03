@@ -83,11 +83,12 @@ type ControllerReplayOptions struct {
 	Interval time.Duration
 	// Start is the replay's clock before its first cycle.
 	Start time.Time
-	// SLO is the targets a cycle whose policy sets none is replayed at, as a
-	// controller configured with them (config.ScalingPolicy.WithDefaultSLO):
-	// the policy's SLO set and the SLO analyzer listed, so saturation's TPOT
-	// bound and decode fill read the TPOT target. A policy with an SLO of its
-	// own is replayed as recorded, and so is every policy where SLO is nil.
+	// SLO is the targets every cycle is replayed at, as a controller whose
+	// policy's SLO someone set to them (config.ScalingPolicy.WithSLO): each
+	// target SLO sets replaces the policy's own, one it leaves unset keeps
+	// the policy's, and the SLO analyzer is listed where the policy lists
+	// none, so saturation's TPOT bound and decode fill read the TPOT target.
+	// A nil SLO replays every policy as recorded.
 	SLO *config.SLOPolicy
 }
 
@@ -246,7 +247,7 @@ func (r *ControllerReplay) Step(ctx context.Context, at time.Time, in domain.Ana
 	if !ok || policy == nil {
 		return ControllerReplayCycle{}, fmt.Errorf("controller replay: the cycle at %s carries no scaling policy", at.Format(time.RFC3339))
 	}
-	run := policy.WithDefaultSLO(r.slo)
+	run := policy.WithSLO(r.slo)
 	policy = &run
 	ctx = ctrl.LoggerInto(ctx, logr.Discard())
 	r.base.SetTime(at)

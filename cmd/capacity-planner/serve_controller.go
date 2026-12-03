@@ -11,11 +11,13 @@ import (
 )
 
 // ReplayController is the controller replayed over req's recording with the
-// switch set asked (whatifapi.ControllerReplayer): the controller's
-// constructor defaults, or the planner's switches on it. X and Y are summed
-// over the variants req prices, as the recorded ones are
+// switch set asked (whatifapi.ControllerReplayer), the controller's
+// constructor defaults or the planner's switches on it, at slo: the page's
+// SLO, put in place of each cycle's policy's own as someone setting the SLO
+// analyzer's targets would (steadystate.ControllerReplayOptions.SLO). X and
+// Y are summed over the variants req prices, as the recorded ones are
 // (learnreplay.SeriesVariants).
-func (s *servedSources) ReplayController(_ context.Context, req whatifapi.InputsRequest, set string) (whatifapi.ControllerStepper, error) {
+func (s *servedSources) ReplayController(_ context.Context, req whatifapi.InputsRequest, set string, slo whatifapi.ControllerSLO) (whatifapi.ControllerStepper, error) {
 	if req.Source == nil || req.Source.Kind != whatifapi.SourceRecording {
 		return nil, whatifapi.InputErrorf("the controller is replayed over a recording source")
 	}
@@ -43,12 +45,11 @@ func (s *servedSources) ReplayController(_ context.Context, req whatifapi.Inputs
 	if set == whatifapi.ControllerPlannerRecipe {
 		switches = learnreplay.PlannerSwitches()
 	}
-	// Where the recording's policy sets no SLO, the controller is replayed
-	// at the server's (--ttft-target, --tpot-target), as a controller
-	// configured with it: the targets the page opens at are then the ones
-	// its decode is sized to.
+	// The page opens at the policy's SLO, else the server's (--ttft-target,
+	// --tpot-target), so the replay it first asks for is at those; a page
+	// SLO set by hand is the controller's SLO analyzer set to it.
 	r, err := steadystate.NewControllerReplay(steadystate.ControllerReplayOptions{Switches: switches,
-		Interval: in.Start().Saturation.BorrowTickGap / 3, SLO: controllerSLO(s.sloTTFT, s.sloTPOT)})
+		Interval: in.Start().Saturation.BorrowTickGap / 3, SLO: controllerSLO(slo.TTFT, slo.TPOT)})
 	if err != nil {
 		_ = in.Close()
 		_ = src.Close()

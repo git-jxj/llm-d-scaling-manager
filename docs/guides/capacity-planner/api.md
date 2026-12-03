@@ -748,15 +748,16 @@ curl -s http://127.0.0.1:8080/v1/replay -H 'Content-Type: application/json' -d '
 
 In replay mode the server also runs the controller's decision chain over
 the recording, a cycle at a time, up to the cursor. It runs once per
-switch set, `shipped` (the controller's defaults) and `planner` (the
-planner's switches), and keeps what each ordered. A day plan of the played
-recording that sends `controllerReplay` gets it back:
+switch set, `shipped` (the controller's defaults) or `planner` (the
+planner's switches), and per SLO, the day plan's, and keeps what each
+ordered. A day plan of the played recording that sends `controllerReplay`
+gets it back:
 
 | Key | What it is |
 | --- | --- |
 | `buckets[].controllerReplayed` | What the replayed controller ordered over the bucket's cycles, as `buckets[].controller`: `needed` (X), `planned` (Y), `short`, and `sizedBy` and `paths`: by role, every analyzer whose need the composite chose X from on any of the cycles, and every decision path that chose it (`C0-agree`, `C1-single`, `C4-no-signal`), each sorted; a listed analyzer missing from `sizedBy` sized nothing there. The panel's why line names them. No `ttft` or `tpot`. Absent where the replay has not reached the bucket. |
 | `buckets[].controllerReplayedWarmUp` | True where some of those cycles are a warm-up: the replay starts with nothing learned, and is learning the ITL line, from its first reading until the line is usable. |
-| `controllerReplay` | `label` (`controller (replayed, no quota/inventory)`), `set` and `setLabel`, `status` (`replaying`, `done`, `failed` or `unavailable`; `detail` says why for the last two), `cycles` replayed up to the cursor, `through` (the last one's time), `warmUpCycles` and `warmUpThrough` (the last warm-up cycle's time). After a seek back the replay keeps the cycles past the cursor, but these count to the cursor. |
+| `controllerReplay` | `label` (`controller (replayed, no quota/inventory)`), `set` and `setLabel`, `slo` (the SLO it was replayed at: `ttft` and `tpot`, each `statistic` and `seconds`, and `unstated`, the plan's targets a controller's policy cannot state), `status` (`replaying`, `done`, `failed` or `unavailable`; `detail` says why for the last two), `caughtUp` (false while it is still replaying toward the cursor), `cycles` replayed up to the cursor, `through` (the last one's time), `warmUpCycles` and `warmUpThrough` (the last warm-up cycle's time). After a seek back the replay keeps the cycles past the cursor, but these count to the cursor. |
 
 The replay is not the controller in your cluster. It has no quota, no node
 inventory and no router source, and it uses the default variant cost. It
@@ -765,14 +766,24 @@ parameters (batch cap, step budget, ranks), before the cycle that follows
 them, as the controller files them before it analyzes. The two sets often give the same X and Y: on days bound by
 the KV cache, the switches they differ in rarely move them.
 
-Where the recording's policy sets no SLO and the server was started with
-`--ttft-target` or `--tpot-target`, both sets run as a controller
-configured with the server's targets: the policy's `slo` set to them and
-the `slo` analyzer listed beside `saturation`. Decode is then sized to the
-TPOT target, as the controller sizes it. Only what a policy can state is
-carried: the TPOT target as a mean, and the TTFT target at a whole
-percentile from p50 to p99. A target you set on the page does not reach
-the replay. A recording whose policy sets an SLO is replayed at its own.
+The replay runs at the day plan's SLO, as a controller whose SLO someone
+set to it: each target it carries takes the place of the recording
+policy's own, a policy with none gets them, and the `slo` analyzer is
+listed beside `saturation` where the policy lists neither. Decode is then
+sized to the TPOT target, as the controller sizes it. Only what a policy can
+state is carried: the TPOT target as a mean, and the TTFT target at a whole
+percentile from p50 to p99; any other is named in `slo.unstated`, and the
+policy's own target, if any, stands. The page sends its SLO with every day
+plan, so it opens at the policy's SLO, or the server's `--ttft-target` and
+`--tpot-target` where the policy sets none.
+
+A day plan at an SLO not replayed before starts a replay of its own from the
+recording's first cycle: `caughtUp` is false, and `buckets[].controllerReplayed`
+is absent past `through`, until it reaches the cursor. The server keeps the 8
+replays asked for last; one asked again is read, not replayed again. On a
+24-hour lab recording of 5,840 cycles, a new SLO took 10 to 13 seconds to
+replay to the end with the controller as shipped, and about 24 seconds with
+the planner's recipe.
 
 A day plan of any other source, or from a server not in replay mode, has
 `status` `unavailable`. The replay's figures are kept in memory only; the

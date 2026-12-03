@@ -54,9 +54,9 @@ panel opens at, so nobody has to type one:
 
 <!-- guide:replay.serve start -->
 ```bash
-# Play it back. The targets are what the panel starts from, and what the replayed controller runs at, where the
-# recording's scaling policy sets no SLO: TTFT as 8s@p90 (p90 when no statistic is given), TPOT as 50ms (the mean)
-# or 60ms@p90. Six snapshots of a 24-hour day fit in 8Gi; more snapshots need more. It listens on 127.0.0.1:8080
+# Play it back. The targets are what the panel starts from where the recording's scaling policy sets no SLO, and
+# so what the replayed controller first runs at: TTFT as 8s@p90 (p90 when no statistic is given), TPOT as 50ms
+# (the mean) or 60ms@p90. Six snapshots of a 24-hour day fit in 8Gi; more snapshots need more. It listens on 127.0.0.1:8080
 # until Ctrl-C.
 bin/capacity-planner serve --recordings ./recordings --replay my-day.jsonl.gz \
   --ttft-target 8s@p90 --tpot-target 50ms \
@@ -141,6 +141,14 @@ The replayed controller runs in two sets. Pick one above the charts:
 The page remembers your pick in the browser. The two sets often draw the
 same line.
 
+The replayed controller runs at the SLO on the page. Change the SLO and it
+is replayed again at the new one, from the first cycle to the cursor: the
+replica charts say "re-pricing at the new SLO" until it gets there. The
+note under the charts names the SLO it was replayed at, and the target of
+the recording's policy it replaced, if any. Needed moves only where the
+target binds, and Planned only where the variant's `maxReplicaCount` leaves
+it room.
+
 ## What the replay leaves out
 
 The replayed controller is not the controller in your cluster:
@@ -154,9 +162,8 @@ The replayed controller is not the controller in your cluster:
 - **It starts with nothing learned.** The first cycles, while it learns the
   ITL line, are a warm-up, shaded grey on the replica charts.
 
-A target you set on the page does not reach the replayed controller; the
-server's `--ttft-target` and `--tpot-target` do, where the recording's policy
-sets no SLO.
+- **No router latencies for the SLO analyzer.** A TTFT target does not move
+  the replayed prefill; a TPOT target moves decode.
 
 ## Stop
 
