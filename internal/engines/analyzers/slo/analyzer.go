@@ -261,6 +261,9 @@ type Analyzer struct {
 	// v2KVWaitMean is SwitchV2KVWaitMean (model_learners.go): off from the
 	// constructor and in the planner's switches.
 	v2KVWaitMean bool
+	// v2CoordinatorParts is SwitchV2CoordinatorParts (model_learners.go):
+	// off from the constructor and in the planner's switches.
+	v2CoordinatorParts bool
 	// v2PerRequestSlope and v2SlowestPod are SwitchV2PerRequestSlope and
 	// SwitchV2SlowestPod (model_learners.go): off from the constructor and
 	// in the planner's switches.

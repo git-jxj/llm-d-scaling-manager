@@ -213,6 +213,10 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	slo.SwitchV2MeasuredShape: nil,
 	slo.SwitchV2FitP90Closure: nil,
 	slo.SwitchV2KVWaitMean:    nil,
+	// v2nl-line's TTFT behind a coordinator, step by step: only a refit of
+	// the v2 TTFT learner reads it, on a window wholly behind a coordinator,
+	// and no golden is one. No golden moves; its unit tests hold it.
+	slo.SwitchV2CoordinatorParts: nil,
 	// v2's per-request slope and slowest pod: as the tail switches above,
 	// only a refit of the v2 TTFT learner reads them. No golden moves.
 	slo.SwitchV2PerRequestSlope: nil,
@@ -2517,6 +2521,11 @@ var heldBy = map[string][]heldTest{
 	slo.SwitchV2KVWaitMean: {
 		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
 		{"../../../signals/whatif", "TestKVWaitMean_HoldsTheMeasuredQueueMean"},
+	},
+	slo.SwitchV2CoordinatorParts: {
+		{"../slo", "TestModelLearners_TheCoordinatorPartsSwitchReachesTheFit"},
+		{"../../../signals/whatif", "TestFitRankMixtureNL_CoordinatorParts"},
+		{"../../../signals/whatif", "TestFitRankMixtureNL_CoordinatorPartsLeaveOtherWindowsAlone"},
 	},
 	slo.SwitchV2PerRequestSlope: {
 		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},

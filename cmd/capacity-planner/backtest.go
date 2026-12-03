@@ -95,6 +95,10 @@ type backtestFlags struct {
 	// variant's remainder server on top of the spread
 	// (whatifapi.BacktestRequest.RankMixtureRemainderServer).
 	rankMixtureRemainderServer bool
+	// rankMixtureCoordinatorParts is --rank-mixture-coordinator-parts, the
+	// variant's TTFT behind a coordinator step by step
+	// (whatifapi.BacktestRequest.RankMixtureCoordinatorParts).
+	rankMixtureCoordinatorParts bool
 	// rankMixtureTail is v2's seven tail switches,
 	// --rank-mixture-measured-shape to --rank-mixture-structural-level
 	// (rank_mixture_fit.go).
@@ -185,6 +189,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 		"the router's remainder from the router's measured request-processing time where the fit window recorded it "+
 		"(its line where not, as off); off by default")
 	fs.BoolVar(&f.rankMixtureRemainderServer, rankMixtureRemainderServerFlag, false, rankMixtureRemainderServerUsage)
+	fs.BoolVar(&f.rankMixtureCoordinatorParts, rankMixtureCoordinatorPartsFlag, false, rankMixtureCoordinatorPartsUsage)
 	f.rankMixtureTail.register(fs)
 	fs.BoolVar(&f.rankMixtureIdentSpread, rankMixtureIdentSpreadFlag, false, rankMixtureIdentSpreadUsage)
 	fs.StringVar(&f.rankMixtureAggStructural, rankMixtureAggStructuralFlag, "", rankMixtureAggStructuralUsage)
@@ -391,6 +396,7 @@ func (f *backtestFlags) rankMixtureRequest(req *whatifapi.BacktestRequest, fit *
 	req.RankMixtureStratified = f.rankMixtureStratified
 	req.RankMixtureKVHold, req.RankMixtureRemainderSpread = f.rankMixtureKVHold, f.rankMixtureRemainderSpread
 	req.RankMixtureRemainderServer = f.rankMixtureRemainderServer
+	req.RankMixtureCoordinatorParts = f.rankMixtureCoordinatorParts
 	req.RankMixtureMinFitWindow = f.fitWindow.windowField()
 	req.RankMixtureMeasuredShape, req.RankMixtureFitP90Closure = f.rankMixtureTail.measuredShape, f.rankMixtureTail.fitP90Closure
 	req.RankMixtureKVWaitMean = f.rankMixtureTail.kvWaitMean

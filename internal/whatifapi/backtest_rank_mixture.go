@@ -267,6 +267,10 @@ type rankMixtureSwitches struct {
 	// (whatif.RankMixtureOptions.RemainderServer):
 	// BacktestRequest.RankMixtureRemainderServer.
 	remainderServer bool
+	// coordinatorParts is the variant's coordinator parts
+	// (whatif.RankMixtureOptions.CoordinatorParts):
+	// BacktestRequest.RankMixtureCoordinatorParts.
+	coordinatorParts bool
 	// minFitWindow is the shortest fit window the model prices from
 	// (BacktestRequest.RankMixtureMinFitWindow): 0 is
 	// whatif.MinSpreadFitWindow, the default. A model priced from a window
@@ -313,24 +317,25 @@ type rankMixtureSwitches struct {
 func rankMixtureSwitchesOf(req BacktestRequest) rankMixtureSwitches {
 	level, byDefault := structuralLevelOf(req)
 	return rankMixtureSwitches{fitSteps: req.RankMixtureFitSteps,
-		stratified:      stratifiedOf(req.RankMixtureStratified, whatif.DefaultRankMixtureStratified),
-		nlLine:          req.TTFTModel == string(whatif.QueueRankMixtureNLLine),
-		kvHold:          req.RankMixtureKVHold,
-		remainderSpread: req.RankMixtureRemainderSpread,
-		remainderServer: req.RankMixtureRemainderServer,
-		minFitWindow:    minFitWindowOf(req.RankMixtureMinFitWindow),
-		measuredShape:   req.RankMixtureMeasuredShape,
-		fitP90Closure:   req.RankMixtureFitP90Closure,
-		kvWaitMean:      req.RankMixtureKVWaitMean,
-		perRequestSlope: req.RankMixturePerRequestSlope,
-		slowestPod:      req.RankMixtureSlowestPod,
-		structural:      req.RankMixtureStructural,
-		structuralLevel: level,
-		levelByDefault:  byDefault,
-		identSpread:     req.RankMixtureIdentSpread,
-		agg:             req.TTFTModel == string(whatif.QueueRankMixtureAgg),
-		aggEngine:       aggEngineOf(req.AggregatedEngine),
-		aggStructural:   aggStructuralOf(req.RankMixtureAggStructural)}
+		stratified:       stratifiedOf(req.RankMixtureStratified, whatif.DefaultRankMixtureStratified),
+		nlLine:           req.TTFTModel == string(whatif.QueueRankMixtureNLLine),
+		kvHold:           req.RankMixtureKVHold,
+		remainderSpread:  req.RankMixtureRemainderSpread,
+		remainderServer:  req.RankMixtureRemainderServer,
+		coordinatorParts: req.RankMixtureCoordinatorParts,
+		minFitWindow:     minFitWindowOf(req.RankMixtureMinFitWindow),
+		measuredShape:    req.RankMixtureMeasuredShape,
+		fitP90Closure:    req.RankMixtureFitP90Closure,
+		kvWaitMean:       req.RankMixtureKVWaitMean,
+		perRequestSlope:  req.RankMixturePerRequestSlope,
+		slowestPod:       req.RankMixtureSlowestPod,
+		structural:       req.RankMixtureStructural,
+		structuralLevel:  level,
+		levelByDefault:   byDefault,
+		identSpread:      req.RankMixtureIdentSpread,
+		agg:              req.TTFTModel == string(whatif.QueueRankMixtureAgg),
+		aggEngine:        aggEngineOf(req.AggregatedEngine),
+		aggStructural:    aggStructuralOf(req.RankMixtureAggStructural)}
 }
 
 // aggStructuralOf is the structural level s names, off where it names
@@ -376,7 +381,7 @@ func (sw rankMixtureSwitches) options(slots int) whatif.RankMixtureOptions {
 func (sw rankMixtureSwitches) shared() whatif.RankMixtureSwitches {
 	return whatif.RankMixtureSwitches{FitSteps: sw.fitSteps, Stratified: sw.stratified, NLLine: sw.nlLine,
 		KVHold: sw.kvHold, RemainderSpread: sw.remainderSpread, RemainderServer: sw.remainderServer, MinFitWindow: sw.minFitWindow,
-		Agg: sw.agg, Engine: sw.aggEngine, AggStructural: sw.aggStructural, HeldOutFoldSpread: whatif.DefaultRankMixtureHeldOutFoldSpread,
+		CoordinatorParts: sw.coordinatorParts && sw.nlLine, Agg: sw.agg, Engine: sw.aggEngine, AggStructural: sw.aggStructural, HeldOutFoldSpread: whatif.DefaultRankMixtureHeldOutFoldSpread,
 		MeasuredShape: sw.measuredShape, FitP90Closure: sw.fitP90Closure,
 		KVWaitMean: sw.kvWaitMean, PerRequestSlope: sw.perRequestSlope, SlowestPod: sw.slowestPod, Structural: sw.structural,
 		StructuralLevel: sw.structuralLevel, IdentSpread: sw.identSpread}

@@ -74,6 +74,10 @@ func epp(ns, job, pod, model string, rate, outTokens float64, streamed bool) []l
 	if outTokens <= 1 {
 		le1 = rate
 	}
+	duration, le2 := 10.0, 0.0
+	if !streamed {
+		duration, le2 = 1.5, rate
+	}
 	return []layoutSeries{
 		{series: `llm_d_epp_flow_control_request_enqueue_duration_seconds_count{` + l + `,fairness_id="default",priority="0",outcome="Dispatched"}`, rate: rate},
 		{series: `llm_d_epp_flow_control_queue_size{` + l + `,` + m + `,fairness_id="default",priority="0",inference_pool="` + job + `-pool"}`, gauge: true},
@@ -86,12 +90,60 @@ func epp(ns, job, pod, model string, rate, outTokens float64, streamed bool) []l
 		{series: `llm_d_epp_request_output_tokens_bucket{` + l + `,` + m + `,le="+Inf"}`, rate: rate},
 		{series: `llm_d_epp_request_processing_duration_seconds_count{` + l + `}`, rate: rate},
 		{series: `llm_d_epp_flow_control_request_queue_duration_seconds_bucket{` + l + `,` + m + `,fairness_id="default",priority="0",inference_pool="` + job + `-pool",outcome="Dispatched",le="+Inf"}`, rate: rate},
+		// The request duration: 1.5 s for a prefill-phase call (not
+		// streamed), 10 s for a streamed one.
+		{series: `llm_d_epp_request_duration_seconds_count{` + l + `,` + m + `}`, rate: rate},
+		{series: `llm_d_epp_request_duration_seconds_sum{` + l + `,` + m + `}`, rate: rate * duration},
+		{series: `llm_d_epp_request_duration_seconds_bucket{` + l + `,` + m + `,le="2"}`, rate: le2},
+		{series: `llm_d_epp_request_duration_seconds_bucket{` + l + `,` + m + `,le="+Inf"}`, rate: rate},
 	}
 }
 
-// coordinator is one coordinator replica's request counter for model m.
-func coordinator(ns, pod string, rate float64) layoutSeries {
-	return layoutSeries{series: fmt.Sprintf(`llm_d_coordinator_request_total{namespace=%q,job="coordinator",pod=%q,model_name="m"}`, ns, pod), rate: rate}
+// coordinator is one coordinator replica's request counter for model m,
+// and its request duration, 12 s a request: 0.5 s outside the 1.5 s
+// prefill-phase and 10 s decode-phase calls.
+func coordinator(ns, pod string, rate float64) []layoutSeries {
+	l := fmt.Sprintf(`namespace=%q,job="coordinator",pod=%q,model_name="m"`, ns, pod)
+	return []layoutSeries{
+		{series: `llm_d_coordinator_request_total{` + l + `}`, rate: rate},
+		{series: `llm_d_coordinator_request_duration_seconds_count{` + l + `}`, rate: rate},
+		{series: `llm_d_coordinator_request_duration_seconds_sum{` + l + `}`, rate: rate * 12},
+	}
+}
+
+// phaseSamples is the expected samples of the coordinator phase queries
+// for model m at rate requests a second behind role-scoped EPPs: the
+// prefill phase's 1.5 s calls and the 0.5 s outside the EPPs.
+func phaseSamples(rate float64) []layoutExpect {
+	return []layoutExpect{
+		{QuerySLORouterPrefillPhaseBuckets, map[string]float64{
+			`{le="2",model_name="m",target_model_name="m"}`: rate, `{le="+Inf",model_name="m",target_model_name="m"}`: rate}},
+		{QuerySLORouterPrefillPhaseSum, map[string]float64{`{model_name="m",target_model_name="m"}`: rate * 1.5}},
+		{QuerySLORouterPrefillPhaseCount, map[string]float64{`{model_name="m",target_model_name="m"}`: rate}},
+		{QuerySLORouterCoordinatorOverhead, map[string]float64{`{model_name="m",target_model_name="m"}`: 0.5}},
+	}
+}
+
+// noPhases is the expectation of no prefill phase and no coordinator
+// overhead: what a layout without a coordinator reads.
+func noPhases() []layoutExpect {
+	return []layoutExpect{{QuerySLORouterPrefillPhaseCount, nil}, {QuerySLORouterCoordinatorOverhead, nil}}
+}
+
+// fromCoordinator is e with the TTFT queries' samples carrying the
+// coordinator's source label, as the coordinator's arm of the TTFT reads.
+func fromCoordinator(e []layoutExpect) []layoutExpect {
+	for i := range e {
+		if e[i].query != QuerySLORouterTTFTCount && e[i].query != QuerySLORouterTTFTSum {
+			continue
+		}
+		s := map[string]float64{}
+		for k, v := range e[i].samples {
+			s[strings.TrimSuffix(k, "}")+`,ttft_source="coordinator"}`] = v
+		}
+		e[i].samples = s
+	}
+	return e
 }
 
 // modelSamples is the expected samples of the per-model queries for one
@@ -142,7 +194,7 @@ var routerLayouts = []routerLayout{{
 	ns:     "single",
 	about:  "one EPP, one replica: the baseline, read as before",
 	series: epp("single", "epp", "epp-0", "m", 4, 100, true),
-	expect: append(modelSamples("single", "m", 4, 2), processing(4)),
+	expect: slices.Concat(modelSamples("single", "m", 4, 2), []layoutExpect{processing(4)}, noPhases()),
 }, {
 	ns:    "ha",
 	about: "one EPP, three replicas: two active-active, one standby exporting zeros",
@@ -161,36 +213,42 @@ var routerLayouts = []routerLayout{{
 	about: "a coordinator (two replicas) in front of a prefill EPP and a decode EPP (two replicas each), " +
 		"and a stale EPP of an earlier generation: each request counted once",
 	series: slices.Concat(
-		[]layoutSeries{coordinator("split", "coordinator-0", 2), coordinator("split", "coordinator-1", 2)},
+		coordinator("split", "coordinator-0", 2), coordinator("split", "coordinator-1", 2),
 		epp("split", "epp-prefill", "epp-prefill-0", "m", 2, 1, false), epp("split", "epp-prefill", "epp-prefill-1", "m", 2, 1, false),
 		epp("split", "epp-decode", "epp-decode-0", "m", 2, 100, true), epp("split", "epp-decode", "epp-decode-1", "m", 2, 100, true),
 		epp("split", "epp-old", "epp-old-0", "m", 0, 100, true)),
-	expect: append(modelSamples("split", "m", 4, 2), processing(4)),
+	expect: slices.Concat(modelSamples("split", "m", 4, 2), []layoutExpect{processing(4)}, phaseSamples(4)),
 }, {
 	ns:    "coordttft",
 	about: "the split layout with a coordinator that exports the client's TTFT: the TTFT is the coordinator's",
 	series: slices.Concat(
-		[]layoutSeries{coordinator("coordttft", "coordinator-0", 4),
+		coordinator("coordttft", "coordinator-0", 4),
+		[]layoutSeries{
 			{series: `llm_d_coordinator_request_ttft_seconds_count{namespace="coordttft",job="coordinator",pod="coordinator-0",model_name="m"}`, rate: 4},
 			{series: `llm_d_coordinator_request_ttft_seconds_sum{namespace="coordttft",job="coordinator",pod="coordinator-0",model_name="m"}`, rate: 10}},
 		epp("coordttft", "epp-prefill", "epp-prefill-0", "m", 4, 1, false),
 		epp("coordttft", "epp-decode", "epp-decode-0", "m", 4, 100, true)),
-	expect: append(modelSamples("coordttft", "m", 4, 10), processing(4)),
+	expect: slices.Concat(fromCoordinator(modelSamples("coordttft", "m", 4, 10)), []layoutExpect{processing(4)},
+		phaseSamples(4)[2:]),
 }, {
 	ns:    "coordidle",
 	about: "a coordinator that serves nothing beside an EPP that serves the model: the EPP's",
-	series: slices.Concat([]layoutSeries{coordinator("coordidle", "coordinator-0", 0)},
+	series: slices.Concat(coordinator("coordidle", "coordinator-0", 0),
 		epp("coordidle", "epp", "epp-0", "m", 4, 100, true)),
-	expect: append(modelSamples("coordidle", "m", 4, 2), processing(4)),
+	expect: slices.Concat(modelSamples("coordidle", "m", 4, 2), []layoutExpect{processing(4)}, noPhases()[1:]),
 }, {
 	ns: "oneepp",
 	about: "a coordinator in front of one EPP that runs both phases' profiles: the request rate is the coordinator's; " +
 		"the EPP's per-request series cannot be split by phase and keep one observation per phase",
-	series: slices.Concat([]layoutSeries{coordinator("oneepp", "coordinator-0", 4)},
+	series: slices.Concat(coordinator("oneepp", "coordinator-0", 4),
 		epp("oneepp", "epp", "epp-0", "m", 4, 1, false), epp("oneepp", "epp", "epp-1", "m", 4, 100, true)),
 	expect: []layoutExpect{
 		{QueryModelArrivalRate, map[string]float64{`{namespace="oneepp",target_model_name="m"}`: 4}},
 		processing(8),
+		// No prefill phase of its own; the time outside the EPPs is read
+		// over both phases' calls all the same.
+		{QuerySLORouterPrefillPhaseCount, nil},
+		{QuerySLORouterCoordinatorOverhead, map[string]float64{`{model_name="m",target_model_name="m"}`: 0.5}},
 	},
 }}
 
@@ -269,8 +327,8 @@ func TestRouterLayoutFixture(t *testing.T) {
 		t.Fatalf("%s is not what routerLayouts and the registry's queries render; rerun with UPDATE_ROUTER_LAYOUTS=1", routerLayoutFixture)
 	}
 	cases := strings.Count(want, "      - expr: ")
-	if cases != 38 {
-		t.Fatalf("the fixture holds %d query cases, not 38: update the count here and in hack/check-collector-queries.sh deliberately", cases)
+	if cases != 49 {
+		t.Fatalf("the fixture holds %d query cases, not 49: update the count here and in hack/check-collector-queries.sh deliberately", cases)
 	}
 	t.Logf("%d layouts, %d query cases", len(routerLayouts), cases)
 }

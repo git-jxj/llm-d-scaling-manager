@@ -162,6 +162,26 @@ keeps requests back before dispatch) starts holding requests, a router queue
 is added. Below it, nothing changes. The whole model is in
 [end-to-end TTFT](../proposals/slo-capacity-planner-ttft.md).
 
+Behind an llm-d coordinator a request makes two calls, and its TTFT is
+made of more steps:
+
+1. the coordinator's own work, its render call and the gateway hops;
+2. the prefill phase: the router's routing and queue, the prefill pod's
+   queue and prefill (the queue above), and the one-token answer's way
+   back;
+3. the KV transfer to the decode pod;
+4. the decode phase: the router's routing and admission, and the decode
+   pod's first step.
+
+The measured TTFT is the client's: the coordinator's own where it exports
+one, else the phases' sum (see
+[Metrics](../guides/capacity-planner/metrics.md)). With
+`slo-v2-coordinator-parts` (off by default), the v2nl-line recipe fits each
+step outside the prefill queue as its own line on its own measured series,
+and shows each step's prediction beside its measured value. The sum is
+checked against the measured end-to-end TTFT. Without a coordinator the
+extra steps are absent, and nothing changes.
+
 Known gap: a chunked-prefill pod serves faster as its batch fills, so `V_P`
 is not constant with the load. A single `V_P` reads the knee low and the
 stretch near it in the wrong shape.

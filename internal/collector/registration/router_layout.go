@@ -48,7 +48,14 @@ import "strings"
 //   - Where the coordinator exports the client's time to first token
 //     (llm_d_coordinator_request_ttft_seconds), it is the model's TTFT; the
 //     decode-phase EPP's TTFT starts when the prefill phase has ended, so
-//     it reads low by the prefill phase.
+//     it reads low by the prefill phase. Where the coordinator does not
+//     export it and the phases have their own EPPs, the collector combines
+//     the client's TTFT from the phases (collector combineTTFTPhases): the
+//     prefill-phase EPPs' request duration, the decode-phase EPPs'
+//     streaming TTFT, and the coordinator's time outside the EPPs
+//     (coordinatorOverhead). Where one EPP serves both phases the prefill
+//     phase cannot be told apart, and the TTFT is the decode phase's alone,
+//     which the collector says (domain.TTFTSourceDecodePhase).
 //   - A gauge each replica holds for itself (a queue, the requests in
 //     flight) is summed over the replicas: a standby holds none. A gauge
 //     every replica reads from the same model servers (a pool's average, an
@@ -119,4 +126,31 @@ func prefillPhaseEPPs() string {
 func eppDecodePhaseRate(metric, matchers string) string {
 	return `(rate(` + metric + `{namespace="{{.namespace}}"` + matchers + `}[` + SLORouterWindow + `])` +
 		` unless on (namespace, job) ` + prefillPhaseEPPs() + `)`
+}
+
+// eppPrefillPhaseRate is the rate over SLORouterWindow of an EPP
+// per-request series, selected by metric and matchers (comma-led), from the
+// EPPs that serve prefill-phase calls only (prefillPhaseEPPs): nothing
+// outside a coordinated namespace with role-scoped EPPs.
+func eppPrefillPhaseRate(metric, matchers string) string {
+	return `(rate(` + metric + `{namespace="{{.namespace}}"` + matchers + `}[` + SLORouterWindow + `])` +
+		` and on (namespace, job) ` + prefillPhaseEPPs() + `)`
+}
+
+// coordinatorOverhead is a coordinated model's mean time per client request
+// spent outside every EPP, seconds, over SLORouterWindow: the coordinator's
+// request duration less the request durations of every EPP call the
+// request made (each phase's), over the coordinator's requests. It is the
+// coordinator's own work, its render call and the gateway hops, all ahead
+// of the first token but the last byte's hop back. Summed over the EPPs, so
+// it reads the same whether one EPP serves both phases or each phase has its
+// own. Nothing where no coordinator served the model, or where the EPP's
+// model labels are not the coordinator's (a model rewrite).
+func coordinatorOverhead() string {
+	by := []string{"model_name", "target_model_name"}
+	keys := strings.Join(by, ", ")
+	coordSum := coordinatorRate("llm_d_coordinator_request_duration_seconds_sum", "", SLORouterWindow, by...)
+	coordCount := coordinatorRate("llm_d_coordinator_request_duration_seconds_count", "", SLORouterWindow, by...)
+	epp := `sum by (` + keys + `) (rate(llm_d_epp_request_duration_seconds_sum{namespace="{{.namespace}}"}[` + SLORouterWindow + `]))`
+	return `((` + coordSum + `) - on (` + keys + `) (` + epp + `)) / on (` + keys + `) ((` + coordCount + `) > 0)`
 }

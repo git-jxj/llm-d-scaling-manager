@@ -288,6 +288,18 @@ const (
 // is tracked under llm-d-incubation/llm-d-scaling-manager#169.
 const SwitchV2KVWaitMean = "slo-v2-kv-wait-mean"
 
+// SwitchV2CoordinatorParts is the replay switch for v2nl-line's TTFT behind
+// an llm-d coordinator fitted step by step: the coordinator's own time, the
+// prefill phase's return, the decode phase's routing, the KV transfer and
+// the decode engine's first step, each its own part of Z on its own series
+// (whatif.RankMixtureSwitches.CoordinatorParts, the planner's backtest
+// --rank-mixture-coordinator-parts). It changes nothing on a window with
+// any step outside a coordinator layout. Off from the constructor and in the
+// planner's switches until it passes its pre-registered check on a sealed
+// coordinator day; carrying it to the controller is tracked under
+// llm-d-incubation/llm-d-scaling-manager#169.
+const SwitchV2CoordinatorParts = "slo-v2-coordinator-parts"
+
 // SwitchV2PerRequestSlope is the replay switch for v2's per-request prompt
 // slope read within steps (whatif.RankMixtureSwitches.PerRequestSlope, the
 // planner's backtest --rank-mixture-per-request-slope), and
@@ -708,6 +720,7 @@ func (a *Analyzer) mixtureSwitches() whatif.RankMixtureSwitches {
 	sw.NLLine, sw.KVHold, sw.RemainderSpread = a.v2NLLine, a.v2KVHold, a.v2RemainderSpread
 	sw.MeasuredShape, sw.FitP90Closure = a.v2MeasuredShape, a.v2FitP90Closure
 	sw.KVWaitMean = a.v2KVWaitMean
+	sw.CoordinatorParts = a.v2CoordinatorParts
 	sw.PerRequestSlope, sw.SlowestPod = a.v2PerRequestSlope, a.v2SlowestPod
 	sw.Structural, sw.StructuralLevel = a.v2Structural, a.v2StructuralLevel
 	return sw

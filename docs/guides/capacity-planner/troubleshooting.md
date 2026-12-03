@@ -160,6 +160,36 @@ instead, which counts each request once. A recording or capture made
 before the planner did this keeps the doubled rate: keep that series in
 Prometheus and record the window again.
 
+## The measured TTFT behind a coordinator
+
+Symptom: the measured TTFT reads far under what clients see, or a day
+plan's buckets carry `TTFTCombinedFromPhases` or `TTFTDecodePhaseOnly`.
+
+Cause: a coordinator (series named `llm_d_coordinator_*`) makes two calls
+for each request. The prefill phase is a non-streaming call for one token
+that returns when the prompt is prefilled and its KV is ready. The decode
+phase is the streamed call, and the router's TTFT for it starts only when
+the prefill phase has ended. Without the coordinator's own
+`llm_d_coordinator_request_ttft_seconds`, the router's TTFT misses the
+whole prefill phase.
+
+What the planner does:
+
+- `TTFTCombinedFromPhases`: the TTFT is combined from the phases, as
+  [Metrics](metrics.md) describes. The mean is exact up to the
+  coordinator's own time; the percentiles take the two phases as
+  independent.
+- `TTFTDecodePhaseOnly`: one router serves both phases, so the prefill
+  phase cannot be told apart, and the TTFT is the decode phase's alone. It
+  reads low by the prefill phase.
+
+Fix: run a coordinator that exports `llm_d_coordinator_request_ttft_seconds`,
+and the planner reads it exactly. Until then, for the combined figure keep
+`llm_d_epp_request_duration_seconds` and
+`llm_d_coordinator_request_duration_seconds` in Prometheus. A recording
+made before the planner combined the phases holds the decode phase alone:
+record the window again.
+
 ## Recording a window
 
 The [record guide](../record-for-capacity-planner/) commands exit `0` when
