@@ -316,6 +316,15 @@ try {
   check("controller: live says controller", panelLineLabel("needed", cl, "prometheus") === "Needed · controller", panelLineLabel("needed", cl, "prometheus"));
   check("controller: the planner's figure is offered", panelLinesOffered(cl, "rep").some(l => l.key === "planner"));
   check("controller: never plain suggested", panelSuggestedLabel(cl) !== "suggested" && panelSuggestedLabel(live) !== "suggested");
+  // What sized the controller's X: the composite's contributors and path
+  // (DayController.sizedBy, paths), named in the why; nothing where the
+  // bucket does not say.
+  check("controller: the why names no sizer the source does not carry", !/sized by/.test(panelWhy(cl, "decode")), panelWhy(cl, "decode"));
+  const sized = JSON.parse(JSON.stringify(ctl));
+  for (const b of sized.buckets) if (b.controller) Object.assign(b.controller, {sizedBy: {decode: ["saturation"]}, paths: {decode: ["C1-single"]}});
+  const sl = panelLive(sized, bt, {I: 900, O: 300, h: 0.2});
+  check("controller: the why names the analyzers that sized it", /sized by saturation alone \(C1-single\)/.test(panelWhy(sl, "decode")), panelWhy(sl, "decode"));
+  check("controller: and only for the role they sized", !/sized by/.test(panelWhy(sl, "prefill")), panelWhy(sl, "prefill"));
   check("no controller: Needed and Planned are the planner's, and say so", live.traffic.every(r => r.planned === r.planner && r.needed === r.planner) &&
     panelLineLabel("planned", live, "recording") === "Planned · planner (controller not on this source)", panelLineLabel("planned", live, "recording"));
   check("no controller: no separate planner line", !panelLinesOffered(live, "rep").some(l => l.key === "planner"));

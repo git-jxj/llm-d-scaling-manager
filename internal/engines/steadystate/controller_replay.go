@@ -102,6 +102,11 @@ type ControllerReplayRole struct {
 	// (constants.ReplicasShortReason*), summed over the variants; nil
 	// where none was held below X.
 	Short map[string]int
+	// SizedBy is the analyzers whose need the composite chose the
+	// replicas from (domain.VariantCapacity.Contributors), and Paths the
+	// decision paths that chose it (allocation.DecisionPath), each sorted
+	// and over the role's variants; nil where the composite named none.
+	SizedBy, Paths []string
 }
 
 // ControllerReplayCycle is what the replayed controller ordered at one
@@ -278,6 +283,7 @@ func (r *ControllerReplay) Step(ctx context.Context, at time.Time, in domain.Ana
 				role = domain.RolePrefill
 			}
 			v := ControllerReplayRole{Role: role, Suggested: g.Suggested, Provided: g.Provided}
+			v.SizedBy, v.Paths = compositeSizing(req.CompositeSignal, d.VariantName)
 			for _, s := range g.Short {
 				if v.Short == nil {
 					v.Short = map[string]int{}
@@ -340,7 +346,37 @@ func addRole(a, b ControllerReplayRole) ControllerReplayRole {
 		}
 		a.Short[k] += n
 	}
+	a.SizedBy, a.Paths = union(a.SizedBy, b.SizedBy), union(a.Paths, b.Paths)
 	return a
+}
+
+// compositeSizing is the analyzers and the decision path the composite chose
+// variant's need from (domain.VariantCapacity.Contributors, Reason); nil
+// where the composite does not hold the variant.
+func compositeSizing(composite allocation.NamedAnalyzerResult, variant string) (sizedBy, paths []string) {
+	if composite.Result == nil {
+		return nil, nil
+	}
+	for _, vc := range composite.Result.VariantCapacities {
+		if vc.VariantName != variant {
+			continue
+		}
+		if vc.Reason != "" {
+			paths = []string{vc.Reason}
+		}
+		return slices.Clone(vc.Contributors), paths
+	}
+	return nil, nil
+}
+
+// union is a and b, sorted, each name once; nil when both are empty.
+func union(a, b []string) []string {
+	if len(a) == 0 && len(b) == 0 {
+		return nil
+	}
+	out := slices.Concat(a, b)
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // warmUp says the cycle just replayed is a cold start's: no seed, and the

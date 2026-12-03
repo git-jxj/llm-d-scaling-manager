@@ -113,6 +113,22 @@ func replayedSample(got steadystate.ControllerReplayCycle, in domain.AnalyzerInp
 	if s == nil {
 		return whatifapi.SeriesController{}
 	}
+	// What sized X: the composite's contributors and decision path, by the
+	// role the variants are counted under.
+	for role, r := range got.Roles {
+		if len(r.SizedBy) > 0 {
+			if s.SizedBy == nil {
+				s.SizedBy = map[string][]string{}
+			}
+			s.SizedBy[role] = slices.Clone(r.SizedBy)
+		}
+		if len(r.Paths) > 0 {
+			if s.Paths == nil {
+				s.Paths = map[string][]string{}
+			}
+			s.Paths[role] = slices.Clone(r.Paths)
+		}
+	}
 	return *s
 }
 

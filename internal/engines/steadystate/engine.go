@@ -255,6 +255,10 @@ type Engine struct {
 	// utils.GetNamespacedKey(namespace, modelID).
 	decodePacking map[string]*decodePackingModel
 
+	// compositeContributors is what reportCompositeContributors keeps per
+	// model, keyed utils.GetNamespacedKey(namespace, modelID).
+	compositeContributors map[string]*compositeContributorState
+
 	// lastGoodAnalysis records, per model (keyed by utils.GetNamespacedKey(namespace,
 	// modelID)) and analyzer name, the AnalyzedAt of the most recent informative
 	// (non-error, capacity-bearing) result. Used to gate the scale-down veto: an
