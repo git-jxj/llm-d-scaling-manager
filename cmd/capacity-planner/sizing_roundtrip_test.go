@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"sigs.k8s.io/yaml"
 
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/whatifapi"
 )
 
@@ -346,6 +347,16 @@ func roundTrip(t *testing.T, f roundTripFleet) *roundTripResult {
 					if c == measuredOK || c == measuredOver {
 						t.Logf("%s %s: controller %s asks %s %d, %d under the forward minimum, and %d measured meeting the TPOT target at this rate or above (measured %s): not under",
 							out.fleet, at.Format(time.TimeOnly), set, role, x.Decode, s.under2At[at], x.Decode, c)
+						continue
+					}
+					if role == roleDecodeRT && fallbackPricedAt(plan, at) {
+						// The forward minimum is the planner's provisional
+						// decode fallback line (saturation.decode-fallback-
+						// line, off in the controller): it reads low, so it
+						// sizes more, inside a 2.57x band. A count under it is
+						// reported, not asserted, as an assumed B is.
+						t.Logf("%s %s: controller %s asks %s %d, %d under the forward minimum priced on the planner's decode fallback line (%s): reported, not asserted",
+							out.fleet, at.Format(time.TimeOnly), set, role, x.Decode, s.under2At[at], whatif.DecodeFallbackLine)
 						continue
 					}
 					t.Errorf("%s %s: controller %s asks %s %d/%d, %d under the forward minimum, where the anchor validates the forward model (measured crossing %q)",
@@ -1099,6 +1110,14 @@ func lineWords(l roundTripLine) string {
 
 // assumedB says a bucket of plan is priced on the planner's decode line with
 // its B read from the floor below its band (whatifapi.FlagAssumedITLBFromFloor).
+// fallbackPricedAt reports whether the plan's bucket starting at at was
+// priced on the planner's decode fallback line (whatif.DecodeFallbackLine).
+func fallbackPricedAt(plan *whatifapi.DayPlanResponse, at time.Time) bool {
+	return slices.ContainsFunc(plan.Buckets, func(b whatifapi.DayBucket) bool {
+		return b.Start.Equal(at) && slices.Contains(b.Flags, string(whatif.DecodeFallbackLine))
+	})
+}
+
 func assumedB(plan *whatifapi.DayPlanResponse) bool {
 	return slices.ContainsFunc(plan.Buckets, func(b whatifapi.DayBucket) bool {
 		return slices.Contains(b.Flags, whatifapi.FlagAssumedITLBFromFloor)
