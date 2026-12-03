@@ -17,6 +17,7 @@ import (
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/config"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/saturation"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/inferenceengine"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/capacity"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/itl"
@@ -413,9 +414,13 @@ func scopedPriorRecording(t *testing.T) []byte {
 // with (BPrior 45 ms, at the pricing k), refits the line with it, and the
 // band of the line's ITL at the pricing k brackets the controller's line.
 // Refitted without the admission (the plain fit), the band lies under it.
+// The line is gated on the fill's spread (saturation.SwitchITLLineMeanFillSEGate
+// off): gated on the slope's error, as the planner reads it, v's group
+// readings form the full line (A 50 ms, B 45 ms) and no prior is admitted.
 func TestStateAt_TheBandBracketsTheControllersLineOnAScopedPrior(t *testing.T) {
 	rec := scopedPriorRecording(t)
-	st, err := StateAt(context.Background(), rec, Options{}, StateQuery{Namespace: "ns", ModelID: "m"})
+	spread := Options{Switches: map[string]map[string]bool{PackageSaturation: {saturation.SwitchITLLineMeanFillSEGate: false}}}
+	st, err := StateAt(context.Background(), rec, spread, StateQuery{Namespace: "ns", ModelID: "m"})
 	require.NoError(t, err)
 	var v *VariantState
 	for i := range st.Variants {
