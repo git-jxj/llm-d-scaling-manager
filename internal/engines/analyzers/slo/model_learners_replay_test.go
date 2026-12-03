@@ -46,7 +46,7 @@ func replayCycles(t *testing.T, slow time.Duration, slowFits int) (string, int) 
 	t.Helper()
 	t0 := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
 	clk := clocktesting.NewFakePassiveClock(t0)
-	a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
+	a := tableOff(t, New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false))
 	refits := 0
 	windowFits(a, slow, slowFits, &refits)
 	lines := map[string]whatif.Decode{"d1": {Line: itl.Model{A: 0.02, B: 0.01}}}
@@ -101,7 +101,7 @@ func TestModelLearners_AReplayRefitsOnTheRecordingsClock(t *testing.T) {
 func TestModelLearners_ABackgroundRefitOverBudgetWaitsTwiceAsLong(t *testing.T) {
 	t0 := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
 	for _, background := range []bool{true, false} {
-		a := New(nil, nil).WithModelRefits(ModelRefitEvery, background)
+		a := tableOff(t, New(nil, nil).WithModelRefits(ModelRefitEvery, background))
 		refits := 0
 		windowFits(a, ModelFitBudget+200*time.Millisecond, 1, &refits)
 		w := &modelWindow{prefill: "p1", decode: "d1", counts: map[learn.Reason]int64{}}

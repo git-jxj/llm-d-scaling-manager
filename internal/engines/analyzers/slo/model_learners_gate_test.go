@@ -148,7 +148,7 @@ func TestModelLearners_TheTailSwitchesReachTheFit(t *testing.T) {
 		{false, false, false, false, true, false}, {false, false, false, false, false, true},
 		{true, true, true, true, true, true}} {
 		clk := clocktesting.NewFakePassiveClock(t0)
-		a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
+		a := tableOff(t, New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false))
 		asked := emptyGateFits(a)
 		require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchV2MeasuredShape: c.shape, SwitchV2FitP90Closure: c.closure,
 			SwitchV2KVWaitMean: c.kv, SwitchV2PerRequestSlope: c.slope, SwitchV2SlowestPod: c.slow, SwitchV2Structural: c.structural}))
@@ -180,7 +180,7 @@ func TestModelLearners_TheStructuralLevelSwitchReachesTheFit(t *testing.T) {
 	t0 := time.Date(2026, 11, 25, 0, 0, 0, 0, time.UTC)
 	for _, on := range []bool{false, true} {
 		clk := clocktesting.NewFakePassiveClock(t0)
-		a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
+		a := tableOff(t, New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false))
 		asked := emptyGateFits(a)
 		require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchV2StructuralLevel: on}))
 		refitWithAFitInUse(t, a, clk, t0)
