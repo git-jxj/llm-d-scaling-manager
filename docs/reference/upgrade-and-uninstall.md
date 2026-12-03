@@ -132,6 +132,29 @@ changed, and there is no compatibility path. Reinstall.
 3. Install from this tree and re-create what you need. Learned state, tuned
    policy, labels on namespaces and ScaledObject addresses are not carried over.
 
+### Upgrading from v0.14.0 to v0.14.1
+
+#### The capacity planner's decode line moves
+
+- **What changed:** the capacity planner reads a P/D decode group's ITL as
+  one reading at its minute-mean KV fill, takes the full line once the
+  slope's standard error is under 5% of it, from 30 minutes of readings, with
+  the band's floor at 0.05 where the policy sets none of its own (switch
+  `itl-line-mean-fill-se-gate`, on in the planner, provisional).
+- **What you see:** on a decode fleet whose fill stays low, the planner now
+  learns its own decode line instead of refusing the default intercept
+  (`PinnedDefaultB`). Where the new line is steeper at high fill, the
+  planner's TPOT figures at a high fill and its day plan's decode counts go
+  up, and its decode knee comes down. On the production days it was scored
+  on, no bucket asked for fewer decode replicas than before. Where the new
+  line is shallower it goes the other way: on the lab recordings the tests
+  replay, the decode knee reads 8% to 19% higher and some fleets need one
+  decode replica fewer. On the Qwen3-32B staircase's warm-up the
+  self-check now reads inconsistent on TTFT: 3 of 7 steps within 20%, where
+  it wants half (4 of 7 before); TPOT reads 14 of 14 within.
+- **What you do:** nothing. The controller does not change: the switch is
+  off in it.
+
 ### Upgrading from v0.13.1 to v0.14.0
 
 [Upgrade](#upgrade) as for any release. The settings, the scaling policy,

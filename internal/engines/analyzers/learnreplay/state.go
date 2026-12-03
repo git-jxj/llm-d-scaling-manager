@@ -688,9 +688,14 @@ type shapeSample struct {
 // 120 per rank, 0.034 ms per sequence) to read it, so a recording of one
 // shape cannot. A replay turns it on by name.
 //
-// saturation.SwitchITLLineMeanFillSEGate is listed off until its
-// pre-registered DEV score: the decode line read per group at its
-// minute-mean fill, its full fit gated on the slope's standard error.
+// saturation.SwitchITLLineMeanFillSEGate is planner-only and on here,
+// provisional: the decode line read per group at its minute-mean fill, its
+// full fit gated on the slope's standard error. On its pre-registered DEV
+// score it formed a line in every 30-minute window of five production
+// days, where the spread gate formed one in 0-89%, predicted each held-out
+// day's decode ITL to |ln| q50 0.026-0.031 and q90 0.066-0.080, and asked
+// no fewer decode replicas than before in any day-plan bucket. The
+// controller's constructor keeps it off (issue #169 tracks the backport).
 //
 // Three planner-only switches are listed off, so that one list names them
 // (issue llm-d-incubation/llm-d-scaling-manager#561):
@@ -794,7 +799,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchITLSequenceAxis:              false,
 		saturation.SwitchITLAggregatedPrefillShare:    false,
 		saturation.SwitchITLLineRowWeighted:           false,
-		saturation.SwitchITLLineMeanFillSEGate:        false,
+		saturation.SwitchITLLineMeanFillSEGate:        true,
 		saturation.SwitchFloorTrustOnShrinkingQueue:   true,
 		saturation.SwitchStartKeepsAdmittedStarts:     true,
 		saturation.SwitchITLBaselineFromFloor:         false,

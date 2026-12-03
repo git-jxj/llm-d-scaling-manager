@@ -40,8 +40,11 @@ func olsSweepRecording(t *testing.T) []byte {
 }
 
 // The what-if planner's replay: stopped at the last cycle of ols-sweep, it
-// reads the line the page's worked example is priced on, its tier and
-// readings, the capacity, the batch cap and the shape.
+// reads the line the planner's worked example is priced on, its tier and
+// readings, the capacity, the batch cap and the shape. The line is the one
+// the planner reads since v0.14.1 (saturation.SwitchITLLineMeanFillSEGate),
+// A 3.785 ms, B 1.691 ms; the page computes the example on the line before
+// it, A 4.438 ms, B 1.557 ms, and says so.
 func TestStateAt_OLSSweepLastCycle(t *testing.T) {
 	st, err := StateAt(context.Background(), olsSweepRecording(t), Options{}, StateQuery{})
 	if err != nil {
@@ -60,8 +63,8 @@ func TestStateAt_OLSSweepLastCycle(t *testing.T) {
 	if d.Variant != "variant-01" || d.Role != "decode" || p.Role != "prefill" {
 		t.Fatalf("variants %s/%s and %s/%s", d.Variant, d.Role, p.Variant, p.Role)
 	}
-	if math.Abs(d.Line.A-0.004438) > 5e-7 || math.Abs(d.Line.B-0.001557) > 5e-7 || d.Tier != whatif.TierOLS {
-		t.Errorf("line %+v tier %q, want the page's ols line A 0.004438 B 0.001557", d.Line, d.Tier)
+	if math.Abs(d.Line.A-0.0037848) > 5e-7 || math.Abs(d.Line.B-0.0016908) > 5e-7 || d.Tier != whatif.TierOLS {
+		t.Errorf("line %+v tier %q, want the worked example's ols line A 0.0037848 B 0.0016908", d.Line, d.Tier)
 	}
 	if d.PricingKey == "" || len(d.Readings.All) == 0 || len(d.Readings.Steady) == 0 {
 		t.Errorf("key %q, %d readings, %d steady; want the line's window", d.PricingKey, len(d.Readings.All), len(d.Readings.Steady))
