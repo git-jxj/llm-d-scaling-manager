@@ -341,6 +341,10 @@ type DayPlanResponse struct {
 	// ControllerReplay is the replayed controller's state, given where the
 	// request asked for a switch set (DayPlanRequest.ControllerReplay).
 	ControllerReplay *DayControllerReplay `json:"controllerReplay,omitempty"`
+	// Aggregated is how a fleet with no prefill role was priced: its
+	// buckets' needs are the pods' count (DayNeeded.Decode), Prefill
+	// absent, and provisional (dayplan_agg.go). Absent on a P/D fleet.
+	Aggregated *DayAggregated `json:"aggregated,omitempty"`
 	// sizing is each bucket's group, kept where the request asked
 	// (DayPlanRequest.KeepSizing); nil otherwise.
 	sizing *daySizing
@@ -701,7 +705,13 @@ func DayPlan(ctx context.Context, res *Resolved, req DayPlanRequest, whatifSchem
 	doc := res.Inputs
 	doc.InputsID = contentID("inputs", res.Content)
 	e := &inputsEntry{id: doc.InputsID, doc: doc, pricer: res.Pricer, series: res.Series, latency: res.Latency}
-	if req.ExperimentalModels {
+	if doc.Fleet.Prefill == nil {
+		// A fleet with no prefill role is sized on the aggregated models,
+		// fitted on the source's per-rank series (dayplan_agg.go).
+		e.mixture, e.engine = res.Mixture, res.Engine
+		e.agg = &aggOnce{}
+	}
+	if req.ExperimentalModels && doc.Fleet.Prefill != nil {
 		// The models are fitted on the source as POST /v1/inputs fits them:
 		// each one the source was resolved for (Resolved.Mixture, Decode),
 		// and read each bucket's own shape from the same series.
@@ -829,6 +839,9 @@ type dayQuestion struct {
 	lead DayLeads
 	// keep is DayPlanRequest.KeepSizing.
 	keep bool
+	// agg is the aggregated models a fleet with no prefill role is sized
+	// on (dayplan_agg.go); nil on a P/D fleet.
+	agg *aggModels
 }
 
 // key is what names the day plan's answer.
@@ -1006,18 +1019,21 @@ func dayQuestionOf(e *inputsEntry, req DayPlanRequest) (*dayQuestion, error) {
 	if len(e.series) == 0 {
 		return nil, InputErrorf("the source carries no cycles to plan a day from")
 	}
-	if e.doc.Fleet.Prefill == nil {
-		return nil, InputErrorf("the inputs have no prefill variant: POST /v1/dayplan sizes a P/D fleet")
-	}
 	q, err := dayQuestionOfRequest(req)
 	if err != nil {
 		return nil, err
 	}
 	q.e = e
+	if e.doc.Fleet.Prefill == nil {
+		// A fleet with no prefill role is sized on the aggregated models,
+		// fitted on the inputs (dayplan_agg.go); the experimental models
+		// asked of a P/D plan do not apply to it.
+		q.agg = e.aggModels()
+	}
 	switch {
 	case req.ExperimentalModels && req.ClassicModels:
 		return nil, InputErrorf("experimentalModels and classicModels: ask for one")
-	case req.ClassicModels:
+	case req.ClassicModels, q.agg != nil:
 	case !req.ExperimentalModels:
 		// The models a plan and a size on these inputs price with
 		// (sizer.models: e.models()), so the three agree.
@@ -1304,6 +1320,9 @@ type dayGroup struct {
 	// noTTFTHow is how decode alone is sized with no TTFT target, in words;
 	// "" with one.
 	noTTFTHow string
+	// agg is an aggregated bucket's sizing (dayplan_agg.go), whose z is
+	// nil; nil on a P/D fleet.
+	agg *aggGroup
 }
 
 // isRefusal reports whether r is a refusal.
@@ -1510,6 +1529,9 @@ func (q *dayQuestion) decodeLimit(ctx context.Context, g *dayGroup, d int) (what
 // sizeBucket sizes db for rate on g, then judges the fleet it had: priced
 // whole, at the same rate, targets and headroom (hadVerdict).
 func (q *dayQuestion) sizeBucket(ctx context.Context, g *dayGroup, db *DayBucket, rate float64, refused *[]DayRefusal) error {
+	if g.agg != nil {
+		return q.sizeAggBucket(ctx, g, db, rate)
+	}
 	db.Flags = appendNew(db.Flags, g.flags...)
 	switch {
 	case g.refused:
@@ -1733,6 +1755,8 @@ func (q *dayQuestion) plan(ctx context.Context) (*DayPlanResponse, error) {
 		model    [2]float64
 	}
 	groups := map[groupKey]*dayGroup{}
+	// aggGroups is each aggregated bucket's sizing, one a bucket.
+	var aggGroups []*aggGroup
 	groupFor := func(k Knobs, models *experimentalModels, model [2]float64) (*dayGroup, error) {
 		key := groupKey{[2]float64{k.PromptTokens, k.OutputTokens}, k.PrefillComputedTokens, model}
 		if g := groups[key]; g != nil {
@@ -1856,7 +1880,16 @@ func (q *dayQuestion) plan(ctx context.Context) (*DayPlanResponse, error) {
 		if f := ttftSourceFlag(lat[b.samples[len(b.samples)-1].At]); db.MeasuredTTFT != nil && f != "" {
 			db.Flags = appendNew(db.Flags, f)
 		}
-		g, err := groupFor(k, models, model)
+		var g *dayGroup
+		var err error
+		if q.agg != nil {
+			// Each aggregated bucket is priced at its own step.
+			if g, err = q.aggGroup(b.start.Add(-time.Nanosecond), b.start.Add(q.step-time.Nanosecond), k, a.Decode, rate, &out.Refused); err == nil {
+				aggGroups = append(aggGroups, g.agg)
+			}
+		} else {
+			g, err = groupFor(k, models, model)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -1941,6 +1974,9 @@ func (q *dayQuestion) plan(ctx context.Context) (*DayPlanResponse, error) {
 	for _, g := range groups {
 		out.Searched += g.z.searched() + len(g.limits)
 	}
+	for _, a := range aggGroups {
+		out.Searched += len(a.limits)
+	}
 	steady := "Steady state: each bucket is sized as if its rate held. A replica must be Ready when its bucket starts, so it starts one lead time " +
 		"before: no role's lead is known (none learned from the source, none asked), so nothing is held ahead; state one with --lead (API lead)."
 	if asked && !q.lead.any() {
@@ -1979,7 +2015,7 @@ func (q *dayQuestion) plan(ctx context.Context) (*DayPlanResponse, error) {
 			"rolling update's surge). Each role's had and (+n) of an hour come from its bucket of the fewest of that role serving; the verdict judges what served. A replica whose pod was never "+
 			"created (a ResourceQuota refusing it) is not in the recording.", n))
 	}
-	if q.noTTFT {
+	if q.noTTFT && q.agg == nil {
 		how := "its own limit"
 		for _, g := range groups {
 			how = g.noTTFTHow
@@ -1996,11 +2032,18 @@ func (q *dayQuestion) plan(ctx context.Context) (*DayPlanResponse, error) {
 		m := q.e.doc.Models.PricedBy(out.TTFTModel, out.TPOTModel)
 		if q.models == nil {
 			why := "the plan did not ask for experimentalModels"
+			if q.agg != nil {
+				why = "a fleet with no prefill role is priced on the aggregated models (aggregated)"
+			}
 			m = ModelSelections{TTFT: m.TTFT.NotUsed(why), TPOT: m.TPOT.NotUsed(why)}
 		}
 		out.Models = &m
 	}
-	if q.noTTFT || slices.ContainsFunc(out.Refused, func(r DayRefusal) bool { return r.Term == termTTFT }) {
+	if q.agg != nil {
+		out.Aggregated = q.agg.info()
+		out.Notes = append(out.Notes, q.aggNotes(out.Aggregated, aggGroups)...)
+	}
+	if q.agg == nil && (q.noTTFT || slices.ContainsFunc(out.Refused, func(r DayRefusal) bool { return r.Term == termTTFT })) {
 		out.Notes = append(out.Notes, "Where prefill is not priced, decode is sized on its own limit alone: a lower bound (at least). "+
 			"The fleet's limit, which decode admission can hold down, is not priced.")
 	}
@@ -2050,6 +2093,13 @@ func (q *dayQuestion) holds(ctx context.Context, p, d int, idx []int, sized map[
 	for _, i := range idx {
 		s, ok := sized[i]
 		if !ok {
+			continue
+		}
+		if s.g.agg != nil {
+			ok, _, err := q.aggServes(s.g.agg, d, s.rate)
+			if err != nil || !ok {
+				return false, err
+			}
 			continue
 		}
 		if s.g.decodeOnly {
@@ -2185,6 +2235,9 @@ func (q *dayQuestion) countRefused(out *DayPlanResponse) {
 		r := &out.Refused[i]
 		flag := map[string]string{termTPOT: FlagTPOTNotPriced, termTTFT: FlagPrefillNotPriced, termFleet: FlagFleetRefused,
 			termWindow: FlagWindowGapAtPeak}[r.Term]
+		if q.agg != nil && r.Term == termTTFT {
+			flag = FlagTTFTNotPriced
+		}
 		for _, b := range out.Buckets {
 			if (flag != "" && slices.Contains(b.Flags, flag)) || (r.Term == termDecodeKnee && b.Status == BucketRefused && !slices.Contains(b.Flags, FlagWindowGapAtPeak)) {
 				r.Buckets++
