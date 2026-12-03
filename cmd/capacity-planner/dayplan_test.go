@@ -168,7 +168,7 @@ func dayJSON(t *testing.T, args ...string) (*whatifapi.DayPlanResponse, int) {
 // bound, with no prefill figure, and a refused decode knee sizes nothing,
 // names why and exits 3.
 func TestDayPlanStaircaseRefusals(t *testing.T) {
-	fallbackOff(t)
+	pinnedLineOff(t)
 	onlyDecode, code := dayJSON(t, "--recording", stair("ttft-staircase-b-on"))
 	assert.Equal(t, 3, code)
 	require.Len(t, onlyDecode.Refused, 1)
@@ -224,7 +224,7 @@ func TestDayPlanStaircaseRefusals(t *testing.T) {
 // every bucket (three-pods: 17 prefill + 1 decode at the busiest). Asked
 // with no TPOT, the same.
 func TestDayPlanUnpricedDecodeSizesNothing(t *testing.T) {
-	fallbackOff(t)
+	pinnedLineOff(t)
 	for name, c := range map[string]struct {
 		recording, tpot string
 		want            []string
