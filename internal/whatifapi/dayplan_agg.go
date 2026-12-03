@@ -750,7 +750,7 @@ func (q *dayQuestion) sizeAggBucket(ctx context.Context, g *dayGroup, db *DayBuc
 	lim := figureOf(r, unitRate, false)
 	db.Status, db.Needed, db.Limit = BucketSized, &DayNeeded{Decode: n, AtLeast: q.aggAtLeast(a)}, &lim
 	db.Flags = appendNew(db.Flags, lim.Flags...)
-	return q.aggHadVerdict(ctx, g, db, rate)
+	return q.aggHadVerdict(g, db, rate)
 }
 
 // aggHadVerdict judges the pods a bucket had at its rate, as hadVerdict
@@ -758,7 +758,7 @@ func (q *dayQuestion) sizeAggBucket(ctx context.Context, g *dayGroup, db *DayBuc
 // fewer does too (withheld where the router measured the TTFT over its
 // target and TTFT is priced), else match. With TTFT not priced the verdict
 // judges TPOT and the knee alone (ScopeDecodeOnly).
-func (q *dayQuestion) aggHadVerdict(ctx context.Context, g *dayGroup, db *DayBucket, rate float64) error {
+func (q *dayQuestion) aggHadVerdict(g *dayGroup, db *DayBucket, rate float64) error {
 	a := g.agg
 	if !a.ttft {
 		db.Scope = ScopeDecodeOnly
@@ -916,10 +916,8 @@ func (q *dayQuestion) aggNotes(info *DayAggregated, groups []*aggGroup) []string
 				"neither the line as read nor the aggregated TPOT line pricing it", floorB)
 		}
 	}
-	switch {
-	case kneePlanner+kneeLine == 0:
-		info.Knee = "not read: no headroom cap"
-	default:
+	info.Knee = "not read: no headroom cap"
+	if kneePlanner+kneeLine > 0 {
 		info.Knee = fmt.Sprintf("the planner's decode knee on %d of %d buckets, the aggregated TPOT line's on %d, each times headroom %.2f",
 			kneePlanner, n, kneeLine, q.sc.Headroom)
 	}

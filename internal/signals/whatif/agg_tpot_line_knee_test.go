@@ -49,7 +49,7 @@ func TestAggTPOTLine_KneeRate(t *testing.T) {
 // steps, and a step whose pods served nothing is left out.
 func TestAggLineSteps_NeedNoRouter(t *testing.T) {
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	var cycles []FitCycle
+	cycles := make([]FitCycle, 0, 40)
 	for i := range 40 {
 		rate := 2.0
 		if i >= 30 {
