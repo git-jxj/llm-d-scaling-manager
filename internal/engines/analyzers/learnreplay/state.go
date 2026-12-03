@@ -257,6 +257,10 @@ type VariantState struct {
 	// Resident is the KV a running request held, measured over the same
 	// window (residentOf); not read for a prefill variant.
 	Resident ResidentKV
+	// SaturationEvents is the variant's rows that were saturation events, in
+	// every cycle up to the one asked, counted by the resource each names
+	// (noteSaturation); nil for none. Reported only: no figure reads it.
+	SaturationEvents []whatif.SaturationCount
 	// ShapeRange is the range of the per-cycle mean lengths over every cycle
 	// with traffic up to the one asked: what the recording saw, and what a
 	// stated shape is extrapolated past.
@@ -950,6 +954,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 		engine   []whatif.TPOTWindow
 		shapes   = map[string][]shapeSample{}
 		resident = map[string][]residentSample{}
+		satTally = map[string]whatif.SaturationTally{}
 		ttft     = newTTFTSamples(opts.Switches[PackageSLO][slo.SwitchTTFTHopUnqueued])
 		lines    = newLineSamples()
 		batch    = newBatchSamples(opts.Switches[PackageSaturation][saturation.SwitchITLBatchTerm])
@@ -1040,6 +1045,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 		}
 		noteStepTokens(steps, in.ReplicaMetrics, since, stepBudgetPrompts)
 		noteResident(resident, in, n)
+		noteSaturation(satTally, in, r.store)
 		ttft.note(in, n, ev.Now)
 		args := func(variant string) string {
 			if rec := r.store.Get(in.Namespace, in.ModelID, variant); rec != nil {
@@ -1077,6 +1083,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 				if domain.CanonicalRole(v.Role) != domain.RolePrefill {
 					v.Resident = residentOf(resident[v.Variant], v.Shape)
 				}
+				v.SaturationEvents = satTally[v.Variant].Counts()
 			}
 			// The window's first cycle, for the age of a V_P read before the
 			// samples kept (PrefillState.WindowFrom); set again below.

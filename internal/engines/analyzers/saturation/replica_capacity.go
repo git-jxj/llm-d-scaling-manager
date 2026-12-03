@@ -518,12 +518,8 @@ func (a *SaturationAnalyzer) computeReplicaCapacity(
 		lowerBound = true
 	}
 
-	effectiveCapacity := k1
-	bound := "k1-memory"
-	if k2 < k1 {
-		effectiveCapacity = k2
-		bound = "k2-compute"
-	}
+	effectiveCapacity, by := capacityBound(k1, k2, k2Priority)
+	bound := string(by)
 	// The planner's figure in place of the k1/k2 one, never above k1
 	// (SwitchDecodeAtPlannerFill). k2 is kept as it was: what the store files
 	// below, and the row's ComputeBoundCapacity, are unchanged.
@@ -635,6 +631,67 @@ func (a *SaturationAnalyzer) computeReplicaCapacity(
 		// derived figure is never read as one.
 		SaturatedThroughputLowerBound: lowerBound,
 	}
+}
+
+// The replica-capacity-decision line's boundBy where k1 or k2 priced the
+// replica (capacityBound).
+const (
+	boundK1Memory  whatif.Bound = "k1-memory"
+	boundK2Compute whatif.Bound = "k2-compute"
+)
+
+// capacityLimits is a replica's two capacity bounds, in tokens, as
+// whatif.LeastOf takes them (docs/proposals/shared-knee.md, "The rule"): the
+// planner's minimum, so the two callers take the lower by one rule. k1, the
+// KV the engine states held to kvCacheThreshold, is given first, so it names
+// a tie; k2 is named by where the chain found it (k2LimitSource).
+func capacityLimits(k1, k2 int64, src capacity.K2Source) whatif.Least {
+	return whatif.LeastOf(
+		whatif.Limit{By: boundK1Memory, Value: float64(k1), Source: whatif.LimitStated},
+		whatif.Limit{By: boundK2Compute, Value: float64(k2), Source: k2LimitSource(src)},
+	)
+}
+
+// capacityBound is the lower of k1 and k2 (capacityLimits) and the bound
+// that names it: k2 only where it is under k1.
+func capacityBound(k1, k2 int64, src capacity.K2Source) (int64, whatif.Bound) {
+	if capacityLimits(k1, k2, src).By == boundK2Compute {
+		return k2, boundK2Compute
+	}
+	return k1, boundK1Memory
+}
+
+// k2LimitSource is how k2 was found, in the shared minimum's terms: a
+// saturated reading, the variant's own window of them, or one held for the
+// cycle is measured; the derivation from the engine's arguments is derived;
+// the fallback to k1 is stated; a sibling's reading or the variant's own
+// under other arguments is a lower bound on this engine's
+// (docs/proposals/shared-knee.md, "KV memory on the GPU").
+func k2LimitSource(src capacity.K2Source) whatif.LimitSource {
+	switch src {
+	case capacity.K2SrcObserved, capacity.K2SrcHistorical, capacity.K2SrcUnadmitted:
+		return whatif.LimitMeasured
+	case capacity.K2SrcDerived:
+		return whatif.LimitDerived
+	case capacity.K2SrcFallback:
+		return whatif.LimitStated
+	case capacity.K2SrcBorrowed, capacity.K2SrcPrior:
+		return whatif.LimitLowerBound
+	}
+	return ""
+}
+
+// saturationNamed is the resource a replica's saturation event names
+// (whatif.NameSaturation), "" where its row read no saturation event this
+// cycle: a saturated k2 reading, admitted (P1-obs), held for the cycle
+// (P1-obs-unadmitted), or refused a write (rc.K2NotRecorded). Reported
+// only: the summary line carries it, and no figure reads it.
+func saturationNamed(rc capacity.ReplicaCapacity, rm domain.ReplicaMetrics, params *capacity.EngineParams, ranks int,
+	kvThreshold float64, pools []domain.FlowControlPool) whatif.SaturationResource {
+	if rc.K2Priority != capacity.K2SrcObserved && rc.K2Priority != capacity.K2SrcUnadmitted && rc.K2NotRecorded == "" {
+		return ""
+	}
+	return whatif.NameSaturation(whatif.SaturationSymptomsOf(rm, params.StatedBatchCap(), ranks, kvThreshold, pools)).Resource
 }
 
 // computeReplicaCapacityFallback handles the case where vllm:cache_config_info
