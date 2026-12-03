@@ -609,9 +609,16 @@ func (c *cycle) fitLines() {
 		// and mean ITL hide the spread the line is fitted from. A window that
 		// held the merged rows starts over the first cycle it reads the
 		// engines (itl_group_engines.go).
-		c.a.itlReadsEnginesFirst(variantKey, variant, readsEngines(c.input.ReplicaMetrics, variant),
+		// Under SwitchITLLineMeanFillSEGate a decode group is read as the
+		// group: its engines step together (itl_line_mean_fill.go).
+		byGroup := c.a.itlReadsGroups(role)
+		c.a.itlReadsEnginesFirst(variantKey, variant, !byGroup && readsEngines(c.input.ReplicaMetrics, variant),
 			c.logger.WithValues("namespace", c.input.Namespace))
-		rows, withheld := c.a.itlRows(engineRows, variant, params)
+		lineRows := engineRows
+		if byGroup {
+			lineRows = c.input.ReplicaMetrics
+		}
+		rows, withheld := c.a.itlRows(lineRows, variant, params)
 		rollingOut := rec.InRollout() || mixed[variant]
 		if rollingOut {
 			rows = nil
@@ -631,6 +638,9 @@ func (c *cycle) fitLines() {
 		// replica at it may teach the line from above the band
 		// (itl.Admission).
 		lo, hi := c.cfg.ITLBand()
+		if byGroup {
+			lo = itl.GateFloor(lo, itlFloorStated(c.input.Config))
+		}
 		atCap := c.a.atCapBatchCap(params, c.a.batchCapITLAdmission)
 		// A held slope is bounded by the horizon a finished fit is kept on
 		// (BucketRetention, which ages the shared lines too) and by the
@@ -641,7 +651,7 @@ func (c *cycle) fitLines() {
 			TierHysteresis: c.a.tierHysteresisOn(), BaselineFromFloor: c.a.baselineFromFloorOn(),
 			HoldsFloorBaseline: c.a.floorBaselineHeldOn(), FloorCapsLearnedB: c.a.floorCapsLearnedBOn(),
 			HoldsSteadySlope: c.a.itlHoldSteadySlope,
-			RowWeighted:      c.a.itlLineRowWeighted}
+			RowWeighted:      c.a.itlLineRowWeighted, SlopeSEGate: byGroup}
 		// When each replica's settle began: the engine's settle tracker
 		// (itl_settle.go).
 		c.a.itlSettleAdmission(&adm, c.input.Namespace, c.input.ModelID)
