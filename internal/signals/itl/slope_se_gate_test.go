@@ -13,16 +13,22 @@ import (
 // The full fit gated on its slope's standard error (Admission.SlopeSEGate).
 
 // seLine is the line the gate's fleets read: 0.09 s of ITL per unit of fill
-// over a 28 ms step, the client decode groups' per-step line.
+// over a 28 ms step, a P/D decode group's per-step line.
 var seLine = Model{A: 0.09, B: 0.028}
 
-// seFleetRows is one cycle of n replicas, each at its own fill in [lo, hi]
-// drifting slowly with the cycle, on seLine with 1% noise.
-func seFleetRows(rng *rand.Rand, n, cycle int, lo, hi float64) []domain.ReplicaMetrics {
+// seFleetLo and seFleetHi are the fills the gate's fleets span: never 0.30
+// apart.
+const seFleetLo, seFleetHi = 0.07, 0.25
+
+// seFleetRows is one cycle of eleven replicas, each at its own fill in
+// [seFleetLo, seFleetHi], drifting slowly with the cycle, on seLine with 1%
+// noise.
+func seFleetRows(rng *rand.Rand, cycle int) []domain.ReplicaMetrics {
+	const n = 11
 	rows := make([]domain.ReplicaMetrics, 0, n)
 	for i := range n {
 		phase := float64(i)/float64(n) + float64(cycle)/480
-		k := lo + (hi-lo)*(0.5+0.5*math.Sin(2*math.Pi*phase))
+		k := seFleetLo + (seFleetHi-seFleetLo)*(0.5+0.5*math.Sin(2*math.Pi*phase))
 		itl := seLine.ITLAt(k) * (1 + 0.01*rng.NormFloat64())
 		rows = append(rows, domain.ReplicaMetrics{PodName: fmt.Sprintf("g-%d", i), VariantName: "v", Ready: true,
 			KvUsageMean: k, KvUsageMeanKnown: true, KvUsageInstant: k, AvgITL: itl})
@@ -31,15 +37,15 @@ func seFleetRows(rng *rand.Rand, n, cycle int, lo, hi float64) []domain.ReplicaM
 }
 
 // seRun observes cycles of an eleven-replica fleet at a 15 s cycle whose
-// fills span lo to hi, and returns the last reading and the tracker.
-func seRun(t *testing.T, adm Admission, cycles int, lo, hi float64) (Reading, *Tracker) {
+// fills span 0.07 to 0.25, and returns the last reading and the tracker.
+func seRun(t *testing.T, adm Admission, cycles int) (Reading, *Tracker) {
 	t.Helper()
 	rng := rand.New(rand.NewPCG(7, 11))
 	tr := NewTracker()
 	start := time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC)
 	var r Reading
 	for c := range cycles {
-		r = tr.Observe("key", "v", seFleetRows(rng, 11, c, lo, hi), adm, start.Add(time.Duration(c)*15*time.Second))
+		r = tr.Observe("key", "v", seFleetRows(rng, c), adm, start.Add(time.Duration(c)*15*time.Second))
 	}
 	return r, tr
 }
@@ -49,8 +55,8 @@ func seRun(t *testing.T, adm Admission, cycles int, lo, hi float64) (Reading, *T
 // taken from 30 minutes of readings and finds the slope.
 func TestTracker_SlopeSEGateFitsANarrowFleet(t *testing.T) {
 	gate := Admission{MinK: DefaultSEGateMinObservableK, SlopeSEGate: true}
-	on, _ := seRun(t, gate, 120, 0.07, 0.25)
-	off, _ := seRun(t, Admission{MinK: DefaultSEGateMinObservableK}, 120, 0.07, 0.25)
+	on, _ := seRun(t, gate, 120)
+	off, _ := seRun(t, Admission{MinK: DefaultSEGateMinObservableK}, 120)
 	if on.Tier != TierOLS || !on.Ready {
 		t.Fatalf("on: tier %q ready %v, want the full fit", on.Tier, on.Ready)
 	}
@@ -65,8 +71,8 @@ func TestTracker_SlopeSEGateFitsANarrowFleet(t *testing.T) {
 // With the gate the window holds DefaultObservationMaxAge of readings, not
 // the latest DefaultWindowMaxSize: 120 cycles of eleven replicas are 1320.
 func TestTracker_SlopeSEGateWindowHoldsThirtyMinutes(t *testing.T) {
-	on, _ := seRun(t, Admission{MinK: DefaultSEGateMinObservableK, SlopeSEGate: true}, 140, 0.07, 0.25)
-	off, _ := seRun(t, Admission{MinK: DefaultSEGateMinObservableK}, 140, 0.07, 0.25)
+	on, _ := seRun(t, Admission{MinK: DefaultSEGateMinObservableK, SlopeSEGate: true}, 140)
+	off, _ := seRun(t, Admission{MinK: DefaultSEGateMinObservableK}, 140)
 	// 30 minutes at 15 s is 121 cycles of the 140 (the cutoff's own cycle kept).
 	if on.Held < 120*11 || on.Held > 122*11 {
 		t.Errorf("on: window holds %d readings, want 30 minutes' (about %d)", on.Held, 121*11)
@@ -85,7 +91,7 @@ func TestTracker_SlopeSEGateRefusesAFlatNoisyFleet(t *testing.T) {
 	adm := Admission{MinK: DefaultSEGateMinObservableK, SlopeSEGate: true}
 	var r Reading
 	for c := range 120 {
-		rows := seFleetRows(rng, 11, c, 0.07, 0.25)
+		rows := seFleetRows(rng, c)
 		for i := range rows {
 			rows[i].AvgITL = 0.04 * (1 + 0.05*rng.NormFloat64())
 		}
@@ -103,7 +109,9 @@ func TestTracker_SlopeSEGateRefusesAFlatNoisyFleet(t *testing.T) {
 func TestSlopeRelSE_CountsAReplicaMinuteOnce(t *testing.T) {
 	rng := rand.New(rand.NewPCG(5, 1))
 	start := time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC)
-	var once, four, apart []Observation
+	once := make([]Observation, 0, 40)
+	four := make([]Observation, 0, 160)
+	apart := make([]Observation, 0, 160)
 	for m := range 40 {
 		k := 0.07 + 0.18*rng.Float64()
 		o := Observation{K: k, ITLSec: seLine.ITLAt(k) * (1 + 0.03*rng.NormFloat64()), pod: "g",
@@ -129,7 +137,8 @@ func TestSlopeRelSE_CountsAReplicaMinuteOnce(t *testing.T) {
 // The slope's error is +Inf where there is no positive slope to read.
 func TestSlopeRelSE_NoPositiveSlopeIsInf(t *testing.T) {
 	start := time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC)
-	var falling, same []Observation
+	falling := make([]Observation, 0, 10)
+	same := make([]Observation, 0, 10)
 	for i := range 10 {
 		at := start.Add(time.Duration(i) * time.Minute)
 		falling = append(falling, Observation{K: 0.1 + 0.02*float64(i), ITLSec: 0.05 - 0.001*float64(i), Timestamp: at})
@@ -146,7 +155,7 @@ func TestSlopeRelSE_NoPositiveSlopeIsInf(t *testing.T) {
 // takes the full fit Observe took; refit without the gate (the negative
 // control) it is judged by the spread, and is not.
 func TestRefit_SlopeSEGateReadsTheKeptGate(t *testing.T) {
-	on, tr := seRun(t, Admission{MinK: DefaultSEGateMinObservableK, SlopeSEGate: true}, 120, 0.07, 0.25)
+	on, tr := seRun(t, Admission{MinK: DefaultSEGateMinObservableK, SlopeSEGate: true}, 120)
 	if on.Tier != TierOLS {
 		t.Fatalf("premise: tier %q, want the full fit", on.Tier)
 	}
@@ -161,7 +170,7 @@ func TestRefit_SlopeSEGateReadsTheKeptGate(t *testing.T) {
 	if spread := Refit(kept.All, kept.Steady, DefaultBaselineSec, 0, Admission{}); spread.Tier == TierOLS {
 		t.Errorf("refit by the spread: tier %q, want no full fit", spread.Tier)
 	}
-	_, offTr := seRun(t, Admission{MinK: DefaultSEGateMinObservableK}, 30, 0.07, 0.25)
+	_, offTr := seRun(t, Admission{MinK: DefaultSEGateMinObservableK}, 30)
 	if offTr.Readings("key").SlopeSEGate {
 		t.Error("readings kept without the gate say they were judged by it")
 	}

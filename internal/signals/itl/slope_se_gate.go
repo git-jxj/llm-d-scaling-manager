@@ -10,7 +10,7 @@ import (
 // The default gate takes the full fit once DefaultMinSamples steady readings
 // spread over DefaultMinKSpread (0.30) of the fill. A P/D decode fleet whose
 // groups fill to 0.07-0.33 over a whole day meets that spread in under 2% of
-// its minutes, though its readings hold the line: on four client days the
+// its minutes, though its readings hold the line: on four production days the
 // decode groups' minute-mean fill against their minute ITL fits with R^2
 // 0.95-0.99 and a slope known to +/-3-5%. The spread is a proxy for what the
 // fit needs, a slope it can tell from noise; the gate reads that directly.
@@ -40,8 +40,8 @@ const (
 	DefaultSEGateWindowMaxSize = 4096
 	// DefaultSEGateMinObservableK is the band's floor under the gate where
 	// the policy states none: AdaptiveBandFloorMin's 0.05 in the saturation
-	// analyzer, under which a replica holds a request or two. On the client
-	// days the decode groups' readings at a fill of 0.05-0.15 sit on the line
+	// analyzer, under which a replica holds a request or two. On four
+	// production days the decode groups' readings at a fill of 0.05-0.15 sit on the line
 	// the readings above 0.15 fit, and the floor of 0.15 left out 35-94% of
 	// them.
 	DefaultSEGateMinObservableK = 0.05
