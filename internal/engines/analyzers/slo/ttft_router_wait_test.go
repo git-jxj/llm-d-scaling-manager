@@ -142,6 +142,7 @@ var notOnTheTTFTPath = map[string]string{
 	"PSSlotsExceeded":               "planner only: slo-ttft-ps-by-engine, which the analyzer never prices with",
 	"ChunkedTailShared":             "planner only: slo-ttft-chunked-tail-ps, off from the constructor, and the analyzer prices no body",
 	"PrefillQueueTail":              "planner only: slo-ttft-prefill-queue-tail, off from the constructor, and the analyzer prices no sizes",
+	"RouterRestLearned":             "slo-ttft-prefill-queue-tail's rest, off from the constructor: the analyzer's hop is the fitted or assumed one",
 	"RankMixtureTTFT":               "planner backtest only: --experimental-ttft=v2",
 	"RankMixtureAbstained":          "planner backtest only: --experimental-ttft=v2",
 	"RankMixtureShortFitWindow":     "planner only: --rank-mixture-min-fit-window or --rank-mixture-ident-spread",

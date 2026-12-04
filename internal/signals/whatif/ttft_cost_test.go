@@ -65,7 +65,14 @@ func describe(r Result) string {
 		// PrefillWork splits OwnPrefill for the planner's concurrency and
 		// moves no figure; the pins predate it, so it is left out of them.
 		v.Parts.PrefillWork = 0
-		return strings.Replace(fmt.Sprintf("ttft %+v sensitivity %s", v, followed(s)), " PrefillWork:0", "", 1)
+		// So too the bucket read's and the non-streamed share's fields
+		// (Continuous, Streamed, Parts.NonStreamed), 0 with their switch
+		// off: the pins predate them.
+		out := strings.Replace(fmt.Sprintf("ttft %+v sensitivity %s", v, followed(s)), " PrefillWork:0", "", 1)
+		if v.Continuous == 0 && v.Streamed == 0 && v.Parts.NonStreamed == 0 {
+			out = strings.Replace(strings.Replace(out, " Continuous:0 Streamed:0", "", 1), " NonStreamed:0", "", 1)
+		}
+		return out
 	default:
 		return fmt.Sprintf("%T %+v", r, r)
 	}
