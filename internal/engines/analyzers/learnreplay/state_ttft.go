@@ -473,10 +473,14 @@ func (t *ttftSamples) note(in domain.AnalyzerInput, cycle int, at time.Time) {
 			if t.frontQueue[v] == nil {
 				t.frontQueue[v] = &whatif.FrontQueueWindow{}
 			}
-			t.frontQueue[v].Note(rowsOfVariant(in.ReplicaMetrics, v))
+			if t.v3 {
+				t.frontQueue[v].NoteAt(rowsOfVariant(in.ReplicaMetrics, v), at)
+			} else {
+				t.frontQueue[v].Note(rowsOfVariant(in.ReplicaMetrics, v))
+			}
 			t.frontQueue[v].NoteBounds(in.RouterLatency)
 			if t.v3 {
-				t.frontQueue[v].NoteDecode(decodeRowsOf(in.ReplicaMetrics, decode))
+				t.frontQueue[v].NoteDecode(decodeRowsOf(in.ReplicaMetrics, decode), at)
 			}
 		}
 		t.prompts[v].NoteRouterPrefix(cycle, in.RouterLatency)

@@ -27,7 +27,7 @@ func TestRestPromptSlope_RatioThenLineHeldToTheRatio(t *testing.T) {
 	if fit.Refused != TooFewRestWindows || fit.PromptSlope != got {
 		t.Errorf("one window: refused %q slope %g, want %q and %g", fit.Refused, fit.PromptSlope, TooFewRestWindows, got)
 	}
-	var pos, neg []restSample
+	pos, neg := make([]restSample, 0, 8), make([]restSample, 0, 8)
 	for i := range 8 {
 		w := 50000 + 10000*float64(i)
 		pos = append(pos, sample(i, w, 0.05+4e-6*w-0.01))

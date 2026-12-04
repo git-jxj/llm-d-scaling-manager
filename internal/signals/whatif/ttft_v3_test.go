@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 )
@@ -231,7 +232,7 @@ func TestFitQueueRank_RecoversTheWeight(t *testing.T) {
 	bounds := []float64{0.5, 0.8, 1, 1.3, 1.6, 2, 2.5, 3, 4, 6}
 	for _, c := range [][2]float64{{0, 0}, {0.35, 0.35}, {0.8, 0.8}, {1, 1}, {1.5, 1}, {-0.5, 0}} {
 		truth, want := c[0], c[1]
-		var rows []frontQueueRow
+		rows := make([]frontQueueRow, 0, 40)
 		for i := range 40 {
 			x := float64(i%7) / 7
 			r := frontQueueRow{rate: 1 + x, front: 0.5 + 0.1*x, queue: 0.1 + 0.2*x, prefill: 0.6, whole: 80000,
@@ -268,10 +269,10 @@ func TestLawV3_ReadsTheDecodeShape(t *testing.T) {
 	if fq, _ := w.LawV3(0); fq.DecodeShape.N != 0 {
 		t.Fatalf("a decode shape with no decode row: %d points", fq.DecodeShape.N)
 	}
-	for range 10 {
+	for i := range 10 {
 		w.NoteDecode([]domain.ReplicaMetrics{{Ready: true, RequestRate: 2, RequestRateKnown: true, AvgTTFT: 0.4,
 			AvgTTFTKnown: true, TTFTBuckets: []domain.LatencyBucket{{UpperBound: 0.2, Rate: 0.6}, {UpperBound: 0.5, Rate: 1.6},
-				{UpperBound: 1, Rate: 1.9}, {UpperBound: 4, Rate: 2}, {UpperBound: math.Inf(1), Rate: 2}}}})
+				{UpperBound: 1, Rate: 1.9}, {UpperBound: 4, Rate: 2}, {UpperBound: math.Inf(1), Rate: 2}}}}, time.Unix(int64(60*i), 0))
 	}
 	fq, ok := w.LawV3(0)
 	if !ok || fq.DecodeShape.N == 0 {
@@ -328,4 +329,60 @@ func TestV3_TheQueueReadsEachPointsTier(t *testing.T) {
 	if math.Abs(m1-m0) < 1e-6*m0 {
 		t.Errorf("mean %g with each point's tier, %g with all at the mean: the tier ratio is not read", m0, m1)
 	}
+}
+
+// A NoteAt window is held in time: eight hours of one-minute cycles keep the
+// last FrontQueueSpan of them (six hours, 361 cycles with both ends), where
+// Note keeps a count of cycles whatever their cadence.
+func TestFrontQueueWindow_NoteAtHoldsSixHours(t *testing.T) {
+	w, c := &FrontQueueWindow{}, &FrontQueueWindow{}
+	t0 := time.Unix(1e9, 0)
+	for i := range 480 {
+		rows := frontQueueRows(i, true, func(u, _ float64) float64 { return 0.05 + 0.2*u/(1-u) })
+		w.NoteAt(rows, t0.Add(time.Duration(i)*time.Minute))
+		c.Note(rows)
+	}
+	if got, want := len(w.cycles), int(FrontQueueSpan/time.Minute)+1; got != want || len(w.whole) != got || len(w.ats) != got {
+		t.Errorf("NoteAt kept %d cycles (%d wholes, %d times), want %d", got, len(w.whole), len(w.ats), want)
+	}
+	if w.ats[len(w.ats)-1].Sub(w.ats[0]) != FrontQueueSpan {
+		t.Errorf("NoteAt spans %v, want %v", w.ats[len(w.ats)-1].Sub(w.ats[0]), FrontQueueSpan)
+	}
+	if len(c.cycles) != FrontQueueWindowCycles {
+		t.Errorf("Note kept %d cycles, want %d", len(c.cycles), FrontQueueWindowCycles)
+	}
+}
+
+// On a decode line with no hop fit and no learned rest, the hop is the
+// assumed 20 ms, and every figure says so (RouterHopAssumed): the v3 path
+// never falls back to it silently.
+func TestV3_AnAssumedHopIsFlagged(t *testing.T) {
+	fl := queueTailFleet(4, 1.3)
+	fl.Prefill.FrontQueue, fl.Prefill.V3 = v3Law(t), true
+	pf, u := fl.Prefill.check()
+	if u != nil {
+		t.Fatal(u)
+	}
+	termOn(DecodeTerm{EngineOmitted: true, HopAssumed: true, Hop: PromptLine{Base: AssumedRouterHopSeconds}}, &pf)
+	if !slices.Contains(pf.flags, RouterHopAssumed) {
+		t.Errorf("flags %v: an assumed hop is not flagged", pf.flags)
+	}
+}
+
+// PrefillSideAt is the side queueTail prices, for a caller outside the
+// package (the banded fallback): the same mean and quantiles.
+func TestPrefillSideAt_IsTheQueueTailsSide(t *testing.T) {
+	fq := v3Law(t)
+	pl, rate := v3Plan(t, fq)
+	pl.promptSlope, pl.decodeMean = 5e-6, 0
+	m, p90 := tailStats(t, pl, rate)
+	fl := queueTailFleet(4, 1.3)
+	fl.Prefill.FrontQueue, fl.Prefill.V3 = fq, true
+	s, ok := PrefillSideAt(fl.Prefill, rate, 5e-6, 0)
+	if !ok {
+		t.Fatal("no side")
+	}
+	nearRel(t, "mean", s.Mean, m, 1e-12)
+	nearRel(t, "p90", s.Quantile(0.9), p90, 1e-12)
+	nearRel(t, "law", fq.JointQueueMean(0.8, 0.05), fq.jointMean(0.8, 0.05), 0)
 }

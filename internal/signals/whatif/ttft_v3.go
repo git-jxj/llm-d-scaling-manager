@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"time"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/prefill"
@@ -68,11 +69,39 @@ const QueueRankPriorBand = 1.8
 // rows enough read it: the queue fully ranked with the prompt.
 const queueRankPrior = 1.0
 
-// NoteDecode folds one cycle's decode rows into the window: their pooled
-// TTFT histogram and request-weighted mean (LawV3's decode shape). Rows
-// that do not serve or read no TTFT are skipped; a cycle with none adds
-// nothing.
-func (w *FrontQueueWindow) NoteDecode(rows []domain.ReplicaMetrics) {
+// FrontQueueSpan is the time a window fed by NoteAt keeps: six hours, the
+// planner's learning window (prefill.Retention, the rest level's planner
+// half-life). Held in time, not cycles, so the law reads the same hours at
+// any cadence; FrontQueueWindowCycles' 360 cycles are 90 minutes at 15 s.
+// It bounds the planner's window; a backtest's fit window shorter than it is
+// read whole.
+const FrontQueueSpan = prefill.Retention
+
+// maxSpanCycles caps a NoteAt window's cycles: FrontQueueSpan at a 5 s
+// cadence.
+const maxSpanCycles = int(FrontQueueSpan / (5 * time.Second))
+
+// NoteAt is Note for a window held in time (FrontQueueSpan): the cycle read
+// at at, and the cycles older than FrontQueueSpan before it dropped.
+func (w *FrontQueueWindow) NoteAt(rows []domain.ReplicaMetrics, at time.Time) {
+	if !w.noteRows(rows) {
+		return
+	}
+	w.ats = append(w.ats, at)
+	drop := 0
+	for drop < len(w.ats)-1 && (at.Sub(w.ats[drop]) > FrontQueueSpan || len(w.ats)-drop > maxSpanCycles) {
+		drop++
+	}
+	if drop > 0 && len(w.ats) == len(w.cycles) {
+		w.cycles, w.whole, w.ats = slices.Clone(w.cycles[drop:]), slices.Clone(w.whole[drop:]), slices.Clone(w.ats[drop:])
+	}
+}
+
+// NoteDecode folds one cycle's decode rows, read at at, into the window:
+// their pooled TTFT histogram and request-weighted mean (LawV3's decode
+// shape), held to FrontQueueSpan as NoteAt holds the rows. Rows that do not
+// serve or read no TTFT are skipped; a cycle with none adds nothing.
+func (w *FrontQueueWindow) NoteDecode(rows []domain.ReplicaMetrics, at time.Time) {
 	h := map[float64]float64{}
 	var sum, rate float64
 	for _, rm := range rows {
@@ -91,9 +120,14 @@ func (w *FrontQueueWindow) NoteDecode(rows []domain.ReplicaMetrics) {
 	}
 	w.decode = append(w.decode, h)
 	w.decodeSums = append(w.decodeSums, [2]float64{sum, rate})
-	if len(w.decode) > FrontQueueWindowCycles {
-		w.decode = w.decode[len(w.decode)-FrontQueueWindowCycles:]
-		w.decodeSums = w.decodeSums[len(w.decodeSums)-FrontQueueWindowCycles:]
+	w.decodeAts = append(w.decodeAts, at)
+	drop := 0
+	for drop < len(w.decodeAts)-1 && (at.Sub(w.decodeAts[drop]) > FrontQueueSpan || len(w.decodeAts)-drop > maxSpanCycles) {
+		drop++
+	}
+	if drop > 0 {
+		w.decode, w.decodeSums = slices.Clone(w.decode[drop:]), slices.Clone(w.decodeSums[drop:])
+		w.decodeAts = slices.Clone(w.decodeAts[drop:])
 	}
 }
 
@@ -471,4 +505,45 @@ func (pl prefillPlan) measuredTailV3(rate float64, pooled bool, ratio, share []f
 		q.stretch += lp.Share * (stretched - ownMean)
 	}
 	return q, len(q.pods.parts) > 0
+}
+
+// JointQueueMean is the joint law's mean queue time, seconds, at a rank's
+// occupancy (its requests a second times its prefill time) and its load
+// path's busy share: the v3 per-rank law, for callers outside the package
+// (the banded TTFT fallback).
+func (q FrontQueue) JointQueueMean(occupancy, busyShare float64) float64 {
+	return q.jointMean(occupancy, busyShare)
+}
+
+// PrefillSide is the prefill pod's side of a TTFT at one rate
+// (PrefillSideAt): the front, the queue and the own time convolved over the
+// load mixture, with the v3 parts where they price it.
+type PrefillSide struct {
+	// Mean is the side's mean, seconds; Front, Queue and Stretch the parts'
+	// means over the pods (the stretch the own time's beyond its work).
+	Mean, Front, Queue, Stretch float64
+	mix                         mixBlock
+}
+
+// Quantile is the side's q-quantile, seconds (q 0.9 for p90).
+func (s PrefillSide) Quantile(q float64) float64 { return s.mix.quantile(1 - q) }
+
+// PrefillSideAt is p's prefill side at rate, for callers outside the package
+// (the banded TTFT fallback): with p.V3 and a FrontQueue read by LawV3, the
+// v3 parts at promptSlope (prefill.RestFit.PromptSlope) and decodeMean (the
+// decode pod's TTFT mean to spread; 0 none); else the queue tail's. a and
+// the decode and router terms are not in it. False where p does not plan or
+// prices no queue tail at rate.
+func PrefillSideAt(p Prefill, rate, promptSlope, decodeMean float64) (PrefillSide, bool) {
+	pf, u := p.check()
+	if u != nil || !p.QueueTail.Set() {
+		return PrefillSide{}, false
+	}
+	pf = pf.atRate(rate)
+	pf.promptSlope, pf.decodeMean = promptSlope, decodeMean
+	q, ok := pf.queueTail(rate, false)
+	if !ok {
+		return PrefillSide{}, false
+	}
+	return PrefillSide{Mean: q.pods.mean(), Front: q.front, Queue: q.wait - q.front, Stretch: q.stretch, mix: q.pods}, true
 }

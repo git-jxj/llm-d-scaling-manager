@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"time"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/prefill"
@@ -59,8 +60,10 @@ import (
 //     measured share, held to [0, 1]. Rows with no histogram of any of the
 //     three do not enter; with none, w is 0 (independent).
 
-// FrontQueueWindowCycles is the most cycles a FrontQueueWindow keeps: six
-// hours of one-minute cycles, the controller's learning window.
+// FrontQueueWindowCycles is the most cycles a FrontQueueWindow fed by Note
+// keeps. It is a count, not a time: six hours of one-minute cycles, but 90
+// minutes at the 15 s cadence the recordings are taken at. NoteAt keeps a
+// time span instead (FrontQueueSpan).
 const FrontQueueWindowCycles = 360
 
 // FrontQueueMinRows is the fewest rows a law is fitted on.
@@ -137,6 +140,9 @@ type FrontQueueWindow struct {
 	// rate: LawV3's decode shape.
 	decode     []map[float64]float64
 	decodeSums [][2]float64
+	// ats and decodeAts are each kept cycle's time, with NoteAt and
+	// NoteDecode.
+	ats, decodeAts []time.Time
 }
 
 // NoteBounds keeps the finite bounds of the router's TTFT histogram, the one
@@ -169,6 +175,18 @@ func (w *FrontQueueWindow) Bounds() []float64 {
 // Note folds one cycle's rows into the window: the serving rows that read
 // their request rate, mean TTFT, queue and prefill times and whole prompt.
 func (w *FrontQueueWindow) Note(rows []domain.ReplicaMetrics) {
+	if !w.noteRows(rows) {
+		return
+	}
+	if len(w.cycles) > FrontQueueWindowCycles {
+		w.cycles = w.cycles[len(w.cycles)-FrontQueueWindowCycles:]
+		w.whole = w.whole[len(w.whole)-FrontQueueWindowCycles:]
+	}
+}
+
+// noteRows appends the cycle's kept rows and whole-prompt histogram (Note's
+// reading), false with none kept.
+func (w *FrontQueueWindow) noteRows(rows []domain.ReplicaMetrics) bool {
 	var kept []frontQueueRow
 	whole := map[float64]float64{}
 	for _, rm := range rows {
@@ -204,14 +222,11 @@ func (w *FrontQueueWindow) Note(rows []domain.ReplicaMetrics) {
 		kept = append(kept, row)
 	}
 	if len(kept) == 0 {
-		return
+		return false
 	}
 	w.cycles = append(w.cycles, kept)
 	w.whole = append(w.whole, whole)
-	if len(w.cycles) > FrontQueueWindowCycles {
-		w.cycles = w.cycles[len(w.cycles)-FrontQueueWindowCycles:]
-		w.whole = w.whole[len(w.whole)-FrontQueueWindowCycles:]
-	}
+	return true
 }
 
 // Clone is a copy that a later Note does not reach. Nil stays nil.
@@ -220,7 +235,8 @@ func (w *FrontQueueWindow) Clone() *FrontQueueWindow {
 		return nil
 	}
 	return &FrontQueueWindow{cycles: slices.Clone(w.cycles), whole: slices.Clone(w.whole), bounds: slices.Clone(w.bounds),
-		decode: slices.Clone(w.decode), decodeSums: slices.Clone(w.decodeSums)}
+		decode: slices.Clone(w.decode), decodeSums: slices.Clone(w.decodeSums), ats: slices.Clone(w.ats),
+		decodeAts: slices.Clone(w.decodeAts)}
 }
 
 // FrontQueue is the front and queue laws a FrontQueueWindow read
