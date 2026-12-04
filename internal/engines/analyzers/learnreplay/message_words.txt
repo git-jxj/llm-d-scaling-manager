@@ -26,6 +26,7 @@
 -byte
 -c
 -dp
+-epp
 -f
 -inf
 -m
@@ -143,6 +144,7 @@ C1-single
 C4-no-signal
 CA
 CONFIG_MAP_NAME
+CPU
 CPU-load
 CRD
 CV
@@ -345,6 +347,7 @@ MaxPSPromptCV
 MeanBoundedTPOTPercentile
 Meanwhile
 MeasuredLowConfirmFor
+MemoryNearLimit
 Metrics
 Mimir
 Minimum
@@ -567,6 +570,7 @@ TPOTDistributionShortFit
 TPOTQuantileUnbounded
 TTFT
 TYPE
+T_tier
 Target
 TargetBelowFloor
 TargetNearFloor
@@ -884,6 +888,7 @@ beta
 better
 between
 between-step
+bf16
 bfloat16
 biased
 binary
@@ -948,7 +953,9 @@ but
 by
 by-sequences
 byRole
+byte
 bytes
+bytes/s
 c
 caFromSecret
 cache
@@ -971,6 +978,9 @@ candidate
 candidates
 cannot
 cap
+cap-at-cpu
+cap-at-kv-transfer
+cap-at-memory
 capBytes
 capacity
 capacity-store
@@ -980,6 +990,7 @@ capitals
 capped
 caps
 capture
+carried
 carries
 carry
 case
@@ -1124,6 +1135,7 @@ cooldown
 cooldowns
 coordinator
 copy
+cores
 corrupt
 cost
 cost-aware
@@ -1133,6 +1145,7 @@ count
 countBorrowable
 counted
 counter
+counters
 counting
 counts
 coverage
@@ -1327,6 +1340,7 @@ doubling
 down
 downstreamSaturated
 dp_size
+draft_model
 drafts
 drainArrival
 drainBacklog
@@ -1428,12 +1442,14 @@ env
 env.VLLM_ALL2ALL_BACKEND
 envelope
 environment
+envoy
 ep
 ep_size
 episode
 episodeGap
 eplb_config
 epp
+epp-
 eppQueueBytes
 eppQueueSize
 equation
@@ -1568,6 +1584,7 @@ flipped
 float
 float16
 float32
+float8
 float8_e4m3fn
 float8_e5m2
 floor
@@ -1605,6 +1622,8 @@ form
 format
 formula
 found
+fp16
+fp32
 fp8
 fragment
 frame
@@ -1807,6 +1826,7 @@ independent
 index
 inf
 inference
+inference-scheduler
 inference_extension_flow_control_queue_size
 inferencepool
 inferencepools
@@ -1829,6 +1849,7 @@ instance
 instant
 instead
 int
+int8
 intake
 integer
 intercept
@@ -2062,6 +2083,8 @@ kv-per-request-above-context
 kv-per-request-hits-resident
 kv-per-request-output-dispersion
 kv-pull
+kv-resident-own-context
+kv-transfer
 kvCacheThreshold
 kvCacheUsagePct
 kvCeiling
@@ -2074,6 +2097,7 @@ kvReqFleet
 kvReqPerSeq
 kvTokensPerRank
 kvTokensPerRequest
+kvTransfers
 kvUsageDemand
 kvUsageInstant
 kvUsageMax
@@ -2322,6 +2346,7 @@ m
 m-prefill
 m_d
 made
+main
 main.go
 make
 makes
@@ -2361,6 +2386,7 @@ max_cudagraph_capture_size
 max_model_len
 max_num_active_seqs
 max_num_batched_tokens
+max_num_inflight_kv_loads
 max_num_seq
 max_num_seqs
 max_prefill_tokens
@@ -2378,6 +2404,7 @@ means
 meanwhile
 measure
 measured
+measuredK2
 measuredRate
 measuredSeconds
 measures
@@ -2686,6 +2713,7 @@ off
 offered
 offers
 offload_load
+offload_store
 often
 ok
 ok|
@@ -2871,6 +2899,8 @@ planner
 planner-cap-at-step-budget
 planner-fill
 planner-kv-at-saturation
+planner-kv-tier
+planner-kv-transfer
 plannerRules.recentSaturation
 plannerRules.shedFraction
 planning
@@ -2900,6 +2930,7 @@ pool
 poolCarve
 pooled
 pools
+port
 position
 positive
 pp_size
@@ -3093,6 +3124,7 @@ ranks
 rate
 rate-at-tpot
 rate-at-ttft
+rateBefore
 rateRefused
 rates
 rather
@@ -3245,6 +3277,8 @@ resolve
 resolved
 resolves
 resource
+resource-knee
+resourceWindows
 resources
 response
 rest
@@ -3692,6 +3726,7 @@ speed
 spend
 spends
 spent
+split
 spread
 spreadBalancing
 spreadCycles
@@ -3771,6 +3806,7 @@ steeper
 steered
 step
 step-budget
+step-budget-decode-reading
 step-budget-prompt-reading
 step-time
 step_interval
@@ -3862,6 +3898,7 @@ thisControllerGPUs
 those
 threshold
 thresholdPct
+throttled
 through
 throughput
 throughput-demand-floor
@@ -3973,6 +4010,7 @@ transient
 transient-admitted
 transients
 transitional
+transmit
 treated
 treating
 trend
@@ -4288,6 +4326,7 @@ woken
 work
 workRefused
 workSamples
+working
 workload
 workload/
 workloads
@@ -4327,3 +4366,4 @@ zero-replica-data-parallel
 |i
 |open
 |q
+||

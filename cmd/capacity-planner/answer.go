@@ -760,7 +760,9 @@ const (
 // holds beyond the context (an indexer's keys, a draft model's KV) and so is
 // not capped at it. A shape the flags state scales the reading by the ratio
 // of its context to the measured one's, keeping the measured overhead factor.
-// With no reading, the whole context, IL + D x OL/2. The reading is priced by
+// With saturation.SwitchKVResidentOwnContext that factor is read from the
+// rows the reading was taken on (learnreplay.ResidentKV.Overhead), not from
+// the window's shape over every row. With no reading, the whole context, IL + D x OL/2. The reading is priced by
 // shape.PriceResident, the rule the controller's analyzer shares
 // (saturation.SwitchKVPerRequestAboveContext).
 //
@@ -791,6 +793,11 @@ func (pv *pricedVariant) residentKV() float64 {
 	case !r.Read() || !(measured > 0):
 		pv.kvSource = kvContext
 		return whole
+	case (pv.assumedIL || pv.assumedOL) && r.Overhead > 0:
+		// The factor read from the rows the reading is
+		// (saturation.SwitchKVResidentOwnContext): the window's shape is
+		// every row's, and the reading the band's alone.
+		pv.kvSource, kv = kvMeasuredScaled, r.Overhead*whole
 	case pv.assumedIL || pv.assumedOL:
 		pv.kvSource, kv = kvMeasuredScaled, r.PerRequest*whole/measured
 	default:

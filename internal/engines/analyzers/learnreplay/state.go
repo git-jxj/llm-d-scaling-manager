@@ -286,6 +286,9 @@ type VariantState struct {
 	// prompts (noteStepTokens), and stepBudgetPrompts says so.
 	StepTokens        capacity.StepTokens
 	stepBudgetPrompts bool
+	// stepBudgetScheduled says StepTokens pooled what the steps scheduled
+	// (saturation.SwitchStepBudgetDecodeReading, StepTokens.AddScheduled).
+	stepBudgetScheduled bool
 	// Shape is the traffic the variant served (shapeOf).
 	Shape MeasuredShape
 	// Resident is the KV a running request held, measured over the same
@@ -487,6 +490,11 @@ type shapeSample struct {
 //     llm-d-incubation/llm-d-scaling-manager#533). Report only: no figure
 //     reads the class. No committed recording carries the tokens-per-iteration
 //     series, so no golden moves with it on.
+//   - saturation.SwitchStepBudgetDecodeReading: the same class read on a
+//     decode pool by the tokens its steps scheduled on the mean
+//     (capacity.BindingOptions.Scheduled; #533 item 2), binds at 90% of the
+//     budget, does not bind under it, where a decode pool read unknown.
+//     Report only, and no committed recording carries the series.
 //   - slo.SwitchTTFTHopUnqueued: the router hop of the decode term read off
 //     windows whose prefill pods held no queue. The planner reads its own
 //     decode term windows (state_ttft.go), so it reads the switch from here
@@ -509,6 +517,17 @@ type shapeSample struct {
 //     the row gives no token time and its sequences are the running gauge,
 //     as the ITL line withholds the row; within it, as read. Only a row that
 //     reads over k moves; no committed recording speculates.
+//   - saturation.SwitchKVResidentOwnContext: the resident KV reading scaled
+//     to an asked shape by the context of the rows it was read on
+//     (ResidentKV.Overhead), not the window's shape over every row. The
+//     reading is taken in the ITL band only; on a P/D recording with MTP k 3
+//     on the decode whose shapes alternate, only the long-prompt rows reached
+//     it, and their reading over the window's context priced a factor of 2.97
+//     into every step, so a short-prompt step's fill read 0.35 where its rows
+//     read 0.02. It acts on a speculating decode only (ownContextFor), the
+//     class of llm-d-incubation/llm-d-scaling-manager#555; no committed
+//     recording speculates, so no golden moves. The unscaled price is
+//     unchanged.
 //   - saturation.SwitchBacktestStepOutputDispersion: a backtest step priced
 //     at its own output spread, not the fit's (issue
 //     llm-d-incubation/llm-d-scaling-manager#274). Only a backtest states
@@ -926,7 +945,9 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchCapAtKVTransfer:              false,
 		saturation.SwitchPlannerKVTransfer:            false,
 		saturation.SwitchStepBudgetPromptReading:      true,
+		saturation.SwitchStepBudgetDecodeReading:      true,
 		saturation.SwitchBacktestStepOutputDispersion: true,
+		saturation.SwitchKVResidentOwnContext:         true,
 		saturation.SwitchQueueDrainFluidAfterStart:    true,
 		saturation.SwitchITLBandIntercept:             true,
 		saturation.SwitchITLBandConformal:             true,
@@ -1162,7 +1183,9 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	classPrior := opts.Switches[PackageSaturation][saturation.SwitchDecodeClassPrior]
 	acceptedAtMostK := opts.Switches[PackageSLO][slo.SwitchSpecAcceptedAtMostK]
 	stepSpread := opts.Switches[PackageSaturation][saturation.SwitchBacktestStepOutputDispersion]
+	ownContext := opts.Switches[PackageSaturation][saturation.SwitchKVResidentOwnContext]
 	stepBudgetPrompts := opts.Switches[PackageSaturation][saturation.SwitchStepBudgetPromptReading]
+	stepBudgetScheduled := opts.Switches[PackageSaturation][saturation.SwitchStepBudgetDecodeReading]
 	seqAxis := opts.Switches[PackageSaturation][saturation.SwitchITLSequenceAxis]
 	lines.seqAxis = seqAxis
 	rowWeighted := opts.Switches[PackageSaturation][saturation.SwitchITLLineRowWeighted]
@@ -1230,7 +1253,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 		if len(times) > 1 {
 			since = times[len(times)-1].Sub(times[len(times)-2])
 		}
-		noteStepTokens(steps, in.ReplicaMetrics, since, stepBudgetPrompts)
+		noteStepTokens(steps, in.ReplicaMetrics, since, stepBudgetPrompts, scheduledK(r.store, in, stepBudgetScheduled))
 		noteResident(resident, in, n)
 		noteSaturation(satTally, in, r.store)
 		ttft.note(in, n, ev.Now)
@@ -1272,8 +1295,9 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 					v.StepTokens = s.Clone()
 				}
 				v.stepBudgetPrompts = stepBudgetPrompts
+				v.stepBudgetScheduled = stepBudgetScheduled
 				if domain.CanonicalRole(v.Role) != domain.RolePrefill {
-					v.Resident = residentOf(resident[v.Variant], v.Shape)
+					v.Resident = residentOf(resident[v.Variant], v.Shape, ownContextFor(ownContext, v.Params))
 				}
 				v.HeldBand = heldBandFor(*v, carried, heldTier)
 				v.SaturationEvents = satTally[v.Variant].Counts()

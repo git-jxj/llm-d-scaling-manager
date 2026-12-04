@@ -348,6 +348,16 @@ type EngineInfo struct {
 // PromptBoundTokens marks the reading: all three are absent where it was not
 // read, and promptOverShare is also absent where it read 0.
 //
+// On a P/D decode pool, where the planner reads it
+// (saturation.SwitchStepBudgetDecodeReading, on by default), ScheduledTokens
+// is the tokens a step scheduled on the mean: the requests a step ran
+// (generated tokens over 1 + the accepted drafts a step) times 1 +
+// num_speculative_tokens (+1 for a draft model), plus the prompt it computed;
+// ScheduledShare is that over the budget. Such a pool binds at 90% of the
+// budget and does not bind under it; without the reading it is unknown,
+// since a decode step never counts past the budget. Both are absent where not
+// read.
+//
 // The class cannot see a budget filled by several prompts each under it:
 // no iteration then counts more than the budget (capacity's
 // step_budget_binding.go says why). Reported only: no figure reads it yet.
@@ -364,6 +374,9 @@ type StepBudgetBinding struct {
 	Prompts           float64 `json:"prompts,omitempty"`
 	PromptBoundTokens float64 `json:"promptBoundTokens,omitempty"`
 	PromptOverShare   float64 `json:"promptOverShare,omitempty"`
+
+	ScheduledTokens float64 `json:"scheduledTokens,omitempty"`
+	ScheduledShare  float64 `json:"scheduledShare,omitempty"`
 }
 
 // Observed is the traffic the source saw.
