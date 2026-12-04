@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/annotations"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/inferenceengine"
 )
 
 // AttentionKind is how a model's layers attend over the context, as its
@@ -287,6 +288,26 @@ func (p *EngineParams) MoEClass() MoEClass {
 		return MoEExpertParallel
 	}
 	return MoEUnknown
+}
+
+// LockstepMoE reports whether p's data-parallel ranks step in lockstep: a
+// vLLM engine of the MoE class, with or without expert parallelism (issue
+// llm-d-incubation/llm-d-scaling-manager#542). vLLM pads every rank's step to
+// the busiest one's batch and syncs the MoE layers every step. With no model
+// config the class falls back to the expert-parallel flag (MoEClass). SGLang's
+// lockstep comes from --enable-dp-attention, which the parser does not read,
+// so it reads false. It is the class the busiest-rank line
+// (saturation.SaturationAnalyzer.BusiestRankFillFor), the capacity planner's
+// MoE note and the decode line's group reading key on.
+func (p *EngineParams) LockstepMoE() bool {
+	if p == nil || p.Engine == inferenceengine.EngineSGLang {
+		return false
+	}
+	switch p.MoEClass() {
+	case MoETensorParallel, MoEExpertParallel:
+		return true
+	}
+	return false
 }
 
 // MoEText is MoEClass in words, with the data-parallel size the expert
