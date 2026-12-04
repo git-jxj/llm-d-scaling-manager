@@ -1,6 +1,7 @@
 package saturation
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -109,4 +110,27 @@ func TestResourceKnees_NeverReachedNeverCaps(t *testing.T) {
 	c.capAtResourceKnee(rc)
 	assert.Empty(t, rc.BoundBy)
 	assert.InDelta(t, 1000, rc.SaturatedThroughput, 1e-9)
+}
+
+// The router's flow-control pool is an EPP row: its use the pool's
+// effective saturation, full at 1, stated; it hands the minimum no knee,
+// since the flow-control onset the TTFT prices caps the fleet rate.
+func TestResourceKnees_FlowControlPoolIsReportedOnly(t *testing.T) {
+	a := NewSaturationAnalyzer(capacity.NewStore())
+	require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchResourceKnees: true}))
+	t0 := time.Unix(1_800_000_000, 0)
+	for i := 1; i <= 30; i++ {
+		in := domain.AnalyzerInput{Namespace: "ns", ModelID: "m", ArrivalRate: float64(i),
+			FlowControlPools: []domain.FlowControlPool{{EffectiveSaturation: 0.02 * float64(i), EffectiveSaturationKnown: true}}}
+		a.noteResources(in, t0.Add(time.Duration(i)*15*time.Second))
+	}
+	models := a.ResourceModels("ns", "m", "decode")
+	require.Len(t, models, 1)
+	m := models[0]
+	assert.Equal(t, domain.ComponentEPP, m.Component)
+	assert.Equal(t, whatif.BoundFlowControl, m.Resource)
+	row := whatif.RowsAt(models, 30, 2)[0]
+	assert.InDelta(t, 0.6, row.Utilization, 1e-9)
+	assert.True(t, math.IsNaN(row.Knee.Value), "no knee: %+v", row.Knee)
+	assert.False(t, whatif.FleetKneeOf(models, []whatif.ResourceRow{row}, 2).OK)
 }

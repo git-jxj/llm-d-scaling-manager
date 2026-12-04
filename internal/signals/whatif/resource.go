@@ -38,6 +38,10 @@ const (
 	// service rate mu the controller prices a replica at, where no other
 	// resource caps it.
 	BoundCompute Bound = "compute"
+	// BoundFlowControl is the router's flow-control pool, an EPP row
+	// reported beside the others; the flow-control onset the TTFT pricing
+	// reads caps the fleet rate, not this row.
+	BoundFlowControl Bound = "flow control"
 )
 
 // The components a resource row belongs to: the engine and the pods on the

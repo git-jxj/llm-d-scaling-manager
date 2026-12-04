@@ -48,8 +48,9 @@ const (
 
 // The resources a pod row reads, as resourceWindow keys them.
 const (
-	resourceCPU    = "cpu"
-	resourceMemory = "memory"
+	resourceCPU         = "cpu"
+	resourceMemory      = "memory"
+	resourceFlowControl = "flow control"
 )
 
 // resourceReading is one cycle's reading of one row: the use and the rate a
@@ -88,7 +89,7 @@ func (a *SaturationAnalyzer) ReadsContainerResources() bool { return a.resourceK
 // read any CPU (an active-passive standby carries no load, and is left out
 // of the split).
 func (a *SaturationAnalyzer) noteResources(input domain.AnalyzerInput, now time.Time) {
-	if !a.resourceKnees || len(input.ContainerResources) == 0 {
+	if !a.resourceKnees || (len(input.ContainerResources) == 0 && len(input.FlowControlPools) == 0) {
 		return
 	}
 	byPod := make(map[string]domain.ReplicaMetrics, len(input.ReplicaMetrics))
@@ -119,6 +120,21 @@ func (a *SaturationAnalyzer) noteResources(input domain.AnalyzerInput, now time.
 		}
 		w.readings = w.readings[cut:]
 		w.limit, w.limitKnown, w.pods = limit, limitKnown, pods
+	}
+	// The router's flow-control pools: the highest effective saturation
+	// over the model's pools, a request-path row of the EPP. The gate stops
+	// dispatching at 1, its stated full; the row is reported, and sets no
+	// knee (resourceModelOf).
+	sat, satKnown := 0.0, false
+	for _, p := range input.FlowControlPools {
+		if p.EffectiveSaturationKnown && p.EffectiveSaturation >= 0 {
+			sat, satKnown = max(sat, p.EffectiveSaturation), true
+		}
+	}
+	if satKnown && input.ArrivalRate > 0 {
+		pods := max(active[domain.ComponentEPP], 1)
+		note(resourceKey(input.Namespace, input.ModelID, "", domain.ComponentEPP, resourceFlowControl),
+			whatif.UsePoint{Use: sat, Rate: input.ArrivalRate / float64(pods), Cost: math.NaN()}, 1, true, pods)
 	}
 	for _, cr := range input.ContainerResources {
 		var variant string
@@ -257,6 +273,17 @@ func resourceModelOf(component, resource string, w *resourceWindow) whatif.Resou
 		}
 		m.Onset = whatif.MemoryOnset(w.limit, w.limitKnown)
 		m.Basis = fmt.Sprintf("working set of %d readings; onset the limit less %.0f%%", len(points), 100*whatif.MemoryCliffMargin)
+	}
+	if resource == resourceFlowControl {
+		// The router's own gate: full at 1, stated. Its onset is the
+		// existing flow-control onset the TTFT pricing reads (the router-held
+		// queue caps the fleet rate there, docs/proposals/shared-knee.md,
+		// "Which resource a saturation event names"), so the row is reported
+		// and hands the shared minimum no knee.
+		m.Resource, m.Unit = whatif.BoundFlowControl, "saturation"
+		m.Full = whatif.Limit{By: whatif.BoundFlowControl, Value: 1, Source: whatif.LimitStated}
+		m.Onset = whatif.NotSeen(whatif.BoundFlowControl)
+		m.Basis = fmt.Sprintf("the router's flow-control pool saturation, %d readings; its onset is the flow-control onset the TTFT prices", len(points))
 	}
 	if component != domain.ComponentEngine {
 		m.Basis += fmt.Sprintf("; load split over %d pods", w.pods)
