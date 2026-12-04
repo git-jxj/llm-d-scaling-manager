@@ -70,13 +70,32 @@ func (f *answerFlags) queueTailSizes(pf *pricedFleet, st *learnreplay.State, ps 
 	p.QueueTail = s
 	pf.assume("prefill priced from %d measured prompt sizes (%s) at a step budget of %d tokens (--%s)",
 		s.N, source, params.EffectiveMaxBatchedTokens, queueTailFlag)
-	fq, ok := ps.FrontQueue.Law(pf.contextTokens)
+	law := ps.FrontQueue.Law
+	if ps.V3 {
+		law = ps.FrontQueue.LawV3
+	}
+	fq, ok := law(pf.contextTokens)
 	if !ok {
 		pf.assume("no front or queue law: too few prefill rows with their timing, or no whole-prompt histogram; "+
 			"the body's first-come wait prices the queue and no front is priced (--%s)", queueTailFlag)
 		return
 	}
 	p.FrontQueue = fq
+	if ps.V3 {
+		p.V3 = true
+		prior := ""
+		if fq.QueueRankPrior {
+			prior = ", the prior for want of rows (the band widened)"
+		}
+		decode := "no decode-pod TTFT histogram read: the decode pod's TTFT at its mean"
+		if fq.DecodeShape.N > 0 {
+			decode = fmt.Sprintf("the decode pod's TTFT in its measured shape (%d points)", fq.DecodeShape.N)
+		}
+		pf.assume("v3: the queue one law on the load and the tier share (q0 %.3g, L %.3g, L^2 %.3g, u/(1-u) %.3g), "+
+			"ranked with the whole prompt at co-monotone weight %.3g (fitted on %d rows%s); %s; each request's whole "+
+			"prompt through its front and the router's prompt-linear steps (--%s)",
+			fq.Q0, fq.Q1, fq.Q2, fq.Q3, fq.QueueRank, fq.QueueRankRows, prior, decode, prefillV3Flag)
+	}
 	if b := ps.FrontQueue.Bounds(); len(b) > 0 {
 		p.NReadBounds = copy(p.ReadBounds[:], b)
 		pf.assume("TTFT percentiles read off the %d bounds of the router's TTFT histogram, as histogram_quantile reads it; "+

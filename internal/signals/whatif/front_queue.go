@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"time"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/prefill"
@@ -59,8 +60,10 @@ import (
 //     measured share, held to [0, 1]. Rows with no histogram of any of the
 //     three do not enter; with none, w is 0 (independent).
 
-// FrontQueueWindowCycles is the most cycles a FrontQueueWindow keeps: six
-// hours of one-minute cycles, the controller's learning window.
+// FrontQueueWindowCycles is the most cycles a FrontQueueWindow fed by Note
+// keeps. It is a count, not a time: six hours of one-minute cycles, but 90
+// minutes at the 15 s cadence the recordings are taken at. NoteAt keeps a
+// time span instead (FrontQueueSpan).
 const FrontQueueWindowCycles = 360
 
 // FrontQueueMinRows is the fewest rows a law is fitted on.
@@ -100,6 +103,9 @@ const loadTopShare = 0.1
 // holding Share of the requests.
 type LoadPoint struct {
 	Load, Rate, Share float64
+	// Tier is the load path's busy share over its per-pod mean, with
+	// LawV3's joint law; 0 otherwise.
+	Tier float64
 }
 
 // frontQueueRow is one prefill row of one cycle.
@@ -114,6 +120,9 @@ type frontQueueRow struct {
 	// histogram as recorded.
 	prefillBuckets map[float64]float64
 	ttft           []domain.LatencyBucket
+	// promptBuckets is the row's whole-prompt histogram (LawV3's queue
+	// rank), nil where it reads none.
+	promptBuckets map[float64]float64
 }
 
 // FrontQueueWindow is a prefill variant's latest cycles of row timing, as
@@ -126,6 +135,14 @@ type FrontQueueWindow struct {
 	// bounds is the finite upper bounds of the last router TTFT histogram
 	// noted (NoteBounds), increasing.
 	bounds []float64
+	// decode is the pooled decode-pod TTFT histogram of each cycle noted
+	// (NoteDecode), and decodeSums its rows' request-weighted TTFT sum and
+	// rate: LawV3's decode shape.
+	decode     []map[float64]float64
+	decodeSums [][2]float64
+	// ats and decodeAts are each kept cycle's time, with NoteAt and
+	// NoteDecode.
+	ats, decodeAts []time.Time
 }
 
 // NoteBounds keeps the finite bounds of the router's TTFT histogram, the one
@@ -158,6 +175,18 @@ func (w *FrontQueueWindow) Bounds() []float64 {
 // Note folds one cycle's rows into the window: the serving rows that read
 // their request rate, mean TTFT, queue and prefill times and whole prompt.
 func (w *FrontQueueWindow) Note(rows []domain.ReplicaMetrics) {
+	if !w.noteRows(rows) {
+		return
+	}
+	if len(w.cycles) > FrontQueueWindowCycles {
+		w.cycles = w.cycles[len(w.cycles)-FrontQueueWindowCycles:]
+		w.whole = w.whole[len(w.whole)-FrontQueueWindowCycles:]
+	}
+}
+
+// noteRows appends the cycle's kept rows and whole-prompt histogram (Note's
+// reading), false with none kept.
+func (w *FrontQueueWindow) noteRows(rows []domain.ReplicaMetrics) bool {
 	var kept []frontQueueRow
 	whole := map[float64]float64{}
 	for _, rm := range rows {
@@ -184,19 +213,20 @@ func (w *FrontQueueWindow) Note(rows []domain.ReplicaMetrics) {
 		for _, b := range rm.PromptTokensBuckets {
 			if !math.IsNaN(b.UpperBound) && Finite(b.Rate) && b.Rate >= 0 {
 				whole[b.UpperBound] += b.Rate
+				if row.promptBuckets == nil {
+					row.promptBuckets = map[float64]float64{}
+				}
+				row.promptBuckets[b.UpperBound] += b.Rate
 			}
 		}
 		kept = append(kept, row)
 	}
 	if len(kept) == 0 {
-		return
+		return false
 	}
 	w.cycles = append(w.cycles, kept)
 	w.whole = append(w.whole, whole)
-	if len(w.cycles) > FrontQueueWindowCycles {
-		w.cycles = w.cycles[len(w.cycles)-FrontQueueWindowCycles:]
-		w.whole = w.whole[len(w.whole)-FrontQueueWindowCycles:]
-	}
+	return true
 }
 
 // Clone is a copy that a later Note does not reach. Nil stays nil.
@@ -204,7 +234,9 @@ func (w *FrontQueueWindow) Clone() *FrontQueueWindow {
 	if w == nil {
 		return nil
 	}
-	return &FrontQueueWindow{cycles: slices.Clone(w.cycles), whole: slices.Clone(w.whole), bounds: slices.Clone(w.bounds)}
+	return &FrontQueueWindow{cycles: slices.Clone(w.cycles), whole: slices.Clone(w.whole), bounds: slices.Clone(w.bounds),
+		decode: slices.Clone(w.decode), decodeSums: slices.Clone(w.decodeSums), ats: slices.Clone(w.ats),
+		decodeAts: slices.Clone(w.decodeAts)}
 }
 
 // FrontQueue is the front and queue laws a FrontQueueWindow read
@@ -254,6 +286,18 @@ type FrontQueue struct {
 	NLoads        int
 	LoadQuantiles [3]float64
 	HotShare      float64
+	// V3 says LawV3 read q (ttft_v3.go): Form is QueueLawJoint, Q3 the
+	// tier share's coefficient, the shapes' Edges are on the law's mean,
+	// QueueRank is the queue's co-monotone weight with the whole prompt
+	// (QueueRankRows the rows it was fitted on, QueueRankPrior set where
+	// it is the prior for want of them), and DecodeShape the decode pod's
+	// TTFT points over their mean (N 0 with none read).
+	V3             bool
+	Q3             float64
+	QueueRank      float64
+	QueueRankRows  int
+	QueueRankPrior bool
+	DecodeShape    PromptSizes
 }
 
 // Set says q holds both laws.
@@ -345,6 +389,17 @@ func (w *FrontQueueWindow) Law(contextTokens float64) (FrontQueue, bool) {
 	q.loadMixture(rows, x, occ)
 	// The shapes: quarters of x by requests.
 	sort.SliceStable(rows, func(i, j int) bool { return x(rows[i]) < x(rows[j]) })
+	q.Coupling, q.CouplingRows = fitCoupling(rows)
+	if !q.readShapes(rows, x, sw) {
+		return FrontQueue{}, false
+	}
+	return q, true
+}
+
+// readShapes sets q's queue and prefill-time shapes from rows sorted by x
+// (the file's comment): quarters of x by requests, sw the rows' summed
+// rate. False with no queue shape read.
+func (q *FrontQueue) readShapes(rows []frontQueueRow, x func(frontQueueRow) float64, sw float64) bool {
 	var acc float64
 	bin := 0
 	pooled := make([]map[float64]float64, frontQueueBins)
@@ -384,7 +439,6 @@ func (w *FrontQueueWindow) Law(contextTokens float64) (FrontQueue, bool) {
 		}
 	}
 	fillShapes(&q.PrefillShapes)
-	q.Coupling, q.CouplingRows = fitCoupling(rows)
 	for b := range frontQueueBins {
 		if means[b][1] > 0 && means[b][0] > 0 {
 			if sh, ok := ReadPromptSizes(pooled[b], means[b][0]/means[b][1], 0); ok {
@@ -400,10 +454,7 @@ func (w *FrontQueueWindow) Law(contextTokens float64) (FrontQueue, bool) {
 			q.Shapes[b] = q.Shapes[b+1]
 		}
 	}
-	if q.Shapes[0].N == 0 {
-		return FrontQueue{}, false
-	}
-	return q, true
+	return q.Shapes[0].N > 0
 }
 
 // fillShapes gives each quarter with no shape its lower neighbour's, then
@@ -633,12 +684,13 @@ func mergeLoads(pts []LoadPoint, n int) []LoadPoint {
 		m.Share += p.Share
 		m.Load += p.Share * p.Load
 		m.Rate += p.Share * p.Rate
+		m.Tier += p.Share * p.Tier
 		acc += p.Share
 		// The run ends at the next of n equal shares, or at the last point;
 		// the last of the n takes every point left.
 		if i == len(pts)-1 || (len(out) < n-1 && acc >= tot*float64(len(out)+1)/float64(n)) {
 			if m.Share > 0 {
-				out = append(out, LoadPoint{Load: m.Load / m.Share, Rate: m.Rate / m.Share, Share: m.Share})
+				out = append(out, LoadPoint{Load: m.Load / m.Share, Rate: m.Rate / m.Share, Share: m.Share, Tier: m.Tier / m.Share})
 			}
 			m = LoadPoint{}
 		}

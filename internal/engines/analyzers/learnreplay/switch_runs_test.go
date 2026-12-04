@@ -753,6 +753,8 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	// The measured prompt sizes' queue, planner-only in the same way: no
 	// replay turns it on, and its unit tests hold it (heldBy).
 	slo.SwitchTTFTPrefillQueueTail: nil,
+	// The v3 parts on top of it, planner-only in the same way (heldBy).
+	slo.SwitchTTFTPrefillV3: nil,
 	// A prefix hit's cost in the planner (issue
 	// llm-d-incubation/llm-d-scaling-manager#311), planner-only and off,
 	// not in PlannerSwitches: the analyzer prices nothing with it, and no
@@ -2925,6 +2927,20 @@ var heldBy = map[string][]heldTest{
 	// reading, the price against its parts worked by hand and against a
 	// simulation of the pods it models, and the planner reading the sizes
 	// at the engines' budget.
+	// The prefill side's v3 parts: off from the constructor; the joint law
+	// never falls with the load and recovers its terms; each part keeps the
+	// mean and widens the tail; the occupancy at the fitted prefill time.
+	slo.SwitchTTFTPrefillV3: {
+		{"../slo", "TestTTFTPrefillV3_OffFromTheConstructor"},
+		{"../../../signals/whatif", "TestLawV3_TheQueueNeverFallsWithTheLoad"},
+		{"../../../signals/whatif", "TestLawV3_RecoversAJointLaw"},
+		{"../../../signals/whatif", "TestV3_ThePromptTermWidensAndKeepsTheMean"},
+		{"../../../signals/whatif", "TestV3_TheDecodeShapeWidensAndKeepsTheMean"},
+		{"../../../signals/whatif", "TestV3_TheQueueRankWidensAndKeepsTheMean"},
+		{"../../../signals/whatif", "TestFitQueueRank_RecoversTheWeight"},
+		{"../../../signals/whatif", "TestMeasuredTail_ReadsTheOccupancyAtTheFittedPrefillTime"},
+		{"../../../signals/prefill", "TestRestPromptSlope_RatioThenLineHeldToTheRatio"},
+	},
 	slo.SwitchTTFTPrefillQueueTail: {
 		{"../slo", "TestTTFTPrefillQueueTail_OffFromTheConstructor"},
 		{"../../../signals/whatif", "TestReadPromptSizes_HoldsTheMeasuredSharesAndMean"},

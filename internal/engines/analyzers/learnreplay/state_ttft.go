@@ -56,6 +56,9 @@ type PrefillState struct {
 	// (whatif.Prefill.QueueTail). Off unless the replay's options turn it
 	// on.
 	QueueTail bool
+	// V3 is slo.SwitchTTFTPrefillV3, with QueueTail: the prefill side's v3
+	// parts (whatif.Prefill.V3).
+	V3 bool
 	// FrontQueue is the variant's latest cycles of row timing
 	// (whatif.FrontQueueWindow), kept with QueueTail only; nil otherwise.
 	FrontQueue *whatif.FrontQueueWindow
@@ -196,7 +199,9 @@ type ttftSamples struct {
 	// chunkedTail is slo.SwitchTTFTChunkedTailPS (PrefillState.ChunkedTailPS).
 	chunkedTail bool
 	// queueTail is slo.SwitchTTFTPrefillQueueTail (PrefillState.QueueTail).
-	queueTail  bool
+	queueTail bool
+	// v3 is slo.SwitchTTFTPrefillV3 (PrefillState.V3).
+	v3         bool
 	frontQueue map[string]*whatif.FrontQueueWindow
 	prompts    map[string]*whatif.PromptWindow
 	shares     map[string]*shareWindow
@@ -479,8 +484,15 @@ func (t *ttftSamples) note(in domain.AnalyzerInput, cycle int, at time.Time) {
 			if t.frontQueue[v] == nil {
 				t.frontQueue[v] = &whatif.FrontQueueWindow{}
 			}
-			t.frontQueue[v].Note(rowsOfVariant(in.ReplicaMetrics, v))
+			if t.v3 {
+				t.frontQueue[v].NoteAt(rowsOfVariant(in.ReplicaMetrics, v), at)
+			} else {
+				t.frontQueue[v].Note(rowsOfVariant(in.ReplicaMetrics, v))
+			}
 			t.frontQueue[v].NoteBounds(in.RouterLatency)
+			if t.v3 {
+				t.frontQueue[v].NoteDecode(decodeRowsOf(in.ReplicaMetrics, decode), at)
+			}
 		}
 		t.prompts[v].NoteRouterPrefix(cycle, in.RouterLatency)
 	}
@@ -559,6 +571,17 @@ func (t *ttftSamples) noteTerm(in domain.AnalyzerInput, now time.Time, args func
 }
 
 // rowsOfVariant is rows of the variant.
+// decodeRowsOf is the rows of the decode variants (decode's keys).
+func decodeRowsOf(rows []domain.ReplicaMetrics, decode map[string]*decodeRows) []domain.ReplicaMetrics {
+	var out []domain.ReplicaMetrics
+	for _, rm := range rows {
+		if decode[rm.VariantName] != nil {
+			out = append(out, rm)
+		}
+	}
+	return out
+}
+
 func rowsOfVariant(rows []domain.ReplicaMetrics, variant string) []domain.ReplicaMetrics {
 	var out []domain.ReplicaMetrics
 	for _, rm := range rows {
@@ -592,6 +615,7 @@ func (r *replayer) fillTTFT(st *State, in domain.AnalyzerInput, t *ttftSamples) 
 		ps.PromptSupport = t.promptSupport
 		ps.ChunkedTailPS = t.chunkedTail
 		ps.QueueTail = t.queueTail
+		ps.V3 = t.v3
 		ps.FrontQueue = t.frontQueue[v].Clone()
 		ps.PrefixAttention = t.prefixAttention
 		ps.ComputedHit = t.computedHit

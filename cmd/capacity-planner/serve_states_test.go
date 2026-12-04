@@ -220,6 +220,7 @@ var keptReplayFields = map[string]string{
 	"ExperimentalTTFT":            "key: a replay switch",
 	"PrefillChunkedTailPS":        "key: a replay switch",
 	"PrefillQueueTail":            "key: a replay switch",
+	"PrefillV3":                   "key: a replay switch",
 	"DecodeLoopGain":              "state: priced from the state",
 	"TTFTModel":                   "state: every series is collected (seriesWantAll)",
 	"TPOTModel":                   "state: every series is collected (seriesWantAll)",

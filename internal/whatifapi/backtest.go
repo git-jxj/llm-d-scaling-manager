@@ -1191,7 +1191,7 @@ func earlierCycleOf(fit, test *inputsEntry) (int, bool) {
 func refitRequest(e *inputsEntry, cycle int, cutoff time.Time, req BacktestRequest) (InputsRequest, error) {
 	d := e.doc
 	in := InputsRequest{Model: d.Model, DecodeVariant: d.Fleet.Decode.Variant, PrefillVPPlateau: d.PrefillVPPlateau, PrefillHitAtCount: d.PrefillHitAtCount,
-		PrefillVPServiceLine: d.PrefillVPServiceLine, PrefillChunkedTailPS: d.PrefillChunkedTailPS, PrefillQueueTail: d.PrefillQueueTail, PrefillFLoadCurve: d.PrefillFLoadCurve, ExperimentalTTFT: d.ExperimentalTTFT,
+		PrefillVPServiceLine: d.PrefillVPServiceLine, PrefillChunkedTailPS: d.PrefillChunkedTailPS, PrefillQueueTail: d.PrefillQueueTail, PrefillV3: d.PrefillV3, PrefillFLoadCurve: d.PrefillFLoadCurve, ExperimentalTTFT: d.ExperimentalTTFT,
 		DecodeLoopGain: d.DecodeLoopGain}
 	if d.Fleet.Prefill != nil {
 		in.PrefillVariant = d.Fleet.Prefill.Variant

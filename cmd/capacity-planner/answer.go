@@ -201,6 +201,8 @@ type answerFlags struct {
 	// queueTail is --prefill-queue-tail: the replay turns
 	// slo.SwitchTTFTPrefillQueueTail on (replayOptions); off by default.
 	queueTail bool
+	// prefillV3 is --prefill-v3 (prefill_v3.go).
+	prefillV3 bool
 	// statedPromptSizes is the prompt sizes a backtest step states
 	// (whatifapi.Knobs.PromptSizes); nil is none.
 	statedPromptSizes *whatif.PromptSizes
@@ -319,6 +321,7 @@ func (f *answerFlags) register(fs *flag.FlagSet) {
 	fs.BoolVar(&f.vpServiceLine, vpServiceLineFlag, false, vpServiceLineUsage)
 	fs.BoolVar(&f.chunkedTailPS, chunkedTailPSFlag, false, chunkedTailPSUsage)
 	fs.BoolVar(&f.queueTail, queueTailFlag, false, queueTailUsage)
+	fs.BoolVar(&f.prefillV3, prefillV3Flag, false, prefillV3Usage)
 	fs.BoolVar(&f.fLoadCurve, fLoadCurveFlag, false, fLoadCurveUsage)
 	fs.BoolVar(&f.decodeLoopGain, decodeLoopGainFlag, false, decodeLoopGainUsage)
 	fs.BoolVar(&f.saturationEvents, saturationEventsFlag, false, saturationEventsUsage)

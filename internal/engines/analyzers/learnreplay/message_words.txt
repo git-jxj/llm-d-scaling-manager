@@ -458,6 +458,7 @@ Poisson
 Pre-populated
 Preemptions
 PrefillQueueTail
+PrefillV3
 PrefixHitAtCount
 PrefixHitHeld
 Preserving
@@ -468,6 +469,7 @@ PromptSpreadAbovePeak
 PromptSpreadClamped
 Published
 PullUnseen
+QueueRankPrior
 R
 R2
 REGION
@@ -3604,6 +3606,7 @@ slo-ttft-measured-spread
 slo-ttft-measured-transfer
 slo-ttft-nonstreamed
 slo-ttft-prefill-queue-tail
+slo-ttft-prefill-v3
 slo-ttft-prefix-attention
 slo-ttft-price
 slo-ttft-processor-sharing

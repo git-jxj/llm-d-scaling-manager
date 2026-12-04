@@ -55,6 +55,8 @@ const FLAG_WORDS = {
   SpreadBeyondProcessorSharing: ["The prompt spread is wider than processor sharing was validated at: TTFT is the larger of the processor-sharing and first-come prices.", "nothing: a property of the traffic"],
   ChunkedTailShared: ["The first-come prefill wait is priced from the prompts up to the engines' step budget; the longer ones, computed a chunk a step, are priced as sharing the pod. Not validated.", "leave --prefill-chunked-tail-ps off"],
   PrefillQueueTail: ["The prefill side is priced from the measured prompt sizes: each prompt's own time stretched by its pod's load, behind each pod's queue wait, mixed over the pods. Not validated.", "leave --prefill-queue-tail off"],
+  PrefillV3: ["The prefill side's v3 parts: each request's whole prompt through its front and the router's prompt-linear steps, the decode pod's TTFT in its measured shape, and the queue as one law on the load and the tier share, ranked with the prompt. Not validated.", "leave --prefill-v3 off"],
+  QueueRankPrior: ["The queue's rank with the prompt is the prior, not a fit: too few rows read it. The band is widened.", "leave --prefill-v3 off"],
   TransferOmitted: ["The KV transfer time is not in the TTFT: it over-promises by it.", "collect nixl_xfer_time_seconds"],
   TransferHeld: ["The KV transfer time was read on earlier cycles and held.", "a quiet reading of the transfer at this load"],
   DecodeSideOmitted: ["Decode's part of the TTFT (its admission wait and first token) is left out: the TTFT over-promises.", "a decode ITL line or the decode engine's TTFT"],

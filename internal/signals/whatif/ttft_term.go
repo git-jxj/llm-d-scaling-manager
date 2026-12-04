@@ -90,6 +90,11 @@ type DecodeTerm struct {
 	// StreamMix is the non-streamed share and output length as learned
 	// (prefill.DecodeTermEstimate.StreamMix), read with StreamSplit only.
 	StreamMix prefill.StreamMixFit
+	// PromptSlope is the rest's prompt-linear steps per whole-prompt token
+	// (prefill.RestFit.PromptSlope), read whether or not a rest level
+	// stands: with Prefill.V3 each request's whole prompt prices it apart
+	// from the mean's (ttft_v3.go). 0 with no rest window.
+	PromptSlope float64
 	// EngineRefused and HopRefused are why no fit stands; "" with one.
 	EngineRefused, HopRefused prefill.Refusal
 	// WholePromptTokens is the decode rows' mean whole prompt: well above the
@@ -137,6 +142,7 @@ func TermFromEstimate(est prefill.DecodeTermEstimate) DecodeTerm {
 		t.Hop, t.HopAssumed = PromptLine{Base: AssumedRouterHopSeconds}, true
 		t.HopRefused = refusalOf(h.Refused, prefill.NoRouterMean)
 	}
+	t.PromptSlope = est.Rest.PromptSlope
 	return t
 }
 
