@@ -709,6 +709,17 @@ TPOT shows its g, and one that a 5% steeper slope moves 1.25x or more (g of
 and reads OUTSIDE VALIDATED REGION. No figure changes. The same commands take
 it, and `POST /v1/inputs` takes `decodeLoopGain` ([API](api.md)).
 
+**What the recording saturated on (`--saturation-events`).** A saturation
+event is a replica whose queue reached `queueLengthThreshold`. With this flag,
+`replicas-to-slo`'s decode knee and `slo-to-rate`'s decode rate carry
+`saturation.events` in the JSON: how many events the variant had up to the
+cycle priced, by the resource each one points at. The resource is the batch
+and step budget when the replica ran at its stated `max-num-seqs`; the GPU KV
+when requests waited for capacity with the KV at `kvCacheThreshold` or
+preempting; the router's flow-control onset when the gate was closed; and
+compute and latency otherwise. No figure changes. The controller writes the
+same name per replica in `replica-capacity-summary` (`/sat:<resource>`).
+
 **How far to trust a forward decode figure (`kappa`).** With no flag, every
 decode knee, KV fill, operating rate and TPOT at a rate carries `kappa` in
 the JSON and the API: g/(1 - g) at the figure's rate. A 1% error in the ITL
