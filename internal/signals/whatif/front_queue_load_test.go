@@ -52,8 +52,8 @@ func TestFrontQueueWindow_ReadsTheWholePromptToTheContext(t *testing.T) {
 }
 
 // The per-pod load mixture holds the rows' measured ratios: each row's
-// load-path busy share and request rate over its cycle's per-pod means, at
-// its share of the requests. Merging keeps the total share and the
+// load-path busy share and request rate over the window's per-pod means
+// (not its own cycle's), at its share of the requests. Merging keeps the total share and the
 // request-weighted mean ratios exactly, keeps the points in increasing
 // load, and gives the top tenth of the requests its own points; the
 // reported quantiles and hot share are the rows' own.
@@ -64,28 +64,29 @@ func TestFrontQueueWindow_ReadsThePerPodLoadMixture(t *testing.T) {
 		t.Fatal("no law")
 	}
 	type pt struct{ load, rate, w float64 }
-	pts := make([]pt, 0, 240)
-	var tot, hot, meanLoad, meanRate float64
+	var all []domain.ReplicaMetrics
 	for c := range 40 {
-		rows := frontQueueRows(c, true, func(u, _ float64) float64 { return u })
-		var su, sr float64
-		us := make([]float64, len(rows))
-		for i, rm := range rows {
-			us[i] = rm.KVTransferRates[0].SecondsRate
-			su += us[i]
-			sr += rm.RequestRate
-		}
-		n := float64(len(rows))
-		for i, rm := range rows {
-			r := rm.RequestRate
-			p := pt{load: us[i] * n / su, rate: r * n / sr, w: r}
-			pts = append(pts, p)
-			tot += r
-			meanLoad += r * p.load
-			meanRate += r * p.rate
-			if r*rm.AvgPrefillTime >= 1 {
-				hot += r
-			}
+		all = append(all, frontQueueRows(c, true, func(u, _ float64) float64 { return u })...)
+	}
+	// The window's per-pod means: over every row of every cycle (the
+	// cycles' own means differ, so a cycle's mean would read other ratios).
+	var su, sr float64
+	for _, rm := range all {
+		su += rm.KVTransferRates[0].SecondsRate
+		sr += rm.RequestRate
+	}
+	n := float64(len(all))
+	pts := make([]pt, 0, len(all))
+	var tot, hot, meanLoad, meanRate float64
+	for _, rm := range all {
+		r := rm.RequestRate
+		p := pt{load: rm.KVTransferRates[0].SecondsRate * n / su, rate: r * n / sr, w: r}
+		pts = append(pts, p)
+		tot += r
+		meanLoad += r * p.load
+		meanRate += r * p.rate
+		if r*rm.AvgPrefillTime >= 1 {
+			hot += r
 		}
 	}
 	meanLoad, meanRate = meanLoad/tot, meanRate/tot
@@ -132,6 +133,42 @@ func TestFrontQueueWindow_ReadsThePerPodLoadMixture(t *testing.T) {
 	if !(q.Loads[q.NLoads-1].Load > q.LoadQuantiles[1]) {
 		t.Errorf("top point %g not above the p90 %g", q.Loads[q.NLoads-1].Load, q.LoadQuantiles[1])
 	}
+}
+
+// A cycle in which the whole fleet runs hot keeps its weight: with every pod
+// of a cycle alike, half the cycles at twice the others' rate and load
+// path, the mixture reads the hot cycles' pods at 4/3 of the window's
+// per-pod mean and the others at 2/3 (a cycle's own mean would read 1 for
+// every pod), the hot ones holding 2/3 of the requests.
+func TestFrontQueueWindow_HotCyclesKeepTheirWeight(t *testing.T) {
+	w := &FrontQueueWindow{}
+	for c := range 40 {
+		rows := frontQueueRows(c, true, func(u, _ float64) float64 { return 0.05 + 0.2*u/(1-u) })
+		k := 1.0 + float64(c%2)
+		for i := range rows {
+			u := 0.2 * k
+			rows[i].RequestRate = k
+			rows[i].KVTransferRates[0].SecondsRate = u
+			rows[i].AvgQueueTime = 0.05 + 0.2*u/(1-u)
+		}
+		w.Note(rows)
+	}
+	q, ok := w.Law(0)
+	if !ok {
+		t.Fatal("no law")
+	}
+	// A merged run may straddle the two levels, so the points are checked
+	// by their ends and their request-weighted mean, (1/3)(2/3) + (2/3)(4/3).
+	var mean float64
+	for _, p := range q.Loads[:q.NLoads] {
+		mean += p.Share * p.Load
+		if math.Abs(p.Load-p.Rate) > 1e-9 {
+			t.Errorf("point at load %g, rate %g", p.Load, p.Rate)
+		}
+	}
+	nearRel(t, "mean load ratio", mean, 10.0/9, 1e-12)
+	nearRel(t, "coolest point", q.Loads[0].Load, 2.0/3, 1e-12)
+	nearRel(t, "hottest point", q.Loads[q.NLoads-1].Load, 4.0/3, 1e-12)
 }
 
 // mergeLoads holds the runs to n points, keeping the share and the mean

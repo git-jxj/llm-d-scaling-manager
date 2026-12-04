@@ -35,10 +35,11 @@ import (
 //   - Per-pod load. The pods do not run at one load. Each row (one pod in
 //     one cycle; one data-parallel rank where a pod is one rank) is a point
 //     of the measured per-pod load mixture, at its share of the window's
-//     requests, with its law's x and its request rate each over its cycle's
-//     per-pod mean (LoadPoint). Priced, each point's pod runs at those
-//     ratios times the priced rate's per-pod figures, so the minutes where
-//     several pods run hot enter the TTFT at the weight their requests had.
+//     requests, with its law's x and its request rate each over the
+//     window's per-pod mean (LoadPoint). Priced, each point's pod runs at
+//     those ratios times the priced rate's per-pod figures, so the minutes
+//     where several pods, or the whole fleet, run hot enter the TTFT at the
+//     weight their requests had.
 
 // FrontQueueWindowCycles is the most cycles a FrontQueueWindow keeps: six
 // hours of one-minute cycles, the controller's learning window.
@@ -199,14 +200,9 @@ func (w *FrontQueueWindow) Law(contextTokens float64) (FrontQueue, bool) {
 		return FrontQueue{}, false
 	}
 	var rows []frontQueueRow
-	// cycleOf is each row's cycle, for the load mixture.
-	var cycleOf []int
 	whole := map[float64]float64{}
 	for i, c := range w.cycles {
 		rows = append(rows, c...)
-		for range c {
-			cycleOf = append(cycleOf, i)
-		}
 		for b, r := range w.whole[i] {
 			whole[b] += r
 		}
@@ -272,7 +268,7 @@ func (w *FrontQueueWindow) Law(contextTokens float64) (FrontQueue, bool) {
 		q.Form, q.Q0, q.Q1, q.Q2, x = QueueLawOccupancy, cb[0], cb[1], cb[2], occ
 	}
 	// The load mixture, before the rows are sorted for the shapes.
-	q.loadMixture(rows, cycleOf, len(w.cycles), x, occ)
+	q.loadMixture(rows, x, occ)
 	// The shapes: quarters of x by requests.
 	sort.SliceStable(rows, func(i, j int) bool { return x(rows[i]) < x(rows[j]) })
 	var acc float64
@@ -318,28 +314,27 @@ func (w *FrontQueueWindow) Law(contextTokens float64) (FrontQueue, bool) {
 // loadQuantileLevels are the request shares LoadQuantiles are read at.
 var loadQuantileLevels = [3]float64{0.5, 0.9, 0.99}
 
-// loadMixture sets q's per-pod load mixture from the rows (cycleOf their
-// cycles, of n): each row's x and rate over its cycle's per-pod means, at
-// its share of the requests; a cycle whose mean x or rate is not positive
-// is left out. Sorted by the Load ratio, the rows are merged into
-// loadPartPoints points of about equal requests below the top loadTopShare
-// and as many in it, each at its rows' request-weighted mean ratios.
-func (q *FrontQueue) loadMixture(rows []frontQueueRow, cycleOf []int, n int, x, occ func(frontQueueRow) float64) {
-	sumX, sumR, cnt := make([]float64, n), make([]float64, n), make([]float64, n)
-	for i, r := range rows {
-		c := cycleOf[i]
-		sumX[c] += x(r)
-		sumR[c] += r.rate
-		cnt[c]++
+// loadMixture sets q's per-pod load mixture from the rows: each row's x and
+// rate over the window's per-pod means (the means over every row of every
+// cycle), at its share of the requests, so a cycle in which the whole fleet
+// runs hot keeps its weight; none where either mean is not positive. Sorted
+// by the Load ratio, the rows are merged into loadPartPoints points of about
+// equal requests below the top loadTopShare and as many in it, each at its
+// rows' request-weighted mean ratios.
+func (q *FrontQueue) loadMixture(rows []frontQueueRow, x, occ func(frontQueueRow) float64) {
+	var sumX, sumR float64
+	for _, r := range rows {
+		sumX += x(r)
+		sumR += r.rate
 	}
+	if !(sumX > 0) || !(sumR > 0) {
+		return
+	}
+	n := float64(len(rows))
 	pts := make([]LoadPoint, 0, len(rows))
 	var tot, hot float64
-	for i, r := range rows {
-		c := cycleOf[i]
-		if !(sumX[c] > 0) || !(sumR[c] > 0) {
-			continue
-		}
-		pts = append(pts, LoadPoint{Load: x(r) * cnt[c] / sumX[c], Rate: r.rate * cnt[c] / sumR[c], Share: r.rate})
+	for _, r := range rows {
+		pts = append(pts, LoadPoint{Load: x(r) * n / sumX, Rate: r.rate * n / sumR, Share: r.rate})
 		tot += r.rate
 		if occ(r) >= 1 {
 			hot += r.rate
