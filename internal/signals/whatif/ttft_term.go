@@ -81,6 +81,15 @@ type DecodeTerm struct {
 	// whose first byte waits for their whole generation, O tokens at the
 	// decode line's ITL at the fill (ttftPlan.priceOne).
 	RestFit prefill.RestFit
+	// StreamSplit prices the requests sent with no stream apart from the
+	// TTFT (ttft_nonstreamed.go, slo.SwitchTTFTStreamSplit): RestFit's share
+	// is never mixed into the TTFT, which is the streamed requests' alone,
+	// and StreamMix prices their end-to-end time beside it
+	// (TTFT.NonStreamed). Off, as before: a coordinator's share is mixed in.
+	StreamSplit bool
+	// StreamMix is the non-streamed share and output length as learned
+	// (prefill.DecodeTermEstimate.StreamMix), read with StreamSplit only.
+	StreamMix prefill.StreamMixFit
 	// EngineRefused and HopRefused are why no fit stands; "" with one.
 	EngineRefused, HopRefused prefill.Refusal
 	// WholePromptTokens is the decode rows' mean whole prompt: well above the
@@ -102,7 +111,7 @@ type DecodeTerm struct {
 // the value that asks for more, and is flagged, as the callers' other inputs do
 // (slo.ttftFleet); each refusal travels with the term, for the caller to name.
 func TermFromEstimate(est prefill.DecodeTermEstimate) DecodeTerm {
-	t := DecodeTerm{WholePromptTokens: est.WholePromptTokens}
+	t := DecodeTerm{WholePromptTokens: est.WholePromptTokens, StreamMix: est.StreamMix}
 	switch f, h := est.Decode, est.Held; {
 	case f.Refused == "" && f.PerStep > 0:
 		t.Engine = PromptLine{Base: f.Base, PerToken: f.PerToken, HeldPromptTokens: f.HeldPromptTokens}
@@ -219,7 +228,7 @@ func termOn(t DecodeTerm, pf *prefillPlan) *termPlan {
 		hop, hopToken = max(hop+hopToken*i, 0), 0
 	}
 	tp := &termPlan{engine: engine, hop: hop, perStep: t.PerStep, fromITL: t.FromITL, omitted: t.EngineOmitted, oldTransfer: pf.xfer}
-	if t.HopFromRest && t.RestFit.Share > 0 && t.RestFit.OutputTokens > 0 {
+	if t.HopFromRest && !t.StreamSplit && t.RestFit.Share > 0 && t.RestFit.OutputTokens > 0 {
 		tp.nsShare, tp.nsOut = min(t.RestFit.Share, 1), t.RestFit.OutputTokens
 	}
 	if t.EngineOmitted {

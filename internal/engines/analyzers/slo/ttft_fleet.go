@@ -58,6 +58,9 @@ type ttftInputs struct {
 	// outputSpreadUnread is a fleet whose KV per request read no spread
 	// (Analyzer.outputSpreadUnread).
 	outputSpreadUnread bool
+	// e2e is the policy's end-to-end target for the requests sent with no
+	// stream (e2eTarget), zero with none: read only with the stream split.
+	e2e whatif.E2ETarget
 	// est is P1's estimate, base what the model takes of it
 	// (whatif.PrefillFromEstimate).
 	est  prefill.Estimate
@@ -185,7 +188,7 @@ func ttftFleet(in ttftInputs, pods int) (whatif.TTFTFleet, []whatif.Flag) {
 	p.TransferSecondsPerToken = in.transfer
 	fl := whatif.TTFTFleet{Prefill: p, Decode: in.decode, FlowControl: in.flow, ProcessorSharing: in.processorSharing,
 		PriceRouterWait: in.routerWait, RouterWaitInPrefill: in.routerWaitInPrefill, PSOnsets: in.psOnsets,
-		ChargeDecodeGate: in.decodeGateCharge}
+		ChargeDecodeGate: in.decodeGateCharge, E2E: in.e2e}
 	if in.decode == nil {
 		fl.DecodeTTFT = in.decodeTTFT
 	} else {

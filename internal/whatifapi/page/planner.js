@@ -1139,6 +1139,8 @@ function planRequest() {
   const k = state.k, inputs = state.inputs;
   const req = {inputsId: inputs.inputsId, headroom: k.headroom,
     slo: {ttft: {statistic: k.ttftStat, target: k.ttftTarget}, tpot: {statistic: k.tpotStat, target: k.tpotTarget}}};
+  const e2e = linkedE2E();
+  if (e2e) req.slo.e2e = e2e;
   const fleet = {};
   if (inputs.fleet.prefill && k.prefill !== inputs.fleet.prefill.replicas) fleet.prefill = k.prefill;
   if (k.decode !== inputs.fleet.decode.replicas) fleet.decode = k.decode;
@@ -1612,7 +1614,8 @@ function renderAtTarget() {
       ? ` Near an uncertain knee: ${esc(estimatePlain(fig.estimate, fmtSec))}.` : "";
     return `<span class="${v <= target ? "ok" : "miss"}">${fmtSec(v)} at ${rate}, ${v <= target ? "meets it" : "misses"}.${near}</span>`;
   };
-  el("ttftat").innerHTML = at(p.ttft.line.atRate.figure, p.ttft.line.target) + targetNote("ttft", "TTFT", PAGE_TTFT, p.ttft.line.target);
+  el("ttftat").innerHTML = at(p.ttft.line.atRate.figure, p.ttft.line.target) + targetNote("ttft", "TTFT", PAGE_TTFT, p.ttft.line.target) +
+    nonStreamedNote(p.ttft.line.atRate.figure, rate);
   el("tpotat").innerHTML = p.tpot ? at(p.tpot.atRate.figure, p.tpot.target) + targetNote("tpot", "TPOT", PAGE_TPOT, p.tpot.target) : "";
   const k = state.k, set = [];
   if (k.ttftDefault) set.push(`TTFT ${k.ttftStat} ${fmtSec(k.ttftTarget)}`);
@@ -1634,6 +1637,41 @@ function renderAtTarget() {
     el("ratio").dataset.learnedAt = state.k.tpotStat;
   }
   refreshBoxes();
+}
+
+// nonStreamedNote is, beside the TTFT at the rate, the requests sent with no
+// stream (Figure.nonStreamed): the TTFT above is the streamed ones' alone,
+// and theirs is end to end, set side by side with their share. "" where the
+// plan prices none.
+function nonStreamedNote(fig, rate) {
+  const ns = fig && fig.nonStreamed;
+  if (!ns) return "";
+  const e = ns.e2e, v = val(fig);
+  if (ns.refused) {
+    return `<div class="ns">Requests sent with no stream: not priced (${esc(ns.refused)})` +
+      (e ? `; their end-to-end ${esc(e.statistic)} target ${fmtSec(e.target)} is not judged` : "") + ".</div>";
+  }
+  let s = `<div class="ns"><span class="nscol">Streamed TTFT <b>${fmtSec(v)}</b></span>` +
+    `<span class="nscol">Sent with no stream (${(100 * ns.share).toFixed(1)}% of requests, ${Math.round(ns.outputTokens)} output tokens), ` +
+    `end to end: p50 <b>${fmtSec(ns.p50)}</b>, p90 <b>${fmtSec(ns.p90)}</b>, p95 <b>${fmtSec(ns.p95)}</b>` +
+    (ns.measured != null ? `, measured mean ${fmtSec(ns.measured)}` : "") + ` at ${rate}.</span> `;
+  if (e && e.value != null) {
+    s += `<span class="${e.met ? "ok" : "miss"}">End-to-end ${esc(e.statistic)} target ${fmtSec(e.target)}: ${fmtSec(e.value)}, ${e.met ? "meets it" : "misses"}.</span>`;
+  } else {
+    s += `<span class="hint">They are not in the TTFT, and with no end-to-end target no replica is added for them.</span>`;
+  }
+  return s + "</div>";
+}
+
+// linkedE2E is the link's end-to-end target for the requests sent with no
+// stream (#e2e=30 or #e2e=30@p95, seconds), null with none: the page has no
+// control for it.
+function linkedE2E() {
+  const v = new URLSearchParams(location.hash.slice(1)).get("e2e");
+  if (!v) return null;
+  const [t, stat] = v.split("@");
+  const target = Number(t);
+  return target > 0 ? {statistic: stat || "p90", target} : null;
 }
 
 // targetNote is what the page says under a target: whose it is, why a page

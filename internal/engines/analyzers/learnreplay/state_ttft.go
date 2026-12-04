@@ -228,6 +228,9 @@ type ttftSamples struct {
 	// hopWindowMeans is slo.SwitchTTFTHopWindowMeans, for the decode term's
 	// router windows (noteTerm).
 	hopWindowMeans bool
+	// streamSplit is slo.SwitchTTFTStreamSplit, on the decode term
+	// (whatif.DecodeTerm.StreamSplit).
+	streamSplit bool
 	// served is each prefill variant's served work, kept with servedOn
 	// (saturation.SwitchPrefillVPServedUnqueued; PrefillState.ServedComputed).
 	served   map[string]*prefill.ServedWork
@@ -609,6 +612,7 @@ func (r *replayer) fillTTFT(st *State, in domain.AnalyzerInput, t *ttftSamples) 
 			est = w.Estimate()
 		}
 		vs.DecodeTTFT.Term = whatif.TermFromEstimate(est)
+		vs.DecodeTTFT.Term.StreamSplit = t.streamSplit
 		if x := t.transfers[vs.Variant]; x != nil {
 			r := x.Reading()
 			vs.DecodeTTFT.TransferSeconds, vs.DecodeTTFT.AllRowsTransferSeconds = r.Figure(), r.AllRows

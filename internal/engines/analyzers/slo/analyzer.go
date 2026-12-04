@@ -247,6 +247,9 @@ type Analyzer struct {
 	// ttftHopWindowMeans is SwitchTTFTHopWindowMeans (ttft.go): off from the
 	// constructor, planner-only; only a replay turns it on.
 	ttftHopWindowMeans bool
+	// ttftStreamSplit is SwitchTTFTStreamSplit (ttft.go): off from the
+	// constructor, planner-only; only a replay turns it on.
+	ttftStreamSplit bool
 	// ttftSizesPrefill is SwitchTTFTSizesPrefill (ttft_prefill_ask.go): off
 	// from the constructor; only a replay turns it on.
 	ttftSizesPrefill bool

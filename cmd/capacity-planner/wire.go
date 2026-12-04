@@ -438,6 +438,9 @@ type wireTTFTAnswer struct {
 	Sensitivity *wireSensitivity `json:"sensitivity,omitempty"`
 	// Validation is the envelope's verdict on the figure (envelope.go).
 	Validation *whatifapi.Validation `json:"validation,omitempty"`
+	// NonStreamed is the requests sent with no stream, priced apart
+	// (whatif.TTFT.NonStreamed); absent with none.
+	NonStreamed *whatifapi.NonStreamed `json:"nonStreamed,omitempty"`
 }
 
 // wireTTFTParts is the figures beside the union bound, and its parts' means,
@@ -612,6 +615,7 @@ func toWireTTFT(r whatif.Result) *wireTTFTResult {
 		if v.Onsets != (whatif.Onsets{}) {
 			a.Parts.Onsets = &wireOnsets{Prefill: v.Onsets.Prefill, Decode: v.Onsets.Decode}
 		}
+		a.NonStreamed = whatifapi.NonStreamedOf(v.NonStreamed)
 		for _, f := range v.Flags {
 			a.Flags = append(a.Flags, string(f))
 		}

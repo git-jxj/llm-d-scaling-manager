@@ -474,6 +474,10 @@ type Figure struct {
 	// driver, its mean and the role whose replicas move it; their means sum
 	// to the mean TTFT. Absent where the TTFT carries none.
 	Steps []TTFTStep `json:"steps,omitempty"`
+	// NonStreamed is, beside a TTFT, the requests sent with no stream,
+	// priced apart (whatif.TTFT.NonStreamed): absent where none is priced
+	// and no end-to-end target is set.
+	NonStreamed *NonStreamed `json:"nonStreamed,omitempty"`
 	// FixedSeconds is, on a rate for a TTFT target, the fixed steps' sum
 	// that came off the target first (whatif.TTFTBasis.FixedSeconds).
 	FixedSeconds    *float64 `json:"fixedSeconds,omitempty"`
@@ -699,6 +703,56 @@ type TTFTStep struct {
 	Source    string  `json:"source"`
 }
 
+// NonStreamed is whatif.NonStreamed on the wire: the requests sent with no
+// stream, their share and mean output tokens as learned and where (source),
+// their mean end-to-end time as measured (absent off the streaming="false"
+// series), what they wait past a streamed first token (generation), their
+// end-to-end time at the mean and three percentiles, seconds, and the
+// end-to-end target's verdict where one is set. Refused says why nothing is
+// priced, where a target asked for it.
+type NonStreamed struct {
+	Share        float64     `json:"share"`
+	OutputTokens float64     `json:"outputTokens"`
+	Source       string      `json:"source,omitempty"`
+	Measured     *float64    `json:"measured,omitempty"`
+	Generation   float64     `json:"generation"`
+	Mean         float64     `json:"mean"`
+	P50          float64     `json:"p50"`
+	P90          float64     `json:"p90"`
+	P95          float64     `json:"p95"`
+	E2E          *E2EVerdict `json:"e2e,omitempty"`
+	Refused      string      `json:"refused,omitempty"`
+}
+
+// E2EVerdict is an end-to-end target judged: its statistic and target,
+// seconds, the figure there and whether it meets it (absent with no figure).
+type E2EVerdict struct {
+	Statistic string   `json:"statistic"`
+	Target    float64  `json:"target"`
+	Value     *float64 `json:"value,omitempty"`
+	Met       *bool    `json:"met,omitempty"`
+}
+
+// NonStreamedOf is ns on the wire, nil for none.
+func NonStreamedOf(ns *whatif.NonStreamed) *NonStreamed {
+	if ns == nil {
+		return nil
+	}
+	out := &NonStreamed{Share: ns.Share, OutputTokens: ns.OutputTokens, Source: ns.Source, Generation: ns.Generation,
+		Mean: ns.Mean, P50: ns.P50, P90: ns.P90, P95: ns.P95, Refused: ns.Refused}
+	if ns.MeasuredSeconds > 0 {
+		out.Measured = ptr(ns.MeasuredSeconds)
+	}
+	if ns.Target.Set() {
+		out.E2E = &E2EVerdict{Statistic: statisticName(ns.Target.Percentile), Target: ns.Target.Seconds}
+		if ns.Refused == "" {
+			met := ns.Met
+			out.E2E.Value, out.E2E.Met = ptr(ns.AtTarget), &met
+		}
+	}
+	return out
+}
+
 // TTFTStepsOf is steps on the wire, nil for none.
 func TTFTStepsOf(steps []whatif.TTFTStep) []TTFTStep {
 	if len(steps) == 0 {
@@ -820,6 +874,10 @@ func (m Mix) MarshalJSON() ([]byte, error) {
 type SLORequest struct {
 	TTFT *Objective `json:"ttft,omitempty"`
 	TPOT *Objective `json:"tpot,omitempty"`
+	// E2E is an end-to-end target for the requests sent with no stream
+	// (whatif.TTFTFleet.E2E): "mean" or "pNN", default p90. They are not
+	// in the TTFT; with no E2E no replica is added for their latency.
+	E2E *Objective `json:"e2e,omitempty"`
 }
 
 // Objective is one SLO objective. Statistic is "mean" or "pNN" (p50 to
@@ -946,9 +1004,12 @@ type Scenario struct {
 	ArrivalCV2  *float64           `json:"arrivalCV2,omitempty"`
 	TTFT        ResolvedObjective  `json:"ttft"`
 	TPOT        *ResolvedObjective `json:"tpot,omitempty"`
-	Headroom    float64            `json:"headroom"`
-	Assume      Assume             `json:"assume"`
-	Views       ViewRequest        `json:"views"`
+	// E2E is the end-to-end target of the requests sent with no stream,
+	// absent with none (SLORequest.E2E).
+	E2E      *ResolvedObjective `json:"e2e,omitempty"`
+	Headroom float64            `json:"headroom"`
+	Assume   Assume             `json:"assume"`
+	Views    ViewRequest        `json:"views"`
 	// BucketEdges are the request's edges; absent with the default ones,
 	// asked or not, so that they hash to the same scenarioId.
 	BucketEdges []int `json:"bucketEdges,omitempty"`
