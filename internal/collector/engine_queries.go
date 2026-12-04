@@ -99,11 +99,16 @@ var agnosticReplicaQueries = []string{
 	// (registration/cache_tiers.go).
 	registration.QueryKVReuseGapBuckets,
 	registration.QueryKVIdleBeforeEvictBuckets,
+	// vLLM's stated KV offload tiers (registration/cache_tiers.go); no
+	// model_name label, attached by instance, as cache_config_info is.
+	registration.QueryKVOffloadConfigInfo,
 	// What loading those cached tokens cost: the KV moved into the GPU, read
 	// from a secondary tier, and moved by NIXL, in bytes and seconds,
 	// recorded only (registration/kv_transfers.go).
 	registration.QueryKVOffloadLoadByteRate,
 	registration.QueryKVOffloadLoadSecondsRate,
+	registration.QueryKVOffloadStoreByteRate,
+	registration.QueryKVOffloadStoreSecondsRate,
 	registration.QueryKVTierReadByteRate,
 	registration.QueryKVTierReadSecondsRate,
 	registration.QueryNIXLByteRate,
@@ -134,6 +139,8 @@ var ttftAgnosticQueries = []string{
 	registration.QueryKVIdleBeforeEvictBuckets,
 	registration.QueryKVOffloadLoadByteRate,
 	registration.QueryKVOffloadLoadSecondsRate,
+	registration.QueryKVOffloadStoreByteRate,
+	registration.QueryKVOffloadStoreSecondsRate,
 	registration.QueryKVTierReadByteRate,
 	registration.QueryKVTierReadSecondsRate,
 	registration.QueryNIXLByteRate,
@@ -154,7 +161,9 @@ var recordOnlyReplicaQueries = map[string]bool{
 	// by the budget's binding takes it out of this list, into
 	// ttftReadReplicaQueries, and reads the same rows.
 	registration.QueryIterationTokensBuckets: true,
-	// The cache tiers: nothing reads them yet.
+	// The cache tiers: read by the CPU KV tier's limit on the prefill knee
+	// (slo.SwitchPlannerKVTier), and so issued every cycle for a model
+	// that runs a KV connector or an offload (kvTierReplicaQueries).
 	registration.QueryExternalPrefixCacheHitTokenRate:   true,
 	registration.QueryExternalPrefixCacheQueryTokenRate: true,
 	registration.QueryCachedTokenRateBySource:           true,
@@ -162,6 +171,10 @@ var recordOnlyReplicaQueries = map[string]bool{
 	// the recording (saturation.SwitchPrefillHitAtCount's reuse-gap rule).
 	registration.QueryKVReuseGapBuckets:        true,
 	registration.QueryKVIdleBeforeEvictBuckets: true,
+	// The stated tiers and the store into them: the CPU KV tier's limit.
+	registration.QueryKVOffloadConfigInfo:       true,
+	registration.QueryKVOffloadStoreByteRate:    true,
+	registration.QueryKVOffloadStoreSecondsRate: true,
 	// What loading them cost: read by the capacity planner only, from the
 	// recording (slo.SwitchTTFTTierLoad).
 	registration.QueryKVOffloadLoadByteRate:    true,

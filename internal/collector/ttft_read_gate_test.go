@@ -94,9 +94,9 @@ func TestTTFTReadQueries_TheBudget(t *testing.T) {
 		ttft    int
 		record  int
 	}{
-		{"vLLM", vllm, 27, 32, 52},
-		{"SGLang", sglang, 27, 32, 52},
-		{"mixed", mixed, 46, 53, 76},
+		{"vLLM", vllm, 27, 32, 55},
+		{"SGLang", sglang, 27, 32, 55},
+		{"mixed", mixed, 46, 53, 79},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.scaling, count(tc.engines, false, false), "scaling")

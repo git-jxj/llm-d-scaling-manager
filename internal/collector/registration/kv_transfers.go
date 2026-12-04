@@ -21,6 +21,14 @@ const (
 	QueryKVOffloadLoadByteRate    = "kv_offload_load_byte_rate"
 	QueryKVOffloadLoadSecondsRate = "kv_offload_load_seconds_rate"
 
+	// QueryKVOffloadStoreByteRate and QueryKVOffloadStoreSecondsRate are the
+	// bytes, and the seconds of transfer, the OffloadingConnector stored
+	// from the GPU into its offload medium per pod, over [1m]
+	// (vllm:kv_offload_store_bytes and _store_time): the rate the CPU tier
+	// is written at, whose stated bytes over it are the tier's horizon.
+	QueryKVOffloadStoreByteRate    = "kv_offload_store_byte_rate"
+	QueryKVOffloadStoreSecondsRate = "kv_offload_store_seconds_rate"
+
 	// QueryKVTierReadByteRate and QueryKVTierReadSecondsRate are the bytes,
 	// and the seconds, a tiering offload spec read from its secondary tiers
 	// (a peer, a file system) into its primary CPU tier per pod, over [1m]
@@ -42,6 +50,8 @@ func registerKVTransferQueries(registry *source.QueryList) {
 	for _, q := range []struct{ name, counter, what string }{
 		{QueryKVOffloadLoadByteRate, "vllm:kv_offload_load_bytes_total", "Bytes the KV offloading connector loaded into the GPU per pod (bytes/s, 1m)"},
 		{QueryKVOffloadLoadSecondsRate, "vllm:kv_offload_load_time_total", "Seconds of KV offload loads into the GPU per pod (s/s, 1m)"},
+		{QueryKVOffloadStoreByteRate, "vllm:kv_offload_store_bytes_total", "Bytes the KV offloading connector stored from the GPU per pod (bytes/s, 1m)"},
+		{QueryKVOffloadStoreSecondsRate, "vllm:kv_offload_store_time_total", "Seconds of KV offload stores from the GPU per pod (s/s, 1m)"},
 		{QueryKVTierReadByteRate, "vllm:kv_offload_tiering_read_bytes_total", "Bytes a tiering offload read from its secondary tiers per pod (bytes/s, 1m)"},
 		{QueryKVTierReadSecondsRate, "vllm:kv_offload_tiering_read_time_total", "Seconds of tiering offload reads from secondary tiers per pod (s/s, 1m)"},
 		{QueryNIXLByteRate, "vllm:nixl_bytes_transferred_sum", "Bytes NIXL transferred per pod (bytes/s, 1m)"},

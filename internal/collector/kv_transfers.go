@@ -24,6 +24,7 @@ var kvTransferQueries = []struct {
 	bytes, seconds string
 }{
 	{domain.KVTransferOffloadLoad, registration.QueryKVOffloadLoadByteRate, registration.QueryKVOffloadLoadSecondsRate},
+	{domain.KVTransferOffloadStore, registration.QueryKVOffloadStoreByteRate, registration.QueryKVOffloadStoreSecondsRate},
 	{domain.KVTransferTierRead, registration.QueryKVTierReadByteRate, registration.QueryKVTierReadSecondsRate},
 	{domain.KVTransferNIXL, registration.QueryNIXLByteRate, registration.QueryNIXLSecondsRate},
 }
