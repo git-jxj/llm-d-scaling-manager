@@ -123,6 +123,17 @@ func (r rankMixtureTail) check(rankMixture, nlLine bool) error {
 	return nil
 }
 
+// rankMixtureAggChunkedFlag is backtest's flag for the aggregated model's
+// chunked-prefill step form
+// (whatifapi.BacktestRequest.RankMixtureAggChunked).
+const rankMixtureAggChunkedFlag = "rank-mixture-agg-chunked"
+
+// rankMixtureAggChunkedUsage is its help.
+const rankMixtureAggChunkedUsage = "with --experimental-ttft=v2agg, price an aggregated pod's TTFT as its chunked-prefill steps: " +
+	"the step in progress, the first-come wait and ceil(U / (budget - running decodes)) steps of the step time, U the uncached " +
+	"prompt; refused past the aggregated knee; its fit window's minimum in steps and prefill-token spread, not hours " +
+	"(default true; false is v2agg's own forms)"
+
 // rankMixtureAggStructuralFlag is backtest's flag for the aggregated
 // model's structural level
 // (whatifapi.BacktestRequest.RankMixtureAggStructural).

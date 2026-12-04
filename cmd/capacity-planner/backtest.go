@@ -120,6 +120,11 @@ type backtestFlags struct {
 	// aggregated model's structural level
 	// (whatifapi.BacktestRequest.RankMixtureAggStructural).
 	rankMixtureAggStructural string
+	// rankMixtureAggChunked is --rank-mixture-agg-chunked, the aggregated
+	// model's chunked-prefill step form
+	// (whatifapi.BacktestRequest.RankMixtureAggChunked); nil is the
+	// planner's default.
+	rankMixtureAggChunked *bool
 	// aggTPOTLine is --agg-tpot-line, the experimental aggregated TPOT
 	// line (whatifapi.BacktestRequest.AggTPOTLine).
 	aggTPOTLine string
@@ -212,6 +217,8 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 	f.rankMixtureTail.register(fs)
 	fs.BoolVar(&f.rankMixtureIdentSpread, rankMixtureIdentSpreadFlag, false, rankMixtureIdentSpreadUsage)
 	fs.StringVar(&f.rankMixtureAggStructural, rankMixtureAggStructuralFlag, "", rankMixtureAggStructuralUsage)
+	fs.Var(optionalBool{&f.rankMixtureAggChunked, whatif.DefaultRankMixtureAggChunked}, rankMixtureAggChunkedFlag,
+		rankMixtureAggChunkedUsage)
 	fs.StringVar(&f.aggTPOTLine, aggTPOTLineFlag, "", aggTPOTLineUsage)
 	fs.Var(optionalBool{&f.rankMixtureShareLoadCurve, whatif.DefaultRankMixtureShareLoadCurve}, rankMixtureShareLoadCurveFlag,
 		rankMixtureShareLoadCurveUsage)
@@ -425,6 +432,7 @@ func (f *backtestFlags) rankMixtureRequest(req *whatifapi.BacktestRequest, fit *
 	req.RankMixtureStructural, req.RankMixtureStructuralLevel = f.rankMixtureTail.structural, f.rankMixtureTail.structuralLevel
 	req.RankMixtureIdentSpread = f.rankMixtureIdentSpread
 	req.RankMixtureAggStructural = f.rankMixtureAggStructural
+	req.RankMixtureAggChunked = f.rankMixtureAggChunked
 	req.AggTPOTLine = f.aggTPOTLine
 	req.RankMixtureShareLoadCurve = f.rankMixtureShareLoadCurve
 	req.TTFTFallback = f.ttftFallback

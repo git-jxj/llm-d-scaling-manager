@@ -440,6 +440,10 @@ type RankMixtureDraws struct {
 	// Z is each request's non-queue part where it is drawn (ZParts.draws);
 	// Stats then adds it in place of a0 + sb L.
 	Z []float64
+	// NS is each request's non-streamed generation where the aggregated
+	// chunked form prices it (AggChunked.NonStreamed), 0 for a streamed
+	// one; Stats adds it to Z. nil elsewhere.
+	NS []float64
 	// ZShape is each request's draw of the measured shape less the draws'
 	// weighted mean (RankMixture.Shape), LMean the draws' weighted mean
 	// prompt and ShapeScale the shape's scale: Stats then adds
@@ -510,6 +514,9 @@ func (m RankMixture) Draws(rate float64, computed, prompt map[float64]float64, n
 		if load, why = m.Step.loadOf(computed, prompt); why != "" {
 			u := refuse(NoPrefillCapacity, why)
 			return RankMixtureDraws{}, &u
+		}
+		if m.Step.Service == AggServiceChunkStep {
+			return m.chunkedDraws(rate, hx, hl, load, n)
 		}
 	}
 	shares := m.sharesAt(rate)
@@ -773,6 +780,8 @@ func (d RankMixtureDraws) ttft(i int, a0, sb float64) float64 {
 	switch {
 	case d.Structural:
 		return d.structuralTTFT(i)
+	case d.Z != nil && d.NS != nil:
+		return d.QP[i] + d.Z[i] + d.NS[i]
 	case d.Z != nil:
 		return d.QP[i] + d.Z[i]
 	case d.SlopeOn:
