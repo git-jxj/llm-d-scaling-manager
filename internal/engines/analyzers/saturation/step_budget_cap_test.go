@@ -114,3 +114,21 @@ func TestStepBudgetCap_PlannerCapAtTheBudgetsBatch(t *testing.T) {
 	perRank, _ = a.PricingBatchCap("ns", "m", "v", unknown, false)
 	assert.EqualValues(t, 256, perRank)
 }
+
+// The controller's derived mu and the planner's knee read one batch with both
+// switches on, as the planner's replay sets them (shared knee, step 2): the
+// same function (atStepBudget) on the same engine flags, whatever k.
+func TestStepBudgetCap_ControllerAndPlannerReadOneBatch(t *testing.T) {
+	for _, spec := range []string{`{"method":"mtp","num_speculative_tokens":3}`, `{"num_speculative_tokens":1}`, ""} {
+		params := wideEPMTP()
+		params.SpeculativeConfig = spec
+		a := NewSaturationAnalyzer(capacity.NewStore())
+		require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchPlannerCapAtStepBudget: true, SwitchMuAtStepBudget: true}))
+		planner, source := a.PricingBatchCap("test-ns", "test-model", "variant-d", params, false)
+		controller := stepDerivedMu(t, params, func(c *SaturationAnalyzer) {
+			require.NoError(t, c.SetSwitchesForReplay(map[string]bool{SwitchPlannerCapAtStepBudget: true, SwitchMuAtStepBudget: true}))
+		})
+		assert.InDelta(t, float64(planner), controller["seqs"], 1e-9, "k from %q", spec)
+		assert.Equal(t, source, controller["batchCapSource"], "k from %q", spec)
+	}
+}

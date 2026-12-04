@@ -804,6 +804,18 @@ type shapeSample struct {
 // whatif.DecodeFallbackLine with the band whatif.DecodeFallbackBand
 // calibrates on recordings where the full line is known. The planner always
 // answers; the band says how far off. The analyzer does not read it.
+//
+// The controller's two step-budget switches are on here and off from their
+// constructors (docs/proposals/shared-knee.md, step 2, "Batch and step
+// budget"): saturation.SwitchMuAtStepBudget holds the derived mu's batch, and
+// slo.SwitchCapAtStepBudget the slo analyzer's, to ceil(budget / (1 + k)),
+// the batch the planner's knee is already held to
+// (saturation.SwitchPlannerCapAtStepBudget). All three read
+// whatif.StepBudgetCap on the same engine flags, so the planner's replay of
+// the controller prices the batch its knee prices. They only lower a cap,
+// and no committed recording runs a budget under its cap times 1 + k, so no
+// golden moves. The controller turns them on after the lab check that a
+// rank's running count plateaus at the budget's batch.
 func PlannerSwitches() map[string]map[string]bool {
 	return map[string]map[string]bool{PackageSaturation: {
 		saturation.SwitchPrefillALowLoadPerRank:       true,
@@ -817,6 +829,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchPrefillVPFloorServed:         true,
 		saturation.SwitchPrefillVPServedUnqueued:      true,
 		saturation.SwitchPlannerCapAtStepBudget:       true,
+		saturation.SwitchMuAtStepBudget:               true,
 		saturation.SwitchStepBudgetPromptReading:      true,
 		saturation.SwitchBacktestStepOutputDispersion: true,
 		saturation.SwitchQueueDrainFluidAfterStart:    true,
@@ -843,6 +856,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		slo.SwitchTTFTHopUnqueued:           true,
 		slo.SwitchTTFTDecodeSpeculatingHeld: true,
 		slo.SwitchSpecAcceptedAtMostK:       true,
+		slo.SwitchCapAtStepBudget:           true,
 		slo.SwitchTTFTRouterWaitInPrefill:   whatif.DefaultRouterWaitInPrefill,
 		slo.SwitchTTFTImbalanceAcrossCounts: whatif.DefaultPlannerImbalanceAcrossCounts,
 		slo.SwitchV2EmptyGateAbstains:       true,

@@ -16,7 +16,9 @@ import (
 // priced at its max_num_seqs above that batch is priced at a
 // throughput it cannot run. Off, as before, at the batch cap alone.
 //
-// Off from the constructor. The expected effect on: nothing on a dense engine
+// Off from the constructor, on in the planner (learnreplay.PlannerSwitches),
+// so the planner's replay of the controller prices the batch its knee does
+// (docs/proposals/shared-knee.md, step 2). The expected effect on: nothing on a dense engine
 // with the default budget (8192 tokens against a cap of 256 or 1024, k up to
 // 7); a wide-EP decode with the batched all-to-all's budget of 256 and MTP
 // k = 3 is priced at 64 sequences a rank where it was priced at 256, so its
