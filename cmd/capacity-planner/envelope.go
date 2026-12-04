@@ -112,6 +112,8 @@ var (
 		// The measured prompt sizes' queue is not validated
 		// (queue_tail.go): set, the figures read outside.
 		queueTailFlag,
+		// The v3 parts are not validated (prefill_v3.go).
+		prefillV3Flag,
 		// f against the load passed one offline test on the lab's own
 		// recordings (f_load_curve.go), and its figures carry no flag of
 		// their own.
@@ -147,6 +149,12 @@ func (f *answerFlags) statedOutside() []string {
 			continue
 		}
 		// Read from the field, which the server sets from its request too.
+		if name == prefillV3Flag {
+			if f.prefillV3 {
+				out = append(out, "--"+name)
+			}
+			continue
+		}
 		if name == queueTailFlag {
 			if f.queueTail {
 				out = append(out, "--"+name)

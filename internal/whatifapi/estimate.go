@@ -191,7 +191,13 @@ func (ts *trendSet) estimate(f Figure, family string, q, x float64, xOK bool, pr
 	if f.Value != nil {
 		e := &Estimate{Value: ptr(*f.Value), Unit: unitSeconds, Source: string(whatif.EstimateModel)}
 		if r, ok := env.EstimateBand(whatif.EstimateModel, "", family, stat, class); ok {
-			e.Band = bandOf(*f.Value, r.Q, "", r.Calibration(stat), r.Clusters)
+			bq := r.Q
+			if slices.Contains(f.Flags, string(whatif.QueueRankPrior)) {
+				// The queue's rank with the prompt is the prior, not a fit:
+				// the band is wider until rows enough read it.
+				bq *= whatif.QueueRankPriorBand
+			}
+			e.Band = bandOf(*f.Value, bq, "", r.Calibration(stat), r.Clusters)
 			e.Reason = strings.Join(bandNotes(env, r, class), "; ")
 		} else {
 			e.Reason = noBandWords

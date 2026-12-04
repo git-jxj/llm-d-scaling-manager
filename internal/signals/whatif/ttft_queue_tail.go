@@ -155,6 +155,9 @@ func (pl prefillPlan) queueTail(rate float64, pooled bool) (queueTailPlan, bool)
 // quarter; front, queue and own time are convolved. False with the busiest
 // pod at or past 1.
 func (pl prefillPlan) measuredTail(rate float64, pooled bool, ratio, share []float64, wt float64) (queueTailPlan, bool) {
+	if pl.p.V3 && pl.p.FrontQueue.V3 {
+		return pl.measuredTailV3(rate, pooled, ratio, share, wt)
+	}
 	fq := pl.p.FrontQueue
 	n := float64(pl.p.Replicas)
 	shares := podShares(pl.f, pl.p.Replicas)
@@ -205,13 +208,18 @@ func (pl prefillPlan) measuredTail(rate float64, pooled bool, ratio, share []flo
 	lam := rate / n
 	ranks := max(fq.Ranks, 1)
 	xMean := lam / ranks * fq.LoadPerRequest
-	if fq.Form == QueueLawOccupancy {
-		_, m := stretchedAt(min(lam*pl.work, rhoTop))
-		xMean = lam / ranks * (pl.p.FixedLatency + m)
-	}
 	// aIntercept is a less its overhead: the fixed part of the measured
 	// prefill time.
 	aIntercept := max(pl.p.FixedLatency-pl.p.FixedOverhead, 0)
+	if fq.Form == QueueLawOccupancy {
+		// The law was fitted on a rank's requests times its measured prefill
+		// time, which holds a's intercept, not its overhead (the front, which
+		// the front law prices): read at a with the overhead, the occupancy
+		// read high by the front, about twice the fitted one on a fleet whose
+		// front is as long as its prefill.
+		_, m := stretchedAt(min(lam*pl.work, rhoTop))
+		xMean = lam / ranks * (aIntercept + m)
+	}
 	var q queueTailPlan
 	for _, lp := range loads {
 		if !(lp.Share > 0) {

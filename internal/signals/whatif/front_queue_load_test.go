@@ -174,7 +174,7 @@ func TestFrontQueueWindow_HotCyclesKeepTheirWeight(t *testing.T) {
 // mergeLoads holds the runs to n points, keeping the share and the mean
 // ratios, and leaves fewer points alone.
 func TestMergeLoads_KeepsShareAndMeans(t *testing.T) {
-	pts := []LoadPoint{{0.5, 0.6, 0.1}, {0.8, 0.9, 0.2}, {1, 1, 0.3}, {1.4, 1.2, 0.25}, {2, 1.6, 0.15}}
+	pts := []LoadPoint{{Load: 0.5, Rate: 0.6, Share: 0.1}, {Load: 0.8, Rate: 0.9, Share: 0.2}, {Load: 1, Rate: 1, Share: 0.3}, {Load: 1.4, Rate: 1.2, Share: 0.25}, {Load: 2, Rate: 1.6, Share: 0.15}}
 	got := mergeLoads(pts, 2)
 	if len(got) != 2 {
 		t.Fatalf("%d points", len(got))

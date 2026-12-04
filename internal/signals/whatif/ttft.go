@@ -232,6 +232,13 @@ type Prefill struct {
 	// the continuous one). None leaves the continuous figure.
 	ReadBounds  [MaxReadBounds]float64
 	NReadBounds int
+	// V3 prices the prefill side's v3 parts (slo.SwitchTTFTPrefillV3,
+	// ttft_v3.go), with QueueTail and a FrontQueue read by
+	// FrontQueueWindow.LawV3: each request's whole prompt through the
+	// front and the rest's prompt-linear steps together, the decode pod's
+	// TTFT in its measured shape, and the queue's joint law on the load
+	// and the tier share, ranked with the prompt. False prices as before.
+	V3 bool
 }
 
 // MaxReadBounds is the most bounds Prefill.ReadBounds holds.
@@ -676,6 +683,11 @@ type prefillPlan struct {
 	// with ProcessorSharing and a decode line, else 0.
 	pull  float64
 	flags []Flag
+	// promptSlope is the rest's prompt-linear steps per whole-prompt token
+	// (DecodeTerm.PromptSlope), and decodeMean the decode pod's TTFT mean
+	// at the rate priced (priceOne sets it before the side is priced):
+	// with Prefill.V3 both spread around their means (ttft_v3.go).
+	promptSlope, decodeMean float64
 }
 
 // withTransfer is the plan with its own latency at a transfer of x per token.
@@ -1023,6 +1035,8 @@ func (p Prefill) check() (prefillPlan, *Unanswerable) {
 			{p.TransferSecondsPerToken == 0, TransferOmitted},
 			{p.ChunkedTail.Set() && !p.QueueTail.Set(), ChunkedTailShared},
 			{p.QueueTail.Set(), PrefillQueueTail},
+			{p.V3 && p.QueueTail.Set() && p.FrontQueue.V3, PrefillV3},
+			{p.V3 && p.QueueTail.Set() && p.FrontQueue.V3 && p.FrontQueue.QueueRankPrior, QueueRankPrior},
 		} {
 			if c.on {
 				pl.flags = append(pl.flags, c.f)
@@ -1437,6 +1451,9 @@ func (fl TTFTFleet) plan() (ttftPlan, *Unanswerable) {
 			return ttftPlan{}, u
 		}
 		pl.term, pl.decodeTerm = termOn(t, &pf), &t
+		if fl.Prefill.V3 {
+			pf.promptSlope = t.PromptSlope
+		}
 	}
 	if fl.Decode == nil {
 		dt := fl.DecodeTTFT
@@ -2000,7 +2017,6 @@ func (pl ttftPlan) priceOne(rate, q float64, withDecodeWait, extras bool) priced
 	// stretch is the mean of the waits on the prefill side, the KV pull's
 	// stretch with them.
 	stretch := out.Parts.EngineWait + out.Parts.KVPullWait + out.Parts.RouterWait + out.Parts.BurstWait
-	b1, _ := side(false, false)
 
 	var dec waitTail
 	var first, floorStep float64
@@ -2121,6 +2137,17 @@ func (pl ttftPlan) priceOne(rate, q float64, withDecodeWait, extras bool) priced
 		}
 		*seconds = max(*seconds, *old)
 	}
+
+	// With Prefill.V3 the decode pod's TTFT spreads around its mean in its
+	// measured shape (ttft_v3.go), and its mean is known only here: the
+	// side is priced after it. The side's mean does not move.
+	if pl.pf.p.V3 && qtMix != nil {
+		pf.decodeMean = out.Parts.DecodeEngine + out.Parts.FirstStep
+		if qt, ok := pf.queueTail(rate, false); ok {
+			qtMix = &qt.pods
+		}
+	}
+	b1, _ := side(false, false)
 
 	if q == 0 {
 		mean := stretch + out.Parts.OwnPrefill + out.Parts.DecodeWait + first

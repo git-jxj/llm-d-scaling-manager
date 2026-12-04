@@ -60,6 +60,9 @@ type InputsRequest struct {
 	// opt-in, off by default, and not validated, so every figure reads
 	// outside the validated region.
 	PrefillQueueTail bool `json:"prefillQueueTail,omitempty"`
+	// PrefillV3 prices the prefill side's v3 parts on top of PrefillQueueTail
+	// (the CLI's --prefill-v3): opt-in, off by default, and not validated.
+	PrefillV3 bool `json:"prefillV3,omitempty"`
 	// PrefillFLoadCurve prices f, the prefill imbalance, against the load
 	// per pod at each prefill count whose fit is identified (the CLI's
 	// --prefill-f-load-curve): opt-in, off by default, validated on lab
@@ -189,6 +192,9 @@ type InputsResponse struct {
 	// prompt sizes priced (InputsRequest.PrefillQueueTail); absent
 	// otherwise.
 	PrefillQueueTail bool `json:"prefillQueueTail,omitempty"`
+	// PrefillV3 says the source was read with the prefill side's v3 parts
+	// priced (InputsRequest.PrefillV3); absent otherwise.
+	PrefillV3 bool `json:"prefillV3,omitempty"`
 	// PrefillFLoadCurve says the source was read with f against the load
 	// (InputsRequest.PrefillFLoadCurve); absent otherwise.
 	PrefillFLoadCurve bool `json:"prefillFLoadCurve,omitempty"`

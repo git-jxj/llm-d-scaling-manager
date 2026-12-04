@@ -64,6 +64,8 @@ type backtestFlags struct {
 	// queueTail is --prefill-queue-tail, as answerFlags'
 	// (queue_tail.go).
 	queueTail bool
+	// prefillV3 is --prefill-v3, as answerFlags'.
+	prefillV3 bool
 	// fLoadCurve is --prefill-f-load-curve, as answerFlags'
 	// (f_load_curve.go): both sides are read with the switch on.
 	fLoadCurve bool
@@ -147,6 +149,7 @@ func (f *backtestFlags) registerAssume(fs *flag.FlagSet) {
 	fs.BoolVar(&f.vpServiceLine, vpServiceLineFlag, false, vpServiceLineUsage)
 	fs.BoolVar(&f.chunkedTailPS, chunkedTailPSFlag, false, chunkedTailPSUsage)
 	fs.BoolVar(&f.queueTail, queueTailFlag, false, queueTailUsage)
+	fs.BoolVar(&f.prefillV3, prefillV3Flag, false, prefillV3Usage)
 	fs.BoolVar(&f.fLoadCurve, fLoadCurveFlag, false, fLoadCurveUsage)
 	fs.BoolVar(&f.decodeLoopGain, decodeLoopGainFlag, false, decodeLoopGainUsage)
 	fs.Var(experimentalTTFTValue{switches: &f.experimentalTTFT, v2: &f.rankMixtureTTFT, nlLine: &f.rankMixtureNLLine, agg: &f.rankMixtureAgg}, experimentalTTFTFlag,
@@ -512,7 +515,7 @@ var resolveBacktest = func(ctx context.Context, f *backtestFlags, path string, c
 func resolveCycles(ctx context.Context, f *backtestFlags, path string, cycle int, cycles *whatifapi.CycleSet, warn io.Writer) (*whatifapi.Resolved, error) {
 	src := &servedSources{warn: warn, recordings: filepath.Dir(path)}
 	in := whatifapi.InputsRequest{Model: f.model, PrefillVariant: f.prefillVariant, DecodeVariant: f.decodeVariant,
-		PrefillVPPlateau: f.vpPlateau, PrefillHitAtCount: f.hitAtCount, PrefillVPServiceLine: f.vpServiceLine, PrefillChunkedTailPS: f.chunkedTailPS, PrefillQueueTail: f.queueTail, PrefillFLoadCurve: f.fLoadCurve, ExperimentalTTFT: f.experimentalTTFT,
+		PrefillVPPlateau: f.vpPlateau, PrefillHitAtCount: f.hitAtCount, PrefillVPServiceLine: f.vpServiceLine, PrefillChunkedTailPS: f.chunkedTailPS, PrefillQueueTail: f.queueTail || f.prefillV3, PrefillV3: f.prefillV3, PrefillFLoadCurve: f.fLoadCurve, ExperimentalTTFT: f.experimentalTTFT,
 		DecodeLoopGain: f.decodeLoopGain, Source: &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: filepath.Base(path), Cycle: cycle, Cycles: cycles}}
 	res, err := src.Resolve(ctx, in)
 	if err != nil && whatifapi.IsInputError(err) {

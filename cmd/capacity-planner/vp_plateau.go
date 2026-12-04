@@ -67,8 +67,11 @@ func (f *answerFlags) replayOptions() learnreplay.Options {
 	if f.hitAtCount {
 		on(sw, learnreplay.PackageSaturation, saturation.SwitchPrefillHitAtCount)
 	}
-	if f.queueTail {
+	if f.queueTail || f.prefillV3 {
 		on(sw, learnreplay.PackageSLO, slo.SwitchTTFTPrefillQueueTail)
+	}
+	if f.prefillV3 {
+		on(sw, learnreplay.PackageSLO, slo.SwitchTTFTPrefillV3)
 	}
 	if f.chunkedTailPS {
 		on(sw, learnreplay.PackageSLO, slo.SwitchTTFTChunkedTailPS)

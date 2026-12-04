@@ -186,6 +186,9 @@ type Analyzer struct {
 	// name, and prices no sizes (issue
 	// llm-d-incubation/llm-d-scaling-manager#169 tracks the backport).
 	ttftPrefillQueueTail bool
+	// ttftPrefillV3 is SwitchTTFTPrefillV3 (ttft.go): off from the
+	// constructor, planner-only; the analyzer holds it for the name.
+	ttftPrefillV3 bool
 	// ttftPrefixAttention is SwitchTTFTPrefixAttention (ttft.go): off from
 	// the constructor, planner-only; the analyzer holds it for the name.
 	ttftPrefixAttention bool

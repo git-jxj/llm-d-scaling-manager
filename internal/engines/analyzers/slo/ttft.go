@@ -240,6 +240,20 @@ const SwitchTTFTChunkedTailPS = "slo-ttft-chunked-tail-ps"
 // backport); the capacity planner's --prefill-queue-tail turns it on.
 const SwitchTTFTPrefillQueueTail = "slo-ttft-prefill-queue-tail"
 
+// SwitchTTFTPrefillV3 is the replay switch for the prefill side's v3
+// parts, on top of SwitchTTFTPrefillQueueTail (whatif.Prefill.V3): a
+// request's whole prompt prices its front and the rest's prompt-linear
+// steps together, the decode pod's TTFT is priced in its measured shape,
+// and the engine queue is one law on the occupancy and the load path's
+// busy share together, ranked with the prompt. Off, the queue-tail
+// pricing stands as before. Planner-only: off from the constructor; the
+// controller learns the rest's prompt slope in the shared decode-term
+// window and prices no sizes (issue
+// llm-d-incubation/llm-d-scaling-manager#169 tracks the backport); the
+// capacity planner's --prefill-v3 turns it on with
+// SwitchTTFTPrefillQueueTail.
+const SwitchTTFTPrefillV3 = "slo-ttft-prefill-v3"
+
 // SwitchTTFTPrefixAttention is the replay switch for a prefix hit's cost in
 // the capacity planner (issue llm-d-incubation/llm-d-scaling-manager#311).
 // On: V_P's rescale along the curve reads the attention over the cached

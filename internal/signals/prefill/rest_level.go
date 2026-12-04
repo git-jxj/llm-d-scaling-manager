@@ -98,6 +98,18 @@ type RestFit struct {
 	// Source is the last window's TTFT source
 	// (domain.RouterLatency.TTFTSource): "" the router's own.
 	Source string
+	// PromptSlope is the rest's prompt-linear steps (the router's request
+	// processing, both API servers' time outside their engines and, behind
+	// a coordinator that combines its phases, its own time) per whole-prompt
+	// token, seconds: what a request's own prompt adds to its rest. From the
+	// first window that reads one it is their proportional ratio (the
+	// steps' forgetting mean over the whole prompt's); with MinRestWindows
+	// windows whose whole prompts spread it is the least-squares slope of
+	// the steps on the whole prompt, held to [0, that ratio]
+	// (PromptSlopeLine). It is read whatever Refused says: a request's
+	// deviation from the mean prompt needs no level. 0 with no window.
+	PromptSlope     float64
+	PromptSlopeLine bool
 	// Windows is the windows read; HalfLife the forgetting's.
 	Windows  int
 	HalfLife time.Duration
@@ -153,6 +165,58 @@ type restSample struct {
 	coord, preturn, drouting float64
 	coordRead                bool
 	source                   string
+	// whole is the window's whole prompt (the decode rows', DecodeTermWindow
+	// whole), 0 where not read.
+	whole float64
+}
+
+// linear is the sample's prompt-linear steps (RestFit.PromptSlope), and
+// whether it reads any.
+func (s restSample) linear() (float64, bool) {
+	var v float64
+	read := false
+	if s.processRead {
+		v, read = v+s.process, true
+	}
+	if s.papiRead {
+		v, read = v+s.papi, true
+	}
+	if s.dapiRead {
+		v, read = v+s.dapi, true
+	}
+	if s.coordRead {
+		v, read = v+s.coord, true
+	}
+	return v, read && isFinite(v) && v >= 0
+}
+
+// restPromptSlope is RestFit.PromptSlope and PromptSlopeLine of the samples
+// as of now.
+func restPromptSlope(samples []restSample, now time.Time, halfLife time.Duration) (float64, bool) {
+	var xs, ys []float64
+	var sl, sx float64
+	lo, hi := math.Inf(1), math.Inf(-1)
+	for _, s := range samples {
+		v, ok := s.linear()
+		if !ok || !(s.whole > 0) || !isFinite(s.whole) {
+			continue
+		}
+		wt := math.Exp2(-float64(now.Sub(s.at)) / float64(halfLife))
+		sl += wt * v
+		sx += wt * s.whole
+		xs, ys = append(xs, s.whole), append(ys, v)
+		lo, hi = min(lo, s.whole), max(hi, s.whole)
+	}
+	if !(sx > 0) {
+		return 0, false
+	}
+	ratio := sl / sx
+	if len(xs) >= MinRestWindows && hi >= minRestPromptSpread*lo {
+		if _, slope := ols(xs, ys); isFinite(slope) {
+			return min(max(slope, 0), ratio), true
+		}
+	}
+	return ratio, false
 }
 
 // observeRest takes the router window's rest once a SampleSpacing: the
@@ -181,7 +245,7 @@ func (w *DecodeTermWindow) observeRest(c DecodeTermCycle, router float64, r *dom
 	if !isFinite(rest) || !(m.prompt > 0) {
 		return
 	}
-	s := restSample{at: c.Now, rest: rest, prompt: m.prompt, source: r.TTFTSource}
+	s := restSample{at: c.Now, rest: rest, prompt: m.prompt, source: r.TTFTSource, whole: w.whole}
 	if r.TTFTSource == domain.TTFTSourceCoordinator && r.TPOTCountRate > 0 && r.TTFTCountRate > 0 {
 		// Only the coordinator's client TTFT holds non-streamed requests:
 		// the EPPs' is their streamed series (the file's comment).
@@ -291,6 +355,7 @@ func fitRest(samples []restSample, now time.Time, halfLife time.Duration) RestFi
 	if len(samples) > 0 {
 		out.Source = samples[len(samples)-1].source
 	}
+	out.PromptSlope, out.PromptSlopeLine = restPromptSlope(samples, now, halfLife)
 	if len(samples) < MinRestWindows {
 		out.Refused = TooFewRestWindows
 		return out
