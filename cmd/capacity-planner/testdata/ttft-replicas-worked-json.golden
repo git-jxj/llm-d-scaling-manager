@@ -163,8 +163,8 @@
             "value": 0.0032349702136202866,
             "unit": "s",
             "band": {
-              "lo": 0.002118645681517451,
-              "hi": 0.004934381370517264,
+              "lo": 0.001991677114824174,
+              "hi": 0.005248946078556245,
               "blocks": 30,
               "calibration": {
                 "cell": "M=unknown",
@@ -250,6 +250,7 @@
         "flowControl": "off, inferred",
         "assumed": [
           "V_P 30000 tok/s (--assume-vp)",
+          "no prompt sizes: no computed-prompt histogram read (--prefill-queue-tail)",
           "prompt 1000 tokens (--assume-input-tokens)",
           "prompt cv 2 (no computed-prompt histogram)",
           "decode term omitted (no fit, TooFewDecodeMinutes, and no quiet decode row): T_xfer + ITL stands for it",

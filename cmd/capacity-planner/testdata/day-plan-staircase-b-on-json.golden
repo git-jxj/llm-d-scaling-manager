@@ -136,10 +136,10 @@
         "mean": 17.35610477777778,
         "p95": 18.86,
         "max": 19.04,
-        "p95Modulation": 18.788236988098582
+        "p95Modulation": 18.758075709716504
       },
       "sizedFor": "p95-modulation",
-      "sizedRate": 18.788236988098582,
+      "sizedRate": 18.758075709716504,
       "shape": {
         "promptTokens": 7995.988997259266,
         "outputTokens": 200.01205292980535,
@@ -210,10 +210,10 @@
         "mean": 18.231,
         "p95": 19.02,
         "max": 19.760000000000005,
-        "p95Modulation": 18.669331273506973
+        "p95Modulation": 18.363401016623794
       },
       "sizedFor": "p95-modulation",
-      "sizedRate": 18.669331273506973,
+      "sizedRate": 18.363401016623794,
       "shape": {
         "promptTokens": 7998.423755525561,
         "outputTokens": 199.91038832852638,
@@ -284,10 +284,10 @@
         "mean": 24.040000000000003,
         "p95": 25.04,
         "max": 25.22,
-        "p95Modulation": 24.79544225495477
+        "p95Modulation": 24.669702705805438
       },
       "sizedFor": "p95-modulation",
-      "sizedRate": 24.79544225495477,
+      "sizedRate": 24.669702705805438,
       "shape": {
         "promptTokens": 8003.7044682068445,
         "outputTokens": 200.11736802595658,
@@ -358,10 +358,10 @@
         "mean": 24.653,
         "p95": 25.96,
         "max": 28.52,
-        "p95Modulation": 25.809335961086617
+        "p95Modulation": 25.74228650414998
       },
       "sizedFor": "p95-modulation",
-      "sizedRate": 25.809335961086617,
+      "sizedRate": 25.74228650414998,
       "shape": {
         "promptTokens": 8007.071089245529,
         "outputTokens": 200.21952149982536,
@@ -802,10 +802,10 @@
         "mean": 36.185,
         "p95": 37.62,
         "max": 37.800000000000004,
-        "p95Modulation": 37.17977721993476
+        "p95Modulation": 36.93040507503264
       },
       "sizedFor": "p95-modulation",
-      "sizedRate": 37.17977721993476,
+      "sizedRate": 36.93040507503264,
       "shape": {
         "promptTokens": 7994.045867060845,
         "outputTokens": 199.9424115555136,
@@ -950,10 +950,10 @@
         "mean": 38.419000000000004,
         "p95": 40.02,
         "max": 41.52,
-        "p95Modulation": 39.463120506800344
+        "p95Modulation": 39.1208368679626
       },
       "sizedFor": "p95-modulation",
-      "sizedRate": 39.463120506800344,
+      "sizedRate": 39.1208368679626,
       "shape": {
         "promptTokens": 7998.371272048702,
         "outputTokens": 199.9377494039078,
@@ -1024,10 +1024,10 @@
         "mean": 41.548,
         "p95": 42.660000000000004,
         "max": 42.660000000000004,
-        "p95Modulation": 41.73254708294799
+        "p95Modulation": 41.548
       },
       "sizedFor": "p95-modulation",
-      "sizedRate": 41.73254708294799,
+      "sizedRate": 41.548,
       "shape": {
         "promptTokens": 8000.744564045814,
         "outputTokens": 200.03456870153158,

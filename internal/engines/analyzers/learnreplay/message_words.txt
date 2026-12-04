@@ -72,14 +72,17 @@
 12m
 16
 168h
+1b81e42d
 1h
 1m
 2
 20
 20060102T150405.000000000Z
+2026-12-04T17:53:32Z
 24
 24h
 24ns
+26176624
 2m
 3
 30
@@ -92,6 +95,7 @@
 447
 5
 50
+56f23e0a
 5m
 7
 72
@@ -185,6 +189,7 @@ DCGM_FI_PROF_SM_ACTIVE
 DCGM_FI_PROF_SM_UTIL_RATIO
 DCGM_FI_PROF_TENSOR_UTIL_RATIO
 DEV
+DEV-validated
 DP
 DSET_ROLE_WRITER
 Data
@@ -759,6 +764,7 @@ alone
 already
 already-serving
 also
+amendments
 among
 amount
 an
@@ -1114,6 +1120,7 @@ configs
 configuration
 configured
 confirmCycles
+confirmation
 confirmedFor
 consecutive
 consecutiveFailures
@@ -2948,6 +2955,7 @@ pp_size
 pplx
 pre-population
 pre-registered
+pre-registration
 predictedGPS
 predictedITL
 prediction
@@ -3486,6 +3494,7 @@ scorer
 scrape
 scrapeError
 scraped
+sealed
 second
 seconds
 see
@@ -4142,6 +4151,7 @@ v2-mix
 v2nl-line
 v2w2
 v2w3
+v3
 vLLM
 v_head_dim
 va

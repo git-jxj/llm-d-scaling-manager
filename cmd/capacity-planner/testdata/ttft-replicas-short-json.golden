@@ -137,6 +137,7 @@
         "flowControl": "off, inferred",
         "assumed": [
           "V_P 130000 tok/s (--assume-vp)",
+          "no prompt sizes: no computed-prompt histogram read (--prefill-queue-tail)",
           "prompt cv 2 (no computed-prompt histogram)",
           "flow control off (no queue series)",
           "Poisson arrivals"

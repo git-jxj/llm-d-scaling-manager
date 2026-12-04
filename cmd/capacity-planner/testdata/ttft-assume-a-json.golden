@@ -140,6 +140,7 @@
         "flowControl": "off, inferred",
         "assumed": [
           "a 11ms (--assume-a)",
+          "no prompt sizes: no computed-prompt histogram read (--prefill-queue-tail)",
           "prompt cv 2 (no computed-prompt histogram)",
           "flow control off (no queue series)",
           "Poisson arrivals"

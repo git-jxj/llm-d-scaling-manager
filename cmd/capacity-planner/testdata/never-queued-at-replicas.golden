@@ -7,14 +7,14 @@ SLO             TTFT p95 200.0 ms (policy)
 cell = TTFT p95 ms / TPOT p90 ms @ the rate priced, r/s; - refused (the shape's table says why); m the TPOT mean, where the p90 is refused
 mark = the SLO (TTFT p95 200.0 ms (policy)) at that rate: ok met, MISS missed, MISS* missed past the prefill flow-control onset (the router queues) though the figure is within, SAT saturated, LV a TTFT over its target priced from a lower bound of V_P, which can read it high, so the miss is not known, ? not judged
 summary  50%                80%                 100%            seen
-  load   691/28.0 @7.10 LV  852/39.4 @11.37 LV  -/- @14.21 SAT  910/44.0 @12.46 LV
+  load   691/28.0 @7.10 LV  852/39.4 @11.37 LV  -/- @14.21 SAT  910/43.9 @12.46 LV
 verdicts
   load    UNDER-PROVISIONED: at the p95 less counting noise load of 12.5 r/s, the fleet runs past its operating point of 12.1 r/s (0.85 of its 14.2 r/s knee); needs at least 3 decode (has 2), 5 decode if the decode knee reads 99% high.
 
 shape load: IL 1000 OL 1133, prefix hit 0.00 (the load's cycles)
   the load's cycles (the p95's cycles, the p95 and above: 30, cycles 8-89): IL 1000 OL 1133, prefix hit 0.00
 utilization at the load judged
-  decode        KV fill 0.394 (band top 0.8), slots 365 of 512, wait p 0.001
+  decode        KV fill 0.393 (band top 0.8), slots 365 of 512, wait p 0.001
   KV pull       utilization 0.018 per decode pod, mean wait unpriced (TTFT priced first come: prompts too uneven for processor sharing)
   KV spread     busiest pod's fill over the pods' mean, measured on the fleet that ran (2 decode pods), not priced: median 1.03, p95 1.36, peak 1.46 over 204 cycles; 1.01 at the load judged (30 cycles); fill peak busiest 0.800, mean 0.797
   prefill       utilization pooled 0.38, worst pod 0.38 (f 1)
@@ -30,10 +30,10 @@ SLO vs load        r/s    TTFT p50/90 ms  TPOT mean/p90 ms  e2e mean (sum)  in s
   50% of knee      7.10   105.3/494.0     16.49/28.01       18.86 s         134
   80% of knee      11.37  187.6/641.7     23.19/39.39       26.53 s         302
   100% of knee     14.21  saturated       saturated         saturated       unbounded
-  load seen (88%)  12.46  219.5/693.4     25.88/43.97       29.62 s         369
+  load seen (88%)  12.46  219.3/693.0     25.87/43.95       29.60 s         369
 checks
-  2 prefill + 2 decode  does not hold: 12.46 r/s is above 0.85 x the fleet knee 14.21 r/s = 12.08 r/s; TTFT p95 is 910.4 ms, over 200.0 ms, but not judged: it is priced from a lower bound of V_P, which can read it high, so the miss is not known
-assumed: V_P 17046 tokens/s is only the rate a prefill pod was seen to compute: the pods never queued for capacity, so the prefill knee is at least the rate it gives and no TTFT is priced from it; --assume-vp states one; prompt 1000 tokens (--shape); prompt cv 2 (no computed-prompt histogram); flow control off (no queue series); Poisson arrivals
+  2 prefill + 2 decode  does not hold: 12.46 r/s is above 0.85 x the fleet knee 14.21 r/s = 12.08 r/s; TTFT p95 is 909.9 ms, over 200.0 ms, but not judged: it is priced from a lower bound of V_P, which can read it high, so the miss is not known
+assumed: V_P 17046 tokens/s is only the rate a prefill pod was seen to compute: the pods never queued for capacity, so the prefill knee is at least the rate it gives and no TTFT is priced from it; --assume-vp states one; no prompt sizes: no computed-prompt histogram read (--prefill-queue-tail); prompt 1000 tokens (--shape); prompt cv 2 (no computed-prompt histogram); flow control off (no queue series); Poisson arrivals
 flags: UnvalidatedTTFT; VPLowerBound; AssumedPromptSpread; AssumedShape; HeldLine; BatchBeyondFit; TTFTFallback; FallbackForNoPrefillCapacity; SpreadBeyondProcessorSharing; FlowControlInferredOff; BelowFittedBand; AssumedPoissonArrivals; TransferHeld; PromptSpreadAbovePeak; CoarseTPOTBucket; MeanBoundedTPOTPercentile
 
 not validated:

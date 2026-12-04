@@ -160,8 +160,8 @@
             "value": 0.0031411312941335987,
             "unit": "s",
             "band": {
-              "lo": 0.0020539905054822944,
-              "hi": 0.004791728113669021,
+              "lo": 0.0019308966664521182,
+              "hi": 0.005097198737420274,
               "blocks": 20,
               "calibration": {
                 "cell": "M=unknown",
@@ -254,6 +254,7 @@
           "V_P 30000 tok/s (--assume-vp)",
           "a 9ms (--assume-a)",
           "f 1.5 on 2 pods (none learned at that count)",
+          "no prompt sizes with a typed prompt cv (--prefill-queue-tail)",
           "prompt cv 0.06 (--assume-prompt-cv)",
           "decode TTFT 29.1 ms held from a quiet row, slope 10 on ITL above 3.34 ms (no fit: NoStepSpread)",
           "router hop 20 ms (no fit: NoRouterMean); --assume-router-hop supplies one",
