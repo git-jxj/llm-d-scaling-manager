@@ -276,6 +276,9 @@ type VariantState struct {
 	// prompts (noteStepTokens), and stepBudgetPrompts says so.
 	StepTokens        capacity.StepTokens
 	stepBudgetPrompts bool
+	// stepBudgetScheduled says StepTokens pooled what the steps scheduled
+	// (saturation.SwitchStepBudgetDecodeReading, StepTokens.AddScheduled).
+	stepBudgetScheduled bool
 	// Shape is the traffic the variant served (shapeOf).
 	Shape MeasuredShape
 	// Resident is the KV a running request held, measured over the same
@@ -465,6 +468,11 @@ type shapeSample struct {
 //     llm-d-incubation/llm-d-scaling-manager#533). Report only: no figure
 //     reads the class. No committed recording carries the tokens-per-iteration
 //     series, so no golden moves with it on.
+//   - saturation.SwitchStepBudgetDecodeReading: the same class read on a
+//     decode pool by the tokens its steps scheduled on the mean
+//     (capacity.BindingOptions.Scheduled; #533 item 2), binds at 90% of the
+//     budget, does not bind under it, where a decode pool read unknown.
+//     Report only, and no committed recording carries the series.
 //   - slo.SwitchTTFTHopUnqueued: the router hop of the decode term read off
 //     windows whose prefill pods held no queue. The planner reads its own
 //     decode term windows (state_ttft.go), so it reads the switch from here
@@ -887,6 +895,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchCapAtKVTransfer:              true,
 		saturation.SwitchPlannerKVTransfer:            true,
 		saturation.SwitchStepBudgetPromptReading:      true,
+		saturation.SwitchStepBudgetDecodeReading:      true,
 		saturation.SwitchBacktestStepOutputDispersion: true,
 		saturation.SwitchKVResidentOwnContext:         true,
 		saturation.SwitchQueueDrainFluidAfterStart:    true,
@@ -1112,6 +1121,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	stepSpread := opts.Switches[PackageSaturation][saturation.SwitchBacktestStepOutputDispersion]
 	ownContext := opts.Switches[PackageSaturation][saturation.SwitchKVResidentOwnContext]
 	stepBudgetPrompts := opts.Switches[PackageSaturation][saturation.SwitchStepBudgetPromptReading]
+	stepBudgetScheduled := opts.Switches[PackageSaturation][saturation.SwitchStepBudgetDecodeReading]
 	seqAxis := opts.Switches[PackageSaturation][saturation.SwitchITLSequenceAxis]
 	lines.seqAxis = seqAxis
 	rowWeighted := opts.Switches[PackageSaturation][saturation.SwitchITLLineRowWeighted]
@@ -1179,7 +1189,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 		if len(times) > 1 {
 			since = times[len(times)-1].Sub(times[len(times)-2])
 		}
-		noteStepTokens(steps, in.ReplicaMetrics, since, stepBudgetPrompts)
+		noteStepTokens(steps, in.ReplicaMetrics, since, stepBudgetPrompts, scheduledK(r.store, in, stepBudgetScheduled))
 		noteResident(resident, in, n)
 		noteSaturation(satTally, in, r.store)
 		ttft.note(in, n, ev.Now)
@@ -1221,6 +1231,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 					v.StepTokens = s.Clone()
 				}
 				v.stepBudgetPrompts = stepBudgetPrompts
+				v.stepBudgetScheduled = stepBudgetScheduled
 				if domain.CanonicalRole(v.Role) != domain.RolePrefill {
 					v.Resident = residentOf(resident[v.Variant], v.Shape, ownContextFor(ownContext, v.Params))
 				}

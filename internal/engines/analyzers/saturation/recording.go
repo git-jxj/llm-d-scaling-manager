@@ -154,7 +154,8 @@ func (a *SaturationAnalyzer) WithRecorder(rec *learnrec.Recorder) *SaturationAna
 // SwitchShareSplitCappedBacklog,
 // SwitchLowerBoundCapsRouterShare, SwitchDecodeOwesRouterBacklog,
 // SwitchMuAtStepBudget, SwitchPlannerCapAtStepBudget,
-// SwitchPlannerKVAtSaturation, SwitchCapAtMemory, SwitchCapAtCPU, SwitchCapAtKVTransfer, SwitchPlannerKVTransfer, SwitchStepBudgetPromptReading, SwitchStartKeepsAdmittedStarts,
+// SwitchPlannerKVAtSaturation, SwitchCapAtMemory, SwitchCapAtCPU, SwitchCapAtKVTransfer, SwitchPlannerKVTransfer, SwitchStepBudgetPromptReading,
+// SwitchStepBudgetDecodeReading, SwitchStartKeepsAdmittedStarts,
 // SwitchRoleWiseScaleDown, SwitchDecodeAtPlannerFill,
 // SwitchK2DerivedWindowMedian and SwitchDecodeFillMeanKV; a name
 // it does not know is an error, and sets nothing. Never called on a
@@ -497,6 +498,10 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// read from the prompts too (step_budget_cap.go). Off from the
 		// constructor.
 		SwitchStepBudgetPromptReading: &a.stepBudgetPromptReading,
+		// llm-d-incubation/llm-d-scaling-manager#533 item 2: a decode pool's
+		// class read by the tokens its steps scheduled (step_budget_cap.go).
+		// Off from the constructor.
+		SwitchStepBudgetDecodeReading: &a.stepBudgetDecodeReading,
 		// Audit row 3 (#169): each P/D role's scale-down decided on its own
 		// once the paired scale-up is placed (rolewise_scale_down.go). Off
 		// from the constructor, on in the planner; the optimizer reads it.

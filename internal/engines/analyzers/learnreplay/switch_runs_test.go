@@ -1584,6 +1584,13 @@ var earlierSeams = withMoves(k2DerivedWindowSeamMoves, withMoves(kvAboveContextS
 	// recording carries the tokens-per-iteration series, so no learner golden
 	// moves. Its unit tests hold it.
 	saturation.SwitchStepBudgetPromptReading: nil,
+	// llm-d-incubation/llm-d-scaling-manager#533 item 2: a decode pool's
+	// step-budget class read by the tokens its steps scheduled.
+	// Planner-only, off from the constructor and on in the planner; a report
+	// the replay reads, no figure, and no committed recording carries the
+	// tokens-per-iteration series, so no learner golden moves. Its unit tests
+	// hold it.
+	saturation.SwitchStepBudgetDecodeReading: nil,
 	// llm-d-incubation/llm-d-scaling-manager#312 reads a data-parallel MoE
 	// engine's line at its busiest rank: off from the constructor, so every
 	// golden replay runs it off, and off alone from all on moves nothing. On,
@@ -2027,6 +2034,20 @@ var heldBy = map[string][]heldTest{
 		{".", "TestStateAt_StepBudgetWithoutPromptsIsUnchanged"},
 		{"../../../signals/capacity", "TestStepTokens_PromptsOverTheBudgetBindOnAnAggregatedPod"},
 		{"../../../signals/capacity", "TestStepTokens_PromptsBindPastTheIterationsLastBound"},
+		{"../../../signals/capacity", "TestStepTokens_ConcurrentPromptsUnderTheBudgetReadDoesNotBind"},
+	},
+	// llm-d-incubation/llm-d-scaling-manager#533 item 2: the replay runs it
+	// on and off and asserts both; the reading's own cases are capacity's.
+	saturation.SwitchStepBudgetDecodeReading: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{".", "TestStateAt_ASpeculatingDecodePoolReadsTheTokensItsStepsScheduled"},
+		{".", "TestPlannerSwitches_TheStepBudgetDecodeReadingIsOn"},
+		{"../../../signals/capacity", "TestStepTokens_ASpeculatingDecodePoolAtItsBudgetBinds"},
+		{"../../../signals/capacity", "TestStepTokens_TheScheduledShareBindsFromNinetyPercent"},
+		{"../../../signals/capacity", "TestStepTokens_TheScheduledTokensCountEverySlot"},
+		{"../../../signals/capacity", "TestStepTokens_AnUnreadAcceptanceIsNoReading"},
+		{"../../../signals/capacity", "TestStepTokens_TheScheduledReadingIsTheDecodePoolsOnly"},
+		{"../../../signals/capacity", "TestStepTokens_TheScheduledReadingPastTheLastBound"},
 		{"../../../signals/capacity", "TestStepTokens_ConcurrentPromptsUnderTheBudgetReadDoesNotBind"},
 	},
 	// Issue llm-d-incubation/llm-d-scaling-manager#169, audit row 3: off

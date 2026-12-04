@@ -1831,6 +1831,8 @@ inputs.fleet.decode.engine.stepBudgetBinding.promptBoundTokens number
 inputs.fleet.decode.engine.stepBudgetBinding.promptOverShare number
 inputs.fleet.decode.engine.stepBudgetBinding.prompts number
 inputs.fleet.decode.engine.stepBudgetBinding.reason string
+inputs.fleet.decode.engine.stepBudgetBinding.scheduledShare number
+inputs.fleet.decode.engine.stepBudgetBinding.scheduledTokens number
 inputs.fleet.decode.engine.stepBudgetBinding.share number
 inputs.fleet.decode.engine.stepBudgetBinding.topOpen boolean
 inputs.fleet.decode.engine.stepBudgetBinding.topTokens number
@@ -1868,6 +1870,8 @@ inputs.fleet.prefill.engine.stepBudgetBinding.promptBoundTokens number
 inputs.fleet.prefill.engine.stepBudgetBinding.promptOverShare number
 inputs.fleet.prefill.engine.stepBudgetBinding.prompts number
 inputs.fleet.prefill.engine.stepBudgetBinding.reason string
+inputs.fleet.prefill.engine.stepBudgetBinding.scheduledShare number
+inputs.fleet.prefill.engine.stepBudgetBinding.scheduledTokens number
 inputs.fleet.prefill.engine.stepBudgetBinding.share number
 inputs.fleet.prefill.engine.stepBudgetBinding.topOpen boolean
 inputs.fleet.prefill.engine.stepBudgetBinding.topTokens number
@@ -3123,6 +3127,8 @@ report.fleet.decodeEngine.stepBudgetBinding.promptBoundTokens number
 report.fleet.decodeEngine.stepBudgetBinding.promptOverShare number
 report.fleet.decodeEngine.stepBudgetBinding.prompts number
 report.fleet.decodeEngine.stepBudgetBinding.reason string
+report.fleet.decodeEngine.stepBudgetBinding.scheduledShare number
+report.fleet.decodeEngine.stepBudgetBinding.scheduledTokens number
 report.fleet.decodeEngine.stepBudgetBinding.share number
 report.fleet.decodeEngine.stepBudgetBinding.topOpen boolean
 report.fleet.decodeEngine.stepBudgetBinding.topTokens number
@@ -3153,6 +3159,8 @@ report.fleet.prefillEngine.stepBudgetBinding.promptBoundTokens number
 report.fleet.prefillEngine.stepBudgetBinding.promptOverShare number
 report.fleet.prefillEngine.stepBudgetBinding.prompts number
 report.fleet.prefillEngine.stepBudgetBinding.reason string
+report.fleet.prefillEngine.stepBudgetBinding.scheduledShare number
+report.fleet.prefillEngine.stepBudgetBinding.scheduledTokens number
 report.fleet.prefillEngine.stepBudgetBinding.share number
 report.fleet.prefillEngine.stepBudgetBinding.topOpen boolean
 report.fleet.prefillEngine.stepBudgetBinding.topTokens number
