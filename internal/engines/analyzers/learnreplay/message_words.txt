@@ -252,6 +252,7 @@ HEALTH_PROBE_BIND_ADDRESS
 HPA
 HPA/KEDA
 HPAs
+HTTP
 Health
 HeldByDecodeAdmission
 HeldLine
@@ -942,6 +943,7 @@ cacheReason
 cached
 cached-token
 calibrated
+call
 called
 callers
 calm
@@ -1162,6 +1164,7 @@ declared
 declares
 declined
 decode
+decode-api
 decode-at-mu
 decode-at-planner-fill
 decode-burst-fill
@@ -1174,8 +1177,11 @@ decode-pods
 decode-queue-unknown
 decode-request-rate
 decode-residence-pull
+decode-routing
 decode-style
+decode-ttft
 decode-ttft-mean
+decode-wait
 decodeBase
 decodeBaseNet
 decodeFillReads
@@ -1392,6 +1398,7 @@ ep_size
 episode
 episodeGap
 eplb_config
+epp
 eppQueueBytes
 eppQueueSize
 equation
@@ -1502,6 +1509,7 @@ fitted
 fitting
 fix
 fixed
+fixedSeconds
 flag
 flagged
 flags
@@ -1572,6 +1580,7 @@ from
 fromBucket
 fromG
 fromLastConstraintsAge
+front
 frontend
 frozen
 full
@@ -1780,6 +1789,7 @@ instance
 instant
 instead
 int
+intake
 integer
 intercept
 interface
@@ -1999,11 +2009,13 @@ kueue.releaseToNonReclaimingLenders
 kueueBorrow
 kueueBorrowedGPUs
 kueueNamespace
+kv
 kv-bound
 kv-cache-utilization-scorer
 kv-per-request-above-context
 kv-per-request-hits-resident
 kv-per-request-output-dispersion
+kv-pull
 kvCacheThreshold
 kvCacheUsagePct
 kvCeiling
@@ -2501,6 +2513,7 @@ nest
 nested
 net
 network
+network-sidecar
 never
 new
 newEntries
@@ -2568,6 +2581,7 @@ nominal
 nominal-lent-out
 non-nil
 non-queue
+non-streamed
 none
 noneArrivedSince
 none|
@@ -2851,6 +2865,7 @@ prefill-a-low-load-by-rate
 prefill-a-low-load-per-rank
 prefill-a-median-overhead
 prefill-a-quadratic
+prefill-api
 prefill-bound
 prefill-bound-held-confidence
 prefill-busy
@@ -2858,17 +2873,21 @@ prefill-busy-minutes
 prefill-capacity-observe
 prefill-capacity-observed
 prefill-catchup
+prefill-compute
 prefill-demand-held
 prefill-f-busy-minutes
 prefill-f-load-curve
 prefill-f-pooled-minutes
+prefill-front
 prefill-hit-at-count
 prefill-knee
 prefill-latency
 prefill-pods
+prefill-queue
 prefill-queue-by-capacity
 prefill-request-rate
 prefill-required
+prefill-routing
 prefill-spare
 prefill-throughput-bound-reading
 prefill-time-mean
@@ -3171,6 +3190,7 @@ resolved
 resolves
 resource
 resources
+response
 rest
 rest-client-timeout
 restart
@@ -3229,15 +3249,18 @@ round
 routed
 routedVariants
 router
+router-hop
 router-processing-histogram
 router-tpot-histogram
 router-tpot-mean
 router-ttft-histogram
 router-ttft-mean
+router-wait
 routerBacklogOwed
 routerBacklogOwedBy
 routerMeasured
 routing
+routing-proxy
 row
 rowEngineRanks
 rows
@@ -3700,6 +3723,7 @@ stored
 stored-live
 str
 stream
+streamed
 strict
 string
 structural
@@ -3837,6 +3861,7 @@ together
 tok/s
 token
 tokenSec
+tokenize
 tokens
 tokens-per-iteration
 tokens/s
