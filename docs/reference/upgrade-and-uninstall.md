@@ -158,6 +158,21 @@ the alerts and the ScaledObjects carry over.
 - **What you do:** nothing. The controller does not change: the switch is
   off in it.
 
+#### The capacity planner's v2 TTFT reads the busiest rank at the load
+
+- **What changed:** v2 prices its prefill share profile at the load asked,
+  from the busiest rank's share over the mean against the load per rank on
+  its fit window (switch `slo-v2-share-load-curve`, on in the planner,
+  provisional).
+- **What you see:** on a P/D fleet whose router spreads a light load less
+  evenly than a heavy one, the planner's v2 TTFT figures read a busy step
+  less lopsided and a quiet one more. Where the window's loads span under
+  1.5x, or the share does not fall with the load, v2 keeps one profile and
+  the assumed line says why.
+- **What you do:** nothing. The controller does not change: the switch is
+  off in it. `backtest --rank-mixture-share-load-curve=false` prices as
+  v0.14.0 did.
+
 #### Decode's derived k2 is priced at a 10-minute median (provisional)
 
 - **What changed:** the saturation switch `k2-derived-window-median` is now
