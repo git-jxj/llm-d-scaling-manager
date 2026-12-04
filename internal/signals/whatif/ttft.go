@@ -191,6 +191,12 @@ type Prefill struct {
 	// TTFTFleet.ProcessorSharing, processor sharing, or the larger of it and
 	// first come past MaxPSPromptCV (BeyondProcessorSharing).
 	Queue QueueChoice
+	// Tier is the CPU KV tier's law of the hit at another rate, nil for
+	// none (kv_tier.go, slo.SwitchPlannerKVTier): where it is Measured, the
+	// prefill knee is the lower of the knee at the fit's hit and the rate at
+	// which the hit the tier gives there holds the pods to it (TierKnee,
+	// BoundKVTier). A lower bound or a tier not seen moves nothing.
+	Tier *TierHit
 }
 
 // QueueModel names a model of the prefill pods' queue. The planner chooses one
@@ -612,6 +618,9 @@ type prefillPlan struct {
 	// with ProcessorSharing and a decode line, else 0.
 	pull  float64
 	flags []Flag
+	// tier is the CPU KV tier's limit on the knee (TierKnee), read once
+	// at check: the knee takes it where it is derived.
+	tier Limit
 }
 
 // withTransfer is the plan with its own latency at a transfer of x per token.
@@ -954,6 +963,7 @@ func (p Prefill) check() (prefillPlan, *Unanswerable) {
 				pl.flags = append(pl.flags, c.f)
 			}
 		}
+		pl.tier = TierKnee(pl.baseKnee(), p.Replicas, p.Tier)
 		return pl, nil
 	}
 	return prefillPlan{}, &u
@@ -971,8 +981,25 @@ func (p Prefill) check() (prefillPlan, *Unanswerable) {
 // saturates before the router has the idle pods to steer its excess to.
 //
 // With f against the load (ImbalanceCurveFloor) it is the lower of that
-// knee and the curve's (curveKnee).
+// knee and the curve's (curveKnee); with a CPU KV tier whose hit was seen
+// to fall with the rate (Prefill.Tier), the lower of that and the tier's
+// (TierKnee).
 func (pl prefillPlan) knee() float64 {
+	k := pl.baseKnee()
+	if pl.tierBinds(k) {
+		k = pl.tier.Value
+	}
+	return k
+}
+
+// tierBinds says the tier's limit is derived and under k, the knee without
+// it.
+func (pl prefillPlan) tierBinds(k float64) bool {
+	return pl.tier.Source == LimitDerived && pl.tier.Value < k
+}
+
+// baseKnee is knee without the CPU KV tier: the knee at the fit's hit.
+func (pl prefillPlan) baseKnee() float64 {
 	k := pl.flatKnee()
 	if pl.loadCurve() {
 		k = min(k, pl.curveKnee())
@@ -1635,7 +1662,11 @@ func PrefillKnee(p Prefill) Result {
 		return *u
 	}
 	k := pl.knee()
-	return Answer{Value: k, Flags: pl.flags, Basis: Basis{BoundBy: []Bound{BoundPrefillKnee}, TTFT: &TTFTBasis{KneeRate: k}}}
+	by := BoundPrefillKnee
+	if pl.tierBinds(pl.baseKnee()) {
+		by = BoundKVTier
+	}
+	return Answer{Value: k, Flags: pl.flags, Basis: Basis{BoundBy: []Bound{by}, TTFT: &TTFTBasis{KneeRate: k}}}
 }
 
 // FlowControlOnsets are the rates at which EPP flow control's gate starts

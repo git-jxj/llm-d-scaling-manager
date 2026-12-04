@@ -152,6 +152,10 @@ type podMetricData struct {
 	// kvTransfers is the KV transfers by kind (kv_transfers.go), nil when
 	// none was read.
 	kvTransfers map[string]*kvTransferReading
+	// kvTierTokens and kvTierBytes are the KV offload tiers' stated sizes
+	// summed over the instance's sized tiers and the ranks that state them
+	// (kv_tier_sizes.go), zero with none.
+	kvTierTokens, kvTierBytes float64
 	// The per-request timing histograms (timingReplicaQueries) by bucket
 	// bound, nil when no bucket was read.
 	prefillTimeBuckets    map[float64]float64

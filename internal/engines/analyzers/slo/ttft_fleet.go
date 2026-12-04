@@ -108,6 +108,10 @@ type ttftInputs struct {
 	aFromJoint bool
 	flow       whatif.FlowControl
 	mismatch   bool
+	// tier is the CPU KV tier's law over the variant's prompt window
+	// (SwitchPlannerKVTier, whatif.Prefill.Tier); nil with the switch off or
+	// no stated tier.
+	tier *whatif.TierHit
 }
 
 // imbalance is f at pods, whether it is assumed, and where it came from.
@@ -183,6 +187,7 @@ func ttftFleet(in ttftInputs, pods int) (whatif.TTFTFleet, []whatif.Flag) {
 	p.PromptTokens = in.prompt
 	p.PromptCV, p.PromptCVAssumed, p.PromptMaxRatio = in.spread.CV, in.spread.Assumed, in.spread.MaxRatio
 	p.TransferSecondsPerToken = in.transfer
+	p.Tier = in.tier
 	fl := whatif.TTFTFleet{Prefill: p, Decode: in.decode, FlowControl: in.flow, ProcessorSharing: in.processorSharing,
 		PriceRouterWait: in.routerWait, RouterWaitInPrefill: in.routerWaitInPrefill, PSOnsets: in.psOnsets,
 		ChargeDecodeGate: in.decodeGateCharge}

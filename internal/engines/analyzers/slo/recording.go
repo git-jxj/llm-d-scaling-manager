@@ -95,7 +95,7 @@ func (a *Analyzer) SlopeHoldFor() time.Duration { return a.slopeHoldFor }
 // SetSwitchesForReplay sets the package's replay switches by name: the test
 // seam a replay drives one named change through (analyzer-learner.md, 2.5).
 // The switches are SwitchBatchCapAdmission, SwitchBatchCapPerRank,
-// SwitchCapAtStepBudget,
+// SwitchCapAtStepBudget, SwitchPlannerKVTier,
 // SwitchITLReadsSettle, SwitchITLWaitsAfterRestart,
 // SwitchITLKeepsSettleThroughMissingRow, SwitchITLReadsFinitePodMean,
 // SwitchITLRestartUnderName, SwitchITLIdleOnEvidence and
@@ -153,6 +153,9 @@ func (a *Analyzer) switchFields() map[string]*bool {
 		// Issue llm-d-incubation/llm-d-scaling-manager#302: the price's cap
 		// held to the step budget's batch. Off from the constructor.
 		SwitchCapAtStepBudget: &a.capAtStepBudget,
+		// Shared knee, step 4: the CPU KV tier's hit at the rate priced
+		// lowers the prefill knee (kv_tier.go). Off from the constructor.
+		SwitchPlannerKVTier: &a.plannerKVTier,
 
 		// Learner PR 4a: the line on the settle tracker (settle.go).
 		SwitchITLReadsSettle:                  &a.itlReadsSettle,

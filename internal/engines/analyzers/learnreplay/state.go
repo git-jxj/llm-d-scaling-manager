@@ -838,6 +838,14 @@ type shapeSample struct {
 // (shared knee, step 6): each engine pod's and request-path pod's CPU and
 // memory against its limits, as resource rows (VariantState.Resources). The
 // controller turns it on by an explicit flip once a live run shows its rows.
+//
+// slo.SwitchPlannerKVTier is planner-only and on here
+// (docs/proposals/shared-knee.md, step 4): the prefill knee lowered by the
+// CPU KV tier's hit at the rate priced, where the prompt window read the
+// computed share rising with the tier's store rate; elsewhere a lower bound
+// that moves no knee. The production days' tiers never saturated, so their
+// knees hold; a fleet priced at another prefill count with the hit at count
+// on prices the tier's stated size too.
 func PlannerSwitches() map[string]map[string]bool {
 	return map[string]map[string]bool{PackageSaturation: {
 		saturation.SwitchPrefillALowLoadPerRank:       true,
@@ -881,6 +889,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		slo.SwitchTTFTDecodeSpeculatingHeld: true,
 		slo.SwitchSpecAcceptedAtMostK:       true,
 		slo.SwitchCapAtStepBudget:           true,
+		slo.SwitchPlannerKVTier:             true,
 		slo.SwitchTTFTRouterWaitInPrefill:   whatif.DefaultRouterWaitInPrefill,
 		slo.SwitchTTFTImbalanceAcrossCounts: whatif.DefaultPlannerImbalanceAcrossCounts,
 		slo.SwitchV2EmptyGateAbstains:       true,
@@ -1090,6 +1099,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	ttft.servedOn = opts.Switches[PackageSaturation][saturation.SwitchPrefillVPServedUnqueued]
 	ttft.vpAtServed = opts.Switches[PackageSaturation][saturation.SwitchPrefillVPAtServedWork]
 	ttft.hitAtCount = opts.Switches[PackageSaturation][saturation.SwitchPrefillHitAtCount]
+	ttft.kvTier = opts.Switches[PackageSLO][slo.SwitchPlannerKVTier]
 	ttft.cachedTokenCost = opts.Switches[PackageSLO][slo.SwitchTTFTCachedTokenCost]
 	ttft.specHeld = opts.Switches[PackageSLO][slo.SwitchTTFTDecodeSpeculatingHeld]
 	// SwitchITLPerToken is on from the saturation analyzer's constructor: a

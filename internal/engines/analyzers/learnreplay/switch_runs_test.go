@@ -392,6 +392,13 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	// nothing: no committed recording runs a step budget under its
 	// cap times 1 + k. Its unit test holds it (heldBy).
 	slo.SwitchCapAtStepBudget: nil,
+	// Shared knee, step 4: the CPU KV tier's hit at the rate priced lowers
+	// the prefill knee. Planner-only, off from the constructor; it moves a
+	// knee only where a prompt window read the computed share rising with
+	// the tier's store rate, and no committed recording states a tier's
+	// size (domain.ReplicaMetrics.KVTierTokens), so no learner golden
+	// moves. Its unit tests hold it (heldBy).
+	slo.SwitchPlannerKVTier: nil,
 
 	// ev-shindin/llm-scaling-manager#276 on the slo line: KVreq with the spread of output lengths. It moves
 	// no golden: of those that list slo, only the four staircases read the
@@ -2512,6 +2519,14 @@ var heldBy = map[string][]heldTest{
 	// llm-d-incubation/llm-d-scaling-manager#302: off from the constructor,
 	// and the price's cap on and off.
 	slo.SwitchCapAtStepBudget: {{"../slo", "TestCapAtStepBudget_TheSwitch"}},
+	// Shared knee, step 4: the tier's limit on the prefill knee.
+	slo.SwitchPlannerKVTier: {
+		{"../slo", "TestPlannerKVTier_TheSwitch"},
+		{"../../../signals/whatif", "TestPrefillKnee_TierWhoseHitFallsLowersIt"},
+		{"../../../signals/whatif", "TestPrefillKnee_TierWhoseHitHoldsMovesNothing"},
+		{"../../../signals/whatif", "TestTierKnee_SmallTierLowersTheKnee"},
+		{"../../../signals/whatif", "TestTierKnee_LargeTierHoldsTheKnee"},
+	},
 	// ev-shindin/llm-scaling-manager#276 on the slo line: it runs the switch on and off through Analyze and
 	// asserts both (the replica's rate halved at D 2 on, as it was off).
 	slo.SwitchKVPerRequestOutputDispersion: {

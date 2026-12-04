@@ -109,6 +109,9 @@ type Analyzer struct {
 	// capAtStepBudget is SwitchCapAtStepBudget (issue
 	// llm-d-incubation/llm-d-scaling-manager#302): off from the constructor.
 	capAtStepBudget bool
+	// plannerKVTier is SwitchPlannerKVTier (kv_tier.go): off from the
+	// constructor, on in the planner.
+	plannerKVTier bool
 
 	// settle is the engine's settle tracker, read-only (WithSettleView);
 	// nil when the engine gave none, and ownSettle, observed by the

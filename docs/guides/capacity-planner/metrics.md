@@ -99,6 +99,9 @@ it.
 | `vllm:nixl_xfer_time_seconds_bucket` | histogram buckets | `le` | KV transfer time distribution, one observation per NIXL transfer; recorded with `--record-engine-detail` only | optional |
 | `vllm:kv_offload_load_bytes_total` | counter | | bytes an offload tier loaded into the GPU; recorded (vLLM 0.24 and later, with an `OffloadingConnector`) | optional |
 | `vllm:kv_offload_load_time_total` | counter | | seconds those loads took: a host, disk or peer hit's load time per token; recorded | optional |
+| `vllm:kv_offload_store_bytes_total` | counter | | bytes the GPU stored into its offload tier: the CPU tier's store rate, its stated bytes over it the tier's horizon (`planner-kv-tier`); recorded, and read every cycle where a variant names a KV connector or an offload | optional |
+| `vllm:kv_offload_store_time_total` | counter | | seconds those stores took; read with the bytes above | optional |
+| `vllm:kv_offload_config_info` | gauge (info) | `tier`, `cpu_kv_cache_size_tokens`, `cpu_kv_cache_size_bytes` (no `model_name`) | the offload tiers' stated sizes: the CPU tier's size beside the GPU KV, the tier mode of the prefix hit's law (`planner-kv-tier`); recorded, and read every cycle where a variant names a KV connector or an offload | optional |
 | `vllm:kv_offload_tiering_read_bytes_total` | counter | | bytes a tiering offload read from a peer or disk tier into its CPU tier; recorded (vLLM 0.28 and later) | optional |
 | `vllm:kv_offload_tiering_read_time_total` | counter | | seconds those reads took: added to a disk or peer hit's load time; recorded | optional |
 | `vllm:e2e_request_latency_seconds_sum` | histogram sum | | the engine's mean end-to-end time: with the HTTP handler's below, a pod's API-server time outside the engine, `--rank-mixture-remainder-server` | optional |
@@ -391,15 +394,15 @@ exports `lmcache:*` on the engine's own `/metrics`.
 | `vllm:prompt_tokens_cached_by_source_total` | vLLM 0.32.0+; `source` = `device`, `host`, `disk`, `p2p`, `external_unspecified` | always; tiers other than `device` need a connector | needed for TTFT on cached fleets | no hit rate per tier |
 | `vllm:kv_offload_load_bytes_total` | vLLM 0.24.0+ | `OffloadingConnector` or `--kv-offloading-size` | needed for TTFT on cached fleets | no offload load volume |
 | `vllm:kv_offload_load_time_total` | vLLM 0.24.0+ | `OffloadingConnector` or `--kv-offloading-size` | needed for TTFT on cached fleets | an offload hit's load time read as compute |
-| `vllm:kv_offload_store_bytes_total` | vLLM 0.24.0+ | `OffloadingConnector` or `--kv-offloading-size` | diagnostic | none |
-| `vllm:kv_offload_store_time_total` | vLLM 0.24.0+ | `OffloadingConnector` or `--kv-offloading-size` | diagnostic | none |
+| `vllm:kv_offload_store_bytes_total` | vLLM 0.24.0+ | `OffloadingConnector` or `--kv-offloading-size` | needed for TTFT on cached fleets | the CPU tier's store rate unseen: its limit on the prefill knee stays a lower bound |
+| `vllm:kv_offload_store_time_total` | vLLM 0.24.0+ | `OffloadingConnector` or `--kv-offloading-size` | needed for TTFT on cached fleets | as above: the store is read with its time |
 | `vllm:kv_offload_total_bytes_total` | vLLM 0.16.0+, deprecated from 0.24.0; `transfer_type` = `CPU_to_GPU`, `GPU_to_CPU` | `OffloadingConnector` | needed for TTFT on cached fleets | before 0.24.0: no offload load volume |
 | `vllm:kv_offload_total_time_total` | vLLM 0.16.0+, deprecated from 0.24.0; `transfer_type` | `OffloadingConnector` | needed for TTFT on cached fleets | before 0.24.0: no offload load time |
 | `vllm:kv_offload_tiering_chunk_queries_total` | vLLM 0.28.0+; `tier` | `OffloadingConnector` with a tiering spec | needed for TTFT on cached fleets | no hit rate per secondary tier |
 | `vllm:kv_offload_tiering_chunk_hits_total` | vLLM 0.28.0+; `tier` | `OffloadingConnector` with a tiering spec | needed for TTFT on cached fleets | no hit rate per secondary tier |
 | `vllm:kv_offload_tiering_read_bytes_total` | vLLM 0.28.0+ | `OffloadingConnector` with a tiering spec | needed for TTFT on cached fleets | no secondary-tier read volume |
 | `vllm:kv_offload_tiering_read_time_total` | vLLM 0.28.0+ | `OffloadingConnector` with a tiering spec | needed for TTFT on cached fleets | a disk or peer hit's read into the CPU tier left out of its load time |
-| `vllm:kv_offload_config_info` | vLLM 0.33.0+ | `OffloadingConnector` | diagnostic | offload sizes from the engine arguments only |
+| `vllm:kv_offload_config_info` | vLLM 0.33.0+ | `OffloadingConnector` | needed for TTFT on cached fleets | the CPU tier unsized: no limit on the prefill knee from it |
 | `vllm:kv_offload_tiering_promotion_latency_seconds_sum` | vLLM, recent builds | `OffloadingConnector` with a tiering spec | needed for TTFT on cached fleets | a peer-tier hit's load time unseen: the read time above stays empty for that tier |
 | `vllm:kv_offload_tiering_promotion_latency_seconds_count` | vLLM, recent builds | as above | needed for TTFT on cached fleets | as above |
 | `vllm:kv_offload_tiering_promotion_latency_seconds_bucket` | vLLM, recent builds | as above | diagnostic | no spread of the peer-tier load time |
