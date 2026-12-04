@@ -1983,10 +1983,13 @@ var heldBy = map[string][]heldTest{
 	},
 	// The decode line per group at its minute-mean fill, gated on the
 	// slope's error: off from the constructor, and the gate, the window,
-	// the floor and the reading unit run on and off.
+	// the floor and the reading unit (a lockstep group, independent engines)
+	// run on and off.
 	saturation.SwitchITLLineMeanFillSEGate: {
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
-		{"../saturation", "TestITLLineMeanFillSEGate_AGroupIsOneReading"},
+		{"../saturation", "TestITLLineMeanFillSEGate_ALockstepGroupIsOneReading"},
+		{"../saturation", "TestITLLineMeanFillSEGate_IndependentEnginesAreReadOneByOne"},
+		{"../../../whatifsource", "TestCapture_AnEnginePerPodGroupTeachesTheDecodeLine"},
 		{"../saturation", "TestITLLineMeanFillSEGate_TheFloorIsTheGatesUnlessStated"},
 		{"../../../signals/itl", "TestTracker_SlopeSEGateFitsANarrowFleet"},
 		{"../../../signals/itl", "TestTracker_SlopeSEGateWindowHoldsThirtyMinutes"},

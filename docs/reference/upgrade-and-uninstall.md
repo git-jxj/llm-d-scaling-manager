@@ -139,8 +139,10 @@ the alerts and the ScaledObjects carry over.
 
 #### The capacity planner's decode line moves
 
-- **What changed:** the capacity planner reads a P/D decode group's ITL as
-  one reading at its minute-mean KV fill, takes the full line once the
+- **What changed:** the capacity planner reads a P/D decode group whose
+  engines step in lockstep (a MoE engine over data-parallel ranks) as one
+  reading at its minute-mean KV fill, and a group of independent engines (a
+  dense model) engine by engine; it takes the full line once the
   slope's standard error is under 5% of it, from 30 minutes of readings, with
   the band's floor at 0.05 where the policy sets none of its own (switch
   `itl-line-mean-fill-se-gate`, on in the planner, provisional).

@@ -122,7 +122,7 @@ func (pv pricedVariant) engineNotes() []engineNote {
 		out = append(out, engineNote{flag: f, detail: fmt.Sprintf(format, args...)})
 	}
 	batch := pv.pricedBatchPerRank()
-	if dp := max(p.DataParallelSize, 1); dp > 1 && lockstepMoE(p) {
+	if dp := max(p.DataParallelSize, 1); dp > 1 && p.LockstepMoE() {
 		a2a := ""
 		if p.BatchedDPMoE() {
 			a2a = ", batched all-to-all"
@@ -184,23 +184,6 @@ func (pv pricedVariant) engineNotes() []engineNote {
 			pv.perRank, pv.state.Accelerator, def)
 	}
 	return out
-}
-
-// lockstepMoE reports whether p's data-parallel ranks step in lockstep: a
-// vLLM engine of the MoE class, with or without expert parallelism (issue
-// #542). It is the class saturation.SaturationAnalyzer.BusiestRankFillFor
-// reads the busiest rank on, so the note and the line agree. With no model
-// config the class falls back to the expert-parallel flag (MoEClass), as the
-// note read before the config was.
-func lockstepMoE(p *capacity.EngineParams) bool {
-	if p.Engine == inferenceengine.EngineSGLang {
-		return false
-	}
-	switch p.MoEClass() {
-	case capacity.MoETensorParallel, capacity.MoEExpertParallel:
-		return true
-	}
-	return false
 }
 
 // contextFit is one engine rank's KV against the engine's context window
