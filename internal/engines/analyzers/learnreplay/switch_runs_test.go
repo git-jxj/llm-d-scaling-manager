@@ -1484,6 +1484,12 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// golden replay runs it off and off alone from all on moves nothing. Its
 	// unit tests hold it (heldBy).
 	slo.SwitchTTFTHopWindowMeans: nil,
+	// The non-streamed requests priced apart from the TTFT (whatif.DecodeTerm.
+	// StreamSplit): planner-only, off from the constructor, so every golden
+	// replay runs it off. No committed recording carries the streaming="false"
+	// series or a coordinator's share, so no mix is learned and on alone moves
+	// nothing either. Its unit tests hold it (heldBy).
+	slo.SwitchTTFTStreamSplit: nil,
 	// llm-d-incubation/llm-d-scaling-manager#309: the planner's ITL batch
 	// term past the roofline. No analyzer reads it, so no golden replay
 	// moves; its unit tests hold it (heldBy).
@@ -2185,6 +2191,25 @@ var heldBy = map[string][]heldTest{
 		{"../../../signals/prefill", "TestHop_WindowMeansAgreeOnASteadyFleet"},
 		{".", "TestTerm_TheHopWindowMeansSwitch"},
 		{".", "TestStateAt_TheHopWindowMeansSwitchReachesTheTerm"},
+	},
+	// The first two hold it off from the controller's constructor and on
+	// the term it prices; the pricing tests run the TTFT unmoved by it, the
+	// share left out behind a coordinator, the end-to-end figure, the
+	// target's cap and its refusals; the mix tests read the share and output
+	// length; the last runs it through the planner's own replay.
+	slo.SwitchTTFTStreamSplit: {
+		{"../slo", "TestTTFT_TheStreamSplitOffFromTheConstructor"},
+		{"../slo", "TestTTFT_TheStreamSplitReachesTheTerm"},
+		{"../../../signals/whatif", "TestStreamSplit_TheStreamedTTFTDoesNotMove"},
+		{"../../../signals/whatif", "TestStreamSplit_TheCoordinatorShareLeavesTheTTFT"},
+		{"../../../signals/whatif", "TestStreamSplit_E2EIsTheStreamedTTFTPlusTheGeneration"},
+		{"../../../signals/whatif", "TestStreamSplit_NoTargetAddsNoReplica"},
+		{"../../../signals/whatif", "TestStreamSplit_AnE2ETargetHoldsTheRate"},
+		{"../../../signals/whatif", "TestStreamSplit_AnE2ETargetUnderTheFloorIsRefused"},
+		{"../../../signals/whatif", "TestStreamSplit_ATargetWithNoMixSaysWhy"},
+		{"../../../signals/prefill", "TestStreamMix_FromTheStreamingLabel"},
+		{"../../../signals/prefill", "TestStreamMix_BehindACoordinator"},
+		{".", "TestStateAt_TheStreamSplitSwitchReachesTheTerm"},
 	},
 	saturation.SwitchPrefillALowLoadByRate: {
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},

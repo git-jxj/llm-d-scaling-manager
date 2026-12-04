@@ -69,9 +69,9 @@ func describe(r Result) string {
 		v.Parts.PrefillWork = 0
 		out := fmt.Sprintf("ttft %+v sensitivity %s", v, followed(s))
 		// The bucket read's continuous figure, the streamed figure, the
-		// non-streamed part and the steps are unset with no measured laws
+		// non-streamed part and requests and the steps are unset with no measured laws
 		// and no learned rest, and move no figure; the pins predate them.
-		for _, unset := range []string{" PrefillWork:0", " Continuous:0 Streamed:0", " NonStreamed:0", " Steps:[]"} {
+		for _, unset := range []string{" PrefillWork:0", " Continuous:0 Streamed:0", " NonStreamed:<nil>", " NonStreamed:0", " Steps:[]"} {
 			out = strings.Replace(out, unset, "", 1)
 		}
 		return out

@@ -71,7 +71,8 @@ func TestCodec_R1FieldsAreLeftOutWhileZero(t *testing.T) {
 			"PrefixPredictedTokenRate", "PrefixBestAvailableTokenRate", "Endpoints", "PrefixProducers",
 			"InputTokenBuckets", "CachedTokenBuckets", "OutputTokenBuckets", "PrefixPredictedBuckets",
 			"TTFTSource", "PrefillPhaseBuckets", "PrefillPhaseSumRate", "PrefillPhaseCountRate", "DecodePhaseTTFTBuckets",
-			"DecodePhaseTTFTSumRate", "DecodePhaseTTFTCountRate", "CoordinatorOverhead", "CoordinatorOverheadKnown"},
+			"DecodePhaseTTFTSumRate", "DecodePhaseTTFTCountRate", "CoordinatorOverhead", "CoordinatorOverheadKnown",
+			"NonStreamedTTFTBuckets", "NonStreamedTTFTSumRate", "NonStreamedTTFTCountRate"},
 		reflect.TypeFor[Input](): {"RouterLatency", "FlowControlPools"},
 	}
 	for typ, added := range r1 {

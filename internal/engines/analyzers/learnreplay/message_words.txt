@@ -1330,6 +1330,13 @@ during
 dwell
 e
 e.g
+e2e
+e2e.percentile
+e2e.target
+e2eAtTarget
+e2ePercentile
+e2eTarget
+e2eUnmet
 each
 earlier
 early
@@ -1367,6 +1374,7 @@ enables
 encode
 encoding
 end
+end-to-end
 ended
 endpoint
 ends
@@ -1599,6 +1607,7 @@ gb300
 generated
 generatingMark
 generatingMarkAt
+generation
 generationTokenRate
 get
 gets
@@ -2728,6 +2737,7 @@ p
 p1
 p10-p90
 p2p
+p50
 p90
 p95
 p_d
@@ -3545,6 +3555,7 @@ slo-ttft-joint-inputs
 slo-ttft-low-load-decode-ttft
 slo-ttft-measured-spread
 slo-ttft-measured-transfer
+slo-ttft-nonstreamed
 slo-ttft-prefill-queue-tail
 slo-ttft-prefix-attention
 slo-ttft-price
@@ -3557,6 +3568,7 @@ slo-ttft-quiet-transfer
 slo-ttft-router-wait
 slo-ttft-router-wait-in-prefill
 slo-ttft-sizes-prefill
+slo-ttft-stream-split
 slo-ttft-tier-kv-wait
 slo-ttft-tier-load
 slo-ttft-variant
@@ -3724,6 +3736,8 @@ stored-live
 str
 stream
 streamed
+streaming
+streaming-label
 strict
 string
 structural
