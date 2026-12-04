@@ -461,9 +461,15 @@ type Figure struct {
 	// operating rate, and the TPOTs at a rate) and moves none of them;
 	// absent on an inverse figure (a rate for a target), on a TTFT, and
 	// where the gain is not under 1.
-	Kappa           *float64 `json:"kappa,omitempty"`
-	Sensitivity     *Span    `json:"sensitivity,omitempty"`
-	Floor           *float64 `json:"floor,omitempty"`
+	Kappa       *float64 `json:"kappa,omitempty"`
+	Sensitivity *Span    `json:"sensitivity,omitempty"`
+	Floor       *float64 `json:"floor,omitempty"`
+	// Continuous is a TTFT percentile before it was read off the scored
+	// histogram's bounds (whatif.TTFT.Continuous): a diagnostic.
+	Continuous *float64 `json:"continuous,omitempty"`
+	// Streamed is a TTFT of the streamed requests alone, where the figure
+	// prices a non-streamed share (whatif.TTFT.Streamed).
+	Streamed        *float64 `json:"streamed,omitempty"`
 	Uncapped        *float64 `json:"uncapped,omitempty"`
 	PrefillOnlyRate *float64 `json:"prefillOnlyRate,omitempty"`
 	BoundBy         []string `json:"boundBy,omitempty"`

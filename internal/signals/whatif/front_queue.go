@@ -45,6 +45,19 @@ import (
 //     those ratios times the priced rate's per-pod figures, so the minutes
 //     where several pods, or the whole fleet, run hot enter the TTFT at the
 //     weight their requests had.
+//   - Prefill time. The own time's distribution given its priced mean is
+//     the shape of the pooled prefill-time histogram (PrefillTimeBuckets)
+//     of the rows in the same quarter of x, as the queue's is: the measured
+//     prefill time's spread at that load, not the sizes' stretched.
+//   - Coupling. A pod's front, queue and prefill time are not independent
+//     (a busy minute is long in all three). Their sum is priced as the
+//     mixture (1 - w) independent + w co-monotone, w = Coupling, fitted on
+//     the window's rows: each row's parts (its front mean, its queue-time
+//     and prefill-time histograms) summed both ways, and w the
+//     request-weighted least-squares weight that brings the mixture's share
+//     at or under each bound of the row's measured TTFT histogram to the
+//     measured share, held to [0, 1]. Rows with no histogram of any of the
+//     three do not enter; with none, w is 0 (independent).
 
 // FrontQueueWindowCycles is the most cycles a FrontQueueWindow keeps: six
 // hours of one-minute cycles, the controller's learning window.
@@ -97,6 +110,10 @@ type frontQueueRow struct {
 	ranks        float64
 	loadRead     bool
 	queueBuckets map[float64]float64
+	// prefillBuckets is the row's prefill-time histogram, ttft its TTFT
+	// histogram as recorded.
+	prefillBuckets map[float64]float64
+	ttft           []domain.LatencyBucket
 }
 
 // FrontQueueWindow is a prefill variant's latest cycles of row timing, as
@@ -106,6 +123,36 @@ type FrontQueueWindow struct {
 	cycles [][]frontQueueRow
 	// whole is the pooled whole-prompt histogram of each cycle kept.
 	whole []map[float64]float64
+	// bounds is the finite upper bounds of the last router TTFT histogram
+	// noted (NoteBounds), increasing.
+	bounds []float64
+}
+
+// NoteBounds keeps the finite bounds of the router's TTFT histogram, the one
+// the TTFT is scored on (Prefill.ReadBounds); nil or none keeps the last.
+func (w *FrontQueueWindow) NoteBounds(r *domain.RouterLatency) {
+	if r == nil || len(r.TTFTBuckets) == 0 {
+		return
+	}
+	var b []float64
+	for _, x := range r.TTFTBuckets {
+		if Finite(x.UpperBound) && x.UpperBound > 0 {
+			b = append(b, x.UpperBound)
+		}
+	}
+	slices.Sort(b)
+	b = slices.Compact(b)
+	if len(b) > 0 && len(b) <= MaxReadBounds {
+		w.bounds = b
+	}
+}
+
+// Bounds is the bounds NoteBounds kept, nil with none.
+func (w *FrontQueueWindow) Bounds() []float64 {
+	if w == nil {
+		return nil
+	}
+	return slices.Clone(w.bounds)
 }
 
 // Note folds one cycle's rows into the window: the serving rows that read
@@ -132,6 +179,8 @@ func (w *FrontQueueWindow) Note(rows []domain.ReplicaMetrics) {
 			}
 		}
 		row.queueBuckets = addLatencyBuckets(nil, rm.QueueTimeBuckets)
+		row.prefillBuckets = addLatencyBuckets(nil, rm.PrefillTimeBuckets)
+		row.ttft = rm.TTFTBuckets
 		for _, b := range rm.PromptTokensBuckets {
 			if !math.IsNaN(b.UpperBound) && Finite(b.Rate) && b.Rate >= 0 {
 				whole[b.UpperBound] += b.Rate
@@ -155,7 +204,7 @@ func (w *FrontQueueWindow) Clone() *FrontQueueWindow {
 	if w == nil {
 		return nil
 	}
-	return &FrontQueueWindow{cycles: slices.Clone(w.cycles), whole: slices.Clone(w.whole)}
+	return &FrontQueueWindow{cycles: slices.Clone(w.cycles), whole: slices.Clone(w.whole), bounds: slices.Clone(w.bounds)}
 }
 
 // FrontQueue is the front and queue laws a FrontQueueWindow read
@@ -180,6 +229,15 @@ type FrontQueue struct {
 	// quarter runs on), Shapes each quarter's points over its mean.
 	Edges  [frontQueueBins - 1]float64
 	Shapes [frontQueueBins]PromptSizes
+	// PrefillShapes is each quarter's prefill-time points over their mean,
+	// in the same quarters; a quarter with none takes its neighbour's, and
+	// none at all leaves the sizes' stretched own time.
+	PrefillShapes [frontQueueBins]PromptSizes
+	// Coupling is w, the co-monotone weight of the front, queue and prefill
+	// time's sum (the file's comment); CouplingRows the rows it was fitted
+	// on, 0 where it is 0 for want of rows.
+	Coupling     float64
+	CouplingRows int
 	// SSEA and SSEB are the two forms' request-weighted mean squared errors
 	// on the window, seconds squared (SSEA -1 where A had no reading); Rows
 	// the rows fitted.
@@ -290,7 +348,9 @@ func (w *FrontQueueWindow) Law(contextTokens float64) (FrontQueue, bool) {
 	var acc float64
 	bin := 0
 	pooled := make([]map[float64]float64, frontQueueBins)
+	pooledP := make([]map[float64]float64, frontQueueBins)
 	means := make([][2]float64, frontQueueBins)
+	meansP := make([][2]float64, frontQueueBins)
 	for _, r := range rows {
 		for bin < frontQueueBins-1 && acc >= sw*float64(bin+1)/frontQueueBins {
 			q.Edges[bin] = x(r)
@@ -305,7 +365,26 @@ func (w *FrontQueueWindow) Law(contextTokens float64) (FrontQueue, bool) {
 		}
 		means[bin][0] += r.rate * r.queue
 		means[bin][1] += r.rate
+		if len(r.prefillBuckets) > 0 {
+			if pooledP[bin] == nil {
+				pooledP[bin] = map[float64]float64{}
+			}
+			for b, v := range r.prefillBuckets {
+				pooledP[bin][b] += v
+			}
+			meansP[bin][0] += r.rate * r.prefill
+			meansP[bin][1] += r.rate
+		}
 	}
+	for b := range frontQueueBins {
+		if meansP[b][1] > 0 && meansP[b][0] > 0 {
+			if sh, ok := ReadPromptSizes(pooledP[b], meansP[b][0]/meansP[b][1], 0); ok {
+				q.PrefillShapes[b] = sh
+			}
+		}
+	}
+	fillShapes(&q.PrefillShapes)
+	q.Coupling, q.CouplingRows = fitCoupling(rows)
 	for b := range frontQueueBins {
 		if means[b][1] > 0 && means[b][0] > 0 {
 			if sh, ok := ReadPromptSizes(pooled[b], means[b][0]/means[b][1], 0); ok {
@@ -325,6 +404,152 @@ func (w *FrontQueueWindow) Law(contextTokens float64) (FrontQueue, bool) {
 		return FrontQueue{}, false
 	}
 	return q, true
+}
+
+// fillShapes gives each quarter with no shape its lower neighbour's, then
+// its upper one's.
+func fillShapes(s *[frontQueueBins]PromptSizes) {
+	for b := 1; b < frontQueueBins; b++ {
+		if s[b].N == 0 {
+			s[b] = s[b-1]
+		}
+	}
+	for b := frontQueueBins - 2; b >= 0; b-- {
+		if s[b].N == 0 {
+			s[b] = s[b+1]
+		}
+	}
+}
+
+// partOf is a row's part as a discrete time: its histogram's points at its
+// mean, or the mean alone where the histogram does not read (a mean of 0 is
+// no time); false with neither.
+func partOf(h map[float64]float64, mean float64) (sizeOwn, bool) {
+	if !(mean > 0) {
+		return sizeOwn{t: []float64{0}, p: []float64{1}}, mean == 0
+	}
+	if s, ok := ReadPromptSizes(h, mean, 0); ok {
+		return s.discrete(mean), true
+	}
+	return sizeOwn{}, false
+}
+
+// fitCoupling is w and the rows it was read on (FrontQueue.Coupling): on
+// each row with its queue-time, prefill-time and TTFT histograms, the share
+// at or under each finite bound of its TTFT histogram, measured (m), of
+// front + queue + prefill independent (i) and co-monotone (c); w minimises
+// the request-weighted sum of (m - (1-w) i - w c)^2, held to [0, 1].
+func fitCoupling(rows []frontQueueRow) (float64, int) {
+	var num, den float64
+	n := 0
+	for _, r := range rows {
+		h, ok := LatencyHistOf(r.ttft)
+		if !ok || len(r.queueBuckets) == 0 || len(r.prefillBuckets) == 0 {
+			continue
+		}
+		qd, okQ := partOf(r.queueBuckets, r.queue)
+		pd, okP := partOf(r.prefillBuckets, r.prefill)
+		if !okQ || !okP {
+			continue
+		}
+		ind := convolve(qd, pd, 4*frontQueuePoints)
+		com := comonotone(qd, pd)
+		used := false
+		for _, b := range h.Buckets {
+			if math.IsInf(b.UpperBound, 1) {
+				continue
+			}
+			m := b.Rate / h.Total
+			fi, fc := ind.atOrUnder(b.UpperBound-r.front), com.atOrUnder(b.UpperBound-r.front)
+			num += r.rate * (m - fi) * (fc - fi)
+			den += r.rate * (fc - fi) * (fc - fi)
+			used = true
+		}
+		if used {
+			n++
+		}
+	}
+	if n == 0 || !(den > 0) || !Finite(num/den) {
+		return 0, n
+	}
+	return min(max(num/den, 0), 1), n
+}
+
+// comonotone is the sum of a and b driven by one uniform: their quantile
+// functions added, at every probability either steps at. Both are sorted.
+func comonotone(a, b sizeOwn) sizeOwn {
+	out := sizeOwn{t: make([]float64, 0, len(a.t)+len(b.t)), p: make([]float64, 0, len(a.t)+len(b.t))}
+	i, j := 0, 0
+	ra, rb := 0.0, 0.0
+	if len(a.p) > 0 {
+		ra = a.p[0]
+	}
+	if len(b.p) > 0 {
+		rb = b.p[0]
+	}
+	for i < len(a.t) && j < len(b.t) {
+		p := min(ra, rb)
+		if p > 0 {
+			out.t = append(out.t, a.t[i]+b.t[j])
+			out.p = append(out.p, p)
+		}
+		ra -= p
+		rb -= p
+		if ra <= 1e-15 {
+			i++
+			if i < len(a.p) {
+				ra = a.p[i]
+			}
+		}
+		if rb <= 1e-15 {
+			j++
+			if j < len(b.p) {
+				rb = b.p[j]
+			}
+		}
+	}
+	return out
+}
+
+// mixed is the mixture of a at weight 1 - w and b at w, held to n points.
+func mixed(a, b sizeOwn, w float64, n int) sizeOwn {
+	if !(w > 0) {
+		return a.compress(n)
+	}
+	out := sizeOwn{t: make([]float64, 0, len(a.t)+len(b.t)), p: make([]float64, 0, len(a.t)+len(b.t))}
+	for i, t := range a.t {
+		out.t, out.p = append(out.t, t), append(out.p, (1-w)*a.p[i])
+	}
+	for i, t := range b.t {
+		out.t, out.p = append(out.t, t), append(out.p, w*b.p[i])
+	}
+	out.sortByTime()
+	return out.compress(n)
+}
+
+// atOrUnder is P(own <= t).
+func (o sizeOwn) atOrUnder(t float64) float64 {
+	var p, tot float64
+	for i, x := range o.t {
+		tot += o.p[i]
+		if x <= t {
+			p += o.p[i]
+		}
+	}
+	if !(tot > 0) {
+		return 0
+	}
+	return p / tot
+}
+
+// prefillShapeAt is the prefill-time shape of the quarter x falls in; N 0
+// with none.
+func (q FrontQueue) prefillShapeAt(x float64) PromptSizes {
+	b := 0
+	for b < frontQueueBins-1 && x >= q.Edges[b] {
+		b++
+	}
+	return q.PrefillShapes[b]
 }
 
 // loadQuantileLevels are the request shares LoadQuantiles are read at.

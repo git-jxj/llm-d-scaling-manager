@@ -469,6 +469,7 @@ func (t *ttftSamples) note(in domain.AnalyzerInput, cycle int, at time.Time) {
 				t.frontQueue[v] = &whatif.FrontQueueWindow{}
 			}
 			t.frontQueue[v].Note(rowsOfVariant(in.ReplicaMetrics, v))
+			t.frontQueue[v].NoteBounds(in.RouterLatency)
 		}
 		t.prompts[v].NoteRouterPrefix(cycle, in.RouterLatency)
 	}
@@ -539,7 +540,10 @@ func (t *ttftSamples) noteTerm(in domain.AnalyzerInput, now time.Time, args func
 			PromptTokens: prompt, Router: in.RouterLatency,
 			RouterHeld:  in.SchedulerQueue != nil && in.SchedulerQueue.QueueSize > 0,
 			HopUnqueued: t.hopUnqueued, SpeculatingHeld: t.specHeld, ITLPerToken: t.itlPerToken,
-			HopWindowMeans: t.hopWindowMeans})
+			HopWindowMeans: t.hopWindowMeans,
+			// The planner's rest is the fit window's: a half-life of the
+			// window's retention, where the controller forgets in minutes.
+			RestLevel: t.queueTail, RestHalfLife: prefill.Retention})
 	}
 }
 

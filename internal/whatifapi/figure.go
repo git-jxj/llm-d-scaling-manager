@@ -59,6 +59,12 @@ func figureOf(r whatif.Result, unit string, worseIsHigh bool) Figure {
 		if v.Floor > 0 {
 			f.Floor = ptr(v.Floor)
 		}
+		if v.Continuous > 0 {
+			f.Continuous = ptr(v.Continuous)
+		}
+		if v.Streamed > 0 {
+			f.Streamed = ptr(v.Streamed)
+		}
 		return f
 	case whatif.Unanswerable:
 		return Figure{Refused: refusalOf(v)}

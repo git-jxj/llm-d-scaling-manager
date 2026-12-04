@@ -383,6 +383,7 @@ NonPositiveDecodeBase
 NonPositiveDecodePlane
 NonPositiveHop
 NonPositiveIntercept
+NonPositiveRest
 NonPositiveSlope
 NonPositiveStepSlope
 NotTriggerScaleUp
@@ -498,6 +499,7 @@ Retention
 Retrying
 RollingOut
 RouterHopAssumed
+RouterRestLearned
 Running
 S
 SCALE_FROM_ZERO_ENGINE_MAX_CONCURRENCY
@@ -566,6 +568,7 @@ TooFewHopWindows
 TooFewImbalanceMinutes
 TooFewLowLoadMinutes
 TooFewPromptClusters
+TooFewRestWindows
 TooFewTimedMinutes
 TooManySlots
 TransferHeld

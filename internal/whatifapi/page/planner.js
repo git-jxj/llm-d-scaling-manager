@@ -62,6 +62,7 @@ const FLAG_WORDS = {
   DecodeTermFloored: ["The decode term read under the older sum, which stands in its place: its fit does not hold here.", "readings of the decode engine's TTFT at this prompt"],
   DecodeTermPrefixHits: ["Prefix-cache hits are high: the decode term reads low.", "nothing: a property of the traffic"],
   RouterHopAssumed: ["The router-to-engine hop is an assumed constant, not a fit.", "a settled fit of the router hop"],
+  RouterRestLearned: ["The time outside both engines is the router's learned rest, a level no replica count changes. Not validated.", "leave --prefill-queue-tail off"],
   OutputSpreadUnread: ["The output-length spread was not read: KV per request may over-promise by 7% to 44%.", "an output-length histogram"],
   FlowControlInferredOff: ["Flow control is taken as off because its queue series is missing (a scrape gap looks the same).", "scrape the router's flow-control series"],
   AboveFlowControlOnset: ["The rate is past where the router starts holding requests: the TTFT there is priced per pod and is not proven conservative.", "a lower rate, or more prefill replicas"],

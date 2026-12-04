@@ -58,6 +58,11 @@ type Prefill struct {
 	// besides its prompt's work. It enters the request's own latency only,
 	// never the queue's work (busy-minute V_P is already net of it).
 	FixedLatency float64
+	// FixedOverhead is the part of a that is the prefill pod's TTFT outside
+	// its prefill and queue times (prefill.Estimate.AOverhead), 0 where not
+	// read. With the measured front law (FrontQueue) that time is the
+	// front, priced there, so a less it is what a request pays besides.
+	FixedOverhead float64
 	// Imbalance is f, at least 1 and at most Replicas: the busiest pod's
 	// share of the work over the mean share. 0 is unknown, which one pod
 	// prices as 1 and more than one refuses (NoImbalance).
@@ -220,6 +225,36 @@ type Prefill struct {
 	// place of the body's first-come wait; the front and queue means are
 	// in TTFTParts.EngineWait.
 	FrontQueue FrontQueue
+	// ReadBounds are the finite upper bounds, increasing, of the TTFT
+	// histogram the figure is scored on (the router's), its first
+	// NReadBounds; with QueueTail and FrontQueue a percentile is read off
+	// them as histogram_quantile reads a histogram (TTFT.Continuous keeps
+	// the continuous one). None leaves the continuous figure.
+	ReadBounds  [MaxReadBounds]float64
+	NReadBounds int
+}
+
+// MaxReadBounds is the most bounds Prefill.ReadBounds holds.
+const MaxReadBounds = 64
+
+// bucketRead is the q-quantile of a TTFT whose exceedance is exceeds, read
+// as histogram_quantile reads a histogram with the finite bounds: linear
+// between the bounds the share q falls in, from 0 below the first. Past the
+// last bound the continuous quantile cont stands (the histogram reads it as
+// open).
+func bucketRead(bounds []float64, exceeds func(float64) float64, q, cont float64) float64 {
+	lo, flo := 0.0, 0.0
+	for _, b := range bounds {
+		f := 1 - exceeds(b)
+		if f >= q {
+			if !(f > flo) {
+				return b
+			}
+			return lo + (b-lo)*(q-flo)/(f-flo)
+		}
+		lo, flo = b, f
+	}
+	return cont
 }
 
 // QueueModel names a model of the prefill pods' queue. The planner chooses one
@@ -1825,6 +1860,11 @@ func (pl ttftPlan) priceOne(rate, q float64, withDecodeWait, extras bool) priced
 	own := pf.own()
 	// The tier load waits as a does: a request's own, before its prefill.
 	a := pl.pf.p.FixedLatency + pl.pf.p.TierLoadSeconds
+	if pl.pf.p.QueueTail.Set() && pl.pf.p.FrontQueue.Set() {
+		// The front law prices the pod's time outside its prefill and queue,
+		// which a holds as its overhead (Prefill.FixedOverhead): once.
+		a -= pl.pf.p.FixedOverhead
+	}
 	out.Parts.TierLoad = pl.pf.p.TierLoadSeconds
 	out.PrefillUtilization = rho
 	out.Parts.OwnPrefill = a + own.mean
@@ -1958,6 +1998,10 @@ func (pl ttftPlan) priceOne(rate, q float64, withDecodeWait, extras bool) priced
 
 	var dec waitTail
 	var first, floorStep float64
+	// nsShare and nsGen are the non-streamed requests' share and the time
+	// their first byte waits past the streamed one: their generation, O
+	// tokens at the ITL at the fill (termPlan.nsOut); 0 with no rest.
+	var nsShare, nsGen float64
 	// oldFirst and oldFloorStep are the old sum's steps, with a term.
 	var oldFirst, oldFloorStep float64
 	if pl.d != nil {
@@ -2011,6 +2055,10 @@ func (pl ttftPlan) priceOne(rate, q float64, withDecodeWait, extras bool) priced
 				out.Parts.DecodeEngine = engine
 			}
 			first = engine + hop
+			if t.nsShare > 0 {
+				nsShare, nsGen = t.nsShare, t.nsOut*d.itlAt(fill)
+				out.Parts.NonStreamed = nsShare * nsGen
+			}
 			engine, hop = t.at(d.itlAt(0), floorStep)
 			floorStep = engine + hop
 		}
@@ -2081,6 +2129,10 @@ func (pl ttftPlan) priceOne(rate, q float64, withDecodeWait, extras bool) priced
 			return priced{u: &u}
 		}
 		out.Seconds, out.Independent = mean, mean
+		if nsShare > 0 {
+			out.Streamed = mean
+			out.Seconds = mean + nsShare*nsGen
+		}
 		if extras {
 			pooledWait := pl.pooledMeanWait(pf, rate)
 			out.Pooled = pooledWait + out.Parts.OwnPrefill + out.Parts.DecodeWait + first
@@ -2179,6 +2231,32 @@ func (pl ttftPlan) priceOne(rate, q float64, withDecodeWait, extras bool) priced
 		// the root the worst pod takes, so far enough out it would read above
 		// the figure it is the optimistic side of.
 		out.Pooled = min(out.Pooled, out.Seconds)
+	}
+	if p := pl.pf.p; qtMix != nil && p.FrontQueue.Set() && (p.NReadBounds > 0 || nsShare > 0) {
+		// The priced distribution, shifted so that its continuous quantile
+		// is the headline's; with non-streamed requests the mixture of it
+		// and it past their generation (a hump the tail reaches where their
+		// share is over 1 - q); then read as the scored histogram reads it
+		// (Prefill.ReadBounds).
+		base := *qtMix
+		if len(dec.w) > 0 {
+			if withDec, ok := qtMix.withWait(dec); ok {
+				base = withDec
+			}
+		}
+		shift := out.Seconds - base.quantile(1-q)
+		exceeds := func(t float64) float64 { return base.exceeds(t - shift) }
+		if nsShare > 0 {
+			out.Streamed = out.Seconds
+			exceeds = func(t float64) float64 {
+				return (1-nsShare)*base.exceeds(t-shift) + nsShare*base.exceeds(t-shift-nsGen)
+			}
+			out.Seconds = tailQuantile(exceeds, base.mean()+shift+nsShare*nsGen, 1-q)
+		}
+		if p.NReadBounds > 0 {
+			out.Continuous = out.Seconds
+			out.Seconds = bucketRead(p.ReadBounds[:p.NReadBounds], exceeds, q, out.Seconds)
+		}
 	}
 	return priced{out: out}
 }

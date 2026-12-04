@@ -77,6 +77,24 @@ func (f *answerFlags) queueTailSizes(pf *pricedFleet, st *learnreplay.State, ps 
 		return
 	}
 	p.FrontQueue = fq
+	if b := ps.FrontQueue.Bounds(); len(b) > 0 {
+		p.NReadBounds = copy(p.ReadBounds[:], b)
+		pf.assume("TTFT percentiles read off the %d bounds of the router's TTFT histogram, as histogram_quantile reads it; "+
+			"the continuous figure is kept beside it (--%s)", p.NReadBounds, queueTailFlag)
+	}
+	if p.FixedOverhead > 0 {
+		pf.assume("a less its overhead %.0f ms: the front law prices the pod's time outside its prefill and queue (--%s)",
+			1000*p.FixedOverhead, queueTailFlag)
+	}
+	shaped := 0
+	for _, s := range fq.PrefillShapes {
+		if s.N > 0 {
+			shaped++
+		}
+	}
+	pf.assume("front, queue and prefill time coupled at co-monotone weight %.3g (fitted on %d rows); prefill time in "+
+		"the measured prefill-time shape of its load quarter (%d of 4 quarters read) (--%s)",
+		fq.Coupling, fq.CouplingRows, shaped, queueTailFlag)
 	sseA := "no load-path series"
 	if fq.SSEA >= 0 {
 		sseA = fmt.Sprintf("%.4g s^2", fq.SSEA)

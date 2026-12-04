@@ -1316,13 +1316,20 @@ func (pf *pricedFleet) decodeTerm() {
 			learned := t.Hop.Base
 			pf.in.RouterHopLearnedBaseSeconds = &learned
 		}
-		t.Hop, t.HopAssumed = whatif.PromptLine{Base: pf.assumedHop.Seconds()}, true
+		t.Hop, t.HopAssumed, t.HopFromRest = whatif.PromptLine{Base: pf.assumedHop.Seconds()}, true, false
 		pf.fleet.DecodeTerm = &t
 		pf.in.RouterHopSource = shapeAssumed
 		pf.assume("router hop %s (--assume-router-hop)", pf.assumedHop)
 	case t.HopAssumed:
 		pf.in.RouterHopSource = shapeAssumed
 		pf.assume("router hop %.0f ms (no fit: %s); --assume-router-hop supplies one", 1000*t.Hop.Base, t.HopRefused)
+	case t.HopFromRest:
+		r := t.RestFit
+		pf.assume("router rest %.0f ms + %.3g us a prompt token in place of the hop (no hop fit: %s): the router's mean "+
+			"less both engines' over %d windows, half-life %s, at a mean prompt of %.0f; p10 %.0f ms, p90 %.0f ms; "+
+			"non-streamed share %.4g at %.0f output tokens (%.0f ms of the mean at the windows' ITL) (--%s)",
+			1000*t.Hop.Base, 1e6*t.Hop.PerToken, t.HopRefused, r.Windows, r.HalfLife, r.PromptTokens, 1000*r.Low, 1000*r.High,
+			r.Share, r.OutputTokens, 1000*r.Generation, queueTailFlag)
 	}
 	pf.in.RouterHopBaseSeconds, pf.in.RouterHopPerTokenSeconds = t.Hop.Base, t.Hop.PerToken
 	pf.in.RouterHopHeldPromptTokens = t.Hop.HeldPromptTokens

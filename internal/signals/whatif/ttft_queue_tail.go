@@ -206,6 +206,9 @@ func (pl prefillPlan) measuredTail(rate float64, pooled bool, ratio, share []flo
 		_, m := stretchedAt(min(lam*pl.work, rhoTop))
 		xMean = lam / ranks * (pl.p.FixedLatency + m)
 	}
+	// aIntercept is a less its overhead: the fixed part of the measured
+	// prefill time.
+	aIntercept := max(pl.p.FixedLatency-pl.p.FixedOverhead, 0)
 	var q queueTailPlan
 	for _, lp := range loads {
 		if !(lp.Share > 0) {
@@ -213,11 +216,24 @@ func (pl prefillPlan) measuredTail(rate float64, pooled bool, ratio, share []flo
 		}
 		own, stretched := stretchedAt(min(lam*lp.Rate*pl.work, rhoTop))
 		x := lp.Load * xMean
+		if sh := fq.prefillShapeAt(x); sh.N > 0 {
+			// The measured prefill time's shape at this load: the fixed
+			// part of a is in the measured time, so the shape is read at
+			// the whole prefill time's mean and a taken back off.
+			own = sh.discrete(stretched + aIntercept)
+			for i := range own.t {
+				own.t[i] = max(own.t[i]-aIntercept, 0)
+			}
+		}
 		queue := sizeOwn{t: []float64{0}, p: []float64{1}}
 		if qm := fq.queueMean(x); qm > 0 {
 			queue = fq.shapeAt(x).discrete(qm)
 		}
 		all := convolve(convolve(front, queue, frontQueuePoints), own, 4*frontQueuePoints)
+		if fq.Coupling > 0 {
+			com := comonotone(comonotone(front, queue), own).compress(4 * frontQueuePoints)
+			all = mixed(all, com, fq.Coupling, 4*frontQueuePoints)
+		}
 		q.pods.parts = append(q.pods.parts, sizeBlock{own: all})
 		q.pods.w = append(q.pods.w, lp.Share)
 		q.wait += lp.Share * (front.mean() + queue.mean())
