@@ -64,7 +64,7 @@ func TestFrontQueueWindow_ReadsThePerPodLoadMixture(t *testing.T) {
 		t.Fatal("no law")
 	}
 	type pt struct{ load, rate, w float64 }
-	var all []domain.ReplicaMetrics
+	all := make([]domain.ReplicaMetrics, 0, 240)
 	for c := range 40 {
 		all = append(all, frontQueueRows(c, true, func(u, _ float64) float64 { return u })...)
 	}
