@@ -64,7 +64,7 @@ func TestFrontQueueWindow_ReadsThePerPodLoadMixture(t *testing.T) {
 		t.Fatal("no law")
 	}
 	type pt struct{ load, rate, w float64 }
-	var pts []pt
+	pts := make([]pt, 0, 240)
 	var tot, hot, meanLoad, meanRate float64
 	for c := range 40 {
 		rows := frontQueueRows(c, true, func(u, _ float64) float64 { return u })
@@ -177,12 +177,21 @@ func TestQueueTail_PricesThePerPodLoadMixture(t *testing.T) {
 	// The busiest pod of the plan at 0.8: the hot point, at 1.8/1.3 of it
 	// (1.1 unheld), is held there.
 	rate := 0.8 / (top * work)
+	// The law's x at the per-pod mean is 0.3, so the points' x (0.18, 0.57)
+	// sit under the law's cap and in quarters apart from the mean's, the top
+	// quarter in a shape of its own.
+	fq.LoadPerRequest = 0.3 / (rate / pods)
+	fq.Edges = [frontQueueBins - 1]float64{0.25, 0.4, 0.5}
+	var wide PromptSizes
+	wide.N, wide.Points[0], wide.Points[1] = 2, PromptSizePoint{Ratio: 0.2, Share: 0.8}, PromptSizePoint{Ratio: 4.2, Share: 0.2}
+	fq.Shapes[frontQueueBins-1] = wide
+	fl.Prefill.FrontQueue = fq
 	front := fq.Whole.discrete(fq.WholeMean)
 	for i := range front.t {
 		front.t[i] = fq.FrontA + fq.FrontB*front.t[i]
 	}
 	type part struct{ front, queue, own sizeOwn }
-	var parts []part
+	parts := make([]part, 0, fq.NLoads)
 	var mean float64
 	for _, lp := range fq.Loads[:fq.NLoads] {
 		rho := min(rate/pods*lp.Rate*work, 0.8)
