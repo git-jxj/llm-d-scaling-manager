@@ -62,6 +62,12 @@ type ttftInputs struct {
 	// (whatif.PrefillFromEstimate).
 	est  prefill.Estimate
 	base whatif.Prefill
+	// fallback is SwitchTTFTFallbackBand: the fleet carries the TTFT
+	// fallback (whatif.FallbackFromEstimate). fallbackRefused is the model's
+	// refusal where it refused est before a fleet was priced, base then the
+	// fallback's (fallbackBase).
+	fallback        bool
+	fallbackRefused *whatif.Unanswerable
 	// estimateAt is when the estimate was stashed; zero with none this cycle.
 	estimateAt time.Time
 	// pods is N_p, the variant's Ready replicas (prefill.Serving).
@@ -167,6 +173,21 @@ func (in ttftInputs) routing() (bound, transient bool) {
 	return false, true
 }
 
+// fallbackBase is the prefill the TTFT fallback prices from est where the
+// model refused est itself (whatif.FallbackEstimate), and whether there is
+// one: on is SwitchTTFTFallbackBand.
+func fallbackBase(on bool, est prefill.Estimate) (whatif.Prefill, bool) {
+	if !on {
+		return whatif.Prefill{}, false
+	}
+	fb, _, ok := whatif.FallbackEstimate(est)
+	if !ok {
+		return whatif.Prefill{}, false
+	}
+	p, u := whatif.PrefillFromEstimate(fb)
+	return p, u == nil
+}
+
 // ttftFleet is the fleet the TTFT model prices at pods prefill replicas, and
 // the analyzer's own flags on it. S1 calls it at the current count; S2's
 // search calls it at each other count.
@@ -190,6 +211,11 @@ func ttftFleet(in ttftInputs, pods int) (whatif.TTFTFleet, []whatif.Flag) {
 		fl.DecodeTTFT = in.decodeTTFT
 	} else {
 		fl.DecodeTerm, fl.LegacyDecodeSum = in.term, in.legacyDecodeSum
+	}
+	if in.fallback {
+		if fb, ok := whatif.FallbackFromEstimate(in.est, in.fallbackRefused); ok {
+			fl.Fallback = &fb
+		}
 	}
 	flags := []whatif.Flag{AssumedPoissonArrivals}
 	if in.spread.Clamped {

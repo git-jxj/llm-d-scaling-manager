@@ -751,6 +751,12 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	// recording does, so it moves no golden. Its unit tests hold it
 	// (heldBy).
 	slo.SwitchTTFTTierLoad: nil,
+	// The TTFT fallback with a band, on in PlannerSwitches and off from the
+	// analyzer's constructor: it prices only where the TTFT model refuses for
+	// want of V_P or a, or past a lower bound's knee, with the law read from
+	// timed minutes, which no committed recording's refused figure has, so it
+	// moves no golden. Its unit tests hold it (heldBy).
+	slo.SwitchTTFTFallbackBand: nil,
 	// The tier load priced at the engine's measured wait for the KV, with
 	// the tier load on, planner-only: no committed recording reads the
 	// cached tokens by tier, so it moves no golden. Its unit tests hold it.
@@ -2809,6 +2815,14 @@ var heldBy = map[string][]heldTest{
 		{"../../../../cmd/capacity-planner", "TestTTFT_ComputedHitAStatedHitGoverns"},
 		{"../../../../cmd/capacity-planner", "TestTTFT_ComputedHitNeedsAMaterialHit"},
 		{"../../../../cmd/capacity-planner", "TestTTFT_ComputedHitTheLoadShapeMatchesTheMeasured"},
+	},
+	slo.SwitchTTFTFallbackBand: {
+		{"../slo", "TestTTFT_TheFallbackBandOffFromTheConstructor"},
+		{"../slo", "TestTTFT_TheFallbackBandPricesARefusedEstimate"},
+		{".", "TestStateAt_TheFallbackBandSwitchReachesThePrefillState"},
+		{"../../../signals/whatif", "TestTTFTAt_FallbackAnswersWhereTheModelRefuses"},
+		{"../../../signals/whatif", "TestTTFTAt_FallbackForARefusedEstimate"},
+		{"../../../signals/whatif", "TestRateForTTFT_FallbackSizesOnTheSafeSide"},
 	},
 	slo.SwitchTTFTTierLoad: {
 		{"../slo", "TestTTFT_TheTierLoadOffFromTheConstructor"},

@@ -59,6 +59,7 @@ func figureOf(r whatif.Result, unit string, worseIsHigh bool) Figure {
 		if v.Floor > 0 {
 			f.Floor = ptr(v.Floor)
 		}
+		f.Estimate = ttftFallbackEstimate(v)
 		return f
 	case whatif.Unanswerable:
 		return Figure{Refused: refusalOf(v)}
@@ -80,6 +81,25 @@ func decodeFallbackEstimate(a whatif.Answer, unit string) *Estimate {
 			"read below the band with the readings' slope about it; provisional, " + b.Words(),
 		Band: &EstimateBand{Lo: a.Value / b.Factor, Hi: ptr(a.Value * b.Factor), Factor: b.Factor, Spread: ptr(b.Spread()),
 			Wide: b.Wide(), Coverage: b.Coverage, Calibration: b.Calibration, Clusters: b.Recordings}}
+}
+
+// ttftFallbackEstimate is the estimate of a TTFT the TTFT fallback priced
+// (whatif.TTFT.Fallback): its own value, from EstimateTTFTFallback, its
+// basis the refusal it stands in for, with its band, the upper side widened
+// past the served peak. nil for the model's own figure.
+func ttftFallbackEstimate(t whatif.TTFT) *Estimate {
+	fb := t.Fallback
+	if fb == nil || !whatif.Finite(t.Seconds) {
+		return nil
+	}
+	b := fb.Band
+	band := &EstimateBand{Lo: fb.Lo, Hi: ptr(fb.Hi), Factor: fb.HiFactor, Wide: fb.HiFactor > whatif.EstimateWideFactor,
+		Coverage: b.Coverage, Calibration: b.Calibration, Clusters: b.Recordings}
+	if fb.HiFactor == b.Factor {
+		band.Spread = ptr(b.Spread())
+	}
+	return &Estimate{Value: ptr(t.Seconds), Unit: unitSeconds, Source: string(whatif.EstimateTTFTFallback),
+		ModelRefused: string(fb.Refused), Reason: fb.FallbackWords(), Band: band}
 }
 
 // LoopGainOf is g on the wire.

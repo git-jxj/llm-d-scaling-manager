@@ -225,6 +225,13 @@ F
 FMA
 Failed
 FailedCreate
+FallbackAboveServed
+FallbackForNoFixedLatency
+FallbackForNoPrefillCapacity
+FallbackForPastLowerBoundKnee
+FallbackLawHeld
+FallbackSlopeUncertain
+FallbackVPAtServedPeak
 FitNotSettled
 Fix
 FlowControlInferredOff
@@ -552,6 +559,7 @@ TPOTDistributionAbstained
 TPOTDistributionShortFit
 TPOTQuantileUnbounded
 TTFT
+TTFTFallback
 TYPE
 Target
 TargetBelowFloor
@@ -2756,6 +2764,7 @@ paused
 paused-replicas
 pd
 pd-pair-borrows-whole
+peak
 peak-under-queue
 peakClaimGPUs
 peaks
@@ -2772,6 +2781,7 @@ per
 per-Pod
 per-endpoint
 per-model
+per-rank
 per-replica
 per-request
 per-role
@@ -3154,6 +3164,7 @@ republishing
 request
 request-arrival
 request-processing
+request-time
 requestCount
 requestRate
 requestedBucketRetention
@@ -3527,6 +3538,7 @@ slo-ttft-computed-hit
 slo-ttft-decode-gate-charge
 slo-ttft-decode-speculating-held
 slo-ttft-decode-term
+slo-ttft-fallback-band
 slo-ttft-hop-unqueued
 slo-ttft-hop-window-means
 slo-ttft-imbalance-across-counts
@@ -3714,6 +3726,7 @@ stored
 stored-live
 str
 stream
+streamed
 strict
 string
 structural
@@ -3904,6 +3917,8 @@ truncated
 trustFraction
 trying
 ttft
+ttft-fallback
+ttft-fallback-law
 ttft-mixture
 ttft.percentile
 ttft.target
@@ -4188,6 +4203,7 @@ wholeReplicaCoverage
 whose
 why
 widely
+widened
 will
 window
 windowDropped
