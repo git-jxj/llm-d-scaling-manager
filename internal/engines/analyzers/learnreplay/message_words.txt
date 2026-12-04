@@ -50,6 +50,7 @@
 /bin/bash
 /bin/sh
 /bridge
+/dev/shm
 /etc/scaling-manager-prometheus-ca/ca.crt
 /mu
 /sat
@@ -288,6 +289,8 @@ KV-deferral
 KVBelowContext
 KVBoundSlots
 KVDeferralOutside
+KVTierOverMemoryLimit
+KVTierOverShm
 KVreq
 Kind
 KneeAtServedWork
@@ -318,6 +321,7 @@ LLMSM_QUOTA_SCOPE
 LLMSM_SCALE_TO_ZERO
 LLMSM_STICKY_SCALE_DOWN
 LLMSM_WATCH_NS
+LPSHeavyTail
 LWS
 Leader
 LeaderWorkerSet
@@ -398,6 +402,7 @@ Now
 OLS
 OUTSIDE
 OnePod
+OnsetUnvalidated
 Optimization
 Optimizer
 OutOf
@@ -1376,6 +1381,7 @@ emit
 emitted
 emitting
 empty
+emptyDir
 emptyIsMissing
 enable
 enable_chunked_prefill
@@ -3541,6 +3547,7 @@ single-sample
 singular
 sit
 size
+sizeLimit
 sized
 sizedBy
 sizedSeconds

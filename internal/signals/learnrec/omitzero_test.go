@@ -66,6 +66,7 @@ func TestCodec_R1FieldsAreLeftOutWhileZero(t *testing.T) {
 			"ExternalPrefixCacheQueryTokenRateKnown", "CachedTokenRateBySource", "KVTransferRates",
 			"KVReuseGapBuckets", "KVIdleBeforeEvictBuckets", "IterationTokensBuckets",
 			"PrefillTimeBuckets", "DecodeTimeBuckets", "KVTransferTimeBuckets", "KVTierTokens", "KVTierBytes",
+			"DevShmKnown", "DevShmMemory", "DevShmSizeLimit",
 			"ExternalKVTransferTokenRate", "ExternalKVTransferTokenRateKnown", "KVFetchInProgress", "KVFetchInProgressKnown"},
 		reflect.TypeFor[domain.RouterLatency](): {"TTFTSumRate", "TTFTCountRate", "TPOTBuckets", "FlowControlWaitBuckets",
 			"ProcessingBuckets", "ProcessingSumRate", "ProcessingCountRate", "RenderSumRate", "RenderCountRate",
