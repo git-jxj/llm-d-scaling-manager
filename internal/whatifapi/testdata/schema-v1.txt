@@ -18,6 +18,7 @@ Figure.batchBeyondFit.priced int64
 Figure.batchBeyondFit.ranks number
 Figure.boundBy array
 Figure.boundBy[] string
+Figure.continuous number
 Figure.estimate object
 Figure.estimate.band object
 Figure.estimate.band.calibration string
@@ -51,6 +52,7 @@ Figure.sensitivity.hi number
 Figure.sensitivity.hiRefused string
 Figure.sensitivity.lo number
 Figure.sensitivity.loRefused string
+Figure.streamed number
 Figure.uncapped number
 Figure.unit string
 Figure.upperBound boolean
@@ -1982,6 +1984,7 @@ inputs.policy.ttft object
 inputs.policy.ttft.from string
 inputs.policy.ttft.seconds number
 inputs.policy.ttft.statistic string
+inputs.prefillChunkedTailPS boolean
 inputs.prefillFLoadCurve boolean
 inputs.prefillHitAtCount boolean
 inputs.prefillHitModel object
@@ -2001,6 +2004,7 @@ inputs.prefillHitModel.tiers[] object
 inputs.prefillHitModel.tiers[].ratio number
 inputs.prefillHitModel.tiers[].shared boolean
 inputs.prefillHitModel.totalHit number
+inputs.prefillQueueTail boolean
 inputs.prefillVPPlateau boolean
 inputs.prefillVPServiceLine boolean
 inputs.schemaVersion number
@@ -2402,8 +2406,10 @@ inputsRequest.decodeLoopGain boolean
 inputsRequest.decodeVariant string
 inputsRequest.experimentalTTFT boolean
 inputsRequest.model string
+inputsRequest.prefillChunkedTailPS boolean
 inputsRequest.prefillFLoadCurve boolean
 inputsRequest.prefillHitAtCount boolean
+inputsRequest.prefillQueueTail boolean
 inputsRequest.prefillVPPlateau boolean
 inputsRequest.prefillVPServiceLine boolean
 inputsRequest.prefillVariant string
@@ -3048,8 +3054,10 @@ replay.inputs.decodeLoopGain boolean
 replay.inputs.decodeVariant string
 replay.inputs.experimentalTTFT boolean
 replay.inputs.model string
+replay.inputs.prefillChunkedTailPS boolean
 replay.inputs.prefillFLoadCurve boolean
 replay.inputs.prefillHitAtCount boolean
+replay.inputs.prefillQueueTail boolean
 replay.inputs.prefillVPPlateau boolean
 replay.inputs.prefillVPServiceLine boolean
 replay.inputs.prefillVariant string

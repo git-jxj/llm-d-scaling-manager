@@ -209,6 +209,9 @@ type DecodeTermEstimate struct {
 	// WholePromptTokens is the decode rows' mean whole prompt on the last
 	// cycle that read one, request-weighted; 0 with none.
 	WholePromptTokens float64
+	// Rest is the router's rest (DecodeTermCycle.RestLevel); the zero value
+	// where it is not read.
+	Rest RestFit
 }
 
 // DecodeTermCycle is what one cycle gives a window.
@@ -290,6 +293,12 @@ type DecodeTermCycle struct {
 	//     no real length. A median not above zero is NonPositiveHop.
 	//   - The fit is flagged HopFit.FromWindowMeans.
 	HopWindowMeans bool
+	// RestLevel learns the router's rest, its mean less both engines'
+	// (rest_level.go, DecodeTermEstimate.Rest), with
+	// slo.SwitchTTFTPrefillQueueTail; RestHalfLife is its forgetting's
+	// half-life, DefaultRestHalfLife where 0. Off, nothing is read.
+	RestLevel    bool
+	RestHalfLife time.Duration
 }
 
 // decodeSample is one pod-minute of a decode row.
@@ -305,6 +314,9 @@ type engineCycle struct {
 	at                    time.Time
 	prefill, decode, rate float64
 	prompt                float64
+	// itl and out are the decode rows' rate-weighted mean ITL and output
+	// tokens, 0 where not read (the rest's generation time).
+	itl, out float64
 	// held is the router holding requests; queued a prefill row with
 	// requests waiting (prefillQueued).
 	held, queued bool
@@ -328,6 +340,11 @@ type DecodeTermWindow struct {
 	engines []engineCycle
 	hops    []hopSample
 	lastHop time.Time
+	// rests is the router windows' rest (DecodeTermCycle.RestLevel),
+	// lastRest the last taken and restHalfLife the last cycle's half-life.
+	rests        []restSample
+	lastRest     time.Time
+	restHalfLife time.Duration
 	// now is the last cycle seen, whole the decode rows' whole prompt there
 	// and routerSeen whether a router mean was ever read.
 	now        time.Time
@@ -507,8 +524,12 @@ func (w *DecodeTermWindow) observeRouter(c DecodeTermCycle) {
 	p, pRate, pOK := engineMean(c.Prefill)
 	d, _, dOK := engineMean(c.Decode)
 	if pOK && dOK {
-		w.engines = append(w.engines, engineCycle{at: c.Now, prefill: p, decode: d, rate: pRate, prompt: c.PromptTokens,
-			held: c.RouterHeld, queued: prefillQueued(c.Prefill)})
+		e := engineCycle{at: c.Now, prefill: p, decode: d, rate: pRate, prompt: c.PromptTokens,
+			held: c.RouterHeld, queued: prefillQueued(c.Prefill)}
+		if c.RestLevel {
+			e.itl, e.out = decodeGeneration(c.Decode)
+		}
+		w.engines = append(w.engines, e)
 	}
 	r := c.Router
 	if r == nil || !(r.WindowSeconds > 0) || !finitePositive(r.TTFTSumRate) || !finitePositive(r.TTFTCountRate) {
@@ -522,6 +543,9 @@ func (w *DecodeTermWindow) observeRouter(c DecodeTermCycle) {
 		return
 	}
 	w.engines = slices.Clone(w.engines[cut:])
+	if c.RestLevel {
+		w.observeRest(c, r.TTFTSumRate/r.TTFTCountRate, r, span)
+	}
 	if !w.lastHop.IsZero() && c.Now.Sub(w.lastHop) < SampleSpacing {
 		return
 	}
@@ -672,6 +696,26 @@ func wholePrompt(rows []domain.ReplicaMetrics) (float64, bool) {
 	return weighted / weight, true
 }
 
+// decodeGeneration is the serving decode rows' rate-weighted mean ITL and
+// output tokens a request, 0 and 0 with no row reading both.
+func decodeGeneration(rows []domain.ReplicaMetrics) (itl, out float64) {
+	var wi, wo, rw float64
+	for _, rm := range rows {
+		rr, known := requestRate(rm)
+		if !Serving(rm) || !known || !finitePositive(rr) || rm.ITLState() != domain.ITLFinite || !finitePositive(rm.AvgITL) ||
+			!finitePositive(rm.AvgOutputTokens) {
+			continue
+		}
+		wi += rr * rm.AvgITL
+		wo += rr * rm.AvgOutputTokens
+		rw += rr
+	}
+	if !(rw > 0) {
+		return 0, 0
+	}
+	return wi / rw, wo / rw
+}
+
 // engineMean is the serving rows' mean AvgTTFT, weighted by request rate, and
 // that rate's sum. False with no such row.
 func engineMean(rows []domain.ReplicaMetrics) (mean, rate float64, ok bool) {
@@ -695,6 +739,7 @@ func (w *DecodeTermWindow) prune(now time.Time) {
 	w.decode = slices.DeleteFunc(w.decode, func(s decodeSample) bool { return now.Sub(s.at) > Retention })
 	w.spec = slices.DeleteFunc(w.spec, func(s decodeSample) bool { return now.Sub(s.at) > Retention })
 	w.hops = slices.DeleteFunc(w.hops, func(s hopSample) bool { return now.Sub(s.at) > Retention })
+	w.rests = slices.DeleteFunc(w.rests, func(s restSample) bool { return now.Sub(s.at) > Retention })
 	w.engines = slices.DeleteFunc(w.engines, func(e engineCycle) bool { return now.Sub(e.at) > engineHorizon })
 	maps.DeleteFunc(w.lastAt, func(_ string, at time.Time) bool { return now.Sub(at) > Retention })
 }
@@ -702,7 +747,11 @@ func (w *DecodeTermWindow) prune(now time.Time) {
 // Estimate is what the window supports now, as of its last cycle: each fit past
 // its latch, or its fall-back with the reason.
 func (w *DecodeTermWindow) Estimate() DecodeTermEstimate {
-	return DecodeTermEstimate{Decode: w.decodeFit, Hop: w.hopFit, Held: w.held(), WholePromptTokens: w.whole}
+	est := DecodeTermEstimate{Decode: w.decodeFit, Hop: w.hopFit, Held: w.held(), WholePromptTokens: w.whole}
+	if len(w.rests) > 0 {
+		est.Rest = fitRest(w.rests, w.now, w.restHalfLife)
+	}
+	return est
 }
 
 // held is the largest TTFT of the last HeldDecodeAge's quiet rows, a pair from

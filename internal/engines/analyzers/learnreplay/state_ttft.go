@@ -46,6 +46,19 @@ type PrefillState struct {
 	// PromptSupport is slo.SwitchTTFTPromptSupport: the longest prompt the
 	// window's histogram allows (whatif.PromptSpread.MaxRatio) is priced.
 	PromptSupport bool
+	// ChunkedTailPS is slo.SwitchTTFTChunkedTailPS: the window's histogram
+	// is split at the prefill engines' step budget and the first-come wait
+	// priced from the body (whatif.Prefill.ChunkedTail). Off unless the
+	// replay's options turn it on.
+	ChunkedTailPS bool
+	// QueueTail is slo.SwitchTTFTPrefillQueueTail: the prefill side is
+	// priced from the window's measured prompt sizes
+	// (whatif.Prefill.QueueTail). Off unless the replay's options turn it
+	// on.
+	QueueTail bool
+	// FrontQueue is the variant's latest cycles of row timing
+	// (whatif.FrontQueueWindow), kept with QueueTail only; nil otherwise.
+	FrontQueue *whatif.FrontQueueWindow
 	// PrefixAttention is slo.SwitchTTFTPrefixAttention: the planner prices a
 	// prefix hit's cost (whatif.Prefill.PrefixAttention, the prefill
 	// variant's hit on the prefill work, the decode variant's on the KV
@@ -174,9 +187,14 @@ func (w *shareWindow) read() (largest, least float64, full bool) {
 type ttftSamples struct {
 	// promptSupport is slo.SwitchTTFTPromptSupport (PrefillState.PromptSupport).
 	promptSupport bool
-	prompts       map[string]*whatif.PromptWindow
-	shares        map[string]*shareWindow
-	engineTTFT    map[string][]whatif.DecodeTTFT
+	// chunkedTail is slo.SwitchTTFTChunkedTailPS (PrefillState.ChunkedTailPS).
+	chunkedTail bool
+	// queueTail is slo.SwitchTTFTPrefillQueueTail (PrefillState.QueueTail).
+	queueTail  bool
+	frontQueue map[string]*whatif.FrontQueueWindow
+	prompts    map[string]*whatif.PromptWindow
+	shares     map[string]*shareWindow
+	engineTTFT map[string][]whatif.DecodeTTFT
 	// backlogs is each decode variant's latest backlog (backlogTrack.note).
 	backlogs  map[string]*backlogTrack
 	transfers map[string]*prefill.TransferWindow
@@ -443,6 +461,16 @@ func (t *ttftSamples) note(in domain.AnalyzerInput, cycle int, at time.Time) {
 			t.prompts[v] = &whatif.PromptWindow{}
 		}
 		t.prompts[v].Note(rowsOfVariant(in.ReplicaMetrics, v), cycle, at)
+		if t.queueTail {
+			if t.frontQueue == nil {
+				t.frontQueue = map[string]*whatif.FrontQueueWindow{}
+			}
+			if t.frontQueue[v] == nil {
+				t.frontQueue[v] = &whatif.FrontQueueWindow{}
+			}
+			t.frontQueue[v].Note(rowsOfVariant(in.ReplicaMetrics, v))
+			t.frontQueue[v].NoteBounds(in.RouterLatency)
+		}
 		t.prompts[v].NoteRouterPrefix(cycle, in.RouterLatency)
 	}
 	for v, d := range decode {
@@ -512,7 +540,10 @@ func (t *ttftSamples) noteTerm(in domain.AnalyzerInput, now time.Time, args func
 			PromptTokens: prompt, Router: in.RouterLatency,
 			RouterHeld:  in.SchedulerQueue != nil && in.SchedulerQueue.QueueSize > 0,
 			HopUnqueued: t.hopUnqueued, SpeculatingHeld: t.specHeld, ITLPerToken: t.itlPerToken,
-			HopWindowMeans: t.hopWindowMeans})
+			HopWindowMeans: t.hopWindowMeans,
+			// The planner's rest is the fit window's: a half-life of the
+			// window's retention, where the controller forgets in minutes.
+			RestLevel: t.queueTail, RestHalfLife: prefill.Retention})
 	}
 }
 
@@ -548,6 +579,9 @@ func (r *replayer) fillTTFT(st *State, in domain.AnalyzerInput, t *ttftSamples) 
 		ps.PromptTokens, ps.PromptFromCycle, ps.PromptToCycle, ps.PromptCycles = t.prompts[v].Prompt()
 		ps.PromptWindow = t.prompts[v].Clone()
 		ps.PromptSupport = t.promptSupport
+		ps.ChunkedTailPS = t.chunkedTail
+		ps.QueueTail = t.queueTail
+		ps.FrontQueue = t.frontQueue[v].Clone()
 		ps.PrefixAttention = t.prefixAttention
 		ps.ComputedHit = t.computedHit
 		ps.TierLoad = t.tierLoad

@@ -148,6 +148,7 @@ CV
 Ca
 Cannot
 Check
+ChunkedTailShared
 Closing
 ClusterQueue
 CoarseTPOTBucket
@@ -385,6 +386,7 @@ NonPositiveDecodeBase
 NonPositiveDecodePlane
 NonPositiveHop
 NonPositiveIntercept
+NonPositiveRest
 NonPositiveSlope
 NonPositiveStepSlope
 NotTriggerScaleUp
@@ -447,6 +449,7 @@ Pods
 Poisson
 Pre-populated
 Preemptions
+PrefillQueueTail
 PrefixHitAtCount
 PrefixHitHeld
 Preserving
@@ -499,6 +502,7 @@ Retention
 Retrying
 RollingOut
 RouterHopAssumed
+RouterRestLearned
 Running
 S
 SCALE_FROM_ZERO_ENGINE_MAX_CONCURRENCY
@@ -567,6 +571,7 @@ TooFewHopWindows
 TooFewImbalanceMinutes
 TooFewLowLoadMinutes
 TooFewPromptClusters
+TooFewRestWindows
 TooFewTimedMinutes
 TooManySlots
 TransferHeld
@@ -2228,6 +2233,7 @@ lmcache_mp_lookup_requested_tokens_total
 lo
 load
 load-aware
+load-path
 loadAware
 loadAwareByHit
 loadAwareBySpread
@@ -2834,6 +2840,7 @@ podsNeeded
 podsOmitted
 point
 pointer
+points
 policies
 policy
 policy-namespace
@@ -3523,6 +3530,7 @@ slo-tpot-below-band
 slo-transient
 slo-ttft
 slo-ttft-cached-token-cost
+slo-ttft-chunked-tail-ps
 slo-ttft-computed-hit
 slo-ttft-decode-gate-charge
 slo-ttft-decode-speculating-held
@@ -3535,6 +3543,7 @@ slo-ttft-joint-inputs
 slo-ttft-low-load-decode-ttft
 slo-ttft-measured-spread
 slo-ttft-measured-transfer
+slo-ttft-prefill-queue-tail
 slo-ttft-prefix-attention
 slo-ttft-price
 slo-ttft-processor-sharing

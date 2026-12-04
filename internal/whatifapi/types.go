@@ -48,6 +48,18 @@ type InputsRequest struct {
 	// --prefill-vp-service-line): opt-in, off by default, and not validated,
 	// so every figure reads outside the validated region.
 	PrefillVPServiceLine bool `json:"prefillVPServiceLine,omitempty"`
+	// PrefillChunkedTailPS prices the first-come prefill wait from the
+	// computed prompt's body up to the step budget, the prompts past it as
+	// processor sharing (the CLI's --prefill-chunked-tail-ps): opt-in, off
+	// by default, and not validated, so every figure reads outside the
+	// validated region.
+	PrefillChunkedTailPS bool `json:"prefillChunkedTailPS,omitempty"`
+	// PrefillQueueTail prices the prefill side from the measured
+	// computed-prompt sizes: their own times, the long prompts' slots
+	// and the slot wait as a mixture (the CLI's --prefill-queue-tail):
+	// opt-in, off by default, and not validated, so every figure reads
+	// outside the validated region.
+	PrefillQueueTail bool `json:"prefillQueueTail,omitempty"`
 	// PrefillFLoadCurve prices f, the prefill imbalance, against the load
 	// per pod at each prefill count whose fit is identified (the CLI's
 	// --prefill-f-load-curve): opt-in, off by default, validated on lab
@@ -169,6 +181,14 @@ type InputsResponse struct {
 	// prefill service line (InputsRequest.PrefillVPServiceLine); absent
 	// otherwise.
 	PrefillVPServiceLine bool `json:"prefillVPServiceLine,omitempty"`
+	// PrefillChunkedTailPS says the source was read with the prompt body
+	// at the step budget priced (InputsRequest.PrefillChunkedTailPS);
+	// absent otherwise.
+	PrefillChunkedTailPS bool `json:"prefillChunkedTailPS,omitempty"`
+	// PrefillQueueTail says the source was read with the measured
+	// prompt sizes priced (InputsRequest.PrefillQueueTail); absent
+	// otherwise.
+	PrefillQueueTail bool `json:"prefillQueueTail,omitempty"`
 	// PrefillFLoadCurve says the source was read with f against the load
 	// (InputsRequest.PrefillFLoadCurve); absent otherwise.
 	PrefillFLoadCurve bool `json:"prefillFLoadCurve,omitempty"`
@@ -441,9 +461,15 @@ type Figure struct {
 	// operating rate, and the TPOTs at a rate) and moves none of them;
 	// absent on an inverse figure (a rate for a target), on a TTFT, and
 	// where the gain is not under 1.
-	Kappa           *float64 `json:"kappa,omitempty"`
-	Sensitivity     *Span    `json:"sensitivity,omitempty"`
-	Floor           *float64 `json:"floor,omitempty"`
+	Kappa       *float64 `json:"kappa,omitempty"`
+	Sensitivity *Span    `json:"sensitivity,omitempty"`
+	Floor       *float64 `json:"floor,omitempty"`
+	// Continuous is a TTFT percentile before it was read off the scored
+	// histogram's bounds (whatif.TTFT.Continuous): a diagnostic.
+	Continuous *float64 `json:"continuous,omitempty"`
+	// Streamed is a TTFT of the streamed requests alone, where the figure
+	// prices a non-streamed share (whatif.TTFT.Streamed).
+	Streamed        *float64 `json:"streamed,omitempty"`
 	Uncapped        *float64 `json:"uncapped,omitempty"`
 	PrefillOnlyRate *float64 `json:"prefillOnlyRate,omitempty"`
 	BoundBy         []string `json:"boundBy,omitempty"`

@@ -188,6 +188,17 @@ type Knobs struct {
 	// Assume.PromptCV, and where the replay did not turn on
 	// slo.SwitchTTFTPromptSupport.
 	PromptMaxRatio float64
+	// PromptBody is the prompt split at the prefill step budget
+	// (whatif.ReadPromptBody) of the same histograms, stated by a backtest
+	// step where the Pricer prices one (ChunkedTailPricer); nil is none, and
+	// the pricer reads its own window's.
+	PromptBody *whatif.PromptBody
+	// PromptSizes is the measured computed-prompt size distribution
+	// (whatif.ReadPromptSizes) of the same histograms, stated by a
+	// backtest step where the Pricer prices one (QueueTailPricer); nil
+	// is none, and the pricer reads its own window's. Its budget and
+	// slots are the pricer's to state.
+	PromptSizes *whatif.PromptSizes
 	// OutputDispersion is the spread of the output lengths, D =
 	// E[O^2]/E[O]^2 (shape.Dispersion), that a backtest step's decode rows
 	// read, priced in place of the fit's where the replay turned

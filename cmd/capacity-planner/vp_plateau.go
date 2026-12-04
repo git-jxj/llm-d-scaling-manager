@@ -6,6 +6,7 @@ import (
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/learnreplay"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/saturation"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/slo"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/whatifapi"
 )
@@ -65,6 +66,12 @@ func (f *answerFlags) replayOptions() learnreplay.Options {
 	}
 	if f.hitAtCount {
 		on(sw, learnreplay.PackageSaturation, saturation.SwitchPrefillHitAtCount)
+	}
+	if f.queueTail {
+		on(sw, learnreplay.PackageSLO, slo.SwitchTTFTPrefillQueueTail)
+	}
+	if f.chunkedTailPS {
+		on(sw, learnreplay.PackageSLO, slo.SwitchTTFTChunkedTailPS)
 	}
 	if f.vpServiceLine {
 		on(sw, learnreplay.PackageSaturation, saturation.SwitchPrefillVPServiceLine)
