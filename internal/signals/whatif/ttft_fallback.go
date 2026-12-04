@@ -87,10 +87,24 @@ var fallbackFor = map[Reason]Flag{
 	PastLowerBoundKnee: FallbackForPastLowerBoundKnee,
 }
 
-// TTFTFallbackBand is the band of a TTFT figure the fallback priced. It is
-// not yet calibrated: EstimateWideFactor, marked untested
-// (EstimateCalibratedUntested).
-var TTFTFallbackBand = FallbackBand{Factor: EstimateWideFactor, Calibration: EstimateCalibratedUntested, Of: "streamed TTFT"}
+// TTFTFallbackBand is the band of a TTFT figure the fallback priced,
+// calibrated under a pre-registration before it was scored: on the
+// development recordings of one P/D fleet where the classic model refused
+// every test step (a 50% time split; two never queued for capacity, one had
+// no a), the fallback's mean and p90 TTFT against the router's measured
+// STREAMED TTFT over each step's window (non-streamed requests are not
+// TTFT). The factor is e to the 90th percentile of the absolute log ratio,
+// pooled over the three recordings: 714 figures. It reads low on all three,
+// a median of 0.71 to 0.80 of what was measured, and the band is not
+// re-centred on that. Held out by recording it fell short: the factor from
+// the other two held 100%, 46% and 93% of each, and the upper side read
+// under the measured p90 on 31% of the held-out p90 figures. So it is
+// provisional (ttftFallbackCaveat).
+var TTFTFallbackBand = FallbackBand{Factor: 1.57, Coverage: 0.9, Figures: 714, Recordings: 3, Calibration: EstimateCalibratedPooled,
+	Of: "streamed TTFT"}
+
+// ttftFallbackCaveat is what a fallback figure's words say of its band.
+const ttftFallbackCaveat = "provisional: the fallback read low on the development days, and held out by day its band fell short"
 
 // FallbackPrefill is the TTFT fallback's prefill of a fleet (TTFTFleet.Fallback).
 type FallbackPrefill struct {
@@ -320,6 +334,19 @@ func (fl TTFTFleet) rateFallback(t TTFTTarget, u Unanswerable) Result {
 	return a
 }
 
+// Mark is r, a figure priced on a fleet the fallback priced whole (Refused
+// set: the fleet's prefill is the fallback's), with the fallback's flags: a
+// knee or an onset read off that prefill is the fallback's too. Any other r
+// is returned as it is.
+func (fb FallbackPrefill) Mark(r Result) Result {
+	a, ok := r.(Answer)
+	if !ok || fb.Refused == nil {
+		return r
+	}
+	a.Flags = fb.fallbackFlags(a.Flags, *fb.Refused)
+	return a
+}
+
 // fallbackRefused is the fallback's own refusal r, standing for the model's
 // u: r's reason, with u's named in its detail and flags, so it is never
 // silent which refusal it could not stand in for.
@@ -338,6 +365,9 @@ func fallbackRefused(r Result, u Unanswerable) Result {
 func (b TTFTFallbackBasis) FallbackWords() string {
 	w := fmt.Sprintf("fallback: the TTFT model refused (%s: %s), so V_P and a are taken from the per-rank request-time law; %s",
 		b.Refused, b.Detail, b.Band.Words())
+	if b.Band.Calibration != EstimateCalibratedUntested {
+		w += "; " + ttftFallbackCaveat
+	}
 	if b.HiFactor > b.Band.Factor && !math.IsInf(b.HiFactor, 0) {
 		w += fmt.Sprintf("; the upper side widened to x%.2f past the served peak", b.HiFactor)
 	}

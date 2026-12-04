@@ -221,3 +221,38 @@ func TestTTFTAt_FallbackWidensPastTheServedPeak(t *testing.T) {
 	assert.InDelta(t, 1.1*TTFTFallbackBand.Factor, over.Fallback.HiFactor, 1e-9)
 	assert.InDelta(t, over.Seconds*over.Fallback.HiFactor, over.Fallback.Hi, 1e-12)
 }
+
+// The sensitivity sweep's corners carry no fallback: the span is the model's
+// own, so a corner the model refuses stays refused.
+func TestSensitivityFleets_CornersCarryNoFallback(t *testing.T) {
+	est := servedOnlyEstimate()
+	p, _ := PrefillFromEstimate(est)
+	fl := fallbackTestFleet(p)
+	fb, ok := FallbackFromEstimate(est, nil)
+	require.True(t, ok)
+	fl.Fallback = &fb
+	corners := SensitivityFleets(fl)
+	require.NotEmpty(t, corners)
+	for _, c := range corners {
+		assert.Nil(t, c.Fallback)
+		_, refused := TTFTAt(c, 2, 0.9).(Unanswerable)
+		assert.True(t, refused, "served only, no fallback: the corner is the model's refusal")
+	}
+	require.NotNil(t, fl.Fallback, "the fleet itself keeps its fallback")
+}
+
+// A knee off a fleet the fallback priced whole carries the fallback's flags;
+// one off a fleet the model prices does not.
+func TestFallbackPrefill_MarksAKneeOffItsOwnPrefill(t *testing.T) {
+	refused := refuse(NoFixedLatency, "no a")
+	whole := FallbackPrefill{Refused: &refused, Flags: []Flag{FallbackLawHeld}}
+	knee := Answer{Value: 10, Flags: []Flag{VPLowerBound}}
+	got, ok := whole.Mark(knee).(Answer)
+	require.True(t, ok)
+	assert.True(t, got.HasFlag(TTFTFallback))
+	assert.True(t, got.HasFlag(FallbackForNoFixedLatency))
+	assert.True(t, got.HasFlag(FallbackLawHeld))
+	assert.Equal(t, []Flag{VPLowerBound}, knee.Flags, "not changed in place")
+	standing := FallbackPrefill{}
+	assert.Equal(t, Result(knee), standing.Mark(knee))
+}

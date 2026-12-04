@@ -1715,7 +1715,12 @@ func (pf *pricedFleet) knee() whatif.Result {
 		return *pf.refused
 	}
 	price := func(fl whatif.TTFTFleet) whatif.Result { return whatif.PrefillKnee(fl.Prefill) }
-	return pf.servedKneeFloor(withSpan(price(pf.atServedWork(pf.fleet)), pf.corners(price)))
+	r := pf.servedKneeFloor(withSpan(price(pf.atServedWork(pf.fleet)), pf.corners(price)))
+	if fb := pf.fleet.Fallback; fb != nil {
+		// A knee read off the fallback's prefill is the fallback's.
+		r = fb.Mark(r)
+	}
+	return r
 }
 
 // servedKneeFloor is r, a prefill knee, raised to the computed-token work
