@@ -137,3 +137,25 @@ func TestDecodeKnee_HeldToAResourceRow(t *testing.T) {
 		t.Errorf("a lower-bound row moved the knee to %g from %g", got.Value, base.Value)
 	}
 }
+
+// A cost read flat at low use and risen only far above it, nothing read
+// between, does not locate its onset: not reached, at least the most use
+// read flat (issue 655). Within OnsetMaxGap it is located as before.
+func TestOnsetOf_ARiseAcrossAGapIsNotLocated(t *testing.T) {
+	var pts []UsePoint
+	for u := 1.0; u <= 14; u++ {
+		pts = append(pts, UsePoint{Use: u, Cost: 1})
+	}
+	gap := append(pts, UsePoint{Use: 500, Cost: 10}, UsePoint{Use: 501, Cost: 10}, UsePoint{Use: 502, Cost: 10})
+	o := OnsetOf(gap)
+	if o.Reached || o.Value != 14 || !o.Seen {
+		t.Errorf("across a gap: %+v, want not reached, at least 14", o)
+	}
+	if l := o.Limit(BoundKVTransfer); l.Source != LimitLowerBound || l.Value != 14 {
+		t.Errorf("an onset not located is a lower bound at the most read flat: %+v", l)
+	}
+	near := append(pts, UsePoint{Use: 15, Cost: 10}, UsePoint{Use: 16, Cost: 10}, UsePoint{Use: 17, Cost: 10})
+	if n := OnsetOf(near); !n.Reached || n.Value < 13 || n.Value > 15 {
+		t.Errorf("no gap: %+v, want reached at 13 to 15", n)
+	}
+}
