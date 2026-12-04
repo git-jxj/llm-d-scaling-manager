@@ -1252,6 +1252,7 @@ describes
 desiredReplicas
 detail
 detected
+development
 device
 device-cached
 device_memory_utilization

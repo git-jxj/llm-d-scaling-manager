@@ -35,6 +35,12 @@ import (
 // least what it served); a is s0 plus the overhead outside the engine's
 // prefill and queue. Every other input is the model's own.
 //
+// Either V_P is a lower bound: the law counts a rank as serving one request
+// at a time, and an engine that batches prefills serves more. So past the
+// fallback's knee no TTFT is priced, as past any lower bound's
+// (PastLowerBoundKnee, named in the refusal's detail), and the knee is
+// floored at the work the pods served where the caller keeps it.
+//
 // A figure the fallback prices carries TTFTFallback, the flag of the
 // refusal it stands in for (FallbackFor*), and its band (TTFT.Fallback):
 // TTFTFallbackBand's factor either side, calibrated on held-out
@@ -179,7 +185,11 @@ func FallbackEstimate(est prefill.Estimate) (prefill.Estimate, []Flag, bool) {
 			// at least that, so it stands, a lower bound.
 			flags = append(flags, FallbackVPAtServedPeak)
 		} else {
-			out.VP, out.VPLowerBound, out.VPLowerBoundReason, out.VPFlooredAtServed = law.VP, false, "", false
+			// The law's capacity counts a rank as serving one request at a
+			// time; an engine that batches prefills serves more, so it is a
+			// lower bound too: past its knee nothing is priced, and the knee
+			// is floored at the work the pods served (ServedKneeFloor).
+			out.VP, out.VPLowerBound, out.VPLowerBoundReason, out.VPFlooredAtServed = law.VP, true, "", false
 			out.VPAboveSlopeBound = false
 			out.VPPromptTokens = law.Prompt
 			// The prompts V_P was read over are checked only where the
@@ -227,16 +237,15 @@ func (p Prefill) withFallback(from Prefill) Prefill {
 	return out
 }
 
-// fallbackFleet is fl with its prefill the fallback's, and no fallback. A
-// knee priced from a lower bound is priced as a knee (Saturated past it),
-// not refused (LowerBoundKneeUnpriced): the fallback's V_P is at least the
-// law's capacity and what the pods served, and a figure near that knee is
-// flagged and widened instead (FallbackAboveServed).
+// fallbackFleet is fl with its prefill the fallback's, and no fallback.
+// The fallback's V_P is a lower bound either way (FallbackEstimate), so a
+// rate past its knee is priced as the fleet prices a lower bound's
+// (LowerBoundKneeUnpriced): the fallback never calls a fleet saturated on a
+// bound.
 func (fl TTFTFleet) fallbackFleet() TTFTFleet {
 	out := fl
 	out.Prefill = fl.Prefill.withFallback(fl.Fallback.From)
 	out.Fallback = nil
-	out.LowerBoundKneeUnpriced = false
 	return out
 }
 

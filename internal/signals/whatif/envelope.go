@@ -451,6 +451,11 @@ func (e Envelope) Judge(f Figure) Validation {
 			return Validation{Outside: why}
 		}
 	}
+	// A figure the TTFT fallback priced is judged by its own band
+	// (TTFTFallbackBand), calibrated apart; no row of the model's measured it.
+	if slices.Contains(f.Flags, TTFTFallback) {
+		return Validation{Outside: "the TTFT fallback: judged by its own band, not the model's envelope"}
+	}
 	// A V_P priced at a prompt the minutes it was read over did not run is
 	// outside the region it was learned in, whatever row the figure matches.
 	if slices.Contains(f.Flags, VPPromptNotCovered) {

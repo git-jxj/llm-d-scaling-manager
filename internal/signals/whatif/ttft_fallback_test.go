@@ -41,7 +41,7 @@ func TestFallbackEstimate_TakesOnlyWhatIsMissing(t *testing.T) {
 	require.True(t, ok, "the served peak alone")
 	assert.InDelta(t, law.VP, got.VP, 1e-9, "the law's capacity, above the served peak")
 	assert.Equal(t, prefill.SourceFallbackLaw, got.VPSource)
-	assert.False(t, got.VPLowerBound)
+	assert.True(t, got.VPLowerBound, "the law counts one request a rank at a time: a lower bound")
 	assert.InDelta(t, 0.9, got.A, 1e-12, "a learned stands")
 	assert.InDelta(t, law.S0/4, got.VPRequestSeconds, 1e-12, "s0 a request on a rank, a quarter of it on the row")
 	assert.Empty(t, flags)
@@ -126,7 +126,6 @@ func TestTTFTAt_FallbackAnswersWhereTheModelRefuses(t *testing.T) {
 	direct := fl
 	direct.Fallback = nil
 	direct.Prefill = fl.Prefill.withFallback(fb.From)
-	direct.LowerBoundKneeUnpriced = false
 	want := mustTTFT(t, TTFTAt(direct, 2, 0.9))
 	assert.InDelta(t, want.Seconds, got.Seconds, 1e-12)
 }
@@ -255,4 +254,29 @@ func TestFallbackPrefill_MarksAKneeOffItsOwnPrefill(t *testing.T) {
 	assert.Equal(t, []Flag{VPLowerBound}, knee.Flags, "not changed in place")
 	standing := FallbackPrefill{}
 	assert.Equal(t, Result(knee), standing.Mark(knee))
+}
+
+// Past the fallback's own knee nothing is priced: its V_P is a lower bound,
+// so the fallback never calls the fleet saturated on it, and the refusal
+// names the one it stood in for.
+func TestTTFTAt_FallbackNeverSaturatesOnABound(t *testing.T) {
+	est := servedOnlyEstimate()
+	p, _ := PrefillFromEstimate(est)
+	fl := fallbackTestFleet(p)
+	fb, ok := FallbackFromEstimate(est, nil)
+	require.True(t, ok)
+	fl.Fallback = &fb
+	knee := mustTTFT(t, TTFTAt(fl, 1, 0.9)).PrefillKnee
+	u, ok := TTFTAt(fl, 1.2*knee, 0.9).(Unanswerable)
+	require.True(t, ok)
+	assert.Equal(t, PastLowerBoundKnee, u.Reason, "not Saturated")
+	assert.Contains(t, u.Detail, "the TTFT fallback, in place of NoPrefillCapacity")
+	assert.Contains(t, u.Flags, TTFTFallback)
+}
+
+// The model's envelope never validates a figure the fallback priced.
+func TestEnvelope_NeverValidatesAFallbackFigure(t *testing.T) {
+	v := DefaultEnvelope().Judge(Figure{Kind: FigureTTFT, Percentile: 0.9, Flags: []Flag{TTFTFallback}})
+	assert.False(t, v.Validated())
+	assert.Contains(t, v.String(), "the TTFT fallback")
 }
