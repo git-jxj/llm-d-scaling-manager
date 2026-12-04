@@ -2369,7 +2369,7 @@ var heldBy = map[string][]heldTest{
 	// at k above 0 (the parity loop), reach the slo v2 learner's cycle, and
 	// hold it on in the planner.
 	slo.SwitchSpecAcceptedAtMostK: {
-		{"../slo", "TestSpecAcceptedAtMostK_OffFromTheConstructor"},
+		{"../slo", "TestSpecAcceptedAtMostK_OnFromTheConstructor"},
 		{"../slo", "TestSpecAcceptedAtMostK_ReadsKFromTheStore"},
 		{"../../../domain", "TestAcceptedOverMax_IsTheITLLinesBound"},
 		{"../../../signals/whatif", "TestDecodeCycleAcceptedAtMost_WithholdsTheDraftsOverK"},

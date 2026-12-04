@@ -12,4 +12,4 @@ engine          vLLM release not recorded
 line check      not run: 0 rows to compare at fill 0.30 to 0.80, want 5 (0 on a ramp, 0 above the band, 65 older than 30m0s)
 flags: AssumedShape (IL 8000, OL 200); HeldLine; UnvalidatedTTFT; VPLowerBound; VPScaledToPrompt; AssumedPromptSpread; BelowFittedBand; SpreadBeyondProcessorSharing; FlowControlInferredOff; KVBoundSlots; AssumedPoissonArrivals; TransferHeld
 estimate from no readings of the line's own of a 580-cycle recording, not a guarantee; see basis (-o json)
-TTFT is not a bound, and is validated only where its figure says so: at the assumed prompt cv 2 it read 1.1x to 4.1x the router's percentile on the P2 recordings; at the sent spread (cv 0.06) up to 33% under it.
+TTFT is not a bound, and is validated only where its figure says so: at the assumed prompt cv 2 it read 1.2x to 4.1x the router's percentile on the P2 recordings; at the sent spread (cv 0.06) up to 33% under it.

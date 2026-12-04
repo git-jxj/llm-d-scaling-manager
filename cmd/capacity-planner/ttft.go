@@ -74,7 +74,7 @@ const outputSpreadUnreadWords = "no output-length histogram: KVreq is ILeff + OL
 // (TestTTFTFrozen_TheNotesFigures, learnreplay).
 const (
 	ttftNoteOpen     = "TTFT is not a bound, and is validated only where its figure says so: "
-	ttftNoteAssumed  = "at the assumed prompt cv %s it read 1.1x to 4.1x the router's percentile on the P2 recordings; at the sent spread (cv 0.06) up to 33%% under it."
+	ttftNoteAssumed  = "at the assumed prompt cv %s it read 1.2x to 4.1x the router's percentile on the P2 recordings; at the sent spread (cv 0.06) up to 33%% under it."
 	ttftNoteMeasured = "at the sent spread (cv 0.06) it read up to 33% under the router's percentile on the P2 recordings."
 	// ttftNoteArrivals stands for both: the P2 table was read at Poisson arrivals.
 	ttftNoteArrivals = "the P2 recordings never checked it at a stated Ca^2; the measured envelope did only where a figure reads validated."

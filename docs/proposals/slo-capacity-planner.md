@@ -1584,7 +1584,7 @@ files are regression pins, read back from the code.
 **Every TTFT output says what it is.** Each figure prints `UNVALIDATED`, with
 `V_P ASSUMED` when `--assume-vp` supplied it and `a ASSUMED` when `--assume-a` did. The closing line, and the JSON's
 `note`, give the direction for what the CLI can print: "at the assumed prompt
-cv 2 it read 1.1x to 4.1x the router's percentile on the P2 recordings; at the
+cv 2 it read 1.2x to 4.1x the router's percentile on the P2 recordings; at the
 sent spread (cv 0.06) up to 33% under it". At `cv` 2 the frozen table in
 `ttft_validation_test.go` reads 13 of 14 levels over the 25% mark, none under,
 and one pass; `TestTTFTFrozen_TheNotesFigures` holds the note to the table. With

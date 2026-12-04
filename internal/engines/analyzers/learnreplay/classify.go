@@ -238,7 +238,7 @@ var valueRules = map[string]rule{
 	// The resource a service rate is bound by
 	// (domain.VariantCapacity.ServiceRate[].BoundBy) is a constant too.
 	"ContainerResources.Pod":       rename("pod"),
-	"ContainerResources.Container": rename("container"),
+	"ContainerResources.Container": rename("name"),
 	"Component":                    {class: classVocab},
 	"BoundBy":                      {class: classVocab},
 	"FlowControl":                  {class: classVocab},

@@ -5,4 +5,4 @@ prefill  2.54 r/s           TTFT p90                                 OUTSIDE VAL
 fleet    2.54 r/s           TTFT p90, end to end                     OUTSIDE VALIDATED REGION (prompt spread not measured (cv 2 assumed), measured at cv 0.0462 to 0.0721) [1.75 .. 3.12] at V_P and f +-15%
 flags: UnvalidatedTTFT; VPLowerBound; VPScaledToPrompt; AssumedPromptSpread; SpreadBeyondProcessorSharing; FlowControlInferredOff; BelowFittedBand; KVBoundSlots; AssumedShape (IL 8000, OL 200); HeldLine; AssumedPoissonArrivals; TransferHeld
 estimate from no readings of the line's own of a 580-cycle recording, not a guarantee; see basis (-o json)
-TTFT is not a bound, and is validated only where its figure says so: at the assumed prompt cv 2 it read 1.1x to 4.1x the router's percentile on the P2 recordings; at the sent spread (cv 0.06) up to 33% under it.
+TTFT is not a bound, and is validated only where its figure says so: at the assumed prompt cv 2 it read 1.2x to 4.1x the router's percentile on the P2 recordings; at the sent spread (cv 0.06) up to 33% under it.
