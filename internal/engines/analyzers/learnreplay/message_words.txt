@@ -148,6 +148,7 @@ CV
 Ca
 Cannot
 Check
+ChunkedTailShared
 Closing
 ClusterQueue
 CoarseTPOTBucket
@@ -254,6 +255,7 @@ HEALTH_PROBE_BIND_ADDRESS
 HPA
 HPA/KEDA
 HPAs
+HTTP
 Health
 HeldByDecodeAdmission
 HeldLine
@@ -386,6 +388,7 @@ NonPositiveDecodeBase
 NonPositiveDecodePlane
 NonPositiveHop
 NonPositiveIntercept
+NonPositiveRest
 NonPositiveSlope
 NonPositiveStepSlope
 NotTriggerScaleUp
@@ -448,6 +451,7 @@ Pods
 Poisson
 Pre-populated
 Preemptions
+PrefillQueueTail
 PrefixHitAtCount
 PrefixHitHeld
 Preserving
@@ -500,6 +504,7 @@ Retention
 Retrying
 RollingOut
 RouterHopAssumed
+RouterRestLearned
 Running
 S
 SCALE_FROM_ZERO_ENGINE_MAX_CONCURRENCY
@@ -568,6 +573,7 @@ TooFewHopWindows
 TooFewImbalanceMinutes
 TooFewLowLoadMinutes
 TooFewPromptClusters
+TooFewRestWindows
 TooFewTimedMinutes
 TooManySlots
 TransferHeld
@@ -946,6 +952,7 @@ cacheReason
 cached
 cached-token
 calibrated
+call
 called
 callers
 calm
@@ -1168,6 +1175,7 @@ declared
 declares
 declined
 decode
+decode-api
 decode-at-mu
 decode-at-planner-fill
 decode-burst-fill
@@ -1183,8 +1191,11 @@ decode-pods
 decode-queue-unknown
 decode-request-rate
 decode-residence-pull
+decode-routing
 decode-style
+decode-ttft
 decode-ttft-mean
+decode-wait
 decodeBase
 decodeBaseNet
 decodeFillReads
@@ -1401,6 +1412,7 @@ ep_size
 episode
 episodeGap
 eplb_config
+epp
 eppQueueBytes
 eppQueueSize
 equation
@@ -1513,6 +1525,7 @@ fitted
 fitting
 fix
 fixed
+fixedSeconds
 flag
 flagged
 flags
@@ -1583,6 +1596,7 @@ from
 fromBucket
 fromG
 fromLastConstraintsAge
+front
 frontend
 frozen
 full
@@ -1791,6 +1805,7 @@ instance
 instant
 instead
 int
+intake
 integer
 intercept
 interface
@@ -2022,6 +2037,7 @@ kv-cache-utilization-scorer
 kv-per-request-above-context
 kv-per-request-hits-resident
 kv-per-request-output-dispersion
+kv-pull
 kvCacheThreshold
 kvCacheUsagePct
 kvCeiling
@@ -2236,6 +2252,7 @@ lmcache_mp_lookup_requested_tokens_total
 lo
 load
 load-aware
+load-path
 loadAware
 loadAwareByHit
 loadAwareBySpread
@@ -2524,6 +2541,7 @@ nest
 nested
 net
 network
+network-sidecar
 never
 new
 newEntries
@@ -2591,6 +2609,7 @@ nominal
 nominal-lent-out
 non-nil
 non-queue
+non-streamed
 none
 noneArrivedSince
 none|
@@ -2844,6 +2863,7 @@ podsNeeded
 podsOmitted
 point
 pointer
+points
 policies
 policy
 policy-namespace
@@ -2873,6 +2893,7 @@ prefill-a-low-load-by-rate
 prefill-a-low-load-per-rank
 prefill-a-median-overhead
 prefill-a-quadratic
+prefill-api
 prefill-bound
 prefill-bound-held-confidence
 prefill-busy
@@ -2880,17 +2901,21 @@ prefill-busy-minutes
 prefill-capacity-observe
 prefill-capacity-observed
 prefill-catchup
+prefill-compute
 prefill-demand-held
 prefill-f-busy-minutes
 prefill-f-load-curve
 prefill-f-pooled-minutes
+prefill-front
 prefill-hit-at-count
 prefill-knee
 prefill-latency
 prefill-pods
+prefill-queue
 prefill-queue-by-capacity
 prefill-request-rate
 prefill-required
+prefill-routing
 prefill-spare
 prefill-throughput-bound-reading
 prefill-time-mean
@@ -3193,6 +3218,7 @@ resolved
 resolves
 resource
 resources
+response
 rest
 rest-client-timeout
 restart
@@ -3251,15 +3277,18 @@ round
 routed
 routedVariants
 router
+router-hop
 router-processing-histogram
 router-tpot-histogram
 router-tpot-mean
 router-ttft-histogram
 router-ttft-mean
+router-wait
 routerBacklogOwed
 routerBacklogOwedBy
 routerMeasured
 routing
+routing-proxy
 row
 rowEngineRanks
 rows
@@ -3533,6 +3562,7 @@ slo-tpot-below-band
 slo-transient
 slo-ttft
 slo-ttft-cached-token-cost
+slo-ttft-chunked-tail-ps
 slo-ttft-computed-hit
 slo-ttft-decode-gate-charge
 slo-ttft-decode-speculating-held
@@ -3545,6 +3575,7 @@ slo-ttft-joint-inputs
 slo-ttft-low-load-decode-ttft
 slo-ttft-measured-spread
 slo-ttft-measured-transfer
+slo-ttft-prefill-queue-tail
 slo-ttft-prefix-attention
 slo-ttft-price
 slo-ttft-processor-sharing
@@ -3724,6 +3755,7 @@ stored
 stored-live
 str
 stream
+streamed
 strict
 string
 structural
@@ -3861,6 +3893,7 @@ together
 tok/s
 token
 tokenSec
+tokenize
 tokens
 tokens-per-iteration
 tokens/s

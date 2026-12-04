@@ -740,6 +740,14 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	// from the constructor) and not in PlannerSwitches, so it moves no
 	// golden: no replay turns it on. Its unit tests hold it (heldBy).
 	slo.SwitchTTFTPromptSupport: nil,
+	// The prompt body at the step budget, planner-only (off from the
+	// constructor; the analyzer prices no body) and not in PlannerSwitches,
+	// so it moves no golden: no replay turns it on. Its unit tests hold it
+	// (heldBy).
+	slo.SwitchTTFTChunkedTailPS: nil,
+	// The measured prompt sizes' queue, planner-only in the same way: no
+	// replay turns it on, and its unit tests hold it (heldBy).
+	slo.SwitchTTFTPrefillQueueTail: nil,
 	// A prefix hit's cost in the planner (issue
 	// llm-d-incubation/llm-d-scaling-manager#311), planner-only and off,
 	// not in PlannerSwitches: the analyzer prices nothing with it, and no
@@ -2865,6 +2873,42 @@ var heldBy = map[string][]heldTest{
 	},
 	// The prompt's support: the second runs the switch on and off and
 	// asserts both; the whatif tests hold what the bound prices.
+	// The prompt body at the step budget: off from the constructor, the
+	// body's reading, its price against the two-class queue worked by hand,
+	// and the planner reading it at the engines' budget.
+	slo.SwitchTTFTChunkedTailPS: {
+		{"../slo", "TestTTFTChunkedTailPS_OffFromTheConstructor"},
+		{"../../../signals/whatif", "TestReadPromptBody_SplitsAtTheFirstBoundPastTheCut"},
+		{"../../../signals/whatif", "TestReadPromptBody_NoTailIsNoBody"},
+		{"../../../signals/whatif", "TestChunkedTail_AWholeBodyPricesAsBefore"},
+		{"../../../signals/whatif", "TestChunkedTail_MeanIsTheBodyQueueBehindTheTail"},
+		{"../../../signals/whatif", "TestChunkedTail_PercentilesStretchTheOwnTime"},
+		{"../../../signals/whatif", "TestChunkedTail_ProcessorSharingPriceUnmoved"},
+		{"../../../signals/whatif", "TestChunkedTail_RefusesAnInvalidBody"},
+		{"../../../whatifapi", "TestChunkedTailCut_OnlyWhereThePricerPricesABody"},
+		{"../../../whatifapi", "TestPromptBodyOf_PoolsTheStepOnItsGrids"},
+		{"../../../../cmd/capacity-planner", "TestChunkedTailPS_TheBodyAtTheStepBudget"},
+	},
+	// The measured prompt sizes' queue: off from the constructor, the sizes'
+	// reading, the price against its parts worked by hand and against a
+	// simulation of the pods it models, and the planner reading the sizes
+	// at the engines' budget.
+	slo.SwitchTTFTPrefillQueueTail: {
+		{"../slo", "TestTTFTPrefillQueueTail_OffFromTheConstructor"},
+		{"../../../signals/whatif", "TestReadPromptSizes_HoldsTheMeasuredSharesAndMean"},
+		{"../../../signals/whatif", "TestReadPromptSizes_NoneWithoutAHistogram"},
+		{"../../../signals/whatif", "TestQueueTail_OnePodIsPollaczekKhinchine"},
+		{"../../../signals/whatif", "TestQueueTail_AgainstASimulation"},
+		{"../../../signals/whatif", "TestFrontQueueWindow_FitsTheLaws"},
+		{"../../../signals/whatif", "TestConvolve_KeepsMassAndMean"},
+		{"../../../signals/whatif", "TestQueueTail_FrontAndQueueConvolved"},
+		{"../../../signals/whatif", "TestQueueTail_MixesThePods"},
+		{"../../../signals/whatif", "TestQueueTail_TakesThePlaceOfBothQueues"},
+		{"../../../signals/whatif", "TestQueueTail_RefusesInvalidSizes"},
+		{"../../../whatifapi", "TestPricesQueueTail_OnlyWhereThePricerSaysSo"},
+		{"../../../whatifapi", "TestPromptSizesOf_PoolsTheStepOnItsGrid"},
+		{"../../../../cmd/capacity-planner", "TestQueueTail_TheSizesAtTheEnginesBudget"},
+	},
 	slo.SwitchTTFTPromptSupport: {
 		{"../slo", "TestTTFT_ThePromptSupportOffFromTheConstructor"},
 		{"../slo", "TestTTFT_ThePromptSupportSwitch"},

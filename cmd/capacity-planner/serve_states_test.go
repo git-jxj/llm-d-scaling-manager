@@ -218,6 +218,8 @@ var keptReplayFields = map[string]string{
 	"PrefillVPServiceLine":        "key: a replay switch",
 	"PrefillFLoadCurve":           "key: a replay switch",
 	"ExperimentalTTFT":            "key: a replay switch",
+	"PrefillChunkedTailPS":        "key: a replay switch",
+	"PrefillQueueTail":            "key: a replay switch",
 	"DecodeLoopGain":              "state: priced from the state",
 	"TTFTModel":                   "state: every series is collected (seriesWantAll)",
 	"TPOTModel":                   "state: every series is collected (seriesWantAll)",

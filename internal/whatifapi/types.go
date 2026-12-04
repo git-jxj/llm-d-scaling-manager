@@ -48,6 +48,18 @@ type InputsRequest struct {
 	// --prefill-vp-service-line): opt-in, off by default, and not validated,
 	// so every figure reads outside the validated region.
 	PrefillVPServiceLine bool `json:"prefillVPServiceLine,omitempty"`
+	// PrefillChunkedTailPS prices the first-come prefill wait from the
+	// computed prompt's body up to the step budget, the prompts past it as
+	// processor sharing (the CLI's --prefill-chunked-tail-ps): opt-in, off
+	// by default, and not validated, so every figure reads outside the
+	// validated region.
+	PrefillChunkedTailPS bool `json:"prefillChunkedTailPS,omitempty"`
+	// PrefillQueueTail prices the prefill side from the measured
+	// computed-prompt sizes: their own times, the long prompts' slots
+	// and the slot wait as a mixture (the CLI's --prefill-queue-tail):
+	// opt-in, off by default, and not validated, so every figure reads
+	// outside the validated region.
+	PrefillQueueTail bool `json:"prefillQueueTail,omitempty"`
 	// PrefillFLoadCurve prices f, the prefill imbalance, against the load
 	// per pod at each prefill count whose fit is identified (the CLI's
 	// --prefill-f-load-curve): opt-in, off by default, validated on lab
@@ -169,6 +181,14 @@ type InputsResponse struct {
 	// prefill service line (InputsRequest.PrefillVPServiceLine); absent
 	// otherwise.
 	PrefillVPServiceLine bool `json:"prefillVPServiceLine,omitempty"`
+	// PrefillChunkedTailPS says the source was read with the prompt body
+	// at the step budget priced (InputsRequest.PrefillChunkedTailPS);
+	// absent otherwise.
+	PrefillChunkedTailPS bool `json:"prefillChunkedTailPS,omitempty"`
+	// PrefillQueueTail says the source was read with the measured
+	// prompt sizes priced (InputsRequest.PrefillQueueTail); absent
+	// otherwise.
+	PrefillQueueTail bool `json:"prefillQueueTail,omitempty"`
 	// PrefillFLoadCurve says the source was read with f against the load
 	// (InputsRequest.PrefillFLoadCurve); absent otherwise.
 	PrefillFLoadCurve bool `json:"prefillFLoadCurve,omitempty"`
@@ -441,9 +461,22 @@ type Figure struct {
 	// operating rate, and the TPOTs at a rate) and moves none of them;
 	// absent on an inverse figure (a rate for a target), on a TTFT, and
 	// where the gain is not under 1.
-	Kappa           *float64 `json:"kappa,omitempty"`
-	Sensitivity     *Span    `json:"sensitivity,omitempty"`
-	Floor           *float64 `json:"floor,omitempty"`
+	Kappa       *float64 `json:"kappa,omitempty"`
+	Sensitivity *Span    `json:"sensitivity,omitempty"`
+	Floor       *float64 `json:"floor,omitempty"`
+	// Continuous is a TTFT percentile before it was read off the scored
+	// histogram's bounds (whatif.TTFT.Continuous): a diagnostic.
+	Continuous *float64 `json:"continuous,omitempty"`
+	// Streamed is a TTFT of the streamed requests alone, where the figure
+	// prices a non-streamed share (whatif.TTFT.Streamed).
+	Streamed *float64 `json:"streamed,omitempty"`
+	// Steps is a TTFT step by step (whatif.TTFT.Steps): each step's
+	// driver, its mean and the role whose replicas move it; their means sum
+	// to the mean TTFT. Absent where the TTFT carries none.
+	Steps []TTFTStep `json:"steps,omitempty"`
+	// FixedSeconds is, on a rate for a TTFT target, the fixed steps' sum
+	// that came off the target first (whatif.TTFTBasis.FixedSeconds).
+	FixedSeconds    *float64 `json:"fixedSeconds,omitempty"`
 	Uncapped        *float64 `json:"uncapped,omitempty"`
 	PrefillOnlyRate *float64 `json:"prefillOnlyRate,omitempty"`
 	BoundBy         []string `json:"boundBy,omitempty"`
@@ -635,12 +668,48 @@ type Span struct {
 	HiRefused string   `json:"hiRefused,omitempty"`
 }
 
-// Refusal is whatif.Unanswerable on the wire.
+// Refusal is whatif.Unanswerable on the wire. FixedSteps and Band are, on a
+// TTFT target under the floor, the steps no replica count moves and the
+// TTFT any count reaches, from their sum to the floor
+// (whatif.Unanswerable.FixedSteps, Band).
 type Refusal struct {
-	Reason             string   `json:"reason"`
-	Detail             string   `json:"detail"`
-	Flags              []string `json:"flags,omitempty"`
-	AssumedTermDecides bool     `json:"assumedTermDecides,omitempty"`
+	Reason             string     `json:"reason"`
+	Detail             string     `json:"detail"`
+	Flags              []string   `json:"flags,omitempty"`
+	AssumedTermDecides bool       `json:"assumedTermDecides,omitempty"`
+	FixedSteps         []TTFTStep `json:"fixedSteps,omitempty"`
+	Band               *Band      `json:"band,omitempty"`
+}
+
+// TTFTStep is whatif.TTFTStep on the wire: the step, the component it runs
+// in (the shared knee's keys: engine, epp, coordinator, routing-proxy), its
+// role on an engine, the resource it spends, what drives it, its mean in
+// seconds, the role whose replica count changes it (absent: fixed), whether
+// it is priced as a constant shift, and how its mean was read (measured,
+// learned, priced or assumed).
+type TTFTStep struct {
+	Step      string  `json:"step"`
+	Component string  `json:"component"`
+	Role      string  `json:"role,omitempty"`
+	Resource  string  `json:"resource,omitempty"`
+	Driver    string  `json:"driver"`
+	Seconds   float64 `json:"seconds"`
+	Replicas  string  `json:"replicas,omitempty"`
+	Shift     bool    `json:"shift,omitempty"`
+	Source    string  `json:"source"`
+}
+
+// TTFTStepsOf is steps on the wire, nil for none.
+func TTFTStepsOf(steps []whatif.TTFTStep) []TTFTStep {
+	if len(steps) == 0 {
+		return nil
+	}
+	out := make([]TTFTStep, 0, len(steps))
+	for _, s := range steps {
+		out = append(out, TTFTStep{Step: s.Step, Component: s.Component, Role: s.Role, Resource: string(s.Resource),
+			Driver: s.Driver, Seconds: s.Seconds, Replicas: s.Replicas, Shift: s.Shift, Source: s.Source})
+	}
+	return out
 }
 
 // PlanRequest is POST /v1/plan: a scenario priced against inputsId. Every

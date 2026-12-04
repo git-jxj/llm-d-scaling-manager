@@ -186,6 +186,18 @@ type answerFlags struct {
 	// vpServiceLine is --prefill-vp-service-line: the replay turns
 	// saturation.SwitchPrefillVPServiceLine on (replayOptions); off by default.
 	vpServiceLine bool
+	// chunkedTailPS is --prefill-chunked-tail-ps: the replay turns
+	// slo.SwitchTTFTChunkedTailPS on (replayOptions); off by default.
+	chunkedTailPS bool
+	// statedPromptBody is the prompt body a backtest step states
+	// (whatifapi.Knobs.PromptBody); nil is none.
+	statedPromptBody *whatif.PromptBody
+	// queueTail is --prefill-queue-tail: the replay turns
+	// slo.SwitchTTFTPrefillQueueTail on (replayOptions); off by default.
+	queueTail bool
+	// statedPromptSizes is the prompt sizes a backtest step states
+	// (whatifapi.Knobs.PromptSizes); nil is none.
+	statedPromptSizes *whatif.PromptSizes
 	// fLoadCurve is --prefill-f-load-curve: the replay turns
 	// saturation.SwitchPrefillFLoadCurve on (replayOptions), and f is priced
 	// against the load (f_load_curve.go); off by default.
@@ -295,6 +307,8 @@ func (f *answerFlags) register(fs *flag.FlagSet) {
 	fs.BoolVar(&f.vpPlateau, vpPlateauFlag, false, vpPlateauUsage)
 	fs.BoolVar(&f.hitAtCount, hitAtCountFlag, false, hitAtCountUsage)
 	fs.BoolVar(&f.vpServiceLine, vpServiceLineFlag, false, vpServiceLineUsage)
+	fs.BoolVar(&f.chunkedTailPS, chunkedTailPSFlag, false, chunkedTailPSUsage)
+	fs.BoolVar(&f.queueTail, queueTailFlag, false, queueTailUsage)
 	fs.BoolVar(&f.fLoadCurve, fLoadCurveFlag, false, fLoadCurveUsage)
 	fs.BoolVar(&f.decodeLoopGain, decodeLoopGainFlag, false, decodeLoopGainUsage)
 	fs.BoolVar(&f.saturationEvents, saturationEventsFlag, false, saturationEventsUsage)
