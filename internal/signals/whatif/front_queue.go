@@ -26,9 +26,14 @@ import (
 //     the window by the lower weighted squared error, the first on a tie:
 //     (A) the cached-prefix load path as a server, x = u its busy share
 //     (the offload_load transfer's seconds a second, at most
-//     maxLoadUtilization), Q = q0 + q1 u/(1 - u); (B) the pod's occupancy,
+//     maxLoadUtilization), Q = q0 + q1 u/(1 - u); (B) the rank's occupancy,
 //     x = L = requests a second times the mean prefill time,
-//     Q = q0 + q1 L + q2 L^2. A has no reading without the load series. The
+//     Q = q0 + q1 L + q2 L^2. Both are a rank's: a row that covers several
+//     engine ranks (an LWS group, EngineRanks) sums their requests and
+//     their load path's seconds, so its rate and busy seconds are divided by
+//     its ranks; read as one server, a four-rank group's summed busy share
+//     would be four times what any of its load paths carries. A has no
+//     reading without the load series. The
 //     distribution given the mean is the shape of the pooled queue-time
 //     histogram of the rows in the same quarter of x (by requests), its
 //     points over their mean, times the law's mean.
@@ -87,8 +92,11 @@ type LoadPoint struct {
 // frontQueueRow is one prefill row of one cycle.
 type frontQueueRow struct {
 	rate, front, queue, prefill, whole, loadBusy float64
-	loadRead                                     bool
-	queueBuckets                                 map[float64]float64
+	// ranks is the engine ranks the row covers (domain.ReplicaMetrics.Ranks):
+	// rate and loadBusy are their sums.
+	ranks        float64
+	loadRead     bool
+	queueBuckets map[float64]float64
 }
 
 // FrontQueueWindow is a prefill variant's latest cycles of row timing, as
@@ -113,7 +121,7 @@ func (w *FrontQueueWindow) Note(rows []domain.ReplicaMetrics) {
 		if !(r > 0) || !Finite(r) || !(il > 0) || !Finite(il) {
 			continue
 		}
-		row := frontQueueRow{rate: r, queue: rm.AvgQueueTime, prefill: rm.AvgPrefillTime, whole: il,
+		row := frontQueueRow{rate: r, queue: rm.AvgQueueTime, prefill: rm.AvgPrefillTime, whole: il, ranks: float64(rm.Ranks()),
 			front: rm.AvgTTFT - rm.AvgQueueTime - rm.AvgPrefillTime}
 		if !Finite(row.front) || !Finite(row.queue) || !Finite(row.prefill) || row.queue < 0 || row.prefill < 0 {
 			continue
@@ -160,11 +168,14 @@ type FrontQueue struct {
 	Whole          PromptSizes
 	WholeMean      float64
 	// Form is the queue law's form, Q0..Q2 its coefficients (Q2 for
-	// QueueLawOccupancy only); LoadPerRequest is the load path's busy
-	// seconds a request (QueueLawLoadPath).
+	// QueueLawOccupancy only), its x a rank's; LoadPerRequest is the load
+	// path's busy seconds a request (QueueLawLoadPath); Ranks is the rows'
+	// request-weighted mean engine ranks, which a pod's priced rate and
+	// load are divided by to read the law.
 	Form           QueueLawForm
 	Q0, Q1, Q2     float64
 	LoadPerRequest float64
+	Ranks          float64
 	// Edges are the x bounds of the queue shape's quarters (the top
 	// quarter runs on), Shapes each quarter's points over its mean.
 	Edges  [frontQueueBins - 1]float64
@@ -178,9 +189,9 @@ type FrontQueue struct {
 	// increasing Load; with none the pods are priced at podShares of the
 	// plan's imbalance. LoadQuantiles are the rows' request-weighted p50,
 	// p90 and p99 of the Load ratio before the points were merged, and
-	// HotShare the request share of the rows at an occupancy (requests a
-	// second times the mean prefill time) of at least 1: reported, not
-	// priced.
+	// HotShare the request share of the rows at a rank's occupancy
+	// (requests a second times the mean prefill time, over the row's ranks)
+	// of at least 1: reported, not priced.
 	Loads         [MaxLoadPoints]LoadPoint
 	NLoads        int
 	LoadQuantiles [3]float64
@@ -231,7 +242,7 @@ func (w *FrontQueueWindow) Law(contextTokens float64) (FrontQueue, bool) {
 	}
 	q.Whole = s
 	// The queue: form A where every row reads the load path, and form B.
-	occ := func(r frontQueueRow) float64 { return r.rate * r.prefill }
+	occ := func(r frontQueueRow) float64 { return r.rate * r.prefill / r.ranks }
 	cb, sseB, okB := fitRows(rows, wt, func(r frontQueueRow) []float64 { l := occ(r); return []float64{1, l, l * l} },
 		func(r frontQueueRow) float64 { return r.queue })
 	q.SSEA = -1
@@ -241,7 +252,12 @@ func (w *FrontQueueWindow) Law(contextTokens float64) (FrontQueue, bool) {
 		allLoad = allLoad && r.loadRead
 		sLoad += r.loadBusy
 	}
-	load := func(r frontQueueRow) float64 { return min(r.loadBusy, maxLoadUtilization) }
+	load := func(r frontQueueRow) float64 { return min(r.loadBusy/r.ranks, maxLoadUtilization) }
+	var sr float64
+	for _, r := range rows {
+		sr += r.rate * r.ranks
+	}
+	q.Ranks = sr / sw
 	var ca []float64
 	var sseA float64
 	okA := false

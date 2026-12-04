@@ -197,12 +197,14 @@ func (pl prefillPlan) measuredTail(rate float64, pooled bool, ratio, share []flo
 	for i := range front.t {
 		front.t[i] = max(fq.FrontA+fq.FrontB*front.t[i], 0)
 	}
-	// xMean is the law's x of a pod at the per-pod mean rate.
+	// xMean is the law's x of a rank of a pod at the per-pod mean rate: the
+	// law reads a rank's load (FrontQueue.Ranks).
 	lam := rate / n
-	xMean := lam * fq.LoadPerRequest
+	ranks := max(fq.Ranks, 1)
+	xMean := lam / ranks * fq.LoadPerRequest
 	if fq.Form == QueueLawOccupancy {
 		_, m := stretchedAt(min(lam*pl.work, rhoTop))
-		xMean = lam * (pl.p.FixedLatency + m)
+		xMean = lam / ranks * (pl.p.FixedLatency + m)
 	}
 	var q queueTailPlan
 	for _, lp := range loads {

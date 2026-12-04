@@ -91,7 +91,7 @@ func (f *answerFlags) queueTailSizes(pf *pricedFleet, st *learnreplay.State, ps 
 	top := fq.Loads[fq.NLoads-1]
 	pf.assume("prefill pods priced over the measured per-pod load mixture of %d points: the law's load over its "+
 		"per-pod mean at p50 %.3g, p90 %.3g, p99 %.3g of the requests, the top point %.3g (rate %.3g) holding %.3g; "+
-		"%.3g of the requests on pods at occupancy 1 or more (--%s)",
+		"%.3g of the requests on ranks at occupancy 1 or more, the law read at a rank's load (%.3g ranks a pod) (--%s)",
 		fq.NLoads, fq.LoadQuantiles[0], fq.LoadQuantiles[1], fq.LoadQuantiles[2], top.Load, top.Rate, top.Share,
-		fq.HotShare, queueTailFlag)
+		fq.HotShare, fq.Ranks, queueTailFlag)
 }
