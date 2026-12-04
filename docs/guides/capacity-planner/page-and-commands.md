@@ -981,6 +981,23 @@ while the measured p90 sits under it. The router's buckets there are 0.01
 to 0.02 s and 0.02 to 0.04 s, so a 10 % miss reads as a whole bucket. The
 score is shown as computed.
 
+### Requests sent with no stream
+
+A request sent with `stream: false` gets its first byte only when its whole
+answer is ready. The TTFT the planner prices, and the target it sizes
+against, is the streamed requests' alone. The others are shown beside it,
+under the TTFT target on the page and as a `non-streamed` row in the text
+output: their share of requests, their output length, and their time end to
+end (the streamed TTFT plus their output at the decode TPOT). The planner
+learns the share and the length from the router's `streaming="false"` TTFT
+series, or behind a coordinator from its TTFT and TPOT counts.
+
+They add no replica unless you give them a target of their own:
+`--e2e 30s@p90` on `slo-to-rate`, `replicas-to-slo`, `at-replicas` and
+`day-plan`, `slo.e2e` in a plan request ([API](api.md)), or `#e2e=30@p90` in
+the page's link. With a target, the fleet's limit stops where they miss it,
+and the binding target reads `non-streamed end-to-end`.
+
 ## Find the fleet a rate needs
 
 Above the controls, pick **What fleet does this traffic need?** Then set the

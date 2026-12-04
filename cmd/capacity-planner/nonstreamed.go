@@ -2,9 +2,9 @@ package main
 
 import (
 	"fmt"
-	"strconv"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/whatifapi"
 )
 
 // nonStreamedValue is the non-streamed row's value: their end-to-end p90, or
@@ -23,10 +23,7 @@ func nonStreamedValue(ns whatif.NonStreamed) string {
 func nonStreamedBasis(ns whatif.NonStreamed) string {
 	target := ""
 	if ns.Target.Set() {
-		stat := "the mean"
-		if ns.Target.Percentile > 0 {
-			stat = "p" + strconv.FormatFloat(100*ns.Target.Percentile, 'f', -1, 64)
-		}
+		stat := whatifapi.ReportStatisticName(ns.Target.Percentile)
 		target = fmt.Sprintf("; e2e target %s <= %.2f s", stat, ns.Target.Seconds)
 		if ns.Refused == "" {
 			verdict := "met"

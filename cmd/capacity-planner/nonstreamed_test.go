@@ -46,3 +46,20 @@ func TestNonStreamedText(t *testing.T) {
 		t.Errorf("refused %q %q", v, b)
 	}
 }
+
+// day-plan's --e2e reaches its request as the API's end-to-end objective.
+func TestDayPlan_TheE2ETargetReachesTheRequest(t *testing.T) {
+	f := dayPlanFlags{e2e: "30s@p95"}
+	req, err := f.request()
+	if err != nil || req.SLO == nil || req.SLO.E2E == nil || req.SLO.E2E.Statistic != "p95" || *req.SLO.E2E.Target != 30 {
+		t.Fatalf("request %+v %v", req.SLO, err)
+	}
+	f = dayPlanFlags{}
+	if req, err := f.request(); err != nil || req.SLO != nil {
+		t.Errorf("no target: %+v %v", req.SLO, err)
+	}
+	f = dayPlanFlags{e2e: "30"}
+	if _, err := f.request(); err == nil {
+		t.Error("a bare number accepted")
+	}
+}
