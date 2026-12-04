@@ -86,6 +86,13 @@ per pod at each prefill count whose fit is identified (the CLI's
 recordings only: every figure's `validation` reads OUTSIDE VALIDATED REGION,
 and the answer carries `prefillFLoadCurve: true` and its own `inputsId`.
 
+`prefillV3` prices the prefill TTFT with the v3 parts (the CLI's
+`--prefill-v3`). It is on when the request leaves it out, and provisional:
+DEV-validated, with the sealed confirmation pending. Each TTFT it prices is
+flagged `PrefillV3`, and its estimate's `reason` starts "provisional:".
+`prefillV3: false` prices the prefill side as v0.14.0 did and gets its own
+`inputsId`; the answer carries `prefillV3: true` when v3 priced it.
+
 `decodeLoopGain: true` adds `loopGain` to every decode TPOT figure (the
 CLI's `--decode-loop-gain`): the loop gain at the figure's rate (`gain`), at
 the knee (`kneeGain`), and the TPOT a 5% steeper ITL slope prices over the

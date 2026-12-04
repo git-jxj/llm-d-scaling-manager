@@ -55,6 +55,11 @@ var (
 	// (whatifapi.Config.Estimates, BacktestRequest.Estimates):
 	// slo.SwitchLatencyEstimates in PlannerSwitches.
 	plannerLatencyEstimates = learnreplay.PlannerSwitches()[learnreplay.PackageSLO][slo.SwitchLatencyEstimates]
+	// plannerPrefillV3 is --prefill-v3's default, on every command that
+	// takes it, and a served request's where it sets none
+	// (whatifapi.InputsRequest.PrefillV3): slo.SwitchTTFTPrefillV3 in
+	// PlannerSwitches, on and provisional (prefill_v3.go).
+	plannerPrefillV3 = learnreplay.PlannerSwitches()[learnreplay.PackageSLO][slo.SwitchTTFTPrefillV3]
 )
 
 // answerFlags are the flags both questions take: where to read the fleet,
@@ -199,9 +204,11 @@ type answerFlags struct {
 	// (whatifapi.Knobs.PromptBody); nil is none.
 	statedPromptBody *whatif.PromptBody
 	// queueTail is --prefill-queue-tail: the replay turns
-	// slo.SwitchTTFTPrefillQueueTail on (replayOptions); off by default.
+	// slo.SwitchTTFTPrefillQueueTail on (replayOptions); off by default,
+	// and on with prefillV3 as its prerequisite.
 	queueTail bool
-	// prefillV3 is --prefill-v3 (prefill_v3.go).
+	// prefillV3 is --prefill-v3 (prefill_v3.go): on by default
+	// (plannerPrefillV3), provisional.
 	prefillV3 bool
 	// statedPromptSizes is the prompt sizes a backtest step states
 	// (whatifapi.Knobs.PromptSizes); nil is none.
@@ -321,7 +328,7 @@ func (f *answerFlags) register(fs *flag.FlagSet) {
 	fs.BoolVar(&f.vpServiceLine, vpServiceLineFlag, false, vpServiceLineUsage)
 	fs.BoolVar(&f.chunkedTailPS, chunkedTailPSFlag, false, chunkedTailPSUsage)
 	fs.BoolVar(&f.queueTail, queueTailFlag, false, queueTailUsage)
-	fs.BoolVar(&f.prefillV3, prefillV3Flag, false, prefillV3Usage)
+	fs.BoolVar(&f.prefillV3, prefillV3Flag, plannerPrefillV3, prefillV3Usage)
 	fs.BoolVar(&f.fLoadCurve, fLoadCurveFlag, false, fLoadCurveUsage)
 	fs.BoolVar(&f.decodeLoopGain, decodeLoopGainFlag, false, decodeLoopGainUsage)
 	fs.BoolVar(&f.saturationEvents, saturationEventsFlag, false, saturationEventsUsage)

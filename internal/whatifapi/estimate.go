@@ -180,7 +180,9 @@ func (ts *trendSet) attachReport(r *ReportResponse) {
 // (whatif.Envelope.EstimateBand, classOf), or the trend's own. share is
 // the rate over the fleet's knee (0 where none priced): a TTFT the
 // planner's own model priced at whatif.NearKneeShare of it or more is
-// nearKnee's.
+// nearKnee's. Where the model priced f with the prefill v3 parts (flag
+// whatif.PrefillV3), the reason starts with whatif.PrefillV3Provisional
+// (provisionalV3).
 func (ts *trendSet) estimate(f Figure, family string, q, x float64, xOK bool, prefill int, share float64) *Estimate {
 	if e := fallbackKept(f); e != nil {
 		return e
@@ -190,7 +192,7 @@ func (ts *trendSet) estimate(f Figure, family string, q, x float64, xOK bool, pr
 	class := ts.classOf(f, family, prefill)
 	if f.Value != nil && family == whatif.EstimateTTFT && share >= whatif.NearKneeShare &&
 		!slices.Contains(f.Flags, string(whatif.RankMixtureTTFT)) {
-		return nearKnee(env, f, stat, class)
+		return provisionalV3(f, nearKnee(env, f, stat, class))
 	}
 	if f.Value != nil {
 		e := &Estimate{Value: ptr(*f.Value), Unit: unitSeconds, Source: string(whatif.EstimateModel)}
@@ -206,7 +208,7 @@ func (ts *trendSet) estimate(f Figure, family string, q, x float64, xOK bool, pr
 		} else {
 			e.Reason = noBandWords
 		}
-		return e
+		return provisionalV3(f, e)
 	}
 	var reasons []string
 	e := &Estimate{Unit: unitSeconds, Source: EstimateNone}
@@ -626,6 +628,18 @@ func nearKnee(env whatif.Envelope, f Figure, stat string, class map[string]strin
 		return e
 	}
 	e.Reason += "; " + noBandWords
+	return e
+}
+
+// provisionalV3 is e, its reason led by whatif.PrefillV3Provisional where
+// the model priced f with the prefill v3 parts (flag whatif.PrefillV3): the
+// figure is provisional, DEV-validated with the sealed confirmation
+// pending, whatever band it carries. e unchanged otherwise.
+func provisionalV3(f Figure, e *Estimate) *Estimate {
+	if e == nil || f.Value == nil || !slices.Contains(f.Flags, string(whatif.PrefillV3)) {
+		return e
+	}
+	e.Reason = strings.Join(slices.DeleteFunc([]string{whatif.PrefillV3Provisional, e.Reason}, func(s string) bool { return s == "" }), "; ")
 	return e
 }
 

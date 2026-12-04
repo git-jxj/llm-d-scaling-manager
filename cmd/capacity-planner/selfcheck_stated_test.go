@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,17 +52,21 @@ func selfCheckOf(t *testing.T, args ...string) statedCheck {
 // --assume-prompt-cv 0.06 leaves the mean bias where it was (both read
 // 1.6890; it moves the percentiles), and the stated cv is shown to reach
 // the replay's pricing by a cv past 1: --assume-prompt-cv 3 prices first
-// come's larger mean on every step, and the bias rises.
+// come's larger mean on every step, and the bias rises. That is the
+// prefill side priced without the v3 parts (--prefill-v3=false), which price
+// the measured prompt sizes and no cv.
 func TestSelfCheckReplaysTheStatedPromptCV(t *testing.T) {
 	withSelfCheck(t)
-	plain := selfCheckOf(t, selfCheckQ32...)
-	narrow := selfCheckOf(t, append(selfCheckQ32, "--assume-prompt-cv", "0.06")...)
-	wide := selfCheckOf(t, append(selfCheckQ32, "--assume-prompt-cv", "3")...)
-	assert.Empty(t, plain.Stated)
-	assert.True(t, strings.HasPrefix(plain.Line, "Self-check: tested on the last "), plain.Line)
-	assert.Equal(t, []string{"--assume-prompt-cv 0.06"}, narrow.Stated)
-	assert.True(t, strings.HasPrefix(narrow.Line, "Self-check, replayed with the stated --assume-prompt-cv 0.06 (flagged as stated): tested on the last "), narrow.Line)
-	assert.Equal(t, []string{"--assume-prompt-cv 3"}, wide.Stated)
+	classic := append(slices.Clone(selfCheckQ32), "--"+prefillV3Flag+"=false")
+	plain := selfCheckOf(t, classic...)
+	narrow := selfCheckOf(t, append(slices.Clone(classic), "--assume-prompt-cv", "0.06")...)
+	wide := selfCheckOf(t, append(slices.Clone(classic), "--assume-prompt-cv", "3")...)
+	// --prefill-v3=false is off the planner's default, so each line names it.
+	assert.Equal(t, []string{"--prefill-v3=false"}, plain.Stated)
+	assert.Contains(t, plain.Line, "--prefill-v3=false", plain.Line)
+	assert.Equal(t, []string{"--assume-prompt-cv 0.06", "--prefill-v3=false"}, narrow.Stated)
+	assert.True(t, strings.HasPrefix(narrow.Line, "Self-check, replayed with the stated --assume-prompt-cv 0.06"), narrow.Line)
+	assert.Equal(t, []string{"--assume-prompt-cv 3", "--prefill-v3=false"}, wide.Stated)
 	for _, sc := range []statedCheck{plain, narrow, wide} {
 		require.NotNil(t, sc.TTFT, sc.Line)
 		require.NotNil(t, sc.TTFT.Bias, sc.Line)

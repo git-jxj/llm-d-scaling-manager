@@ -99,10 +99,15 @@ func (s *servedSources) Resolve(ctx context.Context, req whatifapi.InputsRequest
 // picks given req's, each of them resolved as Resolve resolves req at that
 // cycle, from the same replay (servedSources.ResolveCycles).
 func (s *servedSources) resolveAt(ctx context.Context, req whatifapi.InputsRequest, also func(cycle int) []int) (*whatifapi.Resolved, map[int]*whatifapi.Resolved, error) {
+	// The v3 parts are on unless the request turns them off (plannerPrefillV3).
+	v3 := plannerPrefillV3
+	if req.PrefillV3 != nil {
+		v3 = *req.PrefillV3
+	}
 	f := answerFlags{question: "serve", cycle: "last", model: req.Model, variant: req.DecodeVariant, prefillVariant: req.PrefillVariant,
 		serveSelfCheck: req.SelfCheck != nil && *req.SelfCheck,
 		seed:           whatif.DefaultResampling().Seed, vpPlateau: req.PrefillVPPlateau, hitAtCount: req.PrefillHitAtCount,
-		vpServiceLine: req.PrefillVPServiceLine, chunkedTailPS: req.PrefillChunkedTailPS, queueTail: req.PrefillQueueTail, prefillV3: req.PrefillV3, fLoadCurve: req.PrefillFLoadCurve, decodeLoopGain: req.DecodeLoopGain,
+		vpServiceLine: req.PrefillVPServiceLine, chunkedTailPS: req.PrefillChunkedTailPS, queueTail: req.PrefillQueueTail, prefillV3: v3, fLoadCurve: req.PrefillFLoadCurve, decodeLoopGain: req.DecodeLoopGain,
 		experimentalTTFT: req.ExperimentalTTFT || s.experimentalTTFT, set: map[string]bool{}, warn: s.warn, priceRouterWait: whatif.DefaultPriceRouterWait,
 		routerWaitInPrefill: plannerRouterWaitInPrefill, psOnsets: whatif.DefaultPSOnsets, chargeDecodeGate: whatif.DefaultChargeDecodeGate, imbalanceAcrossCounts: plannerImbalanceAcrossCounts, loadAwareRouter: whatif.DefaultPlannerLoadAwareRouter}
 
@@ -524,13 +529,19 @@ func (s *servedSources) resolved(ctx context.Context, f *answerFlags, st *learnr
 		res.Content += "\x00" + hitAtCountFlag
 	}
 	if f.queueTail {
-		// Another replay, so other inputs: never the id of the default's.
 		res.Inputs.PrefillQueueTail = true
-		res.Content += "\x00" + queueTailFlag
+		// With v3 on (the default) the queue tail is on already: the same
+		// replay, so the same inputs.
+		if !f.prefillV3 {
+			// Another replay, so other inputs: never the id of the default's.
+			res.Content += "\x00" + queueTailFlag
+		}
 	}
-	if f.prefillV3 {
-		res.Inputs.PrefillV3 = true
-		res.Content += "\x00" + prefillV3Flag
+	// The v3 parts are the default (plannerPrefillV3): off is another
+	// replay, so other inputs, never the id of the default's.
+	res.Inputs.PrefillV3 = f.prefillV3
+	if f.prefillV3 != plannerPrefillV3 {
+		res.Content += "\x00" + prefillV3Flag + "=" + strconv.FormatBool(f.prefillV3)
 	}
 	if f.chunkedTailPS {
 		// Another replay, so other inputs: never the id of the default's.
@@ -599,7 +610,10 @@ type servedState struct {
 	// states each step's prompt sizes (PricesQueueTail), and every fleet
 	// read states it (statedOutside).
 	queueTail bool
-	// prefillV3 is --prefill-v3 (the request's prefillV3), as queueTail.
+	// prefillV3 is --prefill-v3 (the request's prefillV3, else
+	// plannerPrefillV3): the state was replayed with the v3 parts and the
+	// queue tail beneath them, and a backtest states each step's prompt
+	// sizes (PricesQueueTail). On by default, provisional.
 	prefillV3 bool
 	// fLoadCurve is --prefill-f-load-curve (the request's
 	// prefillFLoadCurve): the state was replayed with it, f is priced

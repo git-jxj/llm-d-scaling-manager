@@ -750,10 +750,14 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	// so it moves no golden: no replay turns it on. Its unit tests hold it
 	// (heldBy).
 	slo.SwitchTTFTChunkedTailPS: nil,
-	// The measured prompt sizes' queue, planner-only in the same way: no
-	// replay turns it on, and its unit tests hold it (heldBy).
+	// The measured prompt sizes' queue, planner-only: on in PlannerSwitches
+	// beneath the v3 parts only, and off from the constructor, where the
+	// analyzer prices no sizes, so it moves no engine golden. Its unit
+	// tests hold it (heldBy).
 	slo.SwitchTTFTPrefillQueueTail: nil,
-	// The v3 parts on top of it, planner-only in the same way (heldBy).
+	// The v3 parts on top of it, planner-only in the same way: on in
+	// PlannerSwitches, provisional, and the analyzer prices nothing with
+	// them (heldBy).
 	slo.SwitchTTFTPrefillV3: nil,
 	// A prefix hit's cost in the planner (issue
 	// llm-d-incubation/llm-d-scaling-manager#311), planner-only and off,

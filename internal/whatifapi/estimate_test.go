@@ -3,6 +3,7 @@ package whatifapi
 import (
 	"encoding/json"
 	"math"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -194,6 +195,30 @@ func TestPlanEstimates_OnlyWithTheSwitch(t *testing.T) {
 	b, err := json.Marshal(on)
 	require.NoError(t, err)
 	assert.JSONEq(t, string(a), string(b), "only the estimates differ")
+}
+
+// A TTFT the model priced with the prefill v3 parts (flag whatif.PrefillV3)
+// says it is provisional, first in its estimate's reason, near the knee or
+// not; one without the flag, or a figure the model refused, does not (the
+// negative).
+func TestTrendSet_AV3FigureSaysProvisional(t *testing.T) {
+	ts := &trendSet{trends: map[trendKey]whatif.Trend{}, why: map[trendKey]string{}, pd: true}
+	v3 := Figure{Value: ptr(0.4), Unit: unitSeconds, Floor: ptr(0.1),
+		Flags: []string{string(whatif.UnvalidatedTTFT), string(whatif.PrefillQueueTail), string(whatif.PrefillV3)}}
+	for _, share := range []float64{0, whatif.NearKneeShare} {
+		e := ts.estimate(v3, whatif.EstimateTTFT, 0.9, 1, true, 2, share)
+		require.NotNil(t, e)
+		assert.True(t, strings.HasPrefix(e.Reason, whatif.PrefillV3Provisional), "share %v: %q", share, e.Reason)
+		assert.Contains(t, e.Reason, "sealed confirmation pending")
+	}
+
+	plain := v3
+	plain.Flags = []string{string(whatif.UnvalidatedTTFT), string(whatif.PrefillQueueTail)}
+	for _, share := range []float64{0, whatif.NearKneeShare} {
+		assert.NotContains(t, ts.estimate(plain, whatif.EstimateTTFT, 0.9, 1, true, 2, share).Reason, whatif.ProvisionalPrefix, "share %v", share)
+	}
+	refused := Figure{Refused: &Refusal{Reason: "x"}, Flags: []string{string(whatif.PrefillV3)}}
+	assert.NotContains(t, ts.estimate(refused, whatif.EstimateTTFT, 0.9, 1, true, 2, 0).Reason, whatif.ProvisionalPrefix)
 }
 
 // A TTFT the planner's own model priced at whatif.NearKneeShare of its knee

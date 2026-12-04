@@ -671,12 +671,18 @@ type shapeSample struct {
 // spread of the service time that no term prices. It stays off until one
 // does (docs/proposals/slo-capacity-planner-ttft.md).
 //
-// slo.SwitchTTFTPrefillQueueTail is planner-only and not listed: it prices
-// the prefill side from the measured computed-prompt sizes, the long
-// prompts' slots and the slot wait as a mixture. It is scored under a
-// pre-registration on recorded client folds before it goes on; off from
-// the controller's constructor until then and after (issue
-// llm-d-incubation/llm-d-scaling-manager#169 tracks the backport).
+// slo.SwitchTTFTPrefillV3 is planner-only and on here, provisional: the
+// prefill side's v3 parts passed their DEV score (pre-registration 56f23e0a,
+// amendments 1b81e42d and 26176624, scored 2026-12-04T17:53:32Z), and the
+// sealed days' confirmation is pending; it is reverted if they fail it. Off
+// from the controller's constructor until that confirmation and a
+// controller-side check (issue llm-d-incubation/llm-d-scaling-manager#169
+// tracks the backport). The v3 parts price on top of the measured prompt
+// sizes' queue (ttftSamples.v3 needs ttftSamples.queueTail), so
+// slo.SwitchTTFTPrefillQueueTail is on here as v3's prerequisite only: the
+// queue tail without v3 failed three pre-registered scores and stays off
+// (a caller that sets v3 off sets the queue tail off with it, as the
+// capacity planner's --prefill-v3=false does).
 //
 // slo.SwitchTTFTChunkedTailPS is planner-only and not listed: it splits the
 // computed-prompt histogram at the prefill engines' step budget, prices the
@@ -976,6 +982,10 @@ func PlannerSwitches() map[string]map[string]bool {
 		slo.SwitchTTFTDecodeSpeculatingHeld: true,
 		slo.SwitchSpecAcceptedAtMostK:       true,
 		slo.SwitchCapAtStepBudget:           true,
+		// v3, provisional, and the queue tail as its prerequisite only
+		// (see above).
+		slo.SwitchTTFTPrefillQueueTail:      true,
+		slo.SwitchTTFTPrefillV3:             true,
 		slo.SwitchPlannerKVTier:             false,
 		slo.SwitchTTFTRouterWaitInPrefill:   whatif.DefaultRouterWaitInPrefill,
 		slo.SwitchTTFTImbalanceAcrossCounts: whatif.DefaultPlannerImbalanceAcrossCounts,
