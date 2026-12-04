@@ -258,18 +258,19 @@ type ModelPrefillAsk struct {
 // on a fit whose held-out folds scored no step. Off, as before, such a fit
 // passes (HeldOutPasses, tpotFoldsPass) and is used. On, it does not pass:
 // a gate with no evidence is no gate, and the refit is treated as one that
-// does not pass, so the last fit that did is held for ModelHoldFor. Off
-// from the constructor; the planner's replay turns it on
-// (learnreplay.PlannerSwitches).
+// does not pass, so the last fit that did is held for ModelHoldFor. On
+// from the constructor (v0.14.1: the v2 figures only report in the
+// controller) and in the planner's replay (learnreplay.PlannerSwitches).
 const SwitchV2EmptyGateAbstains = "slo-v2-empty-gate-abstains"
 
 // SwitchV2HeldOutFoldSpread is the replay switch for the TTFT learner's
 // held-out folds priced at a spread calibrated inside each fold
 // (whatif.RankMixtureSwitches.HeldOutFoldSpread). Off, as before, the folds
 // are priced at the window's spread, which was calibrated on the p90s of
-// the very steps they score. Off from the constructor; the planner fits
-// with it on (whatif.DefaultRankMixtureHeldOutFoldSpread), and its replay
-// turns it on (learnreplay.PlannerSwitches).
+// the very steps they score. On from the constructor (v0.14.1: the v2
+// figures only report in the controller); the planner fits with it on
+// (whatif.DefaultRankMixtureHeldOutFoldSpread), and its replay turns it on
+// (learnreplay.PlannerSwitches).
 const SwitchV2HeldOutFoldSpread = "slo-v2-held-out-fold-spread"
 
 // SwitchV2MeasuredShape and SwitchV2FitP90Closure are the replay switches

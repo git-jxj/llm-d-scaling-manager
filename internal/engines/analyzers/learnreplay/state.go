@@ -854,27 +854,35 @@ type shapeSample struct {
 // golden moves. Both now read the corrected cap with the live acceptance
 // (whatif.StepBudgetCapMix).
 //
-// saturation.SwitchPlannerKVAtSaturation is planner-only and on here
-// (docs/proposals/shared-knee.md, step 3): the decode knee's slots held to
-// the measured k2 the controller prices on, floor(k2 / KVreq), where one was
-// measured. The controller floors on the same k2 already.
+// saturation.SwitchPlannerKVAtSaturation is planner-only and off here too
+// in v0.14.1 (docs/proposals/shared-knee.md, step 3): the decode knee's
+// slots held to the measured k2 the controller prices on, floor(k2 /
+// KVreq), where one was measured. It moves planner decode counts on any
+// fleet that saturated before and has no scored check yet, so it waits for
+// one (the v0.14.1 switch audit).
 //
 // The resource rows (shared knee, step 6: each engine pod's and
 // request-path pod's CPU and memory against its limits,
-// VariantState.Resources) are read in both. Their cap switches are on here:
-// saturation.SwitchCapAtMemory on in the controller too (the limit is
-// stated and exact), saturation.SwitchCapAtCPU and
-// saturation.SwitchCapAtKVTransfer off there until a measured onset and the
-// transfer's lab run back them.
+// VariantState.Resources) are read in both. Of their cap switches only
+// saturation.SwitchCapAtMemory is on, here and in the controller (the limit
+// is stated and exact). saturation.SwitchCapAtCPU and
+// saturation.SwitchCapAtKVTransfer are off in both: the rows report, flagged
+// OnsetUnvalidated where they show an onset, and cap nothing. The onset
+// detector (whatif.OnsetOf) was refuted on the lab curves (it missed the
+// transfer's saturation and read a CPU onset that was not there), so no cap
+// rests on it yet.
 //
-// slo.SwitchPlannerKVTier is planner-only and on here
+// slo.SwitchPlannerKVTier is planner-only and off here too in v0.14.1
 // (docs/proposals/shared-knee.md, step 4): the prefill knee lowered by the
 // CPU KV tier's hit at the rate priced, where the prompt window read the
 // computed share rising with the tier's store rate; elsewhere a lower bound
 // that moves no knee. The production days' tiers never saturated, so their
 // knees hold; a fleet priced at another prefill count with the hit at count
-// on prices the tier's stated size too.
-// saturation.SwitchPlannerKVTransfer is planner-only and on here
+// on prices the tier's stated size too. Its scored check could not run
+// (the lab's tier pair is aggregated and exported no residency
+// histograms), so it waits for one.
+// saturation.SwitchPlannerKVTransfer is planner-only and off here too in
+// v0.14.1, unscored like the tier
 // (docs/proposals/shared-knee.md, step 5): each decode pod of a variant whose
 // arguments name a KV connector or an offload is read for its transfer, and
 // the transfer's row (saturation.SaturationAnalyzer.KVTransferRow) is read
@@ -900,11 +908,11 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchPrefillVPServedUnqueued:      true,
 		saturation.SwitchPlannerCapAtStepBudget:       true,
 		saturation.SwitchMuAtStepBudget:               true,
-		saturation.SwitchPlannerKVAtSaturation:        true,
+		saturation.SwitchPlannerKVAtSaturation:        false,
 		saturation.SwitchCapAtMemory:                  true,
-		saturation.SwitchCapAtCPU:                     true,
-		saturation.SwitchCapAtKVTransfer:              true,
-		saturation.SwitchPlannerKVTransfer:            true,
+		saturation.SwitchCapAtCPU:                     false,
+		saturation.SwitchCapAtKVTransfer:              false,
+		saturation.SwitchPlannerKVTransfer:            false,
 		saturation.SwitchStepBudgetPromptReading:      true,
 		saturation.SwitchBacktestStepOutputDispersion: true,
 		saturation.SwitchQueueDrainFluidAfterStart:    true,
@@ -935,7 +943,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		slo.SwitchTTFTDecodeSpeculatingHeld: true,
 		slo.SwitchSpecAcceptedAtMostK:       true,
 		slo.SwitchCapAtStepBudget:           true,
-		slo.SwitchPlannerKVTier:             true,
+		slo.SwitchPlannerKVTier:             false,
 		slo.SwitchTTFTRouterWaitInPrefill:   whatif.DefaultRouterWaitInPrefill,
 		slo.SwitchTTFTImbalanceAcrossCounts: whatif.DefaultPlannerImbalanceAcrossCounts,
 		slo.SwitchV2EmptyGateAbstains:       true,

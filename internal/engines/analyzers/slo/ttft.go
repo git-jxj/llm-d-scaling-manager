@@ -143,8 +143,9 @@ const SwitchTTFTLowLoadDecodeTTFT = "slo-ttft-low-load-decode-ttft"
 // compute. Off, as before, a window whose prefill pods queued counts too, and
 // its R is the queue's timing, not the hop: on the Qwen3-32B staircase's
 // warm-up it put 0.31 s of hop on every 8k prompt, about 0.3 s over the
-// router's measured TTFT at low load. Off from the constructor; the capacity
-// planner's replay turns it on (learnreplay.PlannerSwitches)
+// router's measured TTFT at low load. On from the constructor (v0.14.1:
+// the controller's TTFT only reports) and in the capacity planner's
+// replay (learnreplay.PlannerSwitches)
 // (llm-d-incubation/llm-d-scaling-manager#281).
 const SwitchTTFTHopUnqueued = "slo-ttft-hop-unqueued"
 

@@ -209,13 +209,28 @@ the alerts and the ScaledObjects carry over.
   `llmsm_service_rate_per_replica` gains the label `bound_by`: `compute`, or
   the resource whose knee is under the rate. Memory caps the rate at the
   limit less 5% (`cap-at-memory`, on); CPU and the KV transfer only name
-  themselves (`cap-at-cpu`, `cap-at-kv-transfer`, off).
+  themselves (`cap-at-cpu`, `cap-at-kv-transfer`, off in the controller and
+  the capacity planner). A row that shows a CPU or transfer onset is
+  flagged `OnsetUnvalidated`: the onset detector is not validated yet.
 - **What you see:** a new label on one series per variant, `compute` on
   every fleet whose pods never neared a limit. An onset never reached never
   counts, so a fleet that never saturated moves no count.
 - **What you do:** nothing. A dashboard that selects the series by its other
   labels keeps working. To run as before, set `cap-at-memory=false` in
   `LLMSM_ANALYZER_SWITCHES` ([advanced configuration](configuration-advanced.md)).
+
+#### The planner's latency fixes are on in the controller
+
+- **What changed:** `slo-ttft-hop-unqueued`, `spec-accepted-at-most-k`,
+  `slo-tpot-below-band`, `slo-v2-empty-gate-abstains`,
+  `slo-v2-held-out-fold-spread` and the three `prefill-a-*` estimator fixes
+  were on in the capacity planner only. They are now on in the controller
+  too.
+- **What you see:** the predicted TTFT and TPOT the controller publishes
+  (`llmsm_slo_predicted_ttft_seconds`, `llmsm_slo_predicted_tpot_seconds`)
+  read as the capacity planner reads them. No replica count moves: the
+  controller sizes nothing on these figures.
+- **What you do:** nothing.
 
 #### Decode's derived k2 is smoothed on the way up (provisional)
 

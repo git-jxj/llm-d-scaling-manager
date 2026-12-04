@@ -452,6 +452,17 @@ func New(router RouterLatencySource, store *capacity.Store) *Analyzer {
 
 		ttftPrice: true,
 
+		// Fixes that only report in the controller (v0.14.1 switch audit,
+		// the BUG rows): they read the TTFT, the TPOT mean and the v2
+		// figures, which the controller publishes and sizes nothing on
+		// (slo-ttft-sizes-prefill, slo-online-latency and slo-v2-inputs
+		// stay off).
+		ttftHopUnqueued:     true,
+		specAcceptedAtMostK: true,
+		v2EmptyGateAbstains: true,
+		v2HeldOutFoldSpread: true,
+		tpotBelowBand:       true,
+
 		ttftMeasuredSpread:   true,
 		ttftMeasuredTransfer: true,
 		ttftQuietTransfer:    true,

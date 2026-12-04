@@ -24,8 +24,8 @@ import (
 func TestPlannerSwitches_OffFromTheConstructor(t *testing.T) {
 	a := NewSaturationAnalyzer(capacity.NewStore())
 	fields := a.switchFields()
-	for _, name := range []string{SwitchPrefillALowLoadPerRank, SwitchPrefillAEngineTiming, SwitchPrefillQueueByCapacity,
-		SwitchPrefillFBusyMinutes, SwitchPrefillFPooledMinutes, SwitchPrefillALowLoadByRate, SwitchPrefillAMedianOverhead,
+	for _, name := range []string{SwitchPrefillAEngineTiming, SwitchPrefillQueueByCapacity,
+		SwitchPrefillFBusyMinutes, SwitchPrefillFPooledMinutes,
 		SwitchITLAdaptiveBandFloor, SwitchITLHoldSteadySlope, SwitchITLLineAtFloor, SwitchITLBandIntercept, SwitchITLBandConformal, SwitchITLBandHeldTier,
 		SwitchTPOTRatioCensored, SwitchDecodeResidencePull, SwitchDecodeBurstFill, SwitchBacktestStepOutputDispersion,
 		SwitchPlannerCapAtStepBudget, SwitchPrefillVPFloorServed, SwitchPrefillVPServedUnqueued, SwitchPrefillVPWindowBest, SwitchPrefillVPAtServedWork, SwitchMoEBusiestRank,
@@ -36,6 +36,17 @@ func TestPlannerSwitches_OffFromTheConstructor(t *testing.T) {
 		SwitchPlannerKVAtSaturation, SwitchCapAtCPU, SwitchCapAtKVTransfer, SwitchPlannerKVTransfer} {
 		require.Contains(t, fields, name)
 		assert.False(t, *fields[name], "%s is planner-only: off from the constructor", name)
+	}
+}
+
+// TestPlannerSwitches_TheAFixesOnFromTheConstructor holds the three
+// estimator fixes of a on in a new analyzer (v0.14.1): a is read only by the
+// slo analyzer's TTFT, which the controller publishes and sizes nothing on.
+func TestPlannerSwitches_TheAFixesOnFromTheConstructor(t *testing.T) {
+	fields := NewSaturationAnalyzer(capacity.NewStore()).switchFields()
+	for _, name := range []string{SwitchPrefillALowLoadPerRank, SwitchPrefillALowLoadByRate, SwitchPrefillAMedianOverhead} {
+		require.Contains(t, fields, name)
+		assert.True(t, *fields[name], "%s is on from the constructor", name)
 	}
 }
 

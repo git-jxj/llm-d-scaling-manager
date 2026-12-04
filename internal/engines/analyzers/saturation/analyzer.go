@@ -1061,6 +1061,12 @@ func NewSaturationAnalyzer(store *capacity.Store) *SaturationAnalyzer {
 		prefillObserve:         true,
 		prefillBusyMinutes:     true,
 		prefillAQuadratic:      true,
+		// The three estimator fixes of a (v0.14.1 switch audit, BUG rows):
+		// a is read only by the slo analyzer's TTFT, which the controller
+		// publishes and sizes nothing on.
+		prefillALowLoadPerRank: true,
+		prefillALowLoadByRate:  true,
+		prefillAMedianOverhead: true,
 		itlOneSidedAtCap:       true,
 		itlBaselineFromFloor:   true,
 		itlFloorBaselineHeld:   true,
