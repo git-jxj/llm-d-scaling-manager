@@ -50,6 +50,15 @@ target into a scaling policy.
 - **A client's figures are longer again,** by its network, and are over the
   client's own run, not a 5-minute window. To score what users got, score the
   client's records.
+- **The operational dashboard's raw TTFT and ITL panels are not the scored
+  series.** Its "TTFT p95 (EPP)" panel reads `llm_d_epp_request_ttft_seconds`
+  with no `streaming="true"` filter, so non-streamed requests (their whole
+  duration) are mixed in, and it sums every EPP, so on a P/D fleet with
+  per-role EPPs a request is counted twice. Its ITL p95 panel reads
+  `llm_d_epp_request_ntpot_seconds`, the normalized time per output token,
+  not the TPOT above. The SLO analyzer and the capacity planner score the
+  router's streamed TTFT and its TPOT as the table says. Use the panels for
+  trends, not to check a figure against the target.
 - **Speculative decoding** emits several tokens per engine step. The engine's
   ITL is then the step time, and saturation corrects it to a time per token
   with the accepted draft tokens. The router's TPOT is per token already.
