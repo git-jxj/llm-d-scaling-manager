@@ -132,7 +132,7 @@ const rankMixtureAggChunkedFlag = "rank-mixture-agg-chunked"
 const rankMixtureAggChunkedUsage = "with --experimental-ttft=v2agg, price an aggregated pod's TTFT as its chunked-prefill steps: " +
 	"the step in progress, the first-come wait and ceil(U / (budget - running decodes)) steps of the step time, U the uncached " +
 	"prompt; refused past the aggregated knee; its fit window's minimum in steps and prefill-token spread, not hours " +
-	"(default true; false is v2agg's own forms)"
+	"(default false, v2agg's own forms: the chunked form failed its pre-registered score, issue #636)"
 
 // rankMixtureAggStructuralFlag is backtest's flag for the aggregated
 // model's structural level

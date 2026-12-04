@@ -401,7 +401,7 @@ type RankMixtureSwitches struct {
 	AggStructural AggStructuralMode
 	// AggChunked is the aggregated model's chunked-prefill step form
 	// (RankMixtureOptions.AggChunked): the planner's
-	// BacktestRequest.RankMixtureAggChunked (on by default,
+	// BacktestRequest.RankMixtureAggChunked (off by default,
 	// DefaultRankMixtureAggChunked), the learner's slo.SwitchV2AggChunked,
 	// off from the constructor. Read only with Agg.
 	AggChunked bool

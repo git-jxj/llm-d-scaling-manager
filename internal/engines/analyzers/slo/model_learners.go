@@ -745,10 +745,11 @@ var modelMixtureSwitches = whatif.RankMixtureSwitches{Stratified: whatif.Default
 // prefill role (whatif.RankMixtureSwitches Agg and AggChunked, issue #636):
 // the window keeps the aggregated ranks' decode side, the fit prices on
 // the aggregated pods, and the prefill ask is their count. The capacity
-// planner fits the same model (--experimental-ttft=v2agg, its chunked form
-// on by default, whatif.DefaultRankMixtureAggChunked). Off from the
-// constructor; the planner's replay turns it on
-// (learnreplay.PlannerSwitches). The class table holds no aggregated TTFT
+// planner fits the same model (--experimental-ttft=v2agg with
+// --rank-mixture-agg-chunked). Off from the constructor, and off in the
+// planner's replay too (learnreplay.PlannerSwitches,
+// whatif.DefaultRankMixtureAggChunked): it failed its pre-registered DEV
+// score, so it stays an off switch. The class table holds no aggregated TTFT
 // model, so with SwitchClassTable on the aggregated cell stays classic.
 const SwitchV2AggChunked = "slo-v2-agg-chunked"
 

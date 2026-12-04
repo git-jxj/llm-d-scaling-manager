@@ -529,9 +529,11 @@ func routerMixOf(r *domain.RouterLatency) (share float64, read bool, bounds []fl
 }
 
 // DefaultRankMixtureAggChunked is the planner's
-// RankMixtureSwitches.AggChunked for the aggregated model: on. The
-// aggregated model is itself experimental (--experimental-ttft=v2agg), and
-// the chunked form is its pre-registered candidate (issue #636); the slo
-// analyzer's constructor leaves it off (slo.SwitchV2AggChunked), as
-// learnreplay.PlannerSwitches turns it on for the planner's replay.
-const DefaultRankMixtureAggChunked = true
+// RankMixtureSwitches.AggChunked for the aggregated model, and
+// learnreplay.PlannerSwitches's slo.SwitchV2AggChunked: off. The chunked
+// form failed its pre-registered DEV score (issue #636, 2026-12-04): on
+// every cell it read its own fit window's mean at 0.35 to 0.89 of measured
+// and abstained by its own check, so it priced no step. It stays an off
+// switch (backtest --rank-mixture-agg-chunked), and aggregated TTFT is
+// unsupported by default. The slo analyzer's constructor leaves it off too.
+const DefaultRankMixtureAggChunked = false

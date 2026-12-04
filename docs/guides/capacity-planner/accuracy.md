@@ -717,9 +717,9 @@ The backtest's `rankMixture.aggregated.classes` lists what was detected.
 - the fit window does not price its own mean and p90;
 - the fit window is under 12 h (the chunked form below replaces this rule).
 
-**The chunked form** (on by default with `=v2agg`; `backtest
---rank-mixture-agg-chunked=false`, `rankMixtureAggChunked: false`, turns it
-off). It prices an aggregated pod's TTFT the way chunked prefill runs it. A
+**The chunked form** (off by default; `backtest --experimental-ttft=v2agg
+--rank-mixture-agg-chunked`, `rankMixtureAggChunked: true`, turns it on). It
+prices an aggregated pod's TTFT the way chunked prefill runs it. A
 step carries at most the step budget's tokens, and the running decodes take
 theirs first, so a prompt of U uncached tokens takes ceil(U / (budget -
 running decodes)) steps of the step time. Its TTFT is the step in progress,
@@ -740,8 +740,12 @@ a step, spread by a cv of 0.1 or more. Percentiles are read off the router
 histogram's bounds, as the measured ones are, and a share of non-streamed
 requests (read as the router's TTFT count less its TPOT count) gets its first
 token at the end of its generation. `rankMixture.aggregated.chunked` reports
-what it read. Not validated: its pre-registered score is pending, and until
-it passes the planner's default answers aggregated TTFT as unsupported.
+what it read. It failed its pre-registered score on the aggregated DEV
+recordings (issue #636): on every split it read its own fit window's mean
+TTFT at 0.35 to 0.89 of measured, so by its own check it abstained and
+priced no step. So the planner's default answers aggregated TTFT as
+unsupported, and the controller publishes the reason
+`aggregated-unsupported`.
 
 **What it does not price.** Most of an aggregated fleet's TTFT can lie outside
 the engine: router TTFT less engine TTFT, which no recorded series measures.
