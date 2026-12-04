@@ -664,12 +664,25 @@ func LPSAdmissionWait(es, rho, cs2 float64) float64 {
 
 // tailIndex is theta, the tail index the histogram's top two finite edges
 // read, ln(P(X > a)/P(X > b)) / ln(b/a); 0 where it reads none.
+//
+// The requests of the +Inf bucket lie past the histogram's last finite
+// edge, where newCumHist holds that bucket. The top survival, their share,
+// is read at that edge: it holds there even where the finite buckets just
+// under it hold no requests (newCumHist keeps none of those), and read at
+// the last bucket that holds any it would place that share lower than the
+// histogram does, and so read the tail lighter than it is.
 func (h cumHist) tailIndex() float64 {
 	var edges, surv []float64
 	for i := range h.hi {
 		if s := 1 - h.cum[i]; s > 1e-12 && h.hi[i] > h.lo[i] {
 			edges, surv = append(edges, h.hi[i]), append(surv, s)
 		}
+	}
+	if top := len(h.hi) - 1; top > 0 && len(edges) > 0 && !(h.hi[top] > h.lo[top]) && h.lo[top] > edges[len(edges)-1] {
+		// The last bucket is the +Inf one (newCumHist holds it at the last
+		// finite edge, lo = hi), and the share past the top bucket read is
+		// its share alone: read it at that edge.
+		edges[len(edges)-1] = h.lo[top]
 	}
 	n := len(edges)
 	if n < 2 || !(edges[n-1] > edges[n-2]) || !(surv[n-2] > surv[n-1]) {
