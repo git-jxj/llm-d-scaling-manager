@@ -94,6 +94,7 @@ func (a *SaturationAnalyzer) learnedMapsLocked() []learnedMap {
 		registered("throughputHeld", scopeK2Key, a.throughputHeld),
 		registered("batchCaps", scopeK2Key, a.batchCaps),
 		registered("batchCapPlateaus", scopeK2Key, a.batchCapPlateaus).working(),
+		registered("k2DerivedWindow", scopeK2Key, a.k2DerivedWindow).working(),
 		registered("lowerBounds", scopeOwnRule, a.lowerBounds),
 		registered("itlArgs", scopeITLKey, a.itlArgs),
 		registered("itlBaselineStash", scopeITLKey, a.itlBaselineStash),

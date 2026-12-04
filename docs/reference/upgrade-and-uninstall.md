@@ -134,6 +134,9 @@ changed, and there is no compatibility path. Reinstall.
 
 ### Upgrading from v0.14.0 to v0.14.1
 
+[Upgrade](#upgrade) as for any release. The settings, the scaling policy,
+the alerts and the ScaledObjects carry over.
+
 #### The capacity planner's decode line moves
 
 - **What changed:** the capacity planner reads a P/D decode group's ITL as
@@ -154,6 +157,19 @@ changed, and there is no compatibility path. Reinstall.
   it wants half (4 of 7 before); TPOT reads 14 of 14 within.
 - **What you do:** nothing. The controller does not change: the switch is
   off in it.
+
+#### Decode's derived k2 is priced at a 10-minute median (provisional)
+
+- **What changed:** the saturation switch `k2-derived-window-median` is now
+  on in the controller. A replica's derived k2 (P3) is the median of its
+  readings over the last 10 minutes, not the last cycle's.
+- **What you see:** decode's ask moves less from one cycle to the next; a
+  real change in the fleet's shape reaches it after about 5 minutes. It is
+  provisional: on its pre-registered replay of five production days, not
+  yet on a held-out day. The capacity planner is unchanged.
+- **What you do:** nothing. To run as v0.14.0 did, set
+  `k2-derived-window-median=false` in `LLMSM_ANALYZER_SWITCHES`
+  ([advanced configuration](configuration-advanced.md)).
 
 ### Upgrading from v0.13.1 to v0.14.0
 

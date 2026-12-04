@@ -569,6 +569,15 @@ type SaturationAnalyzer struct {
 	// decodeAtPlannerFill is SwitchDecodeAtPlannerFill (decode_planner_fill.go): off
 	// from the constructor, on in the planner.
 	decodeAtPlannerFill bool
+	// k2DerivedWindowMedian is SwitchK2DerivedWindowMedian
+	// (k2_derived_window.go): on from the constructor (provisional), listed
+	// off in the planner. decodeFillMeanKV is SwitchDecodeFillMeanKV
+	// (decode_planner_fill.go): off from the constructor and in the
+	// planner.
+	k2DerivedWindowMedian, decodeFillMeanKV bool
+	// k2DerivedWindow is each k2 key's P3 readings within K2DerivedWindow,
+	// kept only while SwitchK2DerivedWindowMedian is on.
+	k2DerivedWindow map[string]*k2DerivedReadings
 	// prefillFBusyMinutes is SwitchPrefillFBusyMinutes, and
 	// itlHoldSteadySlope SwitchITLHoldSteadySlope: off from the
 	// constructor, planner-only (learnreplay.PlannerSwitches).
@@ -909,6 +918,8 @@ func NewSaturationAnalyzer(store *capacity.Store) *SaturationAnalyzer {
 		capacityStore:          store,
 		decodeSaturatedAt:      make(map[string]time.Time),
 		decodeFillSaturatedAt:  make(map[string]time.Time),
+		k2DerivedWindow:        make(map[string]*k2DerivedReadings),
+		k2DerivedWindowMedian:  true,
 		hotRankHeld:            make(map[string]hotRankMemo),
 		decodeOwing:            make(map[string]*decodeOwingMemo),
 		decodeFillReads:        make(map[string]*decodeFillMemo),
@@ -1595,6 +1606,7 @@ func (a *SaturationAnalyzer) evictStaleHistory() Evicted {
 			evicted.DecodeSaturation++
 		}
 	}
+	a.sweepK2DerivedWindowsLocked(now, variantTimeout)
 	fillHorizon := fillSaturationHorizon(variantTimeout)
 	for key, at := range a.decodeFillSaturatedAt {
 		if now.Sub(at) > fillHorizon {

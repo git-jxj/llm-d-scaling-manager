@@ -116,6 +116,12 @@ func (a *SaturationAnalyzer) computeReplicaCapacity(
 	if _, ok := instantKv(rm); ok && routing.kvFromInstant && rm.TotalKvCapacityTokens > 0 {
 		a.paths.add(pathInstantKV, 1)
 	}
+	// Where the planner's fill prices the replica, SwitchDecodeFillMeanKV
+	// charges the KV it holds on the minute's mean, as the fill is read
+	// (decodeMeanKVDemand). The saturation tests and k2 keep the peak.
+	if planner.capacity > 0 && a.decodeFillMeanKV {
+		residentDemand = decodeMeanKVDemand(rm, residentDemand)
+	}
 	replicaDemand := residentDemand + localQueueDemand
 
 	// k1: memory-bound capacity
@@ -1304,7 +1310,11 @@ func (a *SaturationAnalyzer) k2Chain(
 		// it computes (decodeStepBudget, issue
 		// llm-d-incubation/llm-d-scaling-manager#201); the zero value charges
 		// the whole prompt, as before.
-		if k2Derived := estimateCapacityAtCapBudget(engineParams, batchCap.perRank, avgInput, avgOutput, outputDispersion, batchCap.budget) * int64(max(ranks, 1)); k2Derived > 0 {
+		//
+		// With SwitchK2DerivedWindowMedian on, the replica is priced at the
+		// key's windowed median of these readings (k2_derived_window.go).
+		k2Derived := estimateCapacityAtCapBudget(engineParams, batchCap.perRank, avgInput, avgOutput, outputDispersion, batchCap.budget) * int64(max(ranks, 1))
+		if k2Derived = a.windowedDerivedK2(historyKey, args, k2Derived); k2Derived > 0 {
 			if b, ok := borrow(min(k1, k2Derived)); ok {
 				logBorrowedK2(logger, b, modelID, namespace, variantName, historyKey, min(k1, k2Derived), capacity.K2SrcDerived)
 				return b.k2, b.source(), b

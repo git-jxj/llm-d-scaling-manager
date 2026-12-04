@@ -826,6 +826,11 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchRoleWiseScaleDown:            true,
 		saturation.SwitchDecodeAtPlannerFill:          true,
 		saturation.SwitchDecodeFallbackLine:           true,
+		// The derived k2 at its windowed median: on from the constructor
+		// (provisional), off here. Its pre-registration passed it as shipped
+		// and failed it with this recipe on the reversal bar alone, so the
+		// recipe's controller replay keeps it off.
+		saturation.SwitchK2DerivedWindowMedian: false,
 	}, PackageSLO: {
 		slo.SwitchTTFTHopUnqueued:           true,
 		slo.SwitchTTFTDecodeSpeculatingHeld: true,
