@@ -39,6 +39,17 @@ const (
 	AttentionHybrid AttentionKind = "hybrid"
 )
 
+// HoldsContext says whether a request of a model of this kind holds KV for
+// its whole context on every layer, so one rank's KV can be judged against
+// the context window (whatif.ContextFit): full attention and MLA. Not for a
+// sliding-window or hybrid model, whose layers vLLM sizes by their own need,
+// and not for AttentionUnknown: a model whose config was not read may be
+// either, and its KV below the window is no evidence of an engine that does
+// not start.
+func (k AttentionKind) HoldsContext() bool {
+	return k == AttentionFull || k == AttentionMLA
+}
+
 // String is the kind's name, "unknown" for the zero value.
 func (k AttentionKind) String() string {
 	if k == AttentionUnknown {
