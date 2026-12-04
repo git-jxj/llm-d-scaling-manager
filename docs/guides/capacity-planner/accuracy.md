@@ -76,9 +76,9 @@ tuning has been measured yet; when one is, its rows will print `validated on
 a holdout`.
 
 **The decode knee.** Inside its region (the row below) the decode knee read
-at most 10% high. Outside it, on the Qwen3-0.6B goldens, four
-knees read 15% to 96% high past the table's bound and two 42% and 22% low; the
-planner says the same 15% to 96%, and sizes at 99.1%, the highest they read before v0.14.1. `at-replicas` prints the label under the decode knee
+at most 10% high. Outside it, on the Qwen3-0.6B goldens, three
+knees read 30% to 91% high past the table's bound and two 47% and 36% low; the
+planner says the same 30% to 91%, and sizes at 99.1%, the highest they read before v0.14.1. `at-replicas` prints the label under the decode knee
 in its capacity table, says the 0.6B range under `not validated` only when
 the knee is outside, and sizes decode at the label's upper error inside the
 region, or at 99.1% outside it, beside the point answer

@@ -381,6 +381,18 @@ type MeasuredShape struct {
 	FromCycle, ToCycle, Cycles int
 }
 
+// LineFillTop is the highest fill among the readings the line was fitted from
+// (LineReadings), ok false with none: the fill past which the line is not
+// read (whatif.Decode.FitTop).
+func (v VariantState) LineFillTop() (top float64, ok bool) {
+	for i, o := range v.LineReadings {
+		if i == 0 || o.K > top {
+			top = o.K
+		}
+	}
+	return top, len(v.LineReadings) > 0
+}
+
 // shapeCycles is how many of a variant's latest cycles with traffic its
 // shape is taken over: five minutes at the default 15 s cycle.
 const shapeCycles = whatif.PromptWindowCycles

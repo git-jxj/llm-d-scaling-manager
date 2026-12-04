@@ -593,10 +593,12 @@ figures are reproduced by two independent scripts.
 
 The planner no longer prices this line. Since v0.14.1 it reads the golden's
 decode line per group at its minute-mean fill (`itl-line-mean-fill-se-gate`):
-`A` = 0.003785, `B` = 0.001691 s. On it the CLI prints a knee of 14.34 r/s, an
-operating rate of 12.19 r/s, a mean TPOT of 3.58 ms (floor 2.26 ms, p90
-4.66 ms), and question 1 answers 12.19 r/s (TPOT alone 13.33). The steps below
-are the hand computation on the line before it.
+`A` = 0.003785, `B` = 0.001691 s, and holds the knee at the line's top
+reading, fill 0.572, under the batch cap's 0.732 (`fit top`, "Measured on the
+goldens"). On it the CLI prints a knee of 12.97 r/s, an operating rate of
+11.02 r/s, a mean TPOT of 3.23 ms (floor 2.26 ms, p90 4.21 ms), and question 1
+answers 11.02 r/s (TPOT alone 12.97). The steps below are the hand
+computation on the line before it, at the batch cap.
 
 | Step | Value |
 | --- | --- |
@@ -791,21 +793,21 @@ coincide there, unless a row sits under the variant's floor below the band.
 | Golden | Tier at the freeze | Mean TPOT error | Unclamped | Rows | Rows clamped | Against ±10% | Knee error | Windows | Against ±15% |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `ols-sweep` | ols | -0.2% | -0.2% | 87 | 7 | in | SKIPPED: 2 windows | | |
-| `ols-sweep-slo` | ols | +12.0% | +12.0% | 33 | 0 | **out** | +68.5% | 7 | **out** |
-| `ols-sweep-slo-restart` | ols | -2.5% | -2.5% | 54 | 3 | in | +95.8% | 5 | **out** |
+| `ols-sweep-slo` | ols | +12.0% | +12.0% | 33 | 0 | **out** | +58.1% | 7 | **out** |
+| `ols-sweep-slo-restart` | ols | -2.5% | -2.5% | 54 | 3 | in | +90.7% | 5 | **out** |
 | `throughput-sweep` | ols | +6.2% | +6.2% | 33 | 0 | in | SKIPPED: none off a ramp | | |
 | `throughput-sweep-restart` | pinned-B | +43.2% | +21.6% | 124 | 124, all below | **out** | SKIPPED: none off a ramp | | |
 | `e1` model-02 | ols | -7.5% | -3.3% | 327 | 295 | in | +5.3% | 14 | in |
 | `e1` model-03 | ols | +0.5% | +1.1% | 244 | 226 | in | +6.2% | 15 | in |
 | `e1-tuned` model-02 | ols | -8.0% | -4.5% | 311 | 276 | in | +5.5% | 15 | in |
 | `e1-tuned` model-03 | ols | -1.5% | -1.0% | 244 | 223 | in | +4.7% | 16 | in |
-| `ttft-staircase-b-off` | ols | -4.0% | -4.0% | 210 | 23 | in | +14.4% | 16 | in |
-| `ttft-staircase-b-on` | ols | -3.2% | -3.2% | 227 | 1 | in | +15.3% | 13 | **out** |
+| `ttft-staircase-b-off` | ols | -4.0% | -4.0% | 210 | 23 | in | -4.9% | 16 | in |
+| `ttft-staircase-b-on` | ols | -3.2% | -3.2% | 227 | 1 | in | -2.3% | 13 | in |
 | `ttft-three-pods` | ols | -5.0% | -5.0% | 237 | 40 | in | SKIPPED: none off a ramp | | |
-| `mu-paths` variant-01 (synthetic) | ols | -4.9% | 0.0% | 76 | 38 above | in | +43.0% | 38 | **out** |
-| `mu-paths` variant-02 (synthetic) | ols | -9.8% | 0.0% | 95 | 57 above | in | -41.5% | 19 | **out** |
+| `mu-paths` variant-01 (synthetic) | ols | -4.9% | 0.0% | 76 | 38 above | in | +30.5% | 38 | **out** |
+| `mu-paths` variant-02 (synthetic) | ols | -9.8% | 0.0% | 95 | 57 above | in | -46.6% | 19 | **out** |
 | `mu-paths` variant-03 (synthetic) | ols | 0.0% | 0.0% | 57 | 0 | in | SKIPPED: none off a ramp | | |
-| `mu-paths` variant-04 (synthetic) | ols | 0.0% | 0.0% | 57 | 19 above | in | -21.9% | 19 | **out** |
+| `mu-paths` variant-04 (synthetic) | ols | 0.0% | 0.0% | 57 | 19 above | in | -36.3% | 19 | **out** |
 
 **On a line the planner refuses** (`PinnedDefaultB`, or held from one), so the tool
 prints no TPOT there and this is the line's error, not an answer's. All knees here
@@ -823,6 +825,20 @@ this table to the one above: before it, on the default intercept, `e1` read
 -3.0% and +59.9%, `e1-tuned` -4.8% and +75.2%, the B staircases -18.7% and
 -22.1%, three-pods -9.4%, and `ttft-staircase-c-on` -21.2%.
 
+**The knee is held at the line's top reading.** A line is not read past the
+highest fill among the readings it was fitted on (`whatif.Decode.FitTop`): a
+replica's slots stop at the sequences that fill holds, the knee's bound reads
+`fit top`, and the knee is a lower bound, so its error is one-sided. Read past
+its readings, a slope fitted at low fill under-reads the ITL: on
+`ttft-staircase-b-off` the gate's line read ITL 36% low at fill 0.83-0.87, and
+the knee there 39% high. Held at the top reading, `ttft-staircase-b-off` moved
+from +14.4% to -4.9% and `ttft-staircase-b-on` from +15.3% to -2.3%, `ols-sweep-slo`
+from +68.5% to +58.1%, its restart from +95.8% to +90.7%, and the synthetic
+`mu-paths` from +43.0%, -41.5% and -21.9% to +30.5%, -46.6% and -36.3%. The
+`e1` knees did not move: their readings reach the band's top. The controller
+does not hold its replica there: a lower bound read while unsaturated never
+floors it (`whatif.FloorOf`).
+
 **What it says.**
 
 - **Mean TPOT:** 14 of the 16 lines the planner answers on are in bound, of 19 lines
@@ -831,10 +847,10 @@ this table to the one above: before it, on the default intercept, `e1` read
   held-out rows sit below the band, and its learned window read no floor there, so
   each is priced at the band's bottom. Unclamped it still reads 21.6% slow.
   `ols-sweep-slo` reads 12.0% slow.
-- **Decode knee:** eleven figures. Five are in bound: `e1` and `e1-tuned`, both
-  models, +4.7% to +6.2%, and `ttft-staircase-b-off` +14.4%. Six are out: four high,
-  from 15.3% (`ttft-staircase-b-on`) to 95.8%, and `mu-paths` variant-02 and
-  variant-04, 41.5% and 21.9% low. Three of the six are synthetic, and two are
+- **Decode knee:** eleven figures. Six are in bound: `e1` and `e1-tuned`, both
+  models, +4.7% to +6.2%, and the B staircases, -4.9% and -2.3%. Five are out: three high,
+  from 30.5% (`mu-paths` variant-01) to 90.7%, and `mu-paths` variant-02 and
+  variant-04, 46.6% and 36.3% low. Three of the five are synthetic, and two are
   `ols-sweep-slo` runs, recorded before `QueueMin`, so a "saturated window" is a
   queue seen at one instant, not a busy minute. The planner still treats a knee
   outside the envelope's region as not validated.
@@ -843,18 +859,19 @@ this table to the one above: before it, on the default intercept, `e1` read
   the freeze. `TestDecodeValidation_ThePrefillArithmetic` holds the check's arithmetic
   on built rows; that is arithmetic, not validation.
 - **The staircase:** `-a-off` has no line at the freeze. `-b-off` and `-b-on` form
-  lines of their own, reading 4.0% and 3.2% fast on TPOT, their knees 14.4% and
-  15.3% high. `-c-on` is still on the default intercept, reading 43.2% fast.
+  lines of their own, reading 4.0% and 3.2% fast on TPOT, their knees, held at
+  the lines' top readings, 4.9% and 2.3% low. `-c-on` is still on the default
+  intercept, reading 43.2% fast.
 
 **A shrink holds at the decode knee's bound (#363).** `at-replicas` sizes decode a
 second time with the decode knee reading as high as its label allows: the
 validating row's upper error inside its region, 99.1% outside every row
-(`needed.decodeAtErrorBound`). The goldens read at most 95.8% high since v0.14.1;
+(`needed.decodeAtErrorBound`). The goldens read at most 90.7% high since v0.14.1;
 the bound keeps its earlier 99.1% as a floor. An OVER-PROVISIONED verdict never cuts decode
 below that count. A decode replica is spare only where one fewer still meets it,
 and the fleet needed cuts decode no lower. Otherwise decode reads `no spare: N
 decode if the decode knee reads E% high`. Removing capacity is the costly
-mistake, and a knee outside its region read 15% to 96% high on the goldens, so the
+mistake, and a knee outside its region read 30% to 91% high on the goldens, so the
 point estimate alone does not license the cut. The cost: outside the region,
 N decode replicas show a spare only where the load is at most (N-1)/(1.991 N) of
 decode's operating point: a quarter at 2, a third at 3, approaching half on a
