@@ -154,7 +154,7 @@ func (a *SaturationAnalyzer) WithRecorder(rec *learnrec.Recorder) *SaturationAna
 // SwitchShareSplitCappedBacklog,
 // SwitchLowerBoundCapsRouterShare, SwitchDecodeOwesRouterBacklog,
 // SwitchMuAtStepBudget, SwitchPlannerCapAtStepBudget,
-// SwitchStepBudgetPromptReading, SwitchStartKeepsAdmittedStarts,
+// SwitchPlannerKVAtSaturation, SwitchStepBudgetPromptReading, SwitchStartKeepsAdmittedStarts,
 // SwitchRoleWiseScaleDown, SwitchDecodeAtPlannerFill,
 // SwitchK2DerivedWindowMedian and SwitchDecodeFillMeanKV; a name
 // it does not know is an error, and sets nothing. Never called on a
@@ -476,6 +476,10 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// (step_budget_cap.go). Both off from the constructor.
 		SwitchMuAtStepBudget:         &a.muAtStepBudget,
 		SwitchPlannerCapAtStepBudget: &a.plannerCapAtStepBudget,
+		// Shared knee, step 3: the planner's decode slots held to the
+		// measured k2 the controller prices on (kv_at_saturation.go).
+		// Planner-only, off from the constructor.
+		SwitchPlannerKVAtSaturation: &a.plannerKVAtSaturation,
 		// llm-d-incubation/llm-d-scaling-manager#533: the step-budget class
 		// read from the prompts too (step_budget_cap.go). Off from the
 		// constructor.

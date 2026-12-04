@@ -562,6 +562,12 @@ type SaturationAnalyzer struct {
 	// SwitchPlannerCapAtStepBudget (step_budget_cap.go): both off from the
 	// constructor; the second is planner-only.
 	muAtStepBudget, plannerCapAtStepBudget bool
+	// plannerKVAtSaturation is SwitchPlannerKVAtSaturation
+	// (kv_at_saturation.go): off from the constructor, planner-only.
+	// measuredK2 is each variant's measured k2 at its last cycle, kept
+	// whatever the switch (noteMeasuredK2), under mu.
+	plannerKVAtSaturation bool
+	measuredK2            map[string]measuredK2
 	// stepBudgetPromptReading is SwitchStepBudgetPromptReading: off from the
 	// constructor, on in the planner (learnreplay.PlannerSwitches), and never
 	// read here (the planner reads the step-budget class).

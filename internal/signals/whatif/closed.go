@@ -25,6 +25,13 @@ type Decode struct {
 	// CapacityTokens is C, the replica's whole KV capacity in tokens
 	// (CapacityTokens).
 	CapacityTokens float64
+	// SaturatedKV is the KV tokens a replica held where a queue stood on
+	// it, the controller's measured k2 (docs/proposals/shared-knee.md, "KV
+	// memory on the GPU"); 0 where none was measured. Where set it is a
+	// third limit on the slots, floor(SaturatedKV / KVreq), beside the
+	// batch cap and the band top (slotLimits, BoundKVAtSaturation), so a
+	// fleet that saturated before is priced at the fill where it did.
+	SaturatedKV float64
 	// KVPerRequest is KVreq, the KV tokens one in-flight request holds on
 	// average (shape.Shape.KVreq).
 	KVPerRequest float64
@@ -346,12 +353,19 @@ type fullPoint struct {
 // slotLimits is the lowest of the two limits on a replica's sequences
 // (LeastOf): the batch cap, which the engine's flags state, and the
 // sequences the band's top holds, floor(band.Hi*C/KVreq), which the line's
-// fit range sets. The batch cap is given first, so it names a tie.
+// fit range sets. The batch cap is given first, so it names a tie. Where a
+// k2 was measured (SaturatedKV), the sequences it holds,
+// floor(SaturatedKV/KVreq), are the third, given last: a measured k2 names
+// the knee only where it is under both.
 func (d Decode) slotLimits() Least {
-	return LeastOf(
-		Limit{By: BoundBatchCap, Value: float64(d.ReplicaCap), Source: LimitStated},
-		Limit{By: BoundBandTop, Value: math.Floor(d.Band.Hi * d.CapacityTokens / d.KVPerRequest), Source: LimitDerived},
-	)
+	limits := []Limit{
+		{By: BoundBatchCap, Value: float64(d.ReplicaCap), Source: LimitStated},
+		{By: BoundBandTop, Value: math.Floor(d.Band.Hi * d.CapacityTokens / d.KVPerRequest), Source: LimitDerived},
+	}
+	if d.SaturatedKV > 0 && Finite(d.SaturatedKV) {
+		limits = append(limits, Limit{By: BoundKVAtSaturation, Value: math.Floor(d.SaturatedKV / d.KVPerRequest), Source: LimitMeasured})
+	}
+	return LeastOf(limits...)
 }
 
 // full is the replica's saturation point. The knee and the admission chain

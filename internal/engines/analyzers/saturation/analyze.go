@@ -965,6 +965,8 @@ func (c *cycle) priceReplicas(ctx context.Context) ([]capacity.ReplicaCapacity, 
 		c.a.noteAggregatedLift(variant, c.agg[variant], c.shapeChanging, c.logger)
 	}
 	logReplicaCapacitySummary(c.logger, c.input.ModelID, c.input.Namespace, replicaCapacities, muMissing)
+	// The measured k2 the planner's knee reads (kv_at_saturation.go).
+	c.a.noteMeasuredK2(c.input.Namespace, c.input.ModelID, replicaCapacities)
 	// Whether a decode replica is idle against what it can do needs its
 	// effective capacity, so every row priced first (idle_room.go).
 	c.settledIdleDecode = c.a.settledIdleDecode(c.input.Namespace, c.input.ModelID,

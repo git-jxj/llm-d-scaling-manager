@@ -1546,6 +1546,12 @@ var earlierSeams = withMoves(k2DerivedWindowSeamMoves, withMoves(kvAboveContextS
 	// tests hold them (heldBy).
 	saturation.SwitchMuAtStepBudget:         nil,
 	saturation.SwitchPlannerCapAtStepBudget: nil,
+	// Shared knee, step 3: the planner's decode slots held to the measured
+	// k2. Planner-only, off from the constructor; the analyzer moves no
+	// figure with it alone (its decode fill reads it only beside
+	// SwitchDecodeAtPlannerFill), so no learner golden moves. The planner's
+	// goldens move with it. Its unit tests hold it (heldBy).
+	saturation.SwitchPlannerKVAtSaturation: nil,
 	// llm-d-incubation/llm-d-scaling-manager#533: the step-budget class read
 	// from the computed prompts too. Planner-only, off from the constructor and on in the
 	// planner; a report the replay reads, no figure, and no committed
@@ -1954,6 +1960,13 @@ var heldBy = map[string][]heldTest{
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
 		{"../saturation", "TestStepBudgetCap_PlannerCapAtTheBudgetsBatch"},
 		{"../saturation", "TestStepBudgetCap_ControllerAndPlannerReadOneBatch"},
+	},
+	// Shared knee, step 3: the planner's decode slots held to the measured k2.
+	saturation.SwitchPlannerKVAtSaturation: {
+		{"../saturation", "TestPlannerKVAtSaturation_OffFromTheConstructor"},
+		{"../saturation", "TestPlannerKVAtSaturation_MedianOfTheMeasured"},
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../../../signals/whatif", "TestSlotLimits_MeasuredK2"},
 	},
 	// llm-d-incubation/llm-d-scaling-manager#533: the replay runs it on and
 	// off and asserts both; the reading's own cases are capacity's.

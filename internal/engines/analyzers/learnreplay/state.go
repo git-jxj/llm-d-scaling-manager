@@ -235,6 +235,12 @@ type VariantState struct {
 	// CapacityTokens is C, the replica's whole KV capacity
 	// (whatif.CapacityTokens).
 	CapacityTokens float64
+	// SaturatedKV is the KV tokens a replica held where a queue stood, the
+	// k2 the controller priced the variant on at the cycle where that k2 was
+	// measured (saturation.SaturationAnalyzer.MeasuredK2), 0 with none or
+	// with saturation.SwitchPlannerKVAtSaturation off
+	// (whatif.Decode.SaturatedKV).
+	SaturatedKV float64
 	// BatchCap is the cap per engine rank the analyzer prices the variant
 	// at, BatchCapSource where it came from (flags, declared, learned,
 	// default, or step-budget with saturation.SwitchPlannerCapAtStepBudget
@@ -816,6 +822,11 @@ type shapeSample struct {
 // and no committed recording runs a budget under its cap times 1 + k, so no
 // golden moves. The controller turns them on after the lab check that a
 // rank's running count plateaus at the budget's batch.
+//
+// saturation.SwitchPlannerKVAtSaturation is planner-only and on here
+// (docs/proposals/shared-knee.md, step 3): the decode knee's slots held to
+// the measured k2 the controller prices on, floor(k2 / KVreq), where one was
+// measured. The controller floors on the same k2 already.
 func PlannerSwitches() map[string]map[string]bool {
 	return map[string]map[string]bool{PackageSaturation: {
 		saturation.SwitchPrefillALowLoadPerRank:       true,
@@ -830,6 +841,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchPrefillVPServedUnqueued:      true,
 		saturation.SwitchPlannerCapAtStepBudget:       true,
 		saturation.SwitchMuAtStepBudget:               true,
+		saturation.SwitchPlannerKVAtSaturation:        true,
 		saturation.SwitchStepBudgetPromptReading:      true,
 		saturation.SwitchBacktestStepOutputDispersion: true,
 		saturation.SwitchQueueDrainFluidAfterStart:    true,
@@ -1612,6 +1624,7 @@ func (r *replayer) stateOf(in domain.AnalyzerInput, cycle int, now time.Time, sh
 		}
 		vs.BusiestRankFill = r.sat.BusiestRankFillFor(params)
 		vs.BatchCap, vs.BatchCapSource = r.sat.PricingBatchCap(in.Namespace, in.ModelID, vc.VariantName, params, learning)
+		vs.SaturatedKV, _ = r.sat.MeasuredK2(in.Namespace, in.ModelID, vc.VariantName)
 		st.Variants = append(st.Variants, vs)
 	}
 	slices.SortFunc(st.Variants, func(a, b VariantState) int { return strings.Compare(a.Variant, b.Variant) })
