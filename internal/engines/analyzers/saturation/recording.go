@@ -154,7 +154,7 @@ func (a *SaturationAnalyzer) WithRecorder(rec *learnrec.Recorder) *SaturationAna
 // SwitchShareSplitCappedBacklog,
 // SwitchLowerBoundCapsRouterShare, SwitchDecodeOwesRouterBacklog,
 // SwitchMuAtStepBudget, SwitchPlannerCapAtStepBudget,
-// SwitchPlannerKVAtSaturation, SwitchResourceKnees, SwitchPlannerKVTransfer, SwitchStepBudgetPromptReading, SwitchStartKeepsAdmittedStarts,
+// SwitchPlannerKVAtSaturation, SwitchCapAtMemory, SwitchCapAtCPU, SwitchCapAtKVTransfer, SwitchPlannerKVTransfer, SwitchStepBudgetPromptReading, SwitchStartKeepsAdmittedStarts,
 // SwitchRoleWiseScaleDown, SwitchDecodeAtPlannerFill,
 // SwitchK2DerivedWindowMedian and SwitchDecodeFillMeanKV; a name
 // it does not know is an error, and sets nothing. Never called on a
@@ -480,11 +480,12 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// measured k2 the controller prices on (kv_at_saturation.go).
 		// Planner-only, off from the constructor.
 		SwitchPlannerKVAtSaturation: &a.plannerKVAtSaturation,
-		// Shared knee, step 6: each pod's CPU and memory against its
-		// limits, and the request-path pods', as resource rows whose firm
-		// knee caps a replica's rate (resource_knees.go). Off from the
-		// constructor, on in the planner.
-		SwitchResourceKnees: &a.resourceKnees,
+		// Shared knee, step 6: the resource rows' knee caps a replica's
+		// rate per resource (resource_knees.go): memory on from the
+		// constructor, CPU and the KV transfer off; all on in the planner.
+		SwitchCapAtMemory:     &a.capAtMemory,
+		SwitchCapAtCPU:        &a.capAtCPU,
+		SwitchCapAtKVTransfer: &a.capAtKVTransfer,
 		// Shared knee, step 5: the KV transfer bandwidth read per variant
 		// (kv_transfer.go). Planner-only, off from the constructor.
 		SwitchPlannerKVTransfer: &a.plannerKVTransfer,

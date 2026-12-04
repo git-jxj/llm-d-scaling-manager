@@ -244,7 +244,7 @@ type VariantState struct {
 	// Resources is the variant's pod resource rows' models, its engine pods'
 	// and the model's request-path pods' CPU and memory, as the analyzer read
 	// them up to the cycle (saturation.SaturationAnalyzer.ResourceModels);
-	// nil with saturation.SwitchResourceKnees off or no container series in
+	// nil with no container series (and no KV transfer read) in
 	// the recording (whatif.Decode.Resources).
 	Resources []whatif.ResourceModel
 	// BatchCap is the cap per engine rank the analyzer prices the variant
@@ -834,10 +834,13 @@ type shapeSample struct {
 // the measured k2 the controller prices on, floor(k2 / KVreq), where one was
 // measured. The controller floors on the same k2 already.
 //
-// saturation.SwitchResourceKnees is on here and off from the constructor
-// (shared knee, step 6): each engine pod's and request-path pod's CPU and
-// memory against its limits, as resource rows (VariantState.Resources). The
-// controller turns it on by an explicit flip once a live run shows its rows.
+// The resource rows (shared knee, step 6: each engine pod's and
+// request-path pod's CPU and memory against its limits,
+// VariantState.Resources) are read in both. Their cap switches are on here:
+// saturation.SwitchCapAtMemory on in the controller too (the limit is
+// stated and exact), saturation.SwitchCapAtCPU and
+// saturation.SwitchCapAtKVTransfer off there until a measured onset and the
+// transfer's lab run back them.
 //
 // slo.SwitchPlannerKVTier is planner-only and on here
 // (docs/proposals/shared-knee.md, step 4): the prefill knee lowered by the
@@ -868,7 +871,9 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchPlannerCapAtStepBudget:       true,
 		saturation.SwitchMuAtStepBudget:               true,
 		saturation.SwitchPlannerKVAtSaturation:        true,
-		saturation.SwitchResourceKnees:                true,
+		saturation.SwitchCapAtMemory:                  true,
+		saturation.SwitchCapAtCPU:                     true,
+		saturation.SwitchCapAtKVTransfer:              true,
 		saturation.SwitchPlannerKVTransfer:            true,
 		saturation.SwitchStepBudgetPromptReading:      true,
 		saturation.SwitchBacktestStepOutputDispersion: true,

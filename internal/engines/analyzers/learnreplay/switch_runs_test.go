@@ -1559,11 +1559,14 @@ var earlierSeams = withMoves(k2DerivedWindowSeamMoves, withMoves(kvAboveContextS
 	// SwitchDecodeAtPlannerFill), so no learner golden moves. The planner's
 	// goldens move with it. Its unit tests hold it (heldBy).
 	saturation.SwitchPlannerKVAtSaturation: nil,
-	// Shared knee, step 6: the pods' CPU and memory rows. Off from the
-	// constructor; no committed recording carries the container series
-	// (domain.ContainerResource), so nothing reads a row and no golden
-	// moves, on or off. Its unit tests hold it (heldBy).
-	saturation.SwitchResourceKnees: nil,
+	// Shared knee, step 6: the resource rows' caps. Memory on from the
+	// constructor, CPU and the KV transfer off; no committed recording
+	// carries the container series (domain.ContainerResource) or a transfer
+	// row in the controller, so no row has a knee and no golden moves, on or
+	// off. Their unit tests hold them (heldBy).
+	saturation.SwitchCapAtMemory:     nil,
+	saturation.SwitchCapAtCPU:        nil,
+	saturation.SwitchCapAtKVTransfer: nil,
 	// Shared knee, step 5: the KV transfer bandwidth read per variant.
 	// Planner-only, off from the constructor; it records points and a
 	// window no figure of the analyzer reads, so no learner golden moves.
@@ -1985,11 +1988,19 @@ var heldBy = map[string][]heldTest{
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
 		{"../../../signals/whatif", "TestSlotLimits_MeasuredK2"},
 	},
-	// Shared knee, step 6: the pods' CPU and memory rows.
-	saturation.SwitchResourceKnees: {
-		{"../saturation", "TestResourceKnees_OffFromTheConstructor"},
-		{"../saturation", "TestResourceKnees_CPUOnsetCapsTheRate"},
+	// Shared knee, step 6: the resource rows' caps.
+	saturation.SwitchCapAtMemory: {
+		{"../saturation", "TestResourceKnees_ReadFromTheConstructor"},
+		{"../saturation", "TestResourceKnees_MemoryCapsFromTheConstructor"},
 		{"../saturation", "TestResourceKnees_NeverReachedNeverCaps"},
+	},
+	saturation.SwitchCapAtCPU: {
+		{"../saturation", "TestResourceKnees_ReadFromTheConstructor"},
+		{"../saturation", "TestResourceKnees_CPUOnsetCapsTheRate"},
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+	},
+	saturation.SwitchCapAtKVTransfer: {
+		{"../saturation", "TestResourceKnees_ReadFromTheConstructor"},
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
 	},
 	// Shared knee, step 5: the KV transfer bandwidth.

@@ -41,8 +41,8 @@ func (a *SaturationAnalyzer) analyze(ctx context.Context, input domain.AnalyzerI
 	// Without the engine's settle tracker, the analyzer observes its own,
 	// first, as the engine does before any analyzer runs (settle_view.go).
 	a.observeOwnSettle(input, a.now())
-	// The pod resource rows' readings (SwitchResourceKnees,
-	// resource_knees.go), before any replica is priced on them.
+	// The pod resource rows' readings (resource_knees.go), before any
+	// replica is priced on them.
 	a.noteResources(input, a.now())
 
 	// Learned state restored after a controller restart waits for this: the
@@ -954,7 +954,7 @@ func (c *cycle) priceReplicas(ctx context.Context) ([]capacity.ReplicaCapacity, 
 			rc.SaturatedThroughputLineBorrowed =
 				rc.SaturatedThroughputDerived && c.itlBorrowedFrom[rm.VariantName] != ""
 			rc.KvUnread = raw.KvUnread()
-			// The shared resource knee (SwitchResourceKnees).
+			// The shared resource knee: named always, capped per resource.
 			c.capAtResourceKnee(rc)
 			// The resource a saturation event names, for the summary line
 			// only; the router's gate is the model's, so it is read here.

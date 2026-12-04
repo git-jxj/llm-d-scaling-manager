@@ -173,6 +173,23 @@ the alerts and the ScaledObjects carry over.
   off in it. `backtest --rank-mixture-share-load-curve=false` prices as
   v0.14.0 did.
 
+#### The service rate names the resource that sets it
+
+- **What changed:** the controller reads each pod's CPU and memory against
+  its limits (cAdvisor and kube-state-metrics, six more queries a namespace a
+  cycle), and the request-path pods' (the EPP, the gateway, the coordinator,
+  a tokenizer or routing sidecar), as resource rows.
+  `llmsm_service_rate_per_replica` gains the label `bound_by`: `compute`, or
+  the resource whose knee is under the rate. Memory caps the rate at the
+  limit less 5% (`cap-at-memory`, on); CPU and the KV transfer only name
+  themselves (`cap-at-cpu`, `cap-at-kv-transfer`, off).
+- **What you see:** a new label on one series per variant, `compute` on
+  every fleet whose pods never neared a limit. An onset never reached never
+  counts, so a fleet that never saturated moves no count.
+- **What you do:** nothing. A dashboard that selects the series by its other
+  labels keeps working. To run as before, set `cap-at-memory=false` in
+  `LLMSM_ANALYZER_SWITCHES` ([advanced configuration](configuration-advanced.md)).
+
 #### Decode's derived k2 is priced at a 10-minute median (provisional)
 
 - **What changed:** the saturation switch `k2-derived-window-median` is now

@@ -11,7 +11,7 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
-// SwitchResourceKnees is the replay switch for the shared knee's pod
+// The shared knee's pod
 // resources (docs/proposals/shared-knee.md, step 6 and the resources the
 // proposal's review added): each engine pod's and each request-path pod's
 // CPU and memory against its limits (domain.ContainerResource), read as
@@ -23,20 +23,36 @@ import (
 // projects every row at any replica count, and the onset is converted to a
 // request rate: the row's knee.
 //
-// On, the analyzer keeps a window of each row's readings (resourceWindow),
-// and caps a replica's saturated completion rate at the lowest knee that is
-// measured, stated or derived (whatif.KneeOfResources: an onset never
-// reached is a lower bound and never caps it), naming the resource that
-// capped it (ReplicaCapacity.BoundBy, the bound_by label of
-// llmsm_service_rate_per_replica). A request-path pod's knee is the rate
-// its component carries over all its pods, split evenly over the model's
-// replicas of the variant. Every row is "not seen" where the series are
-// absent; nothing is a default.
+// The rows are always read, in the controller as in the planner: the
+// analyzer keeps a window of each row's readings (resourceWindow) and names
+// on each replica the resource whose firm knee (measured, stated or
+// derived; an onset never reached is a lower bound and never counts,
+// whatif.KneeOfResources) is under its saturated completion rate
+// (ReplicaCapacity.BoundBy, the bound_by label of
+// llmsm_service_rate_per_replica). Reporting changes no count. A
+// request-path pod's knee is the rate its component carries over all its
+// pods, split evenly over the model's replicas of the variant. Every row is
+// "not seen" where the series are absent; nothing is a default.
 //
-// Off from the constructor, on in the planner
-// (learnreplay.PlannerSwitches); off, the collector does not query the
-// series unless a learner recording is on, and nothing here runs.
-const SwitchResourceKnees = "resource-knees"
+// The rate is capped at that knee only where the resource's own switch is
+// on (capAtResourceKnee):
+//
+//   - SwitchCapAtMemory: memory, an engine pod's or a request-path pod's,
+//     against its limit. The limit is stated and exact, and past it the pod
+//     is killed: on from the constructor and in the planner.
+//   - SwitchCapAtCPU: CPU against its limit, from the onset of throttling.
+//     Reported only in the controller until a fleet measures an onset: off
+//     from the constructor, on in the planner.
+//   - SwitchCapAtKVTransfer: the KV transfer row (SwitchPlannerKVTransfer
+//     reads it). Off from the constructor until its lab run passes, on in
+//     the planner.
+//
+// The router's flow-control row never caps (resourceModelOf).
+const (
+	SwitchCapAtMemory     = "cap-at-memory"
+	SwitchCapAtCPU        = "cap-at-cpu"
+	SwitchCapAtKVTransfer = "cap-at-kv-transfer"
+)
 
 // ResourceWindow is how long a resource row's readings are kept, and
 // ResourceWindowMax the most readings kept per row: three hours, at most
@@ -78,18 +94,18 @@ func resourceKey(namespace, modelID, variant, component, resource string) string
 }
 
 // ReadsContainerResources reports whether the analyzer reads the
-// containers' resources (SwitchResourceKnees): the engine asks the
-// collector for them only then, or while recording.
-func (a *SaturationAnalyzer) ReadsContainerResources() bool { return a.resourceKnees }
+// containers' resources: always, so the engine asks the collector for them
+// every cycle.
+func (a *SaturationAnalyzer) ReadsContainerResources() bool { return true }
 
 // noteResources files this cycle's container readings into their rows'
-// windows (SwitchResourceKnees). An engine container is filed under its
+// windows. An engine container is filed under its
 // pod's variant at the pod's request rate; a request-path container under
 // the model, at the model's arrival rate over the component's pods that
 // read any CPU (an active-passive standby carries no load, and is left out
 // of the split).
 func (a *SaturationAnalyzer) noteResources(input domain.AnalyzerInput, now time.Time) {
-	if !a.resourceKnees || (len(input.ContainerResources) == 0 && len(input.FlowControlPools) == 0) {
+	if len(input.ContainerResources) == 0 && len(input.FlowControlPools) == 0 {
 		return
 	}
 	byPod := make(map[string]domain.ReplicaMetrics, len(input.ReplicaMetrics))
@@ -170,11 +186,10 @@ func (a *SaturationAnalyzer) noteResources(input domain.AnalyzerInput, now time.
 }
 
 // ResourceModels is every pod-resource row of a variant, as the analyzer
-// read them up to its last cycle (SwitchResourceKnees): the variant's
+// read them up to its last cycle: the variant's
 // engine rows, then the model's request-path rows, sorted by component and
 // resource, with the variant's KV transfer row among the engine's where
-// SwitchPlannerKVTransfer read one. Nil with both switches off or nothing
-// read. The controller reads
+// SwitchPlannerKVTransfer read one. Nil with nothing read. The controller reads
 // them at its cycle's rate, the planner at a what-if's (RowAt); both read
 // the same windows.
 func (a *SaturationAnalyzer) ResourceModels(namespace, modelID, variant string) []whatif.ResourceModel {
@@ -186,9 +201,6 @@ func (a *SaturationAnalyzer) ResourceModels(namespace, modelID, variant string) 
 		if t, ok := a.KVTransfer(namespace, modelID, variant, nil); ok {
 			out = append(out, t.Model())
 		}
-	}
-	if !a.resourceKnees {
-		return out
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -293,14 +305,17 @@ func resourceModelOf(component, resource string, w *resourceWindow) whatif.Resou
 }
 
 // capAtResourceKnee caps a replica's saturated completion rate at its
-// variant's shared resource knee where that is lower (SwitchResourceKnees):
-// whatif.FleetKneeOf over the variant's rows at the fleet's rate now, over
-// its serving replicas, a replica's share. Only a measured, stated or
-// derived knee caps it (an onset never reached never does), and the
-// resource is named on the row (BoundBy) and in one log line with every row.
-// A warm-pool bridge and a replica with no rate are left as they are.
+// variant's shared resource knee where that is lower and the resource's
+// cap switch is on (SwitchCapAtMemory, SwitchCapAtCPU,
+// SwitchCapAtKVTransfer): whatif.FleetKneeOf over the variant's rows at the
+// fleet's rate now, over its serving replicas, a replica's share. Only a
+// measured, stated or derived knee counts (an onset never reached never
+// does). Whatever the switches, the resource whose knee is under the rate is
+// named on the row (BoundBy) and in one log line with every row; the rate
+// moves only where its cap is on. A warm-pool bridge and a replica with no
+// rate are left as they are.
 func (c *cycle) capAtResourceKnee(rc *capacity.ReplicaCapacity) {
-	if !c.a.resourceKnees || rc.FromWarmPool || !(rc.SaturatedThroughput > 0) || math.IsInf(rc.SaturatedThroughput, 0) {
+	if rc.FromWarmPool || !(rc.SaturatedThroughput > 0) || math.IsInf(rc.SaturatedThroughput, 0) {
 		return
 	}
 	models := c.a.ResourceModels(c.input.Namespace, c.input.ModelID, rc.VariantName)
@@ -328,14 +343,43 @@ func (c *cycle) capAtResourceKnee(rc *capacity.ReplicaCapacity) {
 	if !(per < rc.SaturatedThroughput) {
 		return
 	}
-	rc.RateBeforeBound, rc.SaturatedThroughput, rc.BoundBy = rc.SaturatedThroughput, per, string(k.By)
+	// Named whatever the switches; capped only at the lowest knee whose
+	// resource's cap is on.
+	rc.BoundBy = string(k.By)
+	capped := make([]whatif.ResourceRow, len(rows))
+	for i, r := range rows {
+		capped[i] = r
+		if !c.a.capsAt(r.Resource) {
+			capped[i].Knee = whatif.NotSeen(r.Resource)
+		}
+	}
+	before := rc.SaturatedThroughput
+	if ck := whatif.FleetKneeOf(models, capped, replicas); ck.OK && ck.Value/float64(replicas) < before {
+		rc.RateBeforeBound, rc.SaturatedThroughput, rc.BoundBy = before, ck.Value/float64(replicas), string(ck.By)
+	}
 	kv := []any{"model", c.input.ModelID, "namespace", c.input.Namespace, "variant", rc.VariantName,
-		"pod", rc.PodName, "boundBy", rc.BoundBy, "rate", per, "rateBefore", rc.RateBeforeBound, "replicas", replicas}
+		"pod", rc.PodName, "boundBy", rc.BoundBy, "rate", rc.SaturatedThroughput, "rateBefore", before,
+		"knee", per, "capped", rc.RateBeforeBound > 0, "replicas", replicas}
 	for _, r := range rows {
 		kv = append(kv, r.Component+"/"+string(r.Resource), fmt.Sprintf("use %.4g onset %.4g (%s) full %.4g knee %.4g (%s)",
 			r.Use, r.Onset.Value, r.Onset.Source, r.Full.Value, r.Knee.Value, r.Knee.Source))
 	}
 	c.logger.Info("resource-knee", kv...)
+}
+
+// capsAt reports whether a resource's knee caps a replica's rate
+// (SwitchCapAtMemory, SwitchCapAtCPU, SwitchCapAtKVTransfer); the
+// flow-control row and any other never does.
+func (a *SaturationAnalyzer) capsAt(by whatif.Bound) bool {
+	switch by {
+	case whatif.BoundMemory:
+		return a.capAtMemory
+	case whatif.BoundCPU:
+		return a.capAtCPU
+	case whatif.BoundKVTransfer:
+		return a.capAtKVTransfer
+	}
+	return false
 }
 
 // variantBoundBy is the resource that capped a variant's published rate,

@@ -33,7 +33,7 @@ type Decode struct {
 	// fleet that saturated before is priced at the fill where it did.
 	SaturatedKV float64
 	// Resources is the pod resource rows' models the knee is also held to
-	// (ResourceModel; saturation.SwitchResourceKnees): the fleet rate at
+	// (ResourceModel; saturation's resource rows): the fleet rate at
 	// which a row with a measured, stated or derived knee reaches its onset
 	// (FleetKneeOf), where that is under the knee the slots give. Nil prices
 	// the knee as before.

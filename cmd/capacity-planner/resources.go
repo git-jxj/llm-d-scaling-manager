@@ -8,7 +8,7 @@ import (
 )
 
 // The decode inputs' per-resource rows (docs/proposals/shared-knee.md,
-// step 6; saturation.SwitchResourceKnees): for each engine and request-path
+// step 6; saturation's resource rows): for each engine and request-path
 // pod resource the recording read, the use, the onset, the full capacity,
 // the headroom left to the onset and what they rest on, at the replica
 // count the question prices and the load the recording carried. A panel tab

@@ -137,7 +137,7 @@ type ReplicaCapacity struct {
 	SaturatedThroughputLowerBound bool
 	// BoundBy is the resource whose knee capped SaturatedThroughput below
 	// the rate compute and latency gave it (the shared knee,
-	// docs/proposals/shared-knee.md; saturation.SwitchResourceKnees), ""
+	// docs/proposals/shared-knee.md; saturation's cap switches), ""
 	// where none did. RateBeforeBound is the rate before the cap.
 	BoundBy         string
 	RateBeforeBound float64

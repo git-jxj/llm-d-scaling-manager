@@ -16,7 +16,7 @@ import (
 // when present, never required: an install without cAdvisor or
 // kube-state-metrics returns no series, and every row reads "not seen".
 // Issued only while a learner recording is on or the saturation analyzer's
-// resource-knees switch is (collector CollectContainerResources).
+// resource rows read them, every cycle (collector CollectContainerResources).
 const (
 	QueryContainerCPUCores       = "container_cpu_cores"
 	QueryContainerCPULimit       = "container_cpu_limit"

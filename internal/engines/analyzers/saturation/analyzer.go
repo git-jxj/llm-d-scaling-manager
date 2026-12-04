@@ -568,11 +568,12 @@ type SaturationAnalyzer struct {
 	// whatever the switch (noteMeasuredK2), under mu.
 	plannerKVAtSaturation bool
 	measuredK2            map[string]measuredK2
-	// resourceKnees is SwitchResourceKnees (resource_knees.go): off from
-	// the constructor, on in the planner. resourceWindows is each pod
-	// resource row's readings, kept only while it is on, under mu.
-	resourceKnees   bool
-	resourceWindows map[string]*resourceWindow
+	// capAtMemory, capAtCPU and capAtKVTransfer are SwitchCapAtMemory (on
+	// from the constructor), SwitchCapAtCPU and SwitchCapAtKVTransfer (off
+	// from it; all three on in the planner), resource_knees.go.
+	// resourceWindows is each pod resource row's readings, under mu.
+	capAtMemory, capAtCPU, capAtKVTransfer bool
+	resourceWindows                        map[string]*resourceWindow
 	// plannerKVTransfer is SwitchPlannerKVTransfer (kv_transfer.go): off
 	// from the constructor, planner-only. kvTransfers is, per
 	// transfer-capacity window key, the points the transfer's onset and
@@ -944,6 +945,7 @@ func NewSaturationAnalyzer(store *capacity.Store) *SaturationAnalyzer {
 		k2DerivedWindowMedian:  true,
 		measuredK2:             make(map[string]measuredK2),
 		resourceWindows:        make(map[string]*resourceWindow),
+		capAtMemory:            true,
 		hotRankHeld:            make(map[string]hotRankMemo),
 		decodeOwing:            make(map[string]*decodeOwingMemo),
 		decodeFillReads:        make(map[string]*decodeFillMemo),

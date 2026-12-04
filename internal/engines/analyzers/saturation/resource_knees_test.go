@@ -54,14 +54,50 @@ func throttledFrom20(r float64) float64 {
 }
 func never(float64) float64 { return 0 }
 
-// Off from the constructor: nothing is filed, no row is read, and the
-// engine is not asked for the series.
-func TestResourceKnees_OffFromTheConstructor(t *testing.T) {
+// From the constructor the rows are read and the engine asks for the
+// series; only the memory cap is on. A CPU knee under the rate is named on
+// the replica, and the rate is not moved.
+func TestResourceKnees_ReadFromTheConstructor(t *testing.T) {
 	a := NewSaturationAnalyzer(capacity.NewStore())
-	assert.False(t, a.ReadsContainerResources())
-	require.Contains(t, ReplaySwitchNames(), SwitchResourceKnees)
-	feedResources(a, halfCore, throttledFrom20)
-	assert.Nil(t, a.ResourceModels("ns", "m", "decode"))
+	assert.True(t, a.ReadsContainerResources())
+	assert.True(t, a.capAtMemory)
+	assert.False(t, a.capAtCPU)
+	assert.False(t, a.capAtKVTransfer)
+	for _, name := range []string{SwitchCapAtMemory, SwitchCapAtCPU, SwitchCapAtKVTransfer} {
+		require.Contains(t, ReplaySwitchNames(), name)
+	}
+	in := feedResources(a, halfCore, throttledFrom20)
+	require.NotEmpty(t, a.ResourceModels("ns", "m", "decode"))
+	c := &cycle{a: a, input: in, logger: logr.Discard()}
+	rc := &capacity.ReplicaCapacity{PodName: "d-0", VariantName: "decode", SaturatedThroughput: 100}
+	c.capAtResourceKnee(rc)
+	assert.Equal(t, string(whatif.BoundCPU), rc.BoundBy, "named")
+	assert.InDelta(t, 100, rc.SaturatedThroughput, 1e-9, "not capped: the CPU cap is off")
+	assert.Zero(t, rc.RateBeforeBound)
+}
+
+// Memory that grows with the load reaches its cliff, the limit less 5%, at
+// a derived rate; the memory cap, on from the constructor, holds the
+// replica there.
+func TestResourceKnees_MemoryCapsFromTheConstructor(t *testing.T) {
+	a := NewSaturationAnalyzer(capacity.NewStore())
+	t0 := time.Unix(1_800_000_000, 0)
+	var in domain.AnalyzerInput
+	for i := 1; i <= 60; i++ {
+		r := float64(i)
+		in = domain.AnalyzerInput{Namespace: "ns", ModelID: "m", ArrivalRate: r,
+			ReplicaMetrics: []domain.ReplicaMetrics{{PodName: "d-0", VariantName: "decode", RequestRate: r, RequestRateKnown: true}},
+			ContainerResources: []domain.ContainerResource{{Pod: "d-0", Container: "vllm", Component: domain.ComponentEngine,
+				MemoryBytes: (100 + r) * (1 << 30), MemoryKnown: true, MemoryLimit: 200 * (1 << 30), MemoryLimitKnown: true}}}
+		a.noteResources(in, t0.Add(time.Duration(i)*15*time.Second))
+	}
+	c := &cycle{a: a, input: in, logger: logr.Discard()}
+	rc := &capacity.ReplicaCapacity{PodName: "d-0", VariantName: "decode", SaturatedThroughput: 500}
+	c.capAtResourceKnee(rc)
+	assert.Equal(t, string(whatif.BoundMemory), rc.BoundBy)
+	// 100 + r GiB reaches 190 GiB at r = 90.
+	assert.InDelta(t, 90, rc.SaturatedThroughput, 1e-6)
+	assert.InDelta(t, 500, rc.RateBeforeBound, 1e-9)
 }
 
 // A throttled share that starts rising at 20 cores puts the CPU onset
@@ -71,7 +107,7 @@ func TestResourceKnees_OffFromTheConstructor(t *testing.T) {
 // 200 of 256 GiB (headroom 0.18 is over the 0.15 line, so none here).
 func TestResourceKnees_CPUOnsetCapsTheRate(t *testing.T) {
 	a := NewSaturationAnalyzer(capacity.NewStore())
-	require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchResourceKnees: true}))
+	require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchCapAtCPU: true}))
 	in := feedResources(a, halfCore, throttledFrom20)
 	models := a.ResourceModels("ns", "m", "decode")
 	require.Len(t, models, 3, "engine cpu and memory, epp cpu (no memory read): %+v", models)
@@ -100,7 +136,7 @@ func TestResourceKnees_CPUOnsetCapsTheRate(t *testing.T) {
 // however low it sits: the production days' case, where nothing saturated.
 func TestResourceKnees_NeverReachedNeverCaps(t *testing.T) {
 	a := NewSaturationAnalyzer(capacity.NewStore())
-	require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchResourceKnees: true}))
+	require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchCapAtCPU: true}))
 	in := feedResources(a, halfCore, never)
 	models := a.ResourceModels("ns", "m", "decode")
 	require.NotEmpty(t, models)
@@ -117,7 +153,6 @@ func TestResourceKnees_NeverReachedNeverCaps(t *testing.T) {
 // since the flow-control onset the TTFT prices caps the fleet rate.
 func TestResourceKnees_FlowControlPoolIsReportedOnly(t *testing.T) {
 	a := NewSaturationAnalyzer(capacity.NewStore())
-	require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchResourceKnees: true}))
 	t0 := time.Unix(1_800_000_000, 0)
 	for i := 1; i <= 30; i++ {
 		in := domain.AnalyzerInput{Namespace: "ns", ModelID: "m", ArrivalRate: float64(i),

@@ -99,7 +99,7 @@ type AnalyzerInput struct {
 	// model's namespace against its limits (domain.ContainerResource), for
 	// the shared knee's per-resource rows. Nil when the series are absent,
 	// and unless a learner recording is on or the saturation analyzer's
-	// resource-knees switch is.
+	// resource rows read them, every cycle.
 	ContainerResources []ContainerResource
 }
 

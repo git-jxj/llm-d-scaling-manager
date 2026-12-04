@@ -139,7 +139,7 @@ func (e *Engine) buildAnalyzerInput(
 	}
 	// The containers' CPU and memory against their limits, for the shared
 	// knee's resource rows: while recording, and where the saturation
-	// analyzer reads them (saturation.SwitchResourceKnees); otherwise not
+	// analyzer reads them (saturation's resource rows, always); otherwise not
 	// queried.
 	if c := e.ReplicaMetricsCollector; c != nil {
 		reads := false

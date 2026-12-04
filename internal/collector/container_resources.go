@@ -18,7 +18,7 @@ import (
 // each read as the component it serves (domain.ContainerComponent, with
 // enginePods the model's engine pods). It issues nothing and returns nil
 // unless want is set: the caller sets it while a learner recording is on or
-// the saturation analyzer's resource-knees switch is, so a controller that
+// the saturation analyzer reads them (always: its resource rows), so a controller that
 // reads none pays nothing. A container whose component is "" is dropped.
 // Absent series and failed queries read as unknown, never zero; nil where
 // nothing was read. Sorted by pod, then container.
