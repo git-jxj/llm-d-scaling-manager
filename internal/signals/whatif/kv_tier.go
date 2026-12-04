@@ -131,9 +131,10 @@ type TierHit struct {
 	// elasticity read where Measured.
 	Model *prefill.HitModel
 	// FitRate is the fleet's request rate the law was fitted at, the mean
-	// over the window's cycles; Hit the total hit the priced prompt was
-	// read at.
-	FitRate, Hit float64
+	// over the window's cycles; PromptRate the fleet rate the priced prompt
+	// was read at, 0 for FitRate (the window's mean prompt), and Hit the
+	// total hit it was read at.
+	FitRate, PromptRate, Hit float64
 	// Measured says the miss rose with the tier's store rate (Onset reached)
 	// and the elasticity was fitted from the window's cycles: the knee it
 	// gives is derived. Otherwise it is a lower bound at today's knee.
@@ -204,8 +205,9 @@ func sizedTier(m *prefill.HitModel) bool {
 // TierKnee is the prefill knee as the CPU KV tier's hit leaves it, in the
 // knee's unit (requests a second over the fleet), on count prefill pods:
 // the fixed point r = knee / s(r), s(r) the computed tokens a request at r
-// over those at the fit's rate (prefill.HitModel.ComputedScaleAtRate), knee
-// the prefill knee at the fit's hit. Every form of the knee is V_P over the
+// over those at the rate the prompt was read at (TierHit.PromptRate,
+// prefill.HitModel.ComputedScaleAtRate), knee the prefill knee at that
+// prompt. Every form of the knee is V_P over the
 // computed tokens a request times a factor the prompt does not touch, so
 // the knee at r is knee / s(r), and r s(r) rises with r where the hit falls
 // with it: one root, bisected. Derived where t is Measured; a lower bound
@@ -219,8 +221,12 @@ func TierKnee(knee float64, count int, t *TierHit) Limit {
 	if !t.Measured {
 		return Limit{By: BoundKVTier, Value: knee, Source: LimitLowerBound}
 	}
+	from := 1.0
+	if Finite(t.PromptRate) && t.PromptRate > 0 {
+		from = t.PromptRate / t.FitRate
+	}
 	excess := func(r float64) (float64, bool) {
-		s, ok := t.Model.ComputedScaleAtRate(count, r/t.FitRate, t.Hit)
+		s, ok := t.Model.ComputedScaleAtRate(count, from, r/t.FitRate, t.Hit)
 		return r*s - knee, ok && Finite(s) && s > 0
 	}
 	if e, ok := excess(knee); ok && e == 0 {

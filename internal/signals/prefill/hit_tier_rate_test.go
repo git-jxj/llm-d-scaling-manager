@@ -22,21 +22,21 @@ func tieredLaw(ratio, a float64) HitModel {
 // rate, and 1 at the fit's own rate.
 func TestComputedScaleAtRate(t *testing.T) {
 	m := tieredLaw(4, 0)
-	s, ok := m.ComputedScaleAtRate(4, 1, m.TotalHit)
+	s, ok := m.ComputedScaleAtRate(4, 1, 1, m.TotalHit)
 	require.True(t, ok)
 	assert.Equal(t, 1.0, s)
-	up, ok := m.ComputedScaleAtRate(4, 2, m.TotalHit)
+	up, ok := m.ComputedScaleAtRate(4, 1, 2, m.TotalHit)
 	require.True(t, ok)
 	assert.Greater(t, up, 1.05)
-	down, _ := m.ComputedScaleAtRate(4, 0.5, m.TotalHit)
+	down, _ := m.ComputedScaleAtRate(4, 1, 0.5, m.TotalHit)
 	assert.Less(t, down, 1.0)
 
 	held := tieredLaw(4, 1)
-	s, ok = held.ComputedScaleAtRate(4, 2, held.TotalHit)
+	s, ok = held.ComputedScaleAtRate(4, 1, 2, held.TotalHit)
 	require.True(t, ok)
 	assert.Equal(t, 1.0, s)
 
-	_, ok = m.ComputedScaleAtRate(4, 0, m.TotalHit)
+	_, ok = m.ComputedScaleAtRate(4, 1, 0, m.TotalHit)
 	assert.False(t, ok)
 }
 

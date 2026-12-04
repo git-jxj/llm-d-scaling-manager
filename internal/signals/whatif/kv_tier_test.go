@@ -33,7 +33,7 @@ func TestTierKnee_SmallTierLowersTheKnee(t *testing.T) {
 	require.Equal(t, LimitDerived, k.Source)
 	assert.Equal(t, BoundKVTier, k.By)
 	assert.Less(t, k.Value, knee*0.95, "the tier's hit falls at the knee's rate: the knee falls")
-	s, ok := m.ComputedScaleAtRate(4, k.Value/tier.FitRate, tier.Hit)
+	s, ok := m.ComputedScaleAtRate(4, 1, k.Value/tier.FitRate, tier.Hit)
 	require.True(t, ok)
 	assert.InDelta(t, knee, k.Value*s, 1e-6*knee, "the fixed point: the knee at the hit priced there")
 
