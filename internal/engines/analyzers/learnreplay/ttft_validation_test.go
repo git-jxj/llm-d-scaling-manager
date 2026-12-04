@@ -497,7 +497,10 @@ func TestTTFTValidation_P1OnTheGoldens(t *testing.T) {
 	assert.Equal(t, string(prefill.NoPrefillCapacity), short.VPRefused)
 	assert.Empty(t, short.ARefused)
 	assert.Equal(t, string(prefill.AModelQuadratic), short.AModel)
-	assert.InDelta(t, 0.01158, short.A, 0.00001, "the curve's intercept plus the least overhead")
+	// prefill-a-median-overhead is on from the constructor (v0.14.1): a is
+	// the curve's intercept plus the median low-load overhead, not the
+	// least (0.01158 with the least).
+	assert.InDelta(t, 0.014432, short.A, 0.00001, "the curve's intercept plus the median overhead")
 	assert.InDelta(t, short.AIntercept+short.AOverhead, short.A, 1e-12)
 	assert.Equal(t, 16, short.ASamples)
 

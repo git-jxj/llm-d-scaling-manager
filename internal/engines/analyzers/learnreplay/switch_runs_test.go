@@ -2302,7 +2302,7 @@ var heldBy = map[string][]heldTest{
 	// off and assert both, in the window, through Analyze and in the
 	// planner's own windows.
 	slo.SwitchTTFTHopUnqueued: {
-		{"../slo", "TestTTFT_TheHopUnqueuedOffFromTheConstructor"},
+		{"../slo", "TestTTFT_TheHopUnqueuedOnFromTheConstructor"},
 		{"../slo", "TestTTFT_TheHopUnqueuedSwitch"},
 		{"../../../signals/prefill", "TestHop_AQueuedPrefillWindowIsNoReading"},
 		{"../../../signals/prefill", "TestHop_ADeferredWaitIsNotAQueue"},
