@@ -541,6 +541,10 @@ func (c *ReplicaMetricsCollector) attributeInstance(
 		KVTransferRates:                        sortedTransfers(data.kvTransfers),
 		KVTierTokens:                           data.kvTierTokens,
 		KVTierBytes:                            data.kvTierBytes,
+		ExternalKVTransferTokenRate:            data.externalKVTransferRate,
+		ExternalKVTransferTokenRateKnown:       data.externalKVTransferRateKnown,
+		KVFetchInProgress:                      data.kvFetchInProgress,
+		KVFetchInProgressKnown:                 data.kvFetchInProgressKnown,
 		// The timing histograms, as read (domain.ReplicaMetrics, "Recorded
 		// for the TTFT model's parts").
 		PrefillTimeBuckets:    sortedBuckets[domain.LatencyBucket](data.prefillTimeBuckets),

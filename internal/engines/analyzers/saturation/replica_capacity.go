@@ -516,6 +516,9 @@ func (a *SaturationAnalyzer) computeReplicaCapacity(
 	// and the larger of the two: both are lower bounds on one rate, so the
 	// larger is the tighter.
 	busy := a.notePrefillBusyShare(rm, role, throughputKey, args, keyInput, adm)
+	// The KV transfer a decode pod pulled (kv_transfer.go): recorded, read
+	// by no figure here.
+	a.noteKVTransfer(rm, role, throughputKey, args, engineParams, adm)
 	if reading.rate <= 0 && throughputBucket != derivedBucket && busy.rate > 0 &&
 		(saturatedThroughput <= 0 || (lowerBound && busy.rate > saturatedThroughput)) {
 		saturatedThroughput = busy.rate

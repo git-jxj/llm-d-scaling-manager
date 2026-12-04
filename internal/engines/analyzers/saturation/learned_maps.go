@@ -85,6 +85,8 @@ func (a *SaturationAnalyzer) learnedMapsLocked() []learnedMap {
 		registered("throughputLastRead", scopeK2Key, a.throughputLastRead),
 		registered("throughputPodReads", scopeK2Key, a.throughputPodReads),
 		registered("prefillBoundHeld", scopeK2Key, a.prefillBoundHeld),
+		// The KV transfer's points (kv_transfer.go), keyed like its window.
+		registered("kvTransfers", scopeK2Key, a.kvTransfers),
 		registered("throughputMuChoice", scopeK2Key, a.throughputMuChoice),
 		registered("k2WindowArgs", scopeK2Key, a.k2WindowArgs),
 		registered("throughputWindowArgs", scopeK2Key, a.throughputWindowArgs),

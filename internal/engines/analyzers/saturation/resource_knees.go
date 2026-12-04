@@ -156,16 +156,26 @@ func (a *SaturationAnalyzer) noteResources(input domain.AnalyzerInput, now time.
 // ResourceModels is every pod-resource row of a variant, as the analyzer
 // read them up to its last cycle (SwitchResourceKnees): the variant's
 // engine rows, then the model's request-path rows, sorted by component and
-// resource. Nil with the switch off or nothing read. The controller reads
+// resource, with the variant's KV transfer row among the engine's where
+// SwitchPlannerKVTransfer read one. Nil with both switches off or nothing
+// read. The controller reads
 // them at its cycle's rate, the planner at a what-if's (RowAt); both read
 // the same windows.
 func (a *SaturationAnalyzer) ResourceModels(namespace, modelID, variant string) []whatif.ResourceModel {
+	var out []whatif.ResourceModel
+	// The KV transfer's row (SwitchPlannerKVTransfer, kv_transfer.go), read
+	// before the lock it takes itself. Its byte prior is not passed yet: the
+	// counters' own bytes a token, or the model's formula, price it.
+	if variant != "" {
+		if t, ok := a.KVTransfer(namespace, modelID, variant, nil); ok {
+			out = append(out, t.Model())
+		}
+	}
 	if !a.resourceKnees {
-		return nil
+		return out
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	var out []whatif.ResourceModel
 	prefixEngine := namespace + "|" + modelID + "|" + variant + "|"
 	prefixPath := namespace + "|" + modelID + "||"
 	for key, w := range a.resourceWindows {
