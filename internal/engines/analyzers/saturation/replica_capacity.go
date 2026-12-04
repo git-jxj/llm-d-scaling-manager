@@ -1405,10 +1405,10 @@ const SwitchZeroReplicaDataParallel = "zero-replica-data-parallel"
 //
 // The clamps after it bound the product. The compatible variant's and the
 // prior live figure are measured whole replicas, and a carried KV total is
-// the collector's sum over ranks. A k1 from --num-gpu-blocks-override is one
-// engine's KV (the store reads it as the replica's), so it still holds a
-// data-parallel variant to about one rank: an under-price, left for its own
-// change.
+// the collector's sum over ranks. A k1 from --num-gpu-blocks-override (or
+// SGLang's --max-total-tokens) sizes one engine, and the store files it times
+// the ranks one pod runs, so it bounds a pod's ranks as the formula prices
+// them.
 func (a *SaturationAnalyzer) zeroReplicaRanks(role string, params *capacity.EngineParams,
 	podsPerReplica, gpusPerReplica int) int64 {
 	if !a.zeroReplicaDP {

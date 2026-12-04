@@ -29,8 +29,8 @@ Each release's notes list its image digest. A digest names one build, and a
 tag could in principle be re-pushed.
 
 ```bash
-CONTROLLER_VERSION=v0.13.1
-CONTROLLER_IMAGE=ghcr.io/llm-d-incubation/llm-d-scaling-manager@sha256:a61b2dcec9d0e4c6de1a6c5cb7aad1e5705e748f3646bf8ab7b88d25abb213d3
+CONTROLLER_VERSION=v0.14.0-rc2
+CONTROLLER_IMAGE=ghcr.io/llm-d-incubation/llm-d-scaling-manager:v0.14.0-rc2
 git checkout "$CONTROLLER_VERSION"
 make deploy-scaling-manager NAMESPACE=<namespace> IMG="$CONTROLLER_IMAGE"
 # out-of-reach shape (the cluster admin runs it): the controller runs in llmsm-<namespace>

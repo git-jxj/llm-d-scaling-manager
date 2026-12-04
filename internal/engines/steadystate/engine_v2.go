@@ -137,6 +137,11 @@ func (e *Engine) buildAnalyzerInput(
 		input.RouterLatency = c.CollectRouterLatency(ctx, modelID, namespace)
 		input.FlowControlPools = c.CollectFlowControlPools(ctx, modelID, namespace)
 	}
+	// A controller replay has no router to query: it carries what the
+	// recorded controller's collector read.
+	if r := e.recordedRouter; r != nil {
+		input.RouterLatency, input.FlowControlPools = r.RouterLatency, r.FlowControlPools
+	}
 	return input
 }
 
@@ -681,6 +686,7 @@ func (e *Engine) onNothingObserved(namespace, modelID string) {
 	// Nothing priced, so no k2 bound either; and a park is not an inert
 	// bound, so its episode starts again when the model returns.
 	e.forgetDecodePacking(namespace, modelID)
+	e.forgetCompositeContributors(namespace, modelID)
 	// No ready replica, so no distribution: a parked role must not keep
 	// reporting the imbalance it had.
 	e.forgetLoadBalance(namespace, modelID)
@@ -1456,6 +1462,7 @@ func (e *Engine) collectV2ModelRequest(
 	eligibleAnalyzers := append(eligibleEntries(namedResults, config), grace...)
 	satUp, satDown := compositeThresholds(config)
 	composite, holdReasons := composeSignal(ctx, namedResults, eligibleAnalyzers, satUp, satDown)
+	e.reportCompositeContributors(ctx, namespace, modelID, config, eligibleAnalyzers, composite)
 	if e.learnRec.Active() {
 		e.recordComposite(compositeInputs{namespace: namespace, modelID: modelID, named: namedResults,
 			grace: grace, metadata: variantMetadata}, composite, holdReasons, satUp)
@@ -1846,17 +1853,22 @@ func logAnalyzerResult(ctx context.Context, modelID, namespace string, nr alloca
 		"modelID", modelID,
 		"namespace", namespace,
 		"analyzer", nr.Name,
-		// live surfaces whether THIS analyzer currently contributes to the
-		// composite aggregation and the scale-down veto
+		// live surfaces whether THIS analyzer's last informative result is
+		// inside its staleness window, the liveness half of whether it may
+		// contribute to the composite and the scale-down veto
 		// (allocation.Eligible) -- without it, "why didn't the
 		// composite pick up this analyzer's signal" or "why is this
 		// analyzer's non-live result still showing real numbers here" is
 		// undiagnosable from the log: a stale analyzer's Result/RC/SC are
 		// still real values (this line has no Live guard, deliberately, so
 		// a reader can see exactly what a non-live analyzer WOULD have
-		// contributed), and only this field says whether it currently
-		// counts. Emitted for every entry, live or not, informative or not.
+		// contributed). Emitted for every entry, live or not, informative or
+		// not. Live is not contribution: the slo analyzer is live and never
+		// sizes anything (eligibleEntries), which observeOnly says, and
+		// which analyzers the composite chose from is
+		// llmsm_composite_contributor.
 		"live", nr.Live,
+		"observeOnly", nr.Name == domain.SLOAnalyzerName,
 		"supply", nr.TotalSupply,
 		"demand", nr.Result.TotalDemand,
 		"util", nr.Utilization,

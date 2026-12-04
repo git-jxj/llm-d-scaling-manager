@@ -1018,6 +1018,7 @@ collect
 collecting
 collinear
 combined
+combined-phases
 come
 comes
 comma-separated
@@ -1094,6 +1095,7 @@ controller-namespace-unverified
 controllers
 cooldown
 cooldowns
+coordinator
 copy
 corrupt
 cost
@@ -1164,6 +1166,7 @@ decode-fallback-line
 decode-knee
 decode-landed-queue-needs-a-bound
 decode-only
+decode-phase
 decode-pods
 decode-queue-unknown
 decode-request-rate
@@ -1759,6 +1762,7 @@ inferred
 infers
 infinite
 info
+informative
 infrastructure
 inline
 input
@@ -1804,6 +1808,7 @@ itl-aggregated-sizes
 itl-aggregated-spec-unknown
 itl-band
 itl-band-conformal
+itl-band-held-tier
 itl-band-intercept
 itl-baseline-stamped
 itl-batch-term
@@ -1935,6 +1940,7 @@ kSpreadOverThreshold
 kSpreadThreshold
 keda
 keda-hpa-
+keda-hpa-NAME
 keda-namespace
 kedaNamespace
 keep
@@ -2127,6 +2133,9 @@ llm-d.ai/model-namespace
 llm-d.ai/role
 llm-d.ai/utilization-share-transfer
 llm_config
+llm_d_coordinator_execution_path_total
+llm_d_coordinator_request_error_total
+llm_d_coordinator_upstream_request_total
 llm_d_disagg_sidecar_prefill_duration_seconds_count
 llm_d_disagg_sidecar_prefill_duration_seconds_sum
 llm_d_epp_flow_control_capacity_utilization_bytes
@@ -2593,6 +2602,7 @@ objective
 observation
 observations
 observe
+observeOnly
 observed
 observed/historical/derived
 observedGPS
@@ -2717,6 +2727,7 @@ parse
 parsed
 parses
 part
+part-of
 partner
 parts
 pass
@@ -2761,6 +2772,7 @@ period
 persist
 persisted
 phase
+phases
 physical
 physicalGroups
 physicsKey
@@ -3454,6 +3466,7 @@ singular
 sit
 size
 sized
+sizedBy
 sizedSeconds
 sizes
 skipped
@@ -3521,6 +3534,7 @@ slo-ttft-sizes-prefill
 slo-ttft-tier-kv-wait
 slo-ttft-tier-load
 slo-ttft-variant
+slo-v2-coordinator-parts
 slo-v2-empty-gate-abstains
 slo-v2-fit-p90-closure
 slo-v2-held-out-fold-spread
@@ -3939,6 +3953,7 @@ update
 updated
 updating
 upper
+upstream
 urgent
 us
 usable
@@ -3976,6 +3991,7 @@ v2
 v2-mix
 v2nl-line
 v2w2
+v2w3
 vLLM
 v_head_dim
 va

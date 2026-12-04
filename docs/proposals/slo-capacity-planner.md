@@ -694,7 +694,13 @@ recording-weighted split-conformal quantile at 0.8. It is scored by leaving one
 recording out, per cell of the class table, with pooled rows for cells under 5
 recordings. The rows are data in the shared envelope (`estimateBands`, source
 `itl-band`), read by `whatif.Envelope.CalibrateITLBand`, which a controller
-that bands its TPOT reads too. `V_P` from a peak and `f` are extreme statistics, so they get a
+that bands its TPOT reads too. A line the tracker holds (its tier dwell, or a
+window too short to fit) has no readings of its own to resample; it is banded
+at the tier it holds, from the readings of the cycle it was last fitted on,
+and then calibrated, so the band holds when the line does (issue
+llm-d-incubation/llm-d-scaling-manager#565; replay switch `itl-band-held-tier`,
+saturation.SwitchITLBandHeldTier, on for the planner and off from the
+controller's constructor). `V_P` from a peak and `f` are extreme statistics, so they get a
 [±15% sensitivity sweep](#ttft-as-built) instead. **Extrapolation**: a fill or prompt length
 outside the window's range is flagged with the distance; outside the band the
 tool clamps, as `whatif.PricingK` and `whatif.PriceTPOT` do. **The line check** runs on every

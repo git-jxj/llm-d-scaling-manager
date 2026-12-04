@@ -65,8 +65,12 @@ type answerFlags struct {
 	// to self-check (selfCheckOn). folds is the states read at the folds'
 	// cuts, and checked the self-check the answer prints with it.
 	noSelfCheck, serveSelfCheck bool
-	folds                       map[int]*learnreplay.State
-	checked                     *whatifapi.SelfCheck
+	// replayFleet says the request is serve --replay's own
+	// (whatifapi.InPlayback): a refusal that asks for the fleet names
+	// --replay-model, --replay-decode-variant and --replay-prefill-variant.
+	replayFleet bool
+	folds       map[int]*learnreplay.State
+	checked     *whatifapi.SelfCheck
 	// snapshotPick, when set, picks the earlier cycles the replay also
 	// reads the state at, into snapshots, in place of the folds'
 	// (servedSources.ResolveCycles).
@@ -517,6 +521,8 @@ func (f *answerFlags) stateOf(ctx context.Context, name string, src *recordingSo
 	}
 	var qe *learnreplay.QueryError
 	switch {
+	case errors.As(err, &qe) && qe.Models != nil && f.replayFleet:
+		return nil, usagef("%s: %s", name, replayModelRefusal(qe.Models, f.model))
 	case errors.As(err, &qe):
 		return nil, usagef("%s: %v", name, err)
 	case err != nil:
@@ -935,8 +941,8 @@ func (f *answerFlags) decodeVariants(st *learnreplay.State) ([]pricedVariant, er
 		for _, n := range pv.notes {
 			pv.flags = append(pv.flags, n.flag)
 		}
-		if vs.Refitted {
-			fit := whatif.Refit{Tier: vs.Tier, Line: vs.Line, Baseline: vs.Baseline, MinSettled: vs.MinSettled, OneSided: vs.OneSided,
+		bootstrap := func(readings itl.KeyReadings, tier string, line itl.Model, baseline float64, oneSided itl.Admission) whatif.LineResamples {
+			fit := whatif.Refit{Tier: tier, Line: line, Baseline: baseline, MinSettled: vs.MinSettled, OneSided: oneSided,
 				BelowBandITL: vs.BelowBandITL, HoldB: pv.itlB.Applied && pv.itlB.Source == itlBStated,
 				DrawB: vs.BandIntercept}
 			if vs.LineAtFloor {
@@ -945,7 +951,18 @@ func (f *answerFlags) decodeVariants(st *learnreplay.State) ([]pricedVariant, er
 				// the line itself was.
 				fit.Floor = whatif.LineFloor{ITL: vs.BelowBandITL, Fill: vs.BelowBandFill}
 			}
-			pv.lines = whatif.BootstrapLines(vs.Readings, fit, f.resampling())
+			return whatif.BootstrapLines(readings, fit, f.resampling())
+		}
+		switch hb := vs.HeldBand; {
+		case vs.Refitted:
+			pv.lines = bootstrap(vs.Readings, vs.Tier, vs.Line, vs.Baseline, vs.OneSided)
+		case hb != nil && vs.Tier == whatif.TierHeld && !pv.itlB.Applied:
+			// A held line banded at the tier it holds, from the readings
+			// of the cycle it was last fitted on
+			// (saturation.SwitchITLBandHeldTier): the band holds when
+			// the line does. Not under --assume-itl-b, whose intercept
+			// is not the one the carried fit read.
+			pv.lines = bootstrap(hb.Readings, hb.Tier, hb.Line, hb.Baseline, hb.OneSided)
 		}
 		if vs.BandConformal {
 			// The class the models by class read (classSignalsOf), on the

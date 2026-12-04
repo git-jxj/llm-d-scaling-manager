@@ -54,6 +54,8 @@ and under **Inputs**; the API puts it in `refused`.
 | `AboveDecodeOnset`, `FlowControlUnknown` | With router flow control on, the rate is at the decode gate's onset, or the onsets cannot be placed. | Lower the rate; record with the router's series ([metrics](metrics.md#router-epp)). |
 | `WindowGapAtPeak` (at-replicas load, day-plan bucket) | A gap in the window at least 2 minutes long (the time between the cycles either side of it, less one cycle; any gap, not only the largest) borders its busiest stretch: a cycle either side of the gap lies in the busiest 2 minutes or is the busiest cycle (at-replicas), or in the busiest sized bucket (day-plan). The gap could hide minutes busier than any the window holds, so the load, or that bucket's need, could read low. at-replicas does not judge the observed load (`NOT JUDGED`, exit 3); day-plan does not size that bucket, takes its need from the next busiest, and exits 3. | Capture the window again so that it holds the gap's minutes. Or, for at-replicas, state the load you plan for with `--load-seen` (API `loadSeen`), which is never refused; for a day plan from Prometheus, plan a window without the gap (`--from` and `--to`). A model parked at zero also leaves a gap, though nothing was lost there: state the load. |
 | `ReplicaBoundReached` (size) | No fleet within **Search up to** serves the rate. | Raise **Search up to** (API `maxReplicas`, at most 64), lower the rate, or raise the target that binds. |
+| `AggregatedTTFTNotPriced`, `DecodeOnlyFleet` (day plan, size: a fleet with no prefill role) | The aggregated TTFT model abstained (its detail says why: too short a window, no router TTFT, its own mean or p90 off on the fit window), the source gave no per-rank series, or the fleet is a decode variant alone. The pods are sized on TPOT and the knee alone: each need is at least (`needed.atLeast`), flagged `TTFTNotPriced`. | Record a longer window with the router's TTFT histogram and the pods' own series ([a fleet with no prefill role](api.md#a-fleet-with-no-prefill-role)), or ask no TTFT target (`--ttft none`). |
+| `AggregatedTPOTNotPriced`, `AggregatedNothingPriced` (day plan, size: a fleet with no prefill role) | Neither the planner's decode line nor the aggregated TPOT line prices the TPOT; with no TTFT priced and no knee read either, nothing bounds the pods and nothing is sized. On a recording of synthetic or simulated pods the pods' own ITL, KV fill and running sequences are often not recorded. | As for `NoLine` and `PinnedDefaultB`; or record the pods' per-rank series, which the aggregated TPOT line is fitted on. |
 | A refused term in a size | The search hit a refusal no replica count changes. | Fix that term as above, or raise the target. With **Size for the worst corner** ticked, untick it. |
 | `NoPerRequestLengths` on the observed rate and bucket shares | Expected: the source carries no per-request lengths. | Nothing; the mix line uses the mean prompt and output. |
 | `NotRecorded`, `UnreadableArgument` on `maxModelLen` | No `--max-model-len` in the recorded arguments, or one the planner cannot read. | Pass the engine arguments as the engine ran them. |
@@ -151,6 +153,46 @@ only one rank's engine is scraped. Every per-replica figure would read low.
 Fix: scrape every rank's engine metrics (a PodMonitor or ServiceMonitor
 that selects every Pod of the group, not only the leader), then record
 again. Until then the planner cannot price this fleet.
+
+The router's rate can also read high. If a coordinator sits in front of
+the router (series named `llm_d_coordinator_*`), it sends each request to
+the router once per phase, prefill then decode. Every router counter then
+counts a request twice, whether one router runs both phases or each phase
+has its own, and the engine rows read about 50% of the router's rate. The
+planner reads the arrival rate from `llm_d_coordinator_request_total`
+instead, which counts each request once. A recording or capture made
+before the planner did this keeps the doubled rate: keep that series in
+Prometheus and record the window again.
+
+## The measured TTFT behind a coordinator
+
+Symptom: the measured TTFT reads far under what clients see, or a day
+plan's buckets carry `TTFTCombinedFromPhases` or `TTFTDecodePhaseOnly`.
+
+Cause: a coordinator (series named `llm_d_coordinator_*`) makes two calls
+for each request. The prefill phase is a non-streaming call for one token
+that returns when the prompt is prefilled and its KV is ready. The decode
+phase is the streamed call, and the router's TTFT for it starts only when
+the prefill phase has ended. Without the coordinator's own
+`llm_d_coordinator_request_ttft_seconds`, the router's TTFT misses the
+whole prefill phase.
+
+What the planner does:
+
+- `TTFTCombinedFromPhases`: the TTFT is combined from the phases, as
+  [Metrics](metrics.md) describes. The mean is exact up to the
+  coordinator's own time; the percentiles take the two phases as
+  independent.
+- `TTFTDecodePhaseOnly`: one router serves both phases, so the prefill
+  phase cannot be told apart, and the TTFT is the decode phase's alone. It
+  reads low by the prefill phase.
+
+Fix: run a coordinator that exports `llm_d_coordinator_request_ttft_seconds`,
+and the planner reads it exactly. Until then, for the combined figure keep
+`llm_d_epp_request_duration_seconds` and
+`llm_d_coordinator_request_duration_seconds` in Prometheus. A recording
+made before the planner combined the phases holds the decode phase alone:
+record the window again.
 
 ## Recording a window
 

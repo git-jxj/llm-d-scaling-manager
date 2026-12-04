@@ -248,7 +248,7 @@ and what to pass ([refused figures](troubleshooting.md#refused-figures)).
 | [Replay a recorded day](replay-a-recording.md) | the capacity panel on a recorded day, played back as if live, with the controller beside the planner |
 | [Every way to get and run it](install-options.md) | the container image, signatures, Git Bash, a build from source, Prometheus from a container, a planner on another host |
 | [Run it in a cluster](in-cluster.md) | one planner in a namespace for a team: port-forward on Kubernetes, a Route with login on OpenShift |
-| [Record a window](../record-for-capacity-planner/) | saving a window of Prometheus as a recording: with `capacity-planner`, or with only curl and jq |
+| [Record a window](../record-for-capacity-planner/) | saving a window of Prometheus as a recording: with `capacity-planner`, or with only curl and jq; [what a replay needs](../record-for-capacity-planner/#record-a-day-for-the-replay) |
 | [Check the planner on your own data](check.md) | fit it on part of a recording, predict the rest, and compare with what the fleet measured |
 | [How accurate each figure is](accuracy.md) | what `validated in-sample: error ...` and `OUTSIDE VALIDATED REGION` mean, and what was measured |
 | [Troubleshooting](troubleshooting.md) | every refusal and error, with its fix |

@@ -133,7 +133,13 @@ func (pv pricedVariant) engineNotes() []engineNote {
 		if p.BatchedDPMoE() {
 			a2a = ", batched all-to-all"
 		}
-		add(moeDataParallel, "DP %d with expert parallelism%s: ranks step with the busiest, fill is the mean", dp, a2a)
+		// The fill the answer names is the busiest rank's where the line is
+		// read there (busiestRankFill), and the mean over the ranks otherwise.
+		fill := "fill is the mean"
+		if pv.state.BusiestRankFill {
+			fill = "fill is the busiest rank's"
+		}
+		add(moeDataParallel, "DP %d with expert parallelism%s: ranks step with the busiest, %s", dp, a2a, fill)
 	}
 	k := p.SpeculativeTokens()
 	if budget := p.StepBudget(); budget > 0 && batch > 0 && batch*int64(1+k) > budget {

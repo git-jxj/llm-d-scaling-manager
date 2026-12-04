@@ -183,6 +183,16 @@ const (
 // rankMixtureRemainderServerFlag is the remainder server's flag.
 const rankMixtureRemainderServerFlag = "rank-mixture-remainder-server"
 
+// rankMixtureCoordinatorPartsFlag is the coordinator parts' flag, on the
+// backtest (whatifapi.BacktestRequest.RankMixtureCoordinatorParts).
+const (
+	rankMixtureCoordinatorPartsFlag  = "rank-mixture-coordinator-parts"
+	rankMixtureCoordinatorPartsUsage = "with --experimental-ttft=v2nl-line, fit each step of the TTFT behind an llm-d " +
+		"coordinator as its own part: the coordinator's own time, the prefill phase's return, the decode phase's routing, " +
+		"the KV transfer and the decode engine's first step; nothing changes on a window not wholly behind a coordinator; " +
+		"off by default"
+)
+
 // rankMixtureFit is the fit flags one command was given.
 type rankMixtureFit struct {
 	kvHold, remainderSpread, remainderServer bool
