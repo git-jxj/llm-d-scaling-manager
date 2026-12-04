@@ -125,6 +125,19 @@ const QueueLimitedProcessorSharing QueueModel = "limited-processor-sharing"
 // approximation, and the model is not taken to hold that close to the knee.
 const MaxLPSRho = 0.9
 
+// LPSHeavyTailRho and LPSHeavyTailIndex are where the limited-PS figure is
+// flagged LPSHeavyTail: the busiest rank at a utilization of 0.7 or more
+// with its sojourn tail index (RankMixtureChecks.TailIndex) under 2, or a
+// service index of 1 or under (outside Nair, Wierman and Zwart's theorem,
+// heavier still). Under an index of 2 the sojourn has no finite variance,
+// which a two-moment form (the mean and cs^2) does not describe; its error
+// at a heavier tail is not known (Zhang and Zwart). Stated, not measured: a
+// flag only, the figure is priced as before.
+const (
+	LPSHeavyTailRho   = 0.7
+	LPSHeavyTailIndex = 2
+)
+
 // KVDeferral is the fitted KV-deferral wait: with probability
 // P0 + P1 rho (held in [MinKVDeferralP, 1]) a request waits an exponential
 // of mean M0 + M1 rho (at least MinKVDeferralMean) seconds; otherwise it
@@ -308,6 +321,9 @@ func (c RankMixtureChecks) Flags(stepSeconds float64) []Flag {
 	if c.HeavyTraffic {
 		out = append(out, LimitedPSHeavyTraffic)
 	}
+	if c.heavyTail() {
+		out = append(out, LPSHeavyTail)
+	}
 	if stepSeconds > 0 && c.Relaxation > MaxRelaxationShare*stepSeconds {
 		out = append(out, RelaxationLong)
 	}
@@ -318,6 +334,15 @@ func (c RankMixtureChecks) Flags(stepSeconds float64) []Flag {
 		out = append(out, RemainderRestPastFit)
 	}
 	return out
+}
+
+// heavyTail reports the busiest rank (Rho's first, the rank TailIndex is
+// read for) at LPSHeavyTailRho or more with a heavy tail (LPSHeavyTailIndex).
+func (c RankMixtureChecks) heavyTail() bool {
+	if len(c.Rho) == 0 || !(c.Rho[0] >= LPSHeavyTailRho) {
+		return false
+	}
+	return (c.TailIndex > 0 && c.TailIndex < LPSHeavyTailIndex) || (c.ServiceTailIndex > 0 && c.ServiceTailIndex <= 1)
 }
 
 // The flags of the experimental model.
@@ -350,6 +375,10 @@ const (
 	// LimitedPSHeavyTraffic is a figure with a rank above MaxLPSRho, where
 	// the limited-PS approximation is not taken to hold.
 	LimitedPSHeavyTraffic Flag = "LimitedPSHeavyTraffic"
+	// LPSHeavyTail is a figure whose busiest rank is at LPSHeavyTailRho or
+	// more with a sojourn tail index under LPSHeavyTailIndex: the
+	// two-moment limited-PS form is not known to hold there. A flag only.
+	LPSHeavyTail Flag = "LPSHeavyTail"
 	// RelaxationLong is a figure whose busiest rank relaxes over more than
 	// MaxRelaxationShare of the step: the pointwise-stationary approximation
 	// is not taken to hold.
