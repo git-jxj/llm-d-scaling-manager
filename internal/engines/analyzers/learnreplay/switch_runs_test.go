@@ -1733,24 +1733,21 @@ func kvAboveContextPastHitsResident() []string {
 // k2DerivedWindowSeamMoves is what each earlier seam, off alone from all on, moves
 // beyond its own row since the windowed derived k2 is on in every run but all off
 // (SwitchK2DerivedWindowMedian): the k2 key's bucket held changes which P3 readings
-// a window pools, so off it moves every fixture whose decode k2 is derived.
+// a window pools, so off it moves every fixture whose decode k2 is derived and
+// priced off the window: under the lower-of rule (b56dea4b) not ols-sweep-slo
+// or throughput-sweep, whose replicas price their own reading throughout.
 var k2DerivedWindowSeamMoves = map[string][]string{
 	saturation.SwitchK2KeyBucketHeld: {
 		"ols-sweep-slo-restart/composite-results.csv", "ols-sweep-slo-restart/composite-roles.csv",
 		"ols-sweep-slo-restart/composite-variants.csv", "ols-sweep-slo-restart/results.csv",
 		"ols-sweep-slo-restart/store-records.csv", "ols-sweep-slo-restart/variant-capacities.csv",
-		"ols-sweep-slo-restart/warm-pool-pressure.csv", "ols-sweep-slo/composite-results.csv",
-		"ols-sweep-slo/composite-roles.csv", "ols-sweep-slo/composite-variants.csv", "ols-sweep-slo/results.csv",
-		"ols-sweep-slo/store-records.csv", "ols-sweep-slo/variant-capacities.csv", "ols-sweep-slo/warm-pool-pressure.csv",
+		"ols-sweep-slo-restart/warm-pool-pressure.csv",
 		"ols-sweep/composite-results.csv", "ols-sweep/composite-roles.csv", "ols-sweep/composite-variants.csv",
 		"ols-sweep/results.csv", "ols-sweep/store-records.csv", "ols-sweep/variant-capacities.csv",
 		"ols-sweep/warm-pool-pressure.csv", "throughput-sweep-restart/composite-results.csv",
 		"throughput-sweep-restart/composite-roles.csv", "throughput-sweep-restart/composite-variants.csv",
 		"throughput-sweep-restart/results.csv", "throughput-sweep-restart/store-records.csv",
-		"throughput-sweep-restart/warm-pool-pressure.csv", "throughput-sweep/composite-results.csv",
-		"throughput-sweep/composite-roles.csv", "throughput-sweep/composite-variants.csv", "throughput-sweep/results.csv",
-		"throughput-sweep/store-records.csv", "throughput-sweep/variant-capacities.csv",
-		"throughput-sweep/warm-pool-pressure.csv", "ttft-staircase-b-off/composite-results.csv",
+		"throughput-sweep-restart/warm-pool-pressure.csv", "ttft-staircase-b-off/composite-results.csv",
 		"ttft-staircase-b-off/composite-roles.csv", "ttft-staircase-b-off/composite-variants.csv",
 		"ttft-staircase-b-off/results.csv", "ttft-staircase-b-off/store-records.csv",
 		"ttft-staircase-b-off/variant-capacities.csv",
@@ -3170,14 +3167,16 @@ func TestGoldens_ASwitchWithTwoRowsPanics(t *testing.T) {
 }
 
 // k2DerivedWindowMoves is the outputs SwitchK2DerivedWindowMedian alone
-// moves from all off.
+// moves from all off. Since the lower-of rule (b56dea4b) the window prices
+// below a replica's own reading only while k2 rises past its median, so
+// ols-sweep-slo and throughput-sweep, whose derived k2 the median alone held
+// above a falling reading, move nothing, and ttft-open-loop-long's results
+// do not move (its composite outputs still do).
 var k2DerivedWindowMoves = []string{
 	"ols-sweep-slo-restart/composite-results.csv", "ols-sweep-slo-restart/composite-roles.csv",
 	"ols-sweep-slo-restart/composite-variants.csv", "ols-sweep-slo-restart/results.csv",
 	"ols-sweep-slo-restart/store-records.csv", "ols-sweep-slo-restart/variant-capacities.csv",
-	"ols-sweep-slo-restart/warm-pool-pressure.csv", "ols-sweep-slo/composite-results.csv",
-	"ols-sweep-slo/composite-roles.csv", "ols-sweep-slo/composite-variants.csv", "ols-sweep-slo/results.csv",
-	"ols-sweep-slo/store-records.csv", "ols-sweep-slo/variant-capacities.csv", "ols-sweep-slo/warm-pool-pressure.csv",
+	"ols-sweep-slo-restart/warm-pool-pressure.csv",
 	"ols-sweep/composite-results.csv", "ols-sweep/composite-roles.csv", "ols-sweep/composite-variants.csv",
 	"ols-sweep/results.csv", "ols-sweep/store-records.csv", "ols-sweep/variant-capacities.csv",
 	"ols-sweep/warm-pool-pressure.csv", "pd-restart/composite-results.csv", "pd-restart/composite-roles.csv",
@@ -3186,11 +3185,8 @@ var k2DerivedWindowMoves = []string{
 	"throughput-sweep-restart/composite-roles.csv", "throughput-sweep-restart/composite-variants.csv",
 	"throughput-sweep-restart/results.csv", "throughput-sweep-restart/store-records.csv",
 	"throughput-sweep-restart/variant-capacities.csv", "throughput-sweep-restart/warm-pool-pressure.csv",
-	"throughput-sweep/composite-results.csv", "throughput-sweep/composite-roles.csv",
-	"throughput-sweep/composite-variants.csv", "throughput-sweep/results.csv", "throughput-sweep/store-records.csv",
-	"throughput-sweep/variant-capacities.csv", "throughput-sweep/warm-pool-pressure.csv",
 	"ttft-open-loop-long/composite-results.csv", "ttft-open-loop-long/composite-roles.csv",
-	"ttft-open-loop-long/composite-variants.csv", "ttft-open-loop-long/results.csv",
+	"ttft-open-loop-long/composite-variants.csv",
 	"ttft-open-loop-long/store-records.csv", "ttft-open-loop-long/variant-capacities.csv",
 	"ttft-open-loop-short/composite-results.csv", "ttft-open-loop-short/composite-roles.csv",
 	"ttft-open-loop-short/composite-variants.csv", "ttft-open-loop-short/results.csv",
