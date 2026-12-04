@@ -52,6 +52,7 @@
 /bridge
 /etc/scaling-manager-prometheus-ca/ca.crt
 /mu
+/sat
 /tmp
 /tmp/
 /u
@@ -243,6 +244,7 @@ Generate
 Give
 GlobalTPOTRatio
 Go
+Grafana
 Grant
 Greedy-by-score
 GreedyByScore
@@ -281,6 +283,7 @@ KUEUE_NAMESPACE
 KV
 KV-cache
 KV-deferral
+KVBelowContext
 KVBoundSlots
 KVDeferralOutside
 KVreq
@@ -602,6 +605,7 @@ VPShapeMoved
 V_P
 Variant
 Variants
+Viewer
 W
 WARNING
 WATCH_NAMESPACE
@@ -669,6 +673,7 @@ accel|
 accepted
 acceptedPerStep
 accepts
+access
 account
 across
 acting
@@ -845,6 +850,7 @@ batchCapPlateaus
 batchCapSource
 batchCaps
 be
+bearer
 because
 become
 becomes
@@ -1168,6 +1174,7 @@ decode-burst-fill
 decode-class-prior
 decode-fallback-band-class
 decode-fallback-line
+decode-fill-mean-kv
 decode-knee
 decode-landed-queue-needs-a-bound
 decode-only
@@ -1434,8 +1441,10 @@ expert_parallel
 expert_parallel_size
 experts
 experts_int8
+expired
 explain
 explains
+exponent
 export
 exported
 exported_namespace
@@ -1828,6 +1837,7 @@ itl-line-at-floor
 itl-line-borrowed
 itl-line-class-prior
 itl-line-fits-aggregated
+itl-line-mean-fill-se-gate
 itl-line-none
 itl-line-row-weighted
 itl-mean
@@ -1907,6 +1917,7 @@ k2-batch-held-at-itl-target
 k2-compute
 k2-decision
 k2-decode-budget-at-computed-prompt
+k2-derived-window-median
 k2-first-reading-waits-for-a-second
 k2-held-dropped
 k2-itl-bound
@@ -1924,6 +1935,7 @@ k2BatchBound
 k2Borrows
 k2ComputeBound
 k2Cycles
+k2DerivedWindow
 k2Forgotten
 k2History
 k2Logged
@@ -2002,6 +2014,9 @@ kueue.releaseToNonReclaimingLenders
 kueueBorrow
 kueueBorrowedGPUs
 kueueNamespace
+kv
+kv-below-context
+kv-below-context-ended
 kv-bound
 kv-cache-utilization-scorer
 kv-per-request-above-context
@@ -2010,12 +2025,14 @@ kv-per-request-output-dispersion
 kvCacheThreshold
 kvCacheUsagePct
 kvCeiling
+kvContextLogged
 kvFromInstant
 kvFullPods
 kvMaxToMean
 kvPullWait
 kvReqFleet
 kvReqPerSeq
+kvTokensPerRank
 kvTokensPerRequest
 kvUsageDemand
 kvUsageInstant
@@ -2227,6 +2244,7 @@ loadImbalance
 loadImbalance.idleKvUsage
 loadLight
 loaded
+loads
 localQueueDemand
 locator.New
 lockstep
@@ -2290,6 +2308,7 @@ max-num-seqs
 maxAgeSeconds
 maxBytes
 maxHeadroomReplicas
+maxModelLen
 maxNumActiveSeqs
 maxNumSeqs
 maxRatio
@@ -3395,6 +3414,7 @@ server
 servers
 serves
 service
+service-account
 service-line
 serviceable
 serving
@@ -3464,6 +3484,7 @@ sigmaOK
 signal
 signals
 silent
+simulator
 since
 single
 single-accelerator
@@ -3549,6 +3570,7 @@ slo-v2-measured-shape
 slo-v2-nl-line
 slo-v2-per-request-slope
 slo-v2-remainder-spread
+slo-v2-share-load-curve
 slo-v2-slowest-pod
 slo-v2-structural
 slo-v2-structural-level
@@ -3579,6 +3601,7 @@ smoothed
 snapshot
 snapshotAge
 so
+solve
 some
 something
 sorted
@@ -3906,6 +3929,7 @@ twice
 two
 type
 types
+u
 uid
 unaffected
 unassigned
