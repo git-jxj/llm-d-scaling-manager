@@ -285,6 +285,9 @@ type Analyzer struct {
 	// v2StructuralLevel is SwitchV2StructuralLevel (model_learners.go): off
 	// from the constructor and in the planner's switches.
 	v2StructuralLevel bool
+	// v2AggChunked is SwitchV2AggChunked (model_learners.go): off from the
+	// constructor, the aggregated chunked TTFT on in the planner's replay.
+	v2AggChunked bool
 	// v2ShareLoadCurve is SwitchV2ShareLoadCurve (model_learners.go): off
 	// from the constructor; the planner's replay sets it to the planner's
 	// default (learnreplay.PlannerSwitches).

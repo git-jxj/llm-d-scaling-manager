@@ -232,6 +232,11 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	slo.SwitchV2Structural: nil,
 	// v2 at the structural TTFT's level: as above. No golden moves.
 	slo.SwitchV2StructuralLevel: nil,
+	// Issue llm-d-incubation/llm-d-scaling-manager#636: the aggregated chunked
+	// TTFT. Only a refit of the v2 TTFT learner on an aggregated window reads
+	// it, the class table holds no aggregated TTFT model, and no golden replay
+	// refits one. No golden moves; its unit tests hold it (heldBy).
+	slo.SwitchV2AggChunked: nil,
 	// Issue llm-d-incubation/llm-d-scaling-manager#482: v2's share profile
 	// at the load asked. Only a refit of the v2 TTFT learner reads it, and
 	// no golden replay refits one. No golden moves; its unit tests hold it
@@ -2653,6 +2658,11 @@ var heldBy = map[string][]heldTest{
 		{"../slo", "TestModelLearners_TheTailSwitchesReachTheFit"},
 		{"../../../signals/whatif", "TestStructural_ReadsTheWithinStepCosts"},
 		{"../../../signals/whatif", "TestStructural_GatesEachCostOnItsNEff"},
+	},
+	slo.SwitchV2AggChunked: {
+		{"../slo", "TestModelLearners_TheAggregatedChunkedTTFT"},
+		{"../../../signals/whatif", "TestFitAggChunked_TheWindowsMinimumIsInDataTerms"},
+		{"../../../signals/whatif", "TestAggChunked_KneeIsTheLeastOfItsLimits"},
 	},
 	slo.SwitchV2StructuralLevel: {
 		{"../slo", "TestModelLearners_TheStructuralLevelSwitchReachesTheFit"},

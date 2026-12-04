@@ -914,6 +914,11 @@ func PlannerSwitches() map[string]map[string]bool {
 		slo.SwitchClassTable:         true,
 		slo.SwitchTPOTBelowBand:      true,
 		slo.SwitchOnlineLatency:      true,
+
+		// The aggregated chunked TTFT, as the planner's v2agg fits it
+		// (whatif.DefaultRankMixtureAggChunked); off from the slo
+		// analyzer's constructor.
+		slo.SwitchV2AggChunked: whatif.DefaultRankMixtureAggChunked,
 	}}
 }
 

@@ -327,6 +327,7 @@ LineNearGate
 LineOnly
 Loaded
 M
+M/G/1
 METRICS_BIND_ADDRESS
 METRICS_CERT_KEY
 METRICS_CERT_NAME
@@ -993,9 +994,12 @@ checking
 checks
 choose
 chunk
+chunk-step
 chunked
+chunked-prefill
 chunked_attention
 chunked_prefill_size
+chunks
 cited
 cites
 claimed
@@ -1206,6 +1210,7 @@ decodeTTFT
 decodeTTFTPrompt
 decodeTermRefused
 decodeVariant
+decodes
 decoding
 deduced
 deepep
@@ -1399,6 +1404,7 @@ ep_size
 episode
 episodeGap
 eplb_config
+epp
 eppQueueBytes
 eppQueueSize
 equation
@@ -1500,6 +1506,7 @@ finding
 finished_reason
 finite
 first
+first-come
 first-sample
 firstDroppedSeq
 firstWrite
@@ -1593,12 +1600,14 @@ gap
 gaps
 gate
 gates
+gateway
 gb10
 gb200
 gb300
 generated
 generatingMark
 generatingMarkAt
+generation
 generationTokenRate
 get
 gets
@@ -2146,6 +2155,7 @@ lines
 list
 listed
 lists
+little
 live
 liveness
 llm-d.ai/model-id
@@ -2485,6 +2495,7 @@ nDecGPS
 nDecModel
 nITL
 nSteady
+n_d
 n_eff
 n_routed_experts
 n_shared_experts
@@ -2587,6 +2598,7 @@ nominal
 nominal-lent-out
 non-nil
 non-queue
+non-streamed
 none
 noneArrivedSince
 none|
@@ -2820,6 +2832,7 @@ planned
 planner
 planner-cap-at-step-budget
 planner-fill
+planner-kv-at-saturation
 plannerRules.recentSaturation
 plannerRules.shedFraction
 planning
@@ -3257,6 +3270,7 @@ routerBacklogOwed
 routerBacklogOwedBy
 routerMeasured
 routing
+routing-proxy
 row
 rowEngineRanks
 rows
@@ -3558,6 +3572,7 @@ slo-ttft-sizes-prefill
 slo-ttft-tier-kv-wait
 slo-ttft-tier-load
 slo-ttft-variant
+slo-v2-agg-chunked
 slo-v2-coordinator-parts
 slo-v2-empty-gate-abstains
 slo-v2-fit-p90-closure
@@ -3860,6 +3875,7 @@ together
 tok/s
 token
 tokenSec
+tokenizer
 tokens
 tokens-per-iteration
 tokens/s

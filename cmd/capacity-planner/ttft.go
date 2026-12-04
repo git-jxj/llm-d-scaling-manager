@@ -503,7 +503,8 @@ func noPrefillRole(st *learnreplay.State) *whatif.Unanswerable {
 // aggregatedRefusal refuses TTFT on an aggregated variant.
 func aggregatedRefusal(variant string) *whatif.Unanswerable {
 	return &whatif.Unanswerable{Reason: whatif.NoPrefillReplicas,
-		Detail: fmt.Sprintf("variant %s is aggregated: aggregated TTFT is not built (the planner's M1); the model prices P/D fleets only", variant)}
+		Detail: fmt.Sprintf("variant %s is aggregated: aggregated TTFT is unsupported (no aggregated TTFT model is validated, issue #636; "+
+			"--experimental-ttft=v2agg prices it, unvalidated); the model prices P/D fleets only", variant)}
 }
 
 // fleetFor reads one fleet, and every input's source, from the state.

@@ -669,10 +669,10 @@ func TestTTFT_AggregatedIsRefused(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, fleets[0].refused)
 	assert.Equal(t, whatif.NoPrefillReplicas, fleets[0].refused.Reason)
-	assert.Contains(t, fleets[0].refused.Detail, "aggregated TTFT is not built")
+	assert.Contains(t, fleets[0].refused.Detail, "aggregated TTFT is unsupported")
 
 	// --variant left the aggregated variant out of what is priced.
-	assert.Contains(t, noPrefillRole(st).Detail, "aggregated TTFT is not built")
+	assert.Contains(t, noPrefillRole(st).Detail, "aggregated TTFT is unsupported")
 	assert.Contains(t, noPrefillRole(&learnreplay.State{Namespace: "ns", ModelID: "m", Cycle: 3}).Detail, "no prefill variant at cycle 3")
 
 	mixed := learnedState()
@@ -680,7 +680,7 @@ func TestTTFT_AggregatedIsRefused(t *testing.T) {
 	fleets, err = f.ttftFleets(mixed, ttftQuestion{q: 0.9}, []pricedVariant{{state: st.Variants[0]}})
 	require.NoError(t, err)
 	require.NotNil(t, fleets[0].refused)
-	assert.Contains(t, fleets[0].refused.Detail, "aggregated TTFT is not built")
+	assert.Contains(t, fleets[0].refused.Detail, "aggregated TTFT is unsupported")
 
 	// Through the command, from a window of aggregated pods.
 	srv := sweepServer(t)
@@ -690,7 +690,7 @@ func TestTTFT_AggregatedIsRefused(t *testing.T) {
 	window[i] = "both=app=m-dec"
 	out, code := runCmd(t, slices.Concat([]string{"slo-to-rate"}, window, []string{"--ttft", "1s", "--assume-vp", "30000"})...)
 	require.Equal(t, 3, code, out)
-	assert.Contains(t, out, "aggregated TTFT is not built")
+	assert.Contains(t, out, "aggregated TTFT is unsupported")
 }
 
 // Several prefill variants are one to name: the CLI prices one fleet.
@@ -1353,7 +1353,7 @@ func TestTTFT_AggregatedInJSON(t *testing.T) {
 	require.GreaterOrEqual(t, i, 0, out)
 	require.NotNil(t, w.Roles[i].Results.TTFT.Refused, out)
 	assert.Equal(t, string(whatif.NoPrefillReplicas), w.Roles[i].Results.TTFT.Refused.Reason)
-	assert.Contains(t, w.Roles[i].Results.TTFT.Refused.Detail, "the planner's M1")
+	assert.Contains(t, w.Roles[i].Results.TTFT.Refused.Detail, "aggregated TTFT is unsupported")
 }
 
 // A fleet refused before pricing prints no input it did not read.
