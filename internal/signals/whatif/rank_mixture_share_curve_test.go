@@ -10,12 +10,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// curveSteps is count steps of n ranks whose busiest rank's share over the
-// mean is ratio(u), u the step's requests a second a rank, the other ranks
-// even: total rates from 2 to 8 requests a second (u 0.5 to 2 at four
-// ranks), each rank's prefill time its M/G/1-PS mean on S(x) = 0.05 s +
+// curveRanks is the ranks of every step curveSteps builds.
+const curveRanks = 4
+
+// curveSteps is count steps of curveRanks ranks whose busiest rank's share
+// over the mean is ratio(u), u the step's requests a second a rank, the
+// other ranks even: total rates from 2 to 8 requests a second (u 0.5 to 2),
+// each rank's prefill time its M/G/1-PS mean on S(x) = 0.05 s +
 // x / 20000 tok/s, so FitCore's service line fits.
-func curveSteps(n, count int, ratio func(u float64) float64) []MixtureStep {
+func curveSteps(count int, ratio func(u float64) float64) []MixtureStep {
+	const n = curveRanks
 	t0 := time.Unix(1_000_000, 0)
 	out := make([]MixtureStep, 0, count)
 	for i := range count {
@@ -44,7 +48,7 @@ func falling(u float64) float64 { return 1 + 0.6*math.Pow(u, -0.5) }
 // rows' 5th and 95th percentile loads: past the busiest the ratio is r(UHi),
 // the floor, and under the quietest r(ULo).
 func TestShareLoadCurve_RecoversAFallingRatio(t *testing.T) {
-	c := fitShareLoadCurve(curveSteps(4, 48, falling), 4)
+	c := fitShareLoadCurve(curveSteps(48, falling), 4)
 	require.True(t, c.Identified(), c.Refused)
 	assert.InDelta(t, 0.6, c.C, 1e-9)
 	assert.InDelta(t, 0.5, c.K, 1e-9)
@@ -66,14 +70,14 @@ func TestShareLoadCurve_Refusals(t *testing.T) {
 	flat := func(float64) float64 { return 1.3 }
 	rising := func(u float64) float64 { return 1 + 0.2*u }
 	for name, c := range map[string]ShareLoadCurve{
-		"flat":    fitShareLoadCurve(curveSteps(4, 48, flat), 4),
-		"rising":  fitShareLoadCurve(curveSteps(4, 48, rising), 4),
-		"too few": fitShareLoadCurve(curveSteps(4, MinShareCurveRows-1, falling), 4),
+		"flat":    fitShareLoadCurve(curveSteps(48, flat), 4),
+		"rising":  fitShareLoadCurve(curveSteps(48, rising), 4),
+		"too few": fitShareLoadCurve(curveSteps(MinShareCurveRows-1, falling), 4),
 	} {
 		assert.False(t, c.Identified(), name)
 		assert.NotEmpty(t, c.Refused, name)
 	}
-	one := curveSteps(4, 48, falling)
+	one := curveSteps(48, falling)
 	for i := range one {
 		for k := range one[i].Ranks {
 			one[i].Ranks[k].Rate *= 4 / one[i].Rate
@@ -125,7 +129,7 @@ func TestSharesOnCurve_ScalesTheProfile(t *testing.T) {
 // mean profile, the light load less lopsided than it was measured and the
 // heavy one more.
 func TestShareLoadCurve_ALightLoadPricesTheLightRatio(t *testing.T) {
-	steps := curveSteps(4, 48, falling)
+	steps := curveSteps(48, falling)
 	o := RankMixtureOptions{NoKV: true, NoPrompt: true}
 	off, _, err := FitCore(steps, o)
 	require.NoError(t, err)
@@ -163,7 +167,7 @@ func TestShareLoadCurve_V2Only(t *testing.T) {
 	assert.True(t, RankMixtureSwitches{ShareLoadCurve: true}.Options(4).ShareLoadCurve)
 	assert.False(t, RankMixtureSwitches{ShareLoadCurve: true, NLLine: true}.Options(4).ShareLoadCurve)
 	assert.False(t, RankMixtureSwitches{ShareLoadCurve: true, Agg: true}.Options(4).ShareLoadCurve)
-	steps := curveSteps(4, 48, falling)
+	steps := curveSteps(48, falling)
 	m, _, err := FitCore(steps, RankMixtureOptions{NoKV: true, NoPrompt: true, ShareLoadCurve: true, SharesAtLoad: true})
 	require.NoError(t, err)
 	assert.Zero(t, m.ShareCurve, "with SharesAtLoad the curve is not fitted")
