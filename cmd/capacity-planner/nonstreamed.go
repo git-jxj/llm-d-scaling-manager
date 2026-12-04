@@ -23,7 +23,7 @@ func nonStreamedValue(ns whatif.NonStreamed) string {
 func nonStreamedBasis(ns whatif.NonStreamed) string {
 	target := ""
 	if ns.Target.Set() {
-		stat := "mean"
+		stat := "the mean"
 		if ns.Target.Percentile > 0 {
 			stat = "p" + strconv.FormatFloat(100*ns.Target.Percentile, 'f', -1, 64)
 		}

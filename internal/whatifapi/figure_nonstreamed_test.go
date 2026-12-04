@@ -19,14 +19,14 @@ func TestFigureOf_NonStreamed(t *testing.T) {
 	if got == nil || got.Share != 0.05 || got.OutputTokens != 400 || got.P90 != 12.5 || got.Measured == nil || *got.Measured != 12 {
 		t.Fatalf("non-streamed %+v", got)
 	}
-	if e := got.E2E; e == nil || e.Statistic != "p90" || e.Target != 20 || e.Value == nil || *e.Value != 12.5 || e.Met == nil || !*e.Met {
+	if e := got.E2E; e == nil || e.Statistic != defaultTTFTStatistic || e.Target != 20 || e.Value == nil || *e.Value != 12.5 || e.Met == nil || !*e.Met {
 		t.Fatalf("verdict %+v", got.E2E)
 	}
 	if *f.Value != 2.4 {
 		t.Errorf("the TTFT moved: %g", *f.Value)
 	}
 	refused := NonStreamedOf(&whatif.NonStreamed{Target: whatif.E2ETarget{Seconds: 20}, Refused: "no mix"})
-	if refused.Refused != "no mix" || refused.E2E == nil || refused.E2E.Statistic != "mean" || refused.E2E.Met != nil || refused.E2E.Value != nil {
+	if refused.Refused != "no mix" || refused.E2E == nil || refused.E2E.Statistic != statisticName(0) || refused.E2E.Met != nil || refused.E2E.Value != nil {
 		t.Errorf("refused %+v %+v", refused, refused.E2E)
 	}
 	b, err := json.Marshal(figureOf(whatif.TTFT{Seconds: 2.4}, unitSeconds, true))
@@ -46,7 +46,7 @@ func TestScenario_E2E(t *testing.T) {
 		t.Fatalf("none: %v %+v", err, sc.E2E)
 	}
 	target := 20.0
-	if err := sc.e2e(&Objective{Target: &target}); err != nil || sc.E2E == nil || sc.E2E.Statistic != "p90" || sc.E2E.Target != 20 {
+	if err := sc.e2e(&Objective{Target: &target}); err != nil || sc.E2E == nil || sc.E2E.Statistic != defaultTTFTStatistic || sc.E2E.Target != 20 {
 		t.Fatalf("default: %v %+v", err, sc.E2E)
 	}
 	if err := sc.e2e(&Objective{Statistic: "p95"}); err == nil {

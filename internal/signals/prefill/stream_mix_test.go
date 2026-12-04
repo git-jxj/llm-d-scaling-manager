@@ -13,7 +13,7 @@ import (
 // mixRun runs 20 minutes of a cycle every 15 s: the router's streamed TTFT
 // at 2.4 s and 10 r/s, its TPOT at 25 ms, the decode rows at 500 output
 // tokens and a 20 ms ITL, and set to shape each cycle's router reading.
-func mixRun(w *DecodeTermWindow, start time.Time, set func(r *domain.RouterLatency)) time.Time {
+func mixRun(w *DecodeTermWindow, start time.Time, set func(r *domain.RouterLatency)) {
 	at := start
 	for range 20 * 4 {
 		c := hopCycle(at, 2.4, 10, 8000)
@@ -23,7 +23,6 @@ func mixRun(w *DecodeTermWindow, start time.Time, set func(r *domain.RouterLaten
 		w.Observe(c)
 		at = at.Add(15 * time.Second)
 	}
-	return at
 }
 
 // The streaming="false" series: s is the false count over both, and O the
