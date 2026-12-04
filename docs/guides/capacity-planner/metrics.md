@@ -75,6 +75,7 @@ it.
 | `vllm:external_prefix_cache_hits_total` | counter | | prompt tokens a KV connector served (an offload tier, LMCache, a P/D pull), which the prefix-cache hits above do not count; recorded (vLLM 0.11.1 and later, with a KV connector) | optional |
 | `vllm:external_prefix_cache_queries_total` | counter | | prompt tokens a KV connector was asked for; recorded | optional |
 | `vllm:prompt_tokens_cached_by_source_total` | counter | `source` | cached prompt tokens by the tier that supplied them (`device`, `host`, `disk`, `p2p`, `external_unspecified`); recorded (vLLM 0.32 and later) | optional |
+| `vllm:prompt_tokens_by_source_total` | counter | `source` | the prompt tokens a decode pod pulled over its KV connector (`source="external_kv_transfer"`): the tokens the KV transfer row's bytes are over | optional |
 | `vllm:request_prefill_kv_computed_tokens_sum` | histogram sum | | computed prompt tokens per second: prefill capacity `V_P` | TTFT |
 | `vllm:request_prefill_kv_computed_tokens_bucket` | histogram buckets | `le` | prompt spread `cv`; the share of computed prompts above the first histogram bound at or over the step budget (10000 for a budget of 8192), which also makes the budget read `binds` | optional |
 | `vllm:request_inference_time_seconds_sum` | histogram sum | | service time: the fixed prefill latency `a` | TTFT |
@@ -291,6 +292,27 @@ read from the router Pods that serve the model as above. They cost four more
 range queries, all in `--namespace`. The cached-token histogram is filled
 only when the model server reports cached tokens in its response's `usage`.
 The planner reads none of them yet.
+
+## Pod CPU and memory
+
+The CPU and memory of every container in the model's namespace against its
+limits: the engine's, and the pods on the request path (the EPP, the gateway,
+the coordinator, a tokenizer or routing sidecar). The planner reads them as
+the shared knee's pod resource rows (`roles[].inputs.resources`): the use,
+the full capacity (the limit), the onset (CPU: where the throttled share
+starts rising; memory: the limit less 5%), the headroom, and the request rate
+at the onset. They come from cAdvisor (the kubelet's `/metrics/cadvisor`) and
+kube-state-metrics, joined by `namespace`, `pod` and `container`. Without
+them each row is "not seen", and nothing else changes.
+
+| Series | Type | Extra labels | Feeds | Need |
+| --- | --- | --- | --- | --- |
+| `container_cpu_usage_seconds_total` | counter | `pod`, `container` | CPU cores each container used | optional |
+| `container_cpu_cfs_throttled_periods_total` | counter | `pod`, `container` | throttled CFS periods: the CPU onset | optional |
+| `container_cpu_cfs_periods_total` | counter | `pod`, `container` | CFS periods, the throttled share's divisor | optional |
+| `container_memory_working_set_bytes` | gauge | `pod`, `container` | the memory the OOM killer counts, a CPU KV tier's shared memory included | optional |
+| `container_memory_rss` | gauge | `pod`, `container` | the anonymous part of it | optional |
+| `kube_pod_container_resource_limits` | gauge | `pod`, `container`, `resource="cpu"` or `"memory"` | each container's limits | optional |
 
 ## kube-state-metrics
 
