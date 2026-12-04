@@ -18,6 +18,8 @@ type FallbackBand struct {
 	Figures     int
 	Recordings  int
 	Calibration string
+	// Of is what the figures were, in words: "" is decode figures.
+	Of string
 }
 
 // Spread is the band's share either side, Factor - 1.
@@ -28,8 +30,16 @@ func (b FallbackBand) Wide() bool { return b.Factor > EstimateWideFactor }
 
 // Words is the band in words.
 func (b FallbackBand) Words() string {
-	return fmt.Sprintf("within a factor of %.2f either way (-%.0f%% to +%.0f%%; it held %.0f%% of %d held-out decode figures on %d recordings)",
-		b.Factor, 100*(1-1/b.Factor), 100*b.Spread(), 100*b.Coverage, b.Figures, b.Recordings)
+	of := b.Of
+	if of == "" {
+		of = "decode"
+	}
+	if b.Calibration == EstimateCalibratedUntested {
+		return fmt.Sprintf("within a factor of %.2f either way (-%.0f%% to +%.0f%%; not yet calibrated on held-out %s figures)",
+			b.Factor, 100*(1-1/b.Factor), 100*b.Spread(), of)
+	}
+	return fmt.Sprintf("within a factor of %.2f either way (-%.0f%% to +%.0f%%; it held %.0f%% of %d held-out %s figures on %d recordings)",
+		b.Factor, 100*(1-1/b.Factor), 100*b.Spread(), 100*b.Coverage, b.Figures, of, b.Recordings)
 }
 
 // DecodeFallbackBand is the band of a decode figure priced on the fallback

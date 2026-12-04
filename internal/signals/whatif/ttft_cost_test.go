@@ -65,7 +65,9 @@ func describe(r Result) string {
 		// PrefillWork splits OwnPrefill for the planner's concurrency and
 		// moves no figure; the pins predate it, so it is left out of them.
 		v.Parts.PrefillWork = 0
-		return strings.Replace(fmt.Sprintf("ttft %+v sensitivity %s", v, followed(s)), " PrefillWork:0", "", 1)
+		// Fallback is nil on the model's own figure; the pins predate it.
+		out := strings.Replace(fmt.Sprintf("ttft %+v sensitivity %s", v, followed(s)), " PrefillWork:0", "", 1)
+		return strings.Replace(out, " Fallback:<nil>", "", 1)
 	default:
 		return fmt.Sprintf("%T %+v", r, r)
 	}

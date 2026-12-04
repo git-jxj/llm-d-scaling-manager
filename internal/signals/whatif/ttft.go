@@ -426,6 +426,13 @@ type FlowControl struct {
 // role it hands to, and flow control.
 type TTFTFleet struct {
 	Prefill Prefill
+	// Fallback is the TTFT fallback's prefill (ttft_fallback.go): where the
+	// model refuses for want of V_P or a, or past a knee priced from a lower
+	// bound, TTFTAt and RateForTTFT price it instead, flagged TTFTFallback
+	// with its band. Nil is none: the model's refusal stands. The planner
+	// sets it with slo.SwitchTTFTFallbackBand on; the SLO analyzer with the
+	// same switch, off from its constructor.
+	Fallback *FallbackPrefill
 	// Decode is the decode role; nil means no decode line: W_decode is not
 	// priced, and decode's part of the TTFT is DecodeTTFT, measured, in place
 	// of T_xfer + ITL(k_d), flagged DecodeEngineMeasured, or left out,
@@ -2182,12 +2189,21 @@ func TTFTAt(fl TTFTFleet, rate, q float64) Result {
 	if u := checkPercentile(q); u != nil {
 		return *u
 	}
+	if u, ok := fl.fallbackReason(nil); ok {
+		return fl.ttftFallbackAt(rate, q, u)
+	}
 	pl, u := fl.plan()
 	if u != nil {
+		if f, ok := fl.fallbackReason(*u); ok {
+			return fl.ttftFallbackAt(rate, q, f)
+		}
 		return *u
 	}
 	p := pl.price(rate, q, true, true)
 	if p.u != nil {
+		if f, ok := fl.fallbackReason(*p.u); ok {
+			return fl.ttftFallbackAt(rate, q, f)
+		}
 		return *p.u
 	}
 	return p.out
@@ -2239,12 +2255,21 @@ func RateForTTFT(fl TTFTFleet, t TTFTTarget) Result {
 	if u := checkPercentile(t.Percentile); u != nil {
 		return *u
 	}
+	if u, ok := fl.fallbackReason(nil); ok {
+		return fl.rateFallback(t, u)
+	}
 	pl, u := fl.plan()
 	if u != nil {
+		if f, ok := fl.fallbackReason(*u); ok {
+			return fl.rateFallback(t, f)
+		}
 		return *u
 	}
 	zero := pl.price(0, t.Percentile, true, false)
 	if zero.u != nil {
+		if f, ok := fl.fallbackReason(*zero.u); ok {
+			return fl.rateFallback(t, f)
+		}
 		return *zero.u
 	}
 	floor := zero.out.Floor
