@@ -70,7 +70,7 @@ func (f *answerFlags) queueTailSizes(pf *pricedFleet, st *learnreplay.State, ps 
 	p.QueueTail = s
 	pf.assume("prefill priced from %d measured prompt sizes (%s) at a step budget of %d tokens (--%s)",
 		s.N, source, params.EffectiveMaxBatchedTokens, queueTailFlag)
-	fq, ok := ps.FrontQueue.Law()
+	fq, ok := ps.FrontQueue.Law(pf.contextTokens)
 	if !ok {
 		pf.assume("no front or queue law: too few prefill rows with their timing, or no whole-prompt histogram; "+
 			"the body's first-come wait prices the queue and no front is priced (--%s)", queueTailFlag)
@@ -84,4 +84,14 @@ func (f *answerFlags) queueTailSizes(pf *pricedFleet, st *learnreplay.State, ps 
 	pf.assume("prefill front %.3g s + %.3g us a whole-prompt token, and the queue law %s (q0 %.3g, q1 %.3g, q2 %.3g) "+
 		"chosen on %d rows by weighted squared error: load path %s, occupancy %.4g s^2 (--%s)",
 		fq.FrontA, fq.FrontB*1e6, fq.Form, fq.Q0, fq.Q1, fq.Q2, fq.Rows, sseA, fq.SSEB, queueTailFlag)
+	if fq.NLoads == 0 {
+		pf.assume("no per-pod load mixture read: the pods are priced at the plan's imbalance (--%s)", queueTailFlag)
+		return
+	}
+	top := fq.Loads[fq.NLoads-1]
+	pf.assume("prefill pods priced over the measured per-pod load mixture of %d points: the law's load over its "+
+		"per-pod mean at p50 %.3g, p90 %.3g, p99 %.3g of the requests, the top point %.3g (rate %.3g) holding %.3g; "+
+		"%.3g of the requests on pods at occupancy 1 or more (--%s)",
+		fq.NLoads, fq.LoadQuantiles[0], fq.LoadQuantiles[1], fq.LoadQuantiles[2], top.Load, top.Rate, top.Share,
+		fq.HotShare, queueTailFlag)
 }

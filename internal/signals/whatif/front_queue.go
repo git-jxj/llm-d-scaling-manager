@@ -32,6 +32,13 @@ import (
 //     distribution given the mean is the shape of the pooled queue-time
 //     histogram of the rows in the same quarter of x (by requests), its
 //     points over their mean, times the law's mean.
+//   - Per-pod load. The pods do not run at one load. Each row (one pod in
+//     one cycle; one data-parallel rank where a pod is one rank) is a point
+//     of the measured per-pod load mixture, at its share of the window's
+//     requests, with its law's x and its request rate each over its cycle's
+//     per-pod mean (LoadPoint). Priced, each point's pod runs at those
+//     ratios times the priced rate's per-pod figures, so the minutes where
+//     several pods run hot enter the TTFT at the weight their requests had.
 
 // FrontQueueWindowCycles is the most cycles a FrontQueueWindow keeps: six
 // hours of one-minute cycles, the controller's learning window.
@@ -56,6 +63,25 @@ const (
 
 // frontQueueBins is the count of quarters of x a queue shape is read in.
 const frontQueueBins = 4
+
+// MaxLoadPoints is the most points a FrontQueue's per-pod load mixture
+// holds: loadPartPoints for the requests below the top loadTopShare of
+// load, and as many in it, where the tail is set.
+const MaxLoadPoints = 2 * loadPartPoints
+
+// loadPartPoints is the points of each of the load mixture's two parts.
+const loadPartPoints = 16
+
+// loadTopShare is the request share of the load mixture's top part.
+const loadTopShare = 0.1
+
+// LoadPoint is one point of the measured per-pod load mixture
+// (FrontQueue.Loads): pods whose queue law's x is Load times the per-pod
+// mean x and whose request rate is Rate times the per-pod mean rate,
+// holding Share of the requests.
+type LoadPoint struct {
+	Load, Rate, Share float64
+}
 
 // frontQueueRow is one prefill row of one cycle.
 type frontQueueRow struct {
@@ -147,22 +173,40 @@ type FrontQueue struct {
 	// the rows fitted.
 	SSEA, SSEB float64
 	Rows       int
+	// Loads is the per-pod load mixture, its first NLoads points in
+	// increasing Load; with none the pods are priced at podShares of the
+	// plan's imbalance. LoadQuantiles are the rows' request-weighted p50,
+	// p90 and p99 of the Load ratio before the points were merged, and
+	// HotShare the request share of the rows at an occupancy (requests a
+	// second times the mean prefill time) of at least 1: reported, not
+	// priced.
+	Loads         [MaxLoadPoints]LoadPoint
+	NLoads        int
+	LoadQuantiles [3]float64
+	HotShare      float64
 }
 
 // Set says q holds both laws.
 func (q FrontQueue) Set() bool { return q.Form != "" && q.Whole.N > 0 }
 
-// Law fits the front and the queue on the window (the file's comment);
-// false below FrontQueueMinRows, with no whole-prompt histogram, or a fit
-// that is not finite.
-func (w *FrontQueueWindow) Law() (FrontQueue, bool) {
+// Law fits the front, the queue and the per-pod load mixture on the window
+// (the file's comment); the whole-prompt histogram's mass past its last
+// bound is read up to contextTokens, the engines' context window
+// (ReadPromptSizes). False below FrontQueueMinRows, with no whole-prompt
+// histogram, or a fit that is not finite.
+func (w *FrontQueueWindow) Law(contextTokens float64) (FrontQueue, bool) {
 	if w == nil {
 		return FrontQueue{}, false
 	}
 	var rows []frontQueueRow
+	// cycleOf is each row's cycle, for the load mixture.
+	var cycleOf []int
 	whole := map[float64]float64{}
 	for i, c := range w.cycles {
 		rows = append(rows, c...)
+		for range c {
+			cycleOf = append(cycleOf, i)
+		}
 		for b, r := range w.whole[i] {
 			whole[b] += r
 		}
@@ -185,7 +229,7 @@ func (w *FrontQueueWindow) Law() (FrontQueue, bool) {
 		swi += r.rate * r.whole
 	}
 	q.WholeMean = swi / sw
-	s, ok := ReadPromptSizes(whole, q.WholeMean, 0)
+	s, ok := ReadPromptSizes(whole, q.WholeMean, contextTokens)
 	if !ok {
 		return FrontQueue{}, false
 	}
@@ -227,6 +271,8 @@ func (w *FrontQueueWindow) Law() (FrontQueue, bool) {
 	} else {
 		q.Form, q.Q0, q.Q1, q.Q2, x = QueueLawOccupancy, cb[0], cb[1], cb[2], occ
 	}
+	// The load mixture, before the rows are sorted for the shapes.
+	q.loadMixture(rows, cycleOf, len(w.cycles), x, occ)
 	// The shapes: quarters of x by requests.
 	sort.SliceStable(rows, func(i, j int) bool { return x(rows[i]) < x(rows[j]) })
 	var acc float64
@@ -267,6 +313,101 @@ func (w *FrontQueueWindow) Law() (FrontQueue, bool) {
 		return FrontQueue{}, false
 	}
 	return q, true
+}
+
+// loadQuantileLevels are the request shares LoadQuantiles are read at.
+var loadQuantileLevels = [3]float64{0.5, 0.9, 0.99}
+
+// loadMixture sets q's per-pod load mixture from the rows (cycleOf their
+// cycles, of n): each row's x and rate over its cycle's per-pod means, at
+// its share of the requests; a cycle whose mean x or rate is not positive
+// is left out. Sorted by the Load ratio, the rows are merged into
+// loadPartPoints points of about equal requests below the top loadTopShare
+// and as many in it, each at its rows' request-weighted mean ratios.
+func (q *FrontQueue) loadMixture(rows []frontQueueRow, cycleOf []int, n int, x, occ func(frontQueueRow) float64) {
+	sumX, sumR, cnt := make([]float64, n), make([]float64, n), make([]float64, n)
+	for i, r := range rows {
+		c := cycleOf[i]
+		sumX[c] += x(r)
+		sumR[c] += r.rate
+		cnt[c]++
+	}
+	pts := make([]LoadPoint, 0, len(rows))
+	var tot, hot float64
+	for i, r := range rows {
+		c := cycleOf[i]
+		if !(sumX[c] > 0) || !(sumR[c] > 0) {
+			continue
+		}
+		pts = append(pts, LoadPoint{Load: x(r) * cnt[c] / sumX[c], Rate: r.rate * cnt[c] / sumR[c], Share: r.rate})
+		tot += r.rate
+		if occ(r) >= 1 {
+			hot += r.rate
+		}
+	}
+	if !(tot > 0) || !Finite(tot) {
+		return
+	}
+	sort.SliceStable(pts, func(i, j int) bool { return pts[i].Load < pts[j].Load })
+	split := len(pts)
+	var acc float64
+	k := 0
+	for i := range pts {
+		pts[i].Share /= tot
+		if split == len(pts) && acc >= 1-loadTopShare {
+			split = i
+		}
+		acc += pts[i].Share
+		for k < len(loadQuantileLevels) && acc >= loadQuantileLevels[k] {
+			q.LoadQuantiles[k] = pts[i].Load
+			k++
+		}
+	}
+	for ; k < len(loadQuantileLevels); k++ {
+		q.LoadQuantiles[k] = pts[len(pts)-1].Load
+	}
+	q.HotShare = hot / tot
+	for _, part := range [][]LoadPoint{pts[:split], pts[split:]} {
+		for _, m := range mergeLoads(part, loadPartPoints) {
+			q.Loads[q.NLoads] = m
+			q.NLoads++
+		}
+	}
+}
+
+// mergeLoads holds points sorted by Load to at most n, each run of about
+// equal share one point at its request-weighted mean ratios: the share and
+// the mean ratios are kept exactly, and no point moves past its run. At
+// most n points are left as they are.
+func mergeLoads(pts []LoadPoint, n int) []LoadPoint {
+	var tot float64
+	for _, p := range pts {
+		tot += p.Share
+	}
+	if !(tot > 0) {
+		return nil
+	}
+	if len(pts) <= n {
+		return slices.Clone(pts)
+	}
+	out := make([]LoadPoint, 0, n)
+	var m LoadPoint
+	var acc float64
+	for i, p := range pts {
+		m.Share += p.Share
+		m.Load += p.Share * p.Load
+		m.Rate += p.Share * p.Rate
+		acc += p.Share
+		// The run ends at the next of n equal shares, or at the last point;
+		// the last of the n takes every point left.
+		if i == len(pts)-1 || (len(out) < n-1 && acc >= tot*float64(len(out)+1)/float64(n)) {
+			if m.Share > 0 {
+				out = append(out, LoadPoint{Load: m.Load / m.Share, Rate: m.Rate / m.Share, Share: m.Share})
+			}
+			m = LoadPoint{}
+		}
+	}
+	return out
 }
 
 // queueMean is the law's mean queue time at load x, at least 0.

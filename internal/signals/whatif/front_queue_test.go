@@ -45,7 +45,7 @@ func TestFrontQueueWindow_FitsTheLaws(t *testing.T) {
 	for c := range 40 {
 		w.Note(frontQueueRows(c, true, func(u, _ float64) float64 { return 0.05 + 0.2*u/(1-u) }))
 	}
-	q, ok := w.Law()
+	q, ok := w.Law(0)
 	if !ok {
 		t.Fatal("no law")
 	}
@@ -64,7 +64,7 @@ func TestFrontQueueWindow_FitsTheLaws(t *testing.T) {
 	for c := range 40 {
 		w.Note(frontQueueRows(c, false, func(_, l float64) float64 { return 0.1 + 0.05*l + 0.02*l*l }))
 	}
-	q, ok = w.Law()
+	q, ok = w.Law(0)
 	if !ok {
 		t.Fatal("no law without the load path")
 	}
@@ -74,10 +74,10 @@ func TestFrontQueueWindow_FitsTheLaws(t *testing.T) {
 	nearRel(t, "q2", q.Q2, 0.02, 1e-6)
 	nearRel(t, "mean at L 2", q.queueMean(2), 0.1+0.1+0.08, 1e-6)
 
-	if _, ok := (&FrontQueueWindow{}).Law(); ok {
+	if _, ok := (&FrontQueueWindow{}).Law(0); ok {
 		t.Error("an empty window read a law")
 	}
-	if _, ok := (*FrontQueueWindow)(nil).Law(); ok {
+	if _, ok := (*FrontQueueWindow)(nil).Law(0); ok {
 		t.Error("a nil window read a law")
 	}
 }
@@ -113,10 +113,12 @@ func TestQueueTail_FrontAndQueueConvolved(t *testing.T) {
 	for c := range 40 {
 		w.Note(frontQueueRows(c, true, func(u, _ float64) float64 { return 0.05 + 0.2*u/(1-u) }))
 	}
-	fq, ok := w.Law()
+	fq, ok := w.Law(0)
 	if !ok {
 		t.Fatal("no law")
 	}
+	// One pod at the mean load: the mixture of one point.
+	fq.Loads, fq.NLoads = [MaxLoadPoints]LoadPoint{{Load: 1, Rate: 1, Share: 1}}, 1
 	fl := queueTailFleet(1, 0)
 	fl.Prefill.FrontQueue = fq
 	// The load path at a busy share of 0.4.

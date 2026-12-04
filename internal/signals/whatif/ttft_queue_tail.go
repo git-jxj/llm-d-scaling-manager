@@ -34,7 +34,12 @@ import (
 // front time (a_f + b_f x the whole prompt, at the whole-prompt histogram's
 // points) and queue time (the law's mean at the pod's load, in the shape of
 // the measured queue-time histogram at that load) are discrete times,
-// convolved with the stretched own time (front_queue.go).
+// convolved with the stretched own time (front_queue.go). The pods are then
+// the points of the measured per-pod load mixture (FrontQueue.Loads), each
+// at its ratios of the priced rate's per-pod load and requests, weighted by
+// its share of the requests; its contention is held at the busiest pod's of
+// the plan, so the knee stays the plan's, while its queue reads the law at
+// its own load.
 //
 // rho is each pod's own utilization: the pods' shares of the requests are
 // the plan's imbalance spread as podShares spreads it (the busiest at f/N),
@@ -100,6 +105,9 @@ func (pl prefillPlan) queueTail(rate float64, pooled bool) (queueTailPlan, bool)
 		ca2 = 1
 	}
 	ownMean := mean * pl.ownRate
+	if pl.p.FrontQueue.Set() {
+		return pl.measuredTail(rate, pooled, ratio, share, wt)
+	}
 	var q queueTailPlan
 	for k, w := range shares {
 		if !(weights[k] > 0) {
@@ -120,34 +128,6 @@ func (pl prefillPlan) queueTail(rate float64, pooled bool) (queueTailPlan, bool)
 			stretched += share[i] * own.t[i]
 		}
 		own.sortByTime()
-		if fq := pl.p.FrontQueue; fq.Set() {
-			// The measured front and queue (FrontQueue): their discrete
-			// times convolved with the own time, no exponential wait.
-			lam := rate * w
-			x := lam * fq.LoadPerRequest
-			if fq.Form == QueueLawOccupancy {
-				x = lam * (pl.p.FixedLatency + stretched)
-			}
-			qm := fq.queueMean(x)
-			whole := fq.WholeMean
-			if pl.p.WholePromptTokens > 0 {
-				whole = pl.p.WholePromptTokens
-			}
-			front := fq.Whole.discrete(whole)
-			for i := range front.t {
-				front.t[i] = max(fq.FrontA+fq.FrontB*front.t[i], 0)
-			}
-			queue := sizeOwn{t: []float64{0}, p: []float64{1}}
-			if qm > 0 {
-				queue = fq.shapeAt(x).discrete(qm)
-			}
-			all := convolve(convolve(front, queue, frontQueuePoints), own, 4*frontQueuePoints)
-			q.pods.parts = append(q.pods.parts, sizeBlock{own: all})
-			q.pods.w = append(q.pods.w, weights[k])
-			q.wait += weights[k] * (front.mean() + queue.mean())
-			q.stretch += weights[k] * (stretched - ownMean)
-			continue
-		}
 		var wait waitTail
 		if rho > 0 && bodyWork > 0 {
 			u := rho * (1 - wt) / (1 - rho*wt)
@@ -157,6 +137,89 @@ func (pl prefillPlan) queueTail(rate float64, pooled bool) (queueTailPlan, bool)
 		q.pods.w = append(q.pods.w, weights[k])
 		q.wait += weights[k] * wait.mean()
 		q.stretch += weights[k] * (stretched - ownMean)
+	}
+	return q, len(q.pods.parts) > 0
+}
+
+// measuredTail is queueTail with the measured front and queue laws
+// (Prefill.FrontQueue), ratio and share the sizes' points and wt the tail's
+// work share: each point of the per-pod load mixture (FrontQueue.Loads;
+// podShares of the plan's imbalance where it holds none, and one pod of the
+// pooled utilization with pooled) is a pod at Rate times the per-pod request
+// rate and Load times the per-pod law x of the priced rate, weighted by its
+// Share. Its own time is stretched at its utilization, held at the plan's
+// busiest pod's; its queue is the law's mean at its x, in the shape of x's
+// quarter; front, queue and own time are convolved. False with the busiest
+// pod at or past 1.
+func (pl prefillPlan) measuredTail(rate float64, pooled bool, ratio, share []float64, wt float64) (queueTailPlan, bool) {
+	fq := pl.p.FrontQueue
+	n := float64(pl.p.Replicas)
+	shares := podShares(pl.f, pl.p.Replicas)
+	top := shares[0]
+	var loads []LoadPoint
+	switch {
+	case pooled:
+		loads, top = []LoadPoint{{Load: 1, Rate: 1, Share: 1}}, 1/n
+	case fq.NLoads > 0:
+		loads = fq.Loads[:fq.NLoads]
+	default:
+		for _, w := range shares {
+			loads = append(loads, LoadPoint{Load: w * n, Rate: w * n, Share: w})
+		}
+	}
+	rhoTop := rate * top * pl.work
+	if !(rhoTop < 1) {
+		return queueTailPlan{}, false
+	}
+	mean := pl.p.PromptTokens
+	ownMean := mean * pl.ownRate
+	// stretchedAt is the own time stretched at utilization rho, and its
+	// mean.
+	stretchedAt := func(rho float64) (sizeOwn, float64) {
+		own := sizeOwn{t: make([]float64, len(ratio)), p: share}
+		var m float64
+		for i, r := range ratio {
+			c := 1 / (1 - rho*wt)
+			if r*mean > pl.p.QueueTail.Budget {
+				c = 1 / (1 - rho)
+			}
+			own.t[i] = ownMean * r * c
+			m += share[i] * own.t[i]
+		}
+		own.sortByTime()
+		return own, m
+	}
+	whole := fq.WholeMean
+	if pl.p.WholePromptTokens > 0 {
+		whole = pl.p.WholePromptTokens
+	}
+	front := fq.Whole.discrete(whole)
+	for i := range front.t {
+		front.t[i] = max(fq.FrontA+fq.FrontB*front.t[i], 0)
+	}
+	// xMean is the law's x of a pod at the per-pod mean rate.
+	lam := rate / n
+	xMean := lam * fq.LoadPerRequest
+	if fq.Form == QueueLawOccupancy {
+		_, m := stretchedAt(min(lam*pl.work, rhoTop))
+		xMean = lam * (pl.p.FixedLatency + m)
+	}
+	var q queueTailPlan
+	for _, lp := range loads {
+		if !(lp.Share > 0) {
+			continue
+		}
+		own, stretched := stretchedAt(min(lam*lp.Rate*pl.work, rhoTop))
+		x := lp.Load * xMean
+		queue := sizeOwn{t: []float64{0}, p: []float64{1}}
+		if qm := fq.queueMean(x); qm > 0 {
+			queue = fq.shapeAt(x).discrete(qm)
+		}
+		all := convolve(convolve(front, queue, frontQueuePoints), own, 4*frontQueuePoints)
+		q.pods.parts = append(q.pods.parts, sizeBlock{own: all})
+		q.pods.w = append(q.pods.w, lp.Share)
+		q.wait += lp.Share * (front.mean() + queue.mean())
+		q.stretch += lp.Share * (stretched - ownMean)
 	}
 	return q, len(q.pods.parts) > 0
 }
