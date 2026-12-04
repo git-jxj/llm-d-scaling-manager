@@ -215,6 +215,9 @@ func (a *Analyzer) switchFields() map[string]*bool {
 		// attention over every tier's cached context, planner-only
 		// (ttft.go).
 		SwitchTTFTTierLoad: &a.ttftTierLoad,
+		// The TTFT fallback with a band where the model refuses for want of
+		// V_P or a (ttft.go).
+		SwitchTTFTFallbackBand: &a.ttftFallbackBand,
 		// The engine's measured wait for a cached KV in place of the
 		// transfer's seconds, planner-only (ttft.go).
 		SwitchTTFTTierKVWait: &a.ttftTierKVWait,

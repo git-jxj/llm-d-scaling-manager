@@ -332,6 +332,25 @@ const SwitchTTFTComputedHit = "slo-ttft-computed-hit"
 // tier.
 const SwitchTTFTTierLoad = "slo-ttft-tier-load"
 
+// SwitchTTFTFallbackBand is the replay switch for the TTFT fallback
+// (whatif.TTFTFleet.Fallback): on, where the TTFT model refuses for want of
+// V_P (NoPrefillCapacity, a V_P that is only the served peak included) or a
+// (NoFixedLatency), or past a knee priced from a lower bound of V_P
+// (PastLowerBoundKnee), the TTFT is priced with V_P and a from the per-rank
+// request-time law (prefill.Law), flagged whatif.TTFTFallback and the
+// refusal it stands in for, with whatif.TTFTFallbackBand's band; a rate is
+// sized on the band's upper side. The law is read where the engine's timed
+// minutes are kept (saturation.SwitchPrefillAEngineTiming), so in the
+// analyzer it needs that switch too. Off, the refusal stands, as before.
+// Where the model answers nothing moves either way. On in the planner
+// (learnreplay.PlannerSwitches), off from the constructor. Provisional;
+// reads low (0.71-0.80 of measured on DEV); the band under-covers (its
+// pre-registered coverage and safe-edge bars failed; the answered share
+// passed). It stands only where the model refuses: where
+// slo-ttft-prefill-v3 prices, v3's own law answers and the fallback does
+// not.
+const SwitchTTFTFallbackBand = "slo-ttft-fallback-band"
+
 // SwitchTTFTTierKVWait is the replay switch for what a request pays for its
 // cached KV, with SwitchTTFTTierLoad on: on, the engine's measured wait for
 // it (whatif.TierLoad.WaitPerRequest, the queue time on prefill rows with no
@@ -765,7 +784,8 @@ func (a *Analyzer) priceTTFTVariants(logger logr.Logger, input domain.AnalyzerIn
 		share, shareOK := rawShare(rows, view, now)
 		prompt, _ := prefill.MeanEffectivePrompt(rows, a.sglang(input, []string{v}))
 		in := ttftInputs{
-			est: est, estimateAt: estimateAt, pods: pods, otherPods: readyPrefill - pods, percent: cfg.SLO.TTFTPercentile(),
+			fallback: a.ttftFallbackBand,
+			est:      est, estimateAt: estimateAt, pods: pods, otherPods: readyPrefill - pods, percent: cfg.SLO.TTFTPercentile(),
 			prompt: prompt, spread: a.promptSpread(ttftWindowKey(input.Namespace, input.ModelID, v), rows, now,
 				contextTokens(a.engineParams(input.Namespace, input.ModelID, v))),
 			shares:   a.noteShare(ttftWindowKey(input.Namespace, input.ModelID, v), pods, share, shareOK, now),
@@ -929,9 +949,13 @@ func gateOrPrice(in *ttftInputs, fresh bool, rate float64, target whatif.TTFTTar
 		}
 		base, refused := whatif.PrefillFromEstimate(in.est)
 		if refused != nil {
-			gated.reason = ttftReason(*refused)
-			gated.rateRefused = refused
-			return gated
+			fb, ok := fallbackBase(in.fallback, in.est)
+			if !ok {
+				gated.reason = ttftReason(*refused)
+				gated.rateRefused = refused
+				return gated
+			}
+			base, in.fallbackRefused = fb, refused
 		}
 		in.base = base
 	}

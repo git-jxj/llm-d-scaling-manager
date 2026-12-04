@@ -1012,6 +1012,11 @@ func PlannerSwitches() map[string]map[string]bool {
 		// (whatif.DefaultRankMixtureAggChunked: it failed its pre-registered
 		// DEV score); off from the slo analyzer's constructor too.
 		slo.SwitchV2AggChunked: whatif.DefaultRankMixtureAggChunked,
+		// The TTFT fallback with a band: the default TTFT refused every
+		// test step of three of four client development days for want of
+		// V_P (a fleet that never queued for capacity) or of a. The rule
+		// is to answer, with a band.
+		slo.SwitchTTFTFallbackBand: true,
 	}}
 }
 
@@ -1193,6 +1198,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	ttft.prefixAttention = opts.Switches[PackageSLO][slo.SwitchTTFTPrefixAttention]
 	ttft.computedHit = opts.Switches[PackageSLO][slo.SwitchTTFTComputedHit]
 	ttft.tierLoad = opts.Switches[PackageSLO][slo.SwitchTTFTTierLoad]
+	ttft.fallback = opts.Switches[PackageSLO][slo.SwitchTTFTFallbackBand]
 	ttft.tierKVWait = opts.Switches[PackageSLO][slo.SwitchTTFTTierKVWait]
 	ttft.psByEngine = opts.Switches[PackageSLO][slo.SwitchTTFTPSByEngine]
 	ttft.pullWork = opts.Switches[PackageSLO][slo.SwitchTTFTPullWork]

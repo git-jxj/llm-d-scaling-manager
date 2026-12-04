@@ -31,6 +31,8 @@ type FallbackBand struct {
 	HeldOutCoverage float64
 	Bias            float64
 	Source          EstimateSource
+	// Of is what the figures were, in words: "" is decode figures.
+	Of string
 }
 
 // Spread is the band's share either side, Factor - 1.
@@ -54,13 +56,21 @@ func (b FallbackBand) EstimateSourceOf() EstimateSource {
 
 // Words is the band in words.
 func (b FallbackBand) Words() string {
+	of := b.Of
+	if of == "" {
+		of = "decode"
+	}
+	if b.Calibration == EstimateCalibratedUntested {
+		return fmt.Sprintf("within a factor of %.2f either way (-%.0f%% to +%.0f%%; not yet calibrated on held-out %s figures)",
+			b.Factor, 100*(1-1/b.Factor), 100*b.Spread(), of)
+	}
 	if b.Clusters > 0 {
 		class := "every class pooled"
 		if b.Cell != "" {
 			class = "class M=" + b.Cell
 		}
-		w := fmt.Sprintf("within a factor of %.2f either way (-%.0f%% to +%.0f%%; calibrated on %s, %d held-out decode figures on %d recordings in %d recording clusters, of which it held %.0f%%",
-			b.Factor, 100*(1-1/b.Factor), 100*b.Spread(), class, b.Figures, b.Recordings, b.Clusters, 100*b.Coverage)
+		w := fmt.Sprintf("within a factor of %.2f either way (-%.0f%% to +%.0f%%; calibrated on %s, %d held-out %s figures on %d recordings in %d recording clusters, of which it held %.0f%%",
+			b.Factor, 100*(1-1/b.Factor), 100*b.Spread(), class, b.Figures, of, b.Recordings, b.Clusters, 100*b.Coverage)
 		if b.HeldOutCoverage > 0 {
 			w += fmt.Sprintf(", %.0f%% with each cluster left out in turn", 100*b.HeldOutCoverage)
 		}
@@ -69,8 +79,8 @@ func (b FallbackBand) Words() string {
 		}
 		return w + ")"
 	}
-	return fmt.Sprintf("within a factor of %.2f either way (-%.0f%% to +%.0f%%; it held %.0f%% of %d held-out decode figures on %d recordings)",
-		b.Factor, 100*(1-1/b.Factor), 100*b.Spread(), 100*b.Coverage, b.Figures, b.Recordings)
+	return fmt.Sprintf("within a factor of %.2f either way (-%.0f%% to +%.0f%%; it held %.0f%% of %d held-out %s figures on %d recordings)",
+		b.Factor, 100*(1-1/b.Factor), 100*b.Spread(), 100*b.Coverage, b.Figures, of, b.Recordings)
 }
 
 // DecodeFallbackBand is the band of a decode figure priced on the fallback

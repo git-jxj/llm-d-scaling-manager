@@ -624,9 +624,14 @@ func (f *answerFlags) readFleet(st *learnreplay.State, ps *learnreplay.PrefillSt
 	}
 	pf.in.PrefillEngine = variantEngine(st, ps.Variant)
 	p, refused := f.prefillInputs(pf, ps, st.Cycle)
+	var fallbackFor *whatif.Unanswerable
 	if refused != nil {
-		pf.refused = refused
-		return pf
+		fb, ok := f.fallbackInputs(pf, ps, st.Cycle)
+		if !ok {
+			pf.refused = refused
+			return pf
+		}
+		p, fallbackFor = fb, refused
 	}
 	pf.fleet.Prefill = p
 	pf.fleet.Prefill.ExperimentalTTFT = f.experimentalTTFT
@@ -675,8 +680,57 @@ func (f *answerFlags) readFleet(st *learnreplay.State, ps *learnreplay.PrefillSt
 	}
 	pf.noteAtServedWork()
 	pf.raiseFlags(ps)
+	f.fallback(pf, ps, fallbackFor)
 	pf.describe()
 	return pf
+}
+
+// fallbackOn says the TTFT fallback may price ps's fleet: the replay turned
+// slo.SwitchTTFTFallbackBand on, and the caller stated neither V_P nor a
+// (--assume-vp, --assume-a), which it would override.
+func (f *answerFlags) fallbackOn(ps *learnreplay.PrefillState) bool {
+	return ps.TTFTFallback && !f.set["assume-vp"] && !f.set["assume-a"]
+}
+
+// fallbackInputs is the prefill the TTFT fallback prices where the model
+// refused ps's estimate itself (whatif.FallbackEstimate), and whether there
+// is one.
+func (f *answerFlags) fallbackInputs(pf *pricedFleet, ps *learnreplay.PrefillState, cycle int) (whatif.Prefill, bool) {
+	if !f.fallbackOn(ps) || !ps.EstimateRead {
+		return whatif.Prefill{}, false
+	}
+	est, _, ok := whatif.FallbackEstimate(ps.Estimate)
+	if !ok {
+		return whatif.Prefill{}, false
+	}
+	cp := *ps
+	cp.Estimate = est
+	p, refused := f.prefillInputs(pf, &cp, cycle)
+	return p, refused == nil
+}
+
+// fallback sets the TTFT fallback on pf's fleet (whatif.TTFTFleet.Fallback)
+// where ps's estimate needs one and it may price (fallbackOn), and says so
+// beside the assumptions where the model refused the estimate itself
+// (refused), so every figure is the fallback's.
+func (f *answerFlags) fallback(pf *pricedFleet, ps *learnreplay.PrefillState, refused *whatif.Unanswerable) {
+	if !f.fallbackOn(ps) || !ps.EstimateRead {
+		return
+	}
+	fb, ok := whatif.FallbackFromEstimate(ps.Estimate, refused)
+	if !ok {
+		return
+	}
+	pf.fleet.Fallback = &fb
+	if refused == nil {
+		// Where the model prices, its figures stand and the fleet's words
+		// do not move: a figure the fallback prices says so itself.
+		return
+	}
+	law := ps.Estimate.Law
+	pf.assume("TTFT fallback where the model refuses: V_P %s tokens/s and a %.0f ms from the per-rank request-time law "+
+		"(s0 %.0f ms + %.1f us a computed token over %d timed minutes), %s",
+		num(round(fb.From.VP)), 1000*fb.From.FixedLatency, 1000*law.S0, 1e6*law.Slope, law.Minutes, whatif.TTFTFallbackBand.Words())
 }
 
 // onsetNotes says what --ps-onsets and --charge-decode-gate did to the fleet,
@@ -1703,7 +1757,12 @@ func (pf *pricedFleet) knee() whatif.Result {
 		return *pf.refused
 	}
 	price := func(fl whatif.TTFTFleet) whatif.Result { return whatif.PrefillKnee(fl.Prefill) }
-	return pf.servedKneeFloor(withSpan(price(pf.atServedWork(pf.fleet)), pf.corners(price)))
+	r := pf.servedKneeFloor(withSpan(price(pf.atServedWork(pf.fleet)), pf.corners(price)))
+	if fb := pf.fleet.Fallback; fb != nil {
+		// A knee read off the fallback's prefill is the fallback's.
+		r = fb.Mark(r)
+	}
+	return r
 }
 
 // servedKneeFloor is r, a prefill knee, raised to the computed-token work

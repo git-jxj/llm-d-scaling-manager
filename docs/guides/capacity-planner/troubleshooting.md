@@ -61,6 +61,21 @@ and under **Inputs**; the API puts it in `refused`.
 | `NoPerRequestLengths` on the observed rate and bucket shares | Expected: the source carries no per-request lengths. | Nothing; the mix line uses the mean prompt and output. |
 | `NotRecorded`, `UnreadableArgument` on `maxModelLen` | No `--max-model-len` in the recorded arguments, or one the planner cannot read. | Pass the engine arguments as the engine ran them. |
 
+A TTFT flagged `TTFTFallback` is one the TTFT model refused, priced anyway
+(`slo-ttft-fallback-band`, on in the planner): the flag beside it names the
+refusal (`FallbackForNoPrefillCapacity`, `FallbackForNoFixedLatency`,
+`FallbackForPastLowerBoundKnee`). V_P and a come from the prefill engines'
+own timing of each request against the tokens it computed, which needs no
+queue for compute and no quiet minute. Its estimate (`source`
+`ttft-fallback`) carries a band of 1.57x either way, and a rate or a size is
+read on the band's upper side. The band is provisional: on the one P/D fleet
+it was calibrated on, the figure read 20-30% low, and a day held out fell
+outside it. `FallbackAboveServed` widens the upper side where the rate asks
+more of a Pod than any Pod served; `FallbackVPAtServedPeak`,
+`FallbackSlopeUncertain` and `FallbackLawHeld` say the timing was weaker
+than usual. To clear them, record a window where the prefill Pods queue for
+compute and run quiet for a few minutes.
+
 A TTFT flagged `DecodeQueueUnread` uses a decode TTFT the planner cannot check
 for a queue: the engine does not report why requests wait (SGLang, or vLLM
 before v0.20.0). If the floor is seconds where your clients see far less, it

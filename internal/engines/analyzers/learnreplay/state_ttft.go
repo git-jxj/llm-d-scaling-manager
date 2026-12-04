@@ -76,6 +76,11 @@ type PrefillState struct {
 	// reads the attention span from the whole prompt less the computed one.
 	// Off unless the replay's options turn it on.
 	TierLoad bool
+	// TTFTFallback is slo.SwitchTTFTFallbackBand: where the TTFT model
+	// refuses for want of V_P or a, the planner prices the TTFT fallback
+	// (whatif.TTFTFleet.Fallback). Off unless the replay's options turn it
+	// on.
+	TTFTFallback bool
 	// TierKVWait is slo.SwitchTTFTTierKVWait: with TierLoad, the planner
 	// prices the engine's measured wait for a cached KV
 	// (PromptWindow.TierLoad's WaitPerRequest). Off unless the replay's
@@ -219,6 +224,8 @@ type ttftSamples struct {
 	computedHit bool
 	// tierLoad is slo.SwitchTTFTTierLoad (PrefillState.TierLoad).
 	tierLoad bool
+	// fallback is slo.SwitchTTFTFallbackBand (PrefillState.TTFTFallback).
+	fallback bool
 	// tierKVWait is slo.SwitchTTFTTierKVWait (PrefillState.TierKVWait).
 	tierKVWait bool
 	// psByEngine is slo.SwitchTTFTPSByEngine (PrefillState.PSByEngine).
@@ -620,6 +627,7 @@ func (r *replayer) fillTTFT(st *State, in domain.AnalyzerInput, t *ttftSamples) 
 		ps.PrefixAttention = t.prefixAttention
 		ps.ComputedHit = t.computedHit
 		ps.TierLoad = t.tierLoad
+		ps.TTFTFallback = t.fallback
 		ps.TierKVWait = t.tierKVWait
 		ps.PSByEngine = t.psByEngine
 		ps.VPAtServedWork = t.vpAtServed

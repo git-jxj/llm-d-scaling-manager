@@ -70,11 +70,12 @@ func describe(r Result) string {
 		// PrefillWork splits OwnPrefill for the planner's concurrency and
 		// moves no figure; the pins predate it, so it is left out of them.
 		v.Parts.PrefillWork = 0
+		// Fallback is nil on the model's own figure; the pins predate it.
 		out := fmt.Sprintf("ttft %+v sensitivity %s", v, followed(s))
 		// The bucket read's continuous figure, the streamed figure, the
 		// non-streamed part and requests and the steps are unset with no measured laws
 		// and no learned rest, and move no figure; the pins predate them.
-		for _, unset := range []string{" PrefillWork:0", " Continuous:0 Streamed:0", " NonStreamed:<nil>", " NonStreamed:0", " Steps:[]"} {
+		for _, unset := range []string{" PrefillWork:0", " Continuous:0 Streamed:0", " NonStreamed:<nil>", " NonStreamed:0", " Steps:[]", " Fallback:<nil>"} {
 			out = strings.Replace(out, unset, "", 1)
 		}
 		return out

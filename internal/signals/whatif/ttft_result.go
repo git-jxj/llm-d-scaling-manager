@@ -360,6 +360,10 @@ type TTFT struct {
 	// Sensitivity is the figure's span over V_P and f either way, set by the
 	// caller that swept them (SensitivityFleets); nil when none did.
 	Sensitivity *Sensitivity
+	// Fallback is the band and basis of a figure the TTFT fallback priced
+	// (ttft_fallback.go), in place of the model's refusal; nil for the
+	// model's own figure.
+	Fallback *TTFTFallbackBasis `json:",omitempty"`
 }
 
 func (TTFT) result() {}

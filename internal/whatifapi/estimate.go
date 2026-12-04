@@ -441,7 +441,7 @@ func fleetLimitEstimate(fleet Figure, roles []roleLimit) *Estimate {
 // the estimates read off the source's trends do not replace: the figure is
 // the model's own, on a line with a calibrated band. nil otherwise.
 func fallbackKept(f Figure) *Estimate {
-	if e := f.Estimate; e != nil && (e.Source == string(whatif.EstimateDecodeFallback) || e.Source == string(whatif.EstimateDecodeClassPrior)) {
+	if e := f.Estimate; e != nil && (e.Source == string(whatif.EstimateDecodeFallback) || e.Source == string(whatif.EstimateDecodeClassPrior) || e.Source == string(whatif.EstimateTTFTFallback)) {
 		return e
 	}
 	return nil
