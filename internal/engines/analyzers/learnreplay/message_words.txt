@@ -52,6 +52,7 @@
 /bridge
 /etc/scaling-manager-prometheus-ca/ca.crt
 /mu
+/sat
 /tmp
 /tmp/
 /u
@@ -242,6 +243,7 @@ Generate
 Give
 GlobalTPOTRatio
 Go
+Grafana
 Grant
 Greedy-by-score
 GreedyByScore
@@ -602,6 +604,7 @@ VPShapeMoved
 V_P
 Variant
 Variants
+Viewer
 W
 WARNING
 WATCH_NAMESPACE
@@ -669,6 +672,7 @@ accel|
 accepted
 acceptedPerStep
 accepts
+access
 account
 across
 acting
@@ -843,6 +847,7 @@ batchCapPlateaus
 batchCapSource
 batchCaps
 be
+bearer
 because
 become
 becomes
@@ -1429,6 +1434,7 @@ expert_parallel
 expert_parallel_size
 experts
 experts_int8
+expired
 explain
 explains
 exponent
@@ -2000,6 +2006,7 @@ kueue.releaseToNonReclaimingLenders
 kueueBorrow
 kueueBorrowedGPUs
 kueueNamespace
+kv
 kv-below-context
 kv-below-context-ended
 kv-bound
@@ -3397,6 +3404,7 @@ server
 servers
 serves
 service
+service-account
 service-line
 serviceable
 serving
