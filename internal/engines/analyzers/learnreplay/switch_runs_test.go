@@ -387,10 +387,18 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	slo.SwitchTTFTPullWork: nil,
 
 	// llm-d-incubation/llm-d-scaling-manager#302 on the slo price: off from
-	// the constructor, so every golden replay runs it off. On, it moves
-	// nothing either: no committed recording runs a step budget under its
+	// the constructor since v0.14.1, and on in the planner (shared knee,
+	// step 2). On, it moves
+	// nothing: no committed recording runs a step budget under its
 	// cap times 1 + k. Its unit test holds it (heldBy).
 	slo.SwitchCapAtStepBudget: nil,
+	// Shared knee, step 4: the CPU KV tier's hit at the rate priced lowers
+	// the prefill knee. Planner-only, off from the constructor; it moves a
+	// knee only where a prompt window read the computed share rising with
+	// the tier's store rate, and no committed recording states a tier's
+	// size (domain.ReplicaMetrics.KVTierTokens), so no learner golden
+	// moves. Its unit tests hold it (heldBy).
+	slo.SwitchPlannerKVTier: nil,
 
 	// ev-shindin/llm-scaling-manager#276 on the slo line: KVreq with the spread of output lengths. It moves
 	// no golden: of those that list slo, only the four staircases read the
@@ -1538,12 +1546,32 @@ var earlierSeams = withMoves(k2DerivedWindowSeamMoves, withMoves(kvAboveContextS
 	saturation.SwitchDecodeFillMeanKV: nil,
 	// llm-d-incubation/llm-d-scaling-manager#302 holds the derived mu, and
 	// the planner's batch cap, to the batch the step budget runs: both off
-	// from the constructor, so every golden replay runs them off, and off
+	// from the constructor (the mu on since v0.14.1, after its held-out lab
+	// arm), and both on in the planner; off
 	// alone from all on moves nothing. On, they move nothing either: no
 	// committed recording runs a budget under its cap times 1 + k. Their unit
 	// tests hold them (heldBy).
 	saturation.SwitchMuAtStepBudget:         nil,
 	saturation.SwitchPlannerCapAtStepBudget: nil,
+	// Shared knee, step 3: the planner's decode slots held to the measured
+	// k2. Planner-only, off from the constructor; the analyzer moves no
+	// figure with it alone (its decode fill reads it only beside
+	// SwitchDecodeAtPlannerFill), so no learner golden moves. The planner's
+	// goldens move with it. Its unit tests hold it (heldBy).
+	saturation.SwitchPlannerKVAtSaturation: nil,
+	// Shared knee, step 6: the resource rows' caps. Memory on from the
+	// constructor, CPU and the KV transfer off; no committed recording
+	// carries the container series (domain.ContainerResource) or a transfer
+	// row in the controller, so no row has a knee and no golden moves, on or
+	// off. Their unit tests hold them (heldBy).
+	saturation.SwitchCapAtMemory:     nil,
+	saturation.SwitchCapAtCPU:        nil,
+	saturation.SwitchCapAtKVTransfer: nil,
+	// Shared knee, step 5: the KV transfer bandwidth read per variant.
+	// Planner-only, off from the constructor; it records points and a
+	// window no figure of the analyzer reads, so no learner golden moves.
+	// Its unit tests hold it (heldBy).
+	saturation.SwitchPlannerKVTransfer: nil,
 	// llm-d-incubation/llm-d-scaling-manager#533: the step-budget class read
 	// from the computed prompts too. Planner-only, off from the constructor and on in the
 	// planner; a report the replay reads, no figure, and no committed
@@ -1951,6 +1979,39 @@ var heldBy = map[string][]heldTest{
 		{"../saturation", "TestStepBudgetCap_OffFromTheConstructor"},
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
 		{"../saturation", "TestStepBudgetCap_PlannerCapAtTheBudgetsBatch"},
+		{"../saturation", "TestStepBudgetCap_ControllerAndPlannerReadOneBatch"},
+	},
+	// Shared knee, step 3: the planner's decode slots held to the measured k2.
+	saturation.SwitchPlannerKVAtSaturation: {
+		{"../saturation", "TestPlannerKVAtSaturation_OffFromTheConstructor"},
+		{"../saturation", "TestPlannerKVAtSaturation_MedianOfTheMeasured"},
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../../../signals/whatif", "TestSlotLimits_MeasuredK2"},
+	},
+	// Shared knee, step 6: the resource rows' caps.
+	saturation.SwitchCapAtMemory: {
+		{"../saturation", "TestResourceKnees_ReadFromTheConstructor"},
+		{"../saturation", "TestResourceKnees_MemoryCapsFromTheConstructor"},
+		{"../saturation", "TestResourceKnees_NeverReachedNeverCaps"},
+	},
+	saturation.SwitchCapAtCPU: {
+		{"../saturation", "TestResourceKnees_ReadFromTheConstructor"},
+		{"../saturation", "TestResourceKnees_CPUOnsetCapsTheRate"},
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+	},
+	saturation.SwitchCapAtKVTransfer: {
+		{"../saturation", "TestResourceKnees_ReadFromTheConstructor"},
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+	},
+	// Shared knee, step 5: the KV transfer bandwidth.
+	saturation.SwitchPlannerKVTransfer: {
+		{"../saturation", "TestPlannerKVTransfer_OffFromTheConstructor"},
+		{"../saturation", "TestPlannerKVTransfer_SaturatingLinkReadsAMeasuredKnee"},
+		{"../saturation", "TestPlannerKVTransfer_WindowRestoresAndOldSnapshotsDoNot"},
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../../../signals/whatif", "TestKVTransfer_SaturatingLinkSetsTheKnee"},
+		{"../../../signals/whatif", "TestKVTransfer_FastLinkMovesNothing"},
+		{"../../../signals/whatif", "TestKVTransfer_RisingRateNeverRatchetsTheFloor"},
 	},
 	// llm-d-incubation/llm-d-scaling-manager#533: the replay runs it on and
 	// off and asserts both; the reading's own cases are capacity's.
@@ -2487,6 +2548,14 @@ var heldBy = map[string][]heldTest{
 	// llm-d-incubation/llm-d-scaling-manager#302: off from the constructor,
 	// and the price's cap on and off.
 	slo.SwitchCapAtStepBudget: {{"../slo", "TestCapAtStepBudget_TheSwitch"}},
+	// Shared knee, step 4: the tier's limit on the prefill knee.
+	slo.SwitchPlannerKVTier: {
+		{"../slo", "TestPlannerKVTier_TheSwitch"},
+		{"../../../signals/whatif", "TestPrefillKnee_TierWhoseHitFallsLowersIt"},
+		{"../../../signals/whatif", "TestPrefillKnee_TierWhoseHitHoldsMovesNothing"},
+		{"../../../signals/whatif", "TestTierKnee_SmallTierLowersTheKnee"},
+		{"../../../signals/whatif", "TestTierKnee_LargeTierHoldsTheKnee"},
+	},
 	// ev-shindin/llm-scaling-manager#276 on the slo line: it runs the switch on and off through Analyze and
 	// asserts both (the replica's rate halved at D 2 on, as it was off).
 	slo.SwitchKVPerRequestOutputDispersion: {

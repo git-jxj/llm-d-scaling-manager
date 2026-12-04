@@ -41,6 +41,9 @@ func (a *SaturationAnalyzer) analyze(ctx context.Context, input domain.AnalyzerI
 	// Without the engine's settle tracker, the analyzer observes its own,
 	// first, as the engine does before any analyzer runs (settle_view.go).
 	a.observeOwnSettle(input, a.now())
+	// The pod resource rows' readings (resource_knees.go), before any
+	// replica is priced on them.
+	a.noteResources(input, a.now())
 
 	// Learned state restored after a controller restart waits for this: the
 	// engine has just loaded each variant's configuration from its scale
@@ -898,7 +901,8 @@ func (c *cycle) priceReplicas(ctx context.Context) ([]capacity.ReplicaCapacity, 
 				batchCap = c.a.pricingBatchCap(c.input.Namespace, c.input.ModelID, rm.VariantName, engineParams,
 					c.cfg.EnableBatchCapLearning)
 			}
-			batchCap = atStepBudget(batchCap, engineParams, c.a.muAtStepBudget)
+			batchCap = atStepBudget(batchCap, engineParams, c.a.muAtStepBudget,
+				stepMixOf(role, muShape.ILeff, muShape.AvgOutputTokens, rm))
 			if batchCap.perRank <= 0 {
 				// No cap at all (the scale target unread): say so, not "".
 				batchCap.source = batchCapNone
@@ -952,6 +956,8 @@ func (c *cycle) priceReplicas(ctx context.Context) ([]capacity.ReplicaCapacity, 
 			rc.SaturatedThroughputLineBorrowed =
 				rc.SaturatedThroughputDerived && c.itlBorrowedFrom[rm.VariantName] != ""
 			rc.KvUnread = raw.KvUnread()
+			// The shared resource knee: named always, capped per resource.
+			c.capAtResourceKnee(rc)
 			// The resource a saturation event names, for the summary line
 			// only; the router's gate is the model's, so it is read here.
 			rc.SaturationNamed = string(saturationNamed(*rc, rm, engineParams, rm.Ranks(), c.cfg.KvCacheThreshold,
@@ -966,6 +972,8 @@ func (c *cycle) priceReplicas(ctx context.Context) ([]capacity.ReplicaCapacity, 
 		c.a.noteAggregatedLift(variant, c.agg[variant], c.shapeChanging, c.logger)
 	}
 	logReplicaCapacitySummary(c.logger, c.input.ModelID, c.input.Namespace, replicaCapacities, muMissing)
+	// The measured k2 the planner's knee reads (kv_at_saturation.go).
+	c.a.noteMeasuredK2(c.input.Namespace, c.input.ModelID, replicaCapacities)
 	// Whether a decode replica is idle against what it can do needs its
 	// effective capacity, so every row priced first (idle_room.go).
 	c.settledIdleDecode = c.a.settledIdleDecode(c.input.Namespace, c.input.ModelID,

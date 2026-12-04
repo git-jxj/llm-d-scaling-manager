@@ -137,10 +137,28 @@ func (e *Engine) buildAnalyzerInput(
 		input.RouterLatency = c.CollectRouterLatency(ctx, modelID, namespace)
 		input.FlowControlPools = c.CollectFlowControlPools(ctx, modelID, namespace)
 	}
+	// The containers' CPU and memory against their limits, for the shared
+	// knee's resource rows: while recording, and where the saturation
+	// analyzer reads them (saturation's resource rows, always); otherwise not
+	// queried.
+	if c := e.ReplicaMetricsCollector; c != nil {
+		reads := false
+		if r, ok := sat.analyzer.(interface{ ReadsContainerResources() bool }); ok {
+			reads = r.ReadsContainerResources()
+		}
+		if want := reads || c.RecordsTTFTInputs(); want {
+			pods := make(map[string]bool, len(replicaMetrics))
+			for _, rm := range replicaMetrics {
+				pods[rm.PodName] = true
+			}
+			input.ContainerResources = c.CollectContainerResources(ctx, modelID, namespace, pods, want)
+		}
+	}
 	// A controller replay has no router to query: it carries what the
 	// recorded controller's collector read.
 	if r := e.recordedRouter; r != nil {
 		input.RouterLatency, input.FlowControlPools = r.RouterLatency, r.FlowControlPools
+		input.ContainerResources = r.ContainerResources
 	}
 	return input
 }

@@ -98,6 +98,12 @@ type PrefillState struct {
 	// the prefix hit at a prefill count other than the fit's
 	// (prefill.HitAtCountOf). Off unless the replay's options turn it on.
 	HitAtCount bool
+	// KVTier is slo.SwitchPlannerKVTier: the planner prices the prefill knee
+	// with the CPU KV tier's hit at the rate priced
+	// (PromptWindow.TierHit, whatif.Prefill.Tier), and the hit at another
+	// count with the tier's stated size (PromptWindow.HitModelWithTiers).
+	// Off unless the replay's options turn it on.
+	KVTier bool
 	// ServedComputedWindow is ServedComputed over the whole window replayed,
 	// read with VPAtServedWork alone (prefill.ServedWork.WindowPeaks); nil
 	// otherwise.
@@ -220,6 +226,8 @@ type ttftSamples struct {
 	// hitAtCount is saturation.SwitchPrefillHitAtCount
 	// (PrefillState.HitAtCount).
 	hitAtCount bool
+	// kvTier is slo.SwitchPlannerKVTier (PrefillState.KVTier).
+	kvTier bool
 	// router is the model's router policy cycles (State.RouterPolicy).
 	router balance.RouterPolicyWindow
 }
@@ -555,6 +563,7 @@ func (r *replayer) fillTTFT(st *State, in domain.AnalyzerInput, t *ttftSamples) 
 		ps.PSByEngine = t.psByEngine
 		ps.VPAtServedWork = t.vpAtServed
 		ps.HitAtCount = t.hitAtCount
+		ps.KVTier = t.kvTier
 		ps.ServedComputed, ps.ServedComputedWindow, ps.ServedUnsteady = t.servedWorkOf(v)
 		ps.CachedTokenCost = t.cachedTokenCost
 		ps.Estimate, ps.EstimateRead = estimateAt(r.sat.PrefillEstimate, in.Namespace, in.ModelID, v, st.At)

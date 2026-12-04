@@ -123,6 +123,7 @@ var notOnTheTTFTPath = map[string]string{
 	"CoarseTPOTBucket":              "TPOT",
 	"DecodeFallbackLine":            "planner only: decode-fallback-line is off from the analyzer's constructor; decode line",
 	"DecodeLoopGain":                "TPOT: the decode loop's gain",
+	"MemoryNearLimit":               "a pod resource row's warning (whatif.ResourceRow), not a TTFT figure",
 	"EngineTPOTHistogram":           "TPOT",
 	"ExtrapolatedFill":              "decode line",
 	"ExtrapolatedBelowFloor":        "TPOT: the floor by running count is read only by the planner's TPOT figure",

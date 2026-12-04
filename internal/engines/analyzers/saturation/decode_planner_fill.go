@@ -310,7 +310,9 @@ func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTok
 	variant := rm.VariantName
 	batchCap := c.a.pricingBatchCapFor(c.input.Namespace, c.input.ModelID, variant, params,
 		c.cfg.EnableBatchCapLearning, false)
-	batchCap = atStepBudget(batchCap, params, true)
+	// The computed prompt is not priced here: a decode pod computes none,
+	// and an aggregated pod's reads its prompt's share at the derived mu.
+	batchCap = atStepBudget(batchCap, params, true, stepMixOf(c.rolesByVariant[variant], 0, outputTokens, rm))
 	if batchCap.perRank <= 0 {
 		return 0
 	}
@@ -335,6 +337,15 @@ func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTok
 	// is refused (whatif.TargetNearFloor), as the planner refuses it on the
 	// same reading: the k1/k2 path stands.
 	d.FloorError = c.itlLineError[variant]
+	// The measured k2 the planner's knee is held to, from the same memo and
+	// in the same unit (SwitchPlannerKVAtSaturation, kv_at_saturation.go):
+	// the last cycle's, as the planner's replay reads it after that cycle.
+	if k2, ok := c.a.MeasuredK2(c.input.Namespace, c.input.ModelID, variant); ok {
+		d.SaturatedKV = k2
+		if r, ok := c.busiestRatio(variant, params); ok {
+			d.SaturatedKV /= r
+		}
+	}
 	fill, scale, refused := plannerFill(d, sloTPOTTarget(c.cfg), headroom)
 	if refused != "" {
 		c.fillRefusal = refused

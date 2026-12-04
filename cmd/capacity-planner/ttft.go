@@ -599,6 +599,7 @@ func (f *answerFlags) readFleet(st *learnreplay.State, ps *learnreplay.PrefillSt
 	}
 	pf.fleet.Prefill = p
 	pf.fleet.Prefill.ExperimentalTTFT = f.experimentalTTFT
+	pf.priceKVTier(ps)
 	pf.fleet.ProcessorSharing = processorSharing
 	// A rate past a knee priced from a lower-bound V_P is not priced, not
 	// saturated (issue llm-d-incubation/llm-d-scaling-manager#280).

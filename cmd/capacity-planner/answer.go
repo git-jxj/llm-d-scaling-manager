@@ -849,7 +849,8 @@ func (f *answerFlags) decodeVariants(st *learnreplay.State) ([]pricedVariant, er
 		}
 		perRank := pv.perRank
 		pv.decode = whatif.Decode{
-			Line: vs.Line, Band: band, CapacityTokens: busiestRankCapacity(vs),
+			Line: vs.Line, Band: band, CapacityTokens: busiestRankCapacity(vs), SaturatedKV: busiestRankSaturatedKV(vs),
+			Resources:    vs.Resources,
 			KVPerRequest: pv.residentKV(), OutputTokens: pv.shape.AvgOutputTokens,
 			ReplicaCap: perRank * int64(max(vs.Ranks, 1)), Replicas: replicas, Tier: vs.Tier,
 			// A typed B is a guess: the line is not read below the band from
@@ -996,6 +997,17 @@ func busiestRankCapacity(vs learnreplay.VariantState) float64 {
 		return vs.CapacityTokens / vs.BusiestRankRatio
 	}
 	return vs.CapacityTokens
+}
+
+// busiestRankSaturatedKV is the measured k2 a decode variant's knee is
+// held to (whatif.Decode.SaturatedKV), divided by the same busiest/mean
+// rank ratio as its capacity (busiestRankCapacity), so the two stay in one
+// unit; 0 with none.
+func busiestRankSaturatedKV(vs learnreplay.VariantState) float64 {
+	if vs.BusiestRankFill && vs.BusiestRankRatio > 1 {
+		return vs.SaturatedKV / vs.BusiestRankRatio
+	}
+	return vs.SaturatedKV
 }
 
 // busiestRankAssumed is what a report and a TTFT answer list as assumed for

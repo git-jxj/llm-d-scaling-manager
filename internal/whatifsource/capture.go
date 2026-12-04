@@ -659,6 +659,7 @@ func registerQueries(registry *source.SourceRegistry) {
 	registration.RegisterQueueingModelQueries(registry)
 	registration.RegisterSLOQueries(registry)
 	registration.RegisterFlowControlPoolQueries(registry)
+	registration.RegisterContainerResourceQueries(registry)
 	registration.RegisterAlwaysOnQueries(registry)
 }
 

@@ -562,6 +562,24 @@ type SaturationAnalyzer struct {
 	// SwitchPlannerCapAtStepBudget (step_budget_cap.go): both off from the
 	// constructor; the second is planner-only.
 	muAtStepBudget, plannerCapAtStepBudget bool
+	// plannerKVAtSaturation is SwitchPlannerKVAtSaturation
+	// (kv_at_saturation.go): off from the constructor, planner-only.
+	// measuredK2 is each variant's measured k2 at its last cycle, kept
+	// whatever the switch (noteMeasuredK2), under mu.
+	plannerKVAtSaturation bool
+	measuredK2            map[string]measuredK2
+	// capAtMemory, capAtCPU and capAtKVTransfer are SwitchCapAtMemory (on
+	// from the constructor), SwitchCapAtCPU and SwitchCapAtKVTransfer (off
+	// from it; all three on in the planner), resource_knees.go.
+	// resourceWindows is each pod resource row's readings, under mu.
+	capAtMemory, capAtCPU, capAtKVTransfer bool
+	resourceWindows                        map[string]*resourceWindow
+	// plannerKVTransfer is SwitchPlannerKVTransfer (kv_transfer.go): off
+	// from the constructor, planner-only. kvTransfers is, per
+	// transfer-capacity window key, the points the transfer's onset and
+	// plateau are read from; written only with the switch on.
+	plannerKVTransfer bool
+	kvTransfers       map[string]*kvTransferSeries
 	// stepBudgetPromptReading is SwitchStepBudgetPromptReading: off from the
 	// constructor, on in the planner (learnreplay.PlannerSwitches), and never
 	// read here (the planner reads the step-budget class).
@@ -917,6 +935,7 @@ func NewSaturationAnalyzer(store *capacity.Store) *SaturationAnalyzer {
 		throughputLastRead:     make(map[string]float64),
 		throughputPodReads:     make(map[string]podReads),
 		prefillBoundHeld:       make(map[string]prefillHeldBound),
+		kvTransfers:            make(map[string]*kvTransferSeries),
 		prefillBoundConfident:  true,
 		throughputMuChoice:     make(map[string]*muChoice),
 		capacityStore:          store,
@@ -924,6 +943,10 @@ func NewSaturationAnalyzer(store *capacity.Store) *SaturationAnalyzer {
 		decodeFillSaturatedAt:  make(map[string]time.Time),
 		k2DerivedWindow:        make(map[string]*k2DerivedReadings),
 		k2DerivedWindowMedian:  true,
+		measuredK2:             make(map[string]measuredK2),
+		resourceWindows:        make(map[string]*resourceWindow),
+		capAtMemory:            true,
+		muAtStepBudget:         true,
 		hotRankHeld:            make(map[string]hotRankMemo),
 		decodeOwing:            make(map[string]*decodeOwingMemo),
 		decodeFillReads:        make(map[string]*decodeFillMemo),

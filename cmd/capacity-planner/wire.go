@@ -229,6 +229,9 @@ type wireInputs struct {
 	TPOT       *wireTPOT `json:"tpot,omitempty"`
 	// Engine is the engine the variant runs, for reference (engineOf).
 	Engine *wireEngine `json:"engine,omitempty"`
+	// Resources is the variant's per-resource rows (resources.go), absent
+	// where the recording holds no container series.
+	Resources []wireResource `json:"resources,omitempty"`
 }
 
 // wireShape is the traffic shape a variant was priced at: each length
@@ -685,7 +688,8 @@ func inputsOf(f *answerFlags, pv pricedVariant) *wireInputs {
 			OutputDispersion: pv.outputDispersion},
 		BatchCap: pv.perRank, BatchCapSource: pv.state.BatchCapSource,
 		Ranks: max(pv.state.Ranks, 1), Replicas: pv.decode.Replicas, ReplicasFrom: "recording",
-		Engine: engineOf(&pv.state),
+		Engine:    engineOf(&pv.state),
+		Resources: resourcesOf(pv.state.Resources, pv.state.Replicas, pv.decode.Replicas),
 	}
 	if pv.assumedIL {
 		in.Shape.InputSource = shapeAssumed

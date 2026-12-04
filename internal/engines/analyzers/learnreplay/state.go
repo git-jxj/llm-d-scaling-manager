@@ -235,6 +235,18 @@ type VariantState struct {
 	// CapacityTokens is C, the replica's whole KV capacity
 	// (whatif.CapacityTokens).
 	CapacityTokens float64
+	// SaturatedKV is the KV tokens a replica held where a queue stood, the
+	// k2 the controller priced the variant on at the cycle where that k2 was
+	// measured (saturation.SaturationAnalyzer.MeasuredK2), 0 with none or
+	// with saturation.SwitchPlannerKVAtSaturation off
+	// (whatif.Decode.SaturatedKV).
+	SaturatedKV float64
+	// Resources is the variant's pod resource rows' models, its engine pods'
+	// and the model's request-path pods' CPU and memory, as the analyzer read
+	// them up to the cycle (saturation.SaturationAnalyzer.ResourceModels);
+	// nil with no container series (and no KV transfer read) in
+	// the recording (whatif.Decode.Resources).
+	Resources []whatif.ResourceModel
 	// BatchCap is the cap per engine rank the analyzer prices the variant
 	// at, BatchCapSource where it came from (flags, declared, learned,
 	// default, or step-budget with saturation.SwitchPlannerCapAtStepBudget
@@ -804,6 +816,46 @@ type shapeSample struct {
 // whatif.DecodeFallbackLine with the band whatif.DecodeFallbackBand
 // calibrates on recordings where the full line is known. The planner always
 // answers; the band says how far off. The analyzer does not read it.
+//
+// The controller's two step-budget switches are on here and, since their
+// held-out lab arm, on from their constructors too (docs/proposals/shared-knee.md, step 2, "Batch and step
+// budget"): saturation.SwitchMuAtStepBudget holds the derived mu's batch, and
+// slo.SwitchCapAtStepBudget the slo analyzer's, to ceil(budget / (1 + k)),
+// the batch the planner's knee is already held to
+// (saturation.SwitchPlannerCapAtStepBudget). All three read
+// whatif.StepBudgetCap on the same engine flags, so the planner's replay of
+// the controller prices the batch its knee prices. They only lower a cap,
+// and no committed recording runs a budget under its cap times 1 + k, so no
+// golden moves. Both now read the corrected cap with the live acceptance
+// (whatif.StepBudgetCapMix).
+//
+// saturation.SwitchPlannerKVAtSaturation is planner-only and on here
+// (docs/proposals/shared-knee.md, step 3): the decode knee's slots held to
+// the measured k2 the controller prices on, floor(k2 / KVreq), where one was
+// measured. The controller floors on the same k2 already.
+//
+// The resource rows (shared knee, step 6: each engine pod's and
+// request-path pod's CPU and memory against its limits,
+// VariantState.Resources) are read in both. Their cap switches are on here:
+// saturation.SwitchCapAtMemory on in the controller too (the limit is
+// stated and exact), saturation.SwitchCapAtCPU and
+// saturation.SwitchCapAtKVTransfer off there until a measured onset and the
+// transfer's lab run back them.
+//
+// slo.SwitchPlannerKVTier is planner-only and on here
+// (docs/proposals/shared-knee.md, step 4): the prefill knee lowered by the
+// CPU KV tier's hit at the rate priced, where the prompt window read the
+// computed share rising with the tier's store rate; elsewhere a lower bound
+// that moves no knee. The production days' tiers never saturated, so their
+// knees hold; a fleet priced at another prefill count with the hit at count
+// on prices the tier's stated size too.
+// saturation.SwitchPlannerKVTransfer is planner-only and on here
+// (docs/proposals/shared-knee.md, step 5): each decode pod of a variant whose
+// arguments name a KV connector or an offload is read for its transfer, and
+// the transfer's row (saturation.SaturationAnalyzer.KVTransferRow) is read
+// from those points and the transfer-capacity window. Its knee is a lower
+// bound wherever the link never reached its onset, so it never sets knee_r
+// there (whatif.KneeOfResources).
 func PlannerSwitches() map[string]map[string]bool {
 	return map[string]map[string]bool{PackageSaturation: {
 		saturation.SwitchPrefillALowLoadPerRank:       true,
@@ -817,6 +869,12 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchPrefillVPFloorServed:         true,
 		saturation.SwitchPrefillVPServedUnqueued:      true,
 		saturation.SwitchPlannerCapAtStepBudget:       true,
+		saturation.SwitchMuAtStepBudget:               true,
+		saturation.SwitchPlannerKVAtSaturation:        true,
+		saturation.SwitchCapAtMemory:                  true,
+		saturation.SwitchCapAtCPU:                     true,
+		saturation.SwitchCapAtKVTransfer:              true,
+		saturation.SwitchPlannerKVTransfer:            true,
 		saturation.SwitchStepBudgetPromptReading:      true,
 		saturation.SwitchBacktestStepOutputDispersion: true,
 		saturation.SwitchQueueDrainFluidAfterStart:    true,
@@ -843,6 +901,8 @@ func PlannerSwitches() map[string]map[string]bool {
 		slo.SwitchTTFTHopUnqueued:           true,
 		slo.SwitchTTFTDecodeSpeculatingHeld: true,
 		slo.SwitchSpecAcceptedAtMostK:       true,
+		slo.SwitchCapAtStepBudget:           true,
+		slo.SwitchPlannerKVTier:             true,
 		slo.SwitchTTFTRouterWaitInPrefill:   whatif.DefaultRouterWaitInPrefill,
 		slo.SwitchTTFTImbalanceAcrossCounts: whatif.DefaultPlannerImbalanceAcrossCounts,
 		slo.SwitchV2EmptyGateAbstains:       true,
@@ -1052,6 +1112,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	ttft.servedOn = opts.Switches[PackageSaturation][saturation.SwitchPrefillVPServedUnqueued]
 	ttft.vpAtServed = opts.Switches[PackageSaturation][saturation.SwitchPrefillVPAtServedWork]
 	ttft.hitAtCount = opts.Switches[PackageSaturation][saturation.SwitchPrefillHitAtCount]
+	ttft.kvTier = opts.Switches[PackageSLO][slo.SwitchPlannerKVTier]
 	ttft.cachedTokenCost = opts.Switches[PackageSLO][slo.SwitchTTFTCachedTokenCost]
 	ttft.specHeld = opts.Switches[PackageSLO][slo.SwitchTTFTDecodeSpeculatingHeld]
 	// SwitchITLPerToken is on from the saturation analyzer's constructor: a
@@ -1597,11 +1658,37 @@ func (r *replayer) stateOf(in domain.AnalyzerInput, cycle int, now time.Time, sh
 			vs.MaxModelLenUnresolved = slices.Contains(params.Unresolved, "max_model_len") || slices.Contains(params.Unresolved, "context_length")
 		}
 		vs.BusiestRankFill = r.sat.BusiestRankFillFor(params)
-		vs.BatchCap, vs.BatchCapSource = r.sat.PricingBatchCap(in.Namespace, in.ModelID, vc.VariantName, params, learning)
+		vs.BatchCap, vs.BatchCapSource = r.sat.PricingBatchCapAt(in.Namespace, in.ModelID, vc.VariantName, params, learning,
+			stepMixOf(vs, in.ReplicaMetrics))
+		vs.SaturatedKV, _ = r.sat.MeasuredK2(in.Namespace, in.ModelID, vc.VariantName)
+		vs.Resources = r.sat.ResourceModels(in.Namespace, in.ModelID, vc.VariantName)
 		st.Variants = append(st.Variants, vs)
 	}
 	slices.SortFunc(st.Variants, func(a, b VariantState) int { return strings.Compare(a.Variant, b.Variant) })
 	return st
+}
+
+// stepMixOf is the step-budget mix a variant is priced at
+// (whatif.StepBudgetCapMix): the computed prompt a request (none on a P/D
+// decode), the output, and the accepted drafts a step its rows read live
+// this cycle, their mean; 0 where none read it, the lenient side.
+func stepMixOf(vs VariantState, rows []domain.ReplicaMetrics) whatif.StepBudgetMix {
+	mix := whatif.StepBudgetMix{OutputTokens: vs.Shape.OutputTokens}
+	if domain.CanonicalRole(vs.Role) != domain.RoleDecode {
+		mix.ComputedPrompt = vs.Shape.InputTokens * (1 - vs.Shape.PrefixHitRate)
+	}
+	var sum float64
+	var n int
+	for _, rm := range rows {
+		if rm.VariantName == vs.Variant && rm.SpecAcceptedPerStepKnown {
+			sum += rm.SpecAcceptedPerStep
+			n++
+		}
+	}
+	if n > 0 {
+		mix.Accepted = sum / float64(n)
+	}
+	return mix
 }
 
 // heldBandFor is v's HeldBand (VariantState.HeldBand): with the switch on,
