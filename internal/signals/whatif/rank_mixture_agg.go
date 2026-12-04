@@ -788,7 +788,8 @@ func FitRankMixtureAgg(steps []MixtureStep, o RankMixtureOptions) (RankMixture, 
 		sc.Chunked = ch
 		diag.SpreadDefaulted = false
 		services = []AggService{AggServiceChunkStep}
-		if class.SlotsFrom != "max-num-seqs" {
+		if class.Slots == 0 {
+			// K not stated by the flags: no batch cap.
 			slots = []int{0}
 		}
 	}

@@ -278,16 +278,16 @@ func (sc *StepCost) chunkAt(lam float64, ld aggLoad, hx cumHist, slots int) (chu
 	return r, "", ""
 }
 
-// chunkedFeasible is whether every pod is under its limits at fleet rate
-// rate (only the limit by counts where by is not ""), and the first limit
-// a pod is past.
-func (m RankMixture) chunkedFeasible(rate float64, ld aggLoad, hx cumHist, by Bound) (bool, Bound, string) {
+// chunkedFeasible is whether every pod is under its limits at the fleet's
+// rate (only the limit by counts where by is not ""), and why the first pod
+// past one is.
+func (m RankMixture) chunkedFeasible(rate float64, ld aggLoad, hx cumHist, by Bound) (bool, string) {
 	for _, p := range m.sharesAt(rate) {
 		if _, b, why := m.Step.chunkAt(rate*p, ld, hx, m.Slots); why != "" && (by == "" || b == by) {
-			return false, b, why
+			return false, why
 		}
 	}
-	return true, "", ""
+	return true, ""
 }
 
 // chunkedKnee is the fleet rate at which pods first pass limit by, NaN
@@ -295,7 +295,7 @@ func (m RankMixture) chunkedFeasible(rate float64, ld aggLoad, hx cumHist, by Bo
 func (m RankMixture) chunkedKnee(ld aggLoad, hx cumHist, by Bound) float64 {
 	hi := 1.0
 	for {
-		if ok, _, _ := m.chunkedFeasible(hi, ld, hx, by); !ok {
+		if ok, _ := m.chunkedFeasible(hi, ld, hx, by); !ok {
 			break
 		}
 		if hi *= 2; hi > 1e6 {
@@ -305,7 +305,7 @@ func (m RankMixture) chunkedKnee(ld aggLoad, hx cumHist, by Bound) float64 {
 	lo := 0.0
 	for range 60 {
 		mid := (lo + hi) / 2
-		if ok, _, _ := m.chunkedFeasible(mid, ld, hx, by); ok {
+		if ok, _ := m.chunkedFeasible(mid, ld, hx, by); ok {
 			lo = mid
 		} else {
 			hi = mid
@@ -343,7 +343,7 @@ func (m RankMixture) AggChunkedKnee(computed, prompt map[float64]float64) Least 
 // KV-deferral wait (QP), Z by part, and the non-streamed generation (NS).
 // A rate at or past the knee (AggChunkedKnee) is refused Saturated.
 func (m RankMixture) chunkedDraws(rate float64, hx, hl cumHist, ld aggLoad, n int) (RankMixtureDraws, *Unanswerable) {
-	if ok, _, why := m.chunkedFeasible(rate, ld, hx, ""); !ok {
+	if ok, why := m.chunkedFeasible(rate, ld, hx, ""); !ok {
 		u := refuse(Saturated, fmt.Sprintf("at %.4g r/s: %s", rate, why))
 		return RankMixtureDraws{}, &u
 	}

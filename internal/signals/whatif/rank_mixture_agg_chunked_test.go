@@ -18,9 +18,9 @@ func chunkModel(b, a, c, invKV, budget float64, slots int, output float64) RankM
 		Parts: &ZParts{Overhead: ZPart{A: 0.01, Identified: true}, Remainder: ZPart{A: 0.02, Identified: true, AtMean: true}}}
 }
 
-// fixedPrompt is a histogram of prompts all in (x-1, x].
-func fixedPrompt(x float64) map[float64]float64 {
-	return map[float64]float64{x - 1: 0, x: 1, math.Inf(1): 1}
+// fixedPrompt is a histogram of prompts all in (2999, 3000].
+func fixedPrompt() map[float64]float64 {
+	return map[float64]float64{2999: 0, 3000: 1, math.Inf(1): 1}
 }
 
 // A prompt of U uncached tokens takes ceil(U / (b - n_d)) steps of the
@@ -32,7 +32,7 @@ func TestAggChunked_PricesTheChunkedStep(t *testing.T) {
 	// takes 3 steps.
 	m := chunkModel(0.01, 0, 0, 0, 1002, 0, 100)
 	const lam = 2.0
-	d, u := m.Draws(lam, fixedPrompt(3000), fixedPrompt(3000), 64000)
+	d, u := m.Draws(lam, fixedPrompt(), fixedPrompt(), 64000)
 	require.Nil(t, u)
 	step, c := 0.01, 3.0
 	rho := lam * step * c
@@ -44,7 +44,7 @@ func TestAggChunked_PricesTheChunkedStep(t *testing.T) {
 	// Negative control: one token less of budget leaves 999 a step, and the
 	// prompt takes a fourth step.
 	m2 := chunkModel(0.01, 0, 0, 0, 1001, 0, 100)
-	d2, u := m2.Draws(lam, fixedPrompt(3000), fixedPrompt(3000), 64000)
+	d2, u := m2.Draws(lam, fixedPrompt(), fixedPrompt(), 64000)
 	require.Nil(t, u)
 	assert.Greater(t, d2.QueuePrefillMean(), want+0.5*step, "the running decodes take their tokens off the budget")
 }
@@ -87,10 +87,10 @@ func TestAggChunked_KneeIsTheLeastOfItsLimits(t *testing.T) {
 // s m_d t.
 func TestAggChunked_NonStreamedAddsItsGeneration(t *testing.T) {
 	m := chunkModel(0.01, 0, 0, 0, 1002, 0, 100)
-	d0, u := m.Draws(2, fixedPrompt(3000), fixedPrompt(3000), 64000)
+	d0, u := m.Draws(2, fixedPrompt(), fixedPrompt(), 64000)
 	require.Nil(t, u)
 	m.Step.Chunked.NonStreamed = 0.25
-	d1, u := m.Draws(2, fixedPrompt(3000), fixedPrompt(3000), 64000)
+	d1, u := m.Draws(2, fixedPrompt(), fixedPrompt(), 64000)
 	require.Nil(t, u)
 	m0, _ := d0.Stats(m.A0, m.Beta)
 	m1, _ := d1.Stats(m.A0, m.Beta)

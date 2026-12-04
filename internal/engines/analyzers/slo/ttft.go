@@ -778,7 +778,10 @@ func (a *Analyzer) priceTTFTVariants(logger logr.Logger, input domain.AnalyzerIn
 // aggregated-unsupported (issue #636), so the objective's TTFT reads as
 // unsupported, not absent. Nil with none.
 func aggregatedUnsupported(variants []string, statistic string) []metrics.SLOTTFTReading {
-	var out []metrics.SLOTTFTReading
+	if len(variants) == 0 {
+		return nil
+	}
+	out := make([]metrics.SLOTTFTReading, 0, len(variants))
 	for _, v := range variants {
 		out = append(out, metrics.SLOTTFTReading{Variant: v, Statistic: statistic, Predicted: math.NaN(), PerReplica: math.NaN(),
 			Reason: constants.SLOTTFTReasonAggregatedUnsupported})

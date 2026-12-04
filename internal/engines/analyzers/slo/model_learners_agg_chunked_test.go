@@ -45,7 +45,7 @@ func TestModelLearners_TheAggregatedChunkedTTFT(t *testing.T) {
 		EffectiveMaxBatchedTokens: 8192}
 	store := capacity.NewStore()
 	store.Update("ns", "m", "agg", capacity.Record{EngineParams: &params}, t0)
-	observe := func(sws map[string]bool) (*Analyzer, *modelWindow, *[]whatif.RankMixtureSwitches) {
+	observe := func(sws map[string]bool) (*modelWindow, *[]whatif.RankMixtureSwitches) {
 		clk := clocktesting.NewFakePassiveClock(t0)
 		a := New(nil, store).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
 		require.NoError(t, a.SetSwitchesForReplay(sws))
@@ -60,10 +60,10 @@ func TestModelLearners_TheAggregatedChunkedTTFT(t *testing.T) {
 		clk.SetTime(t0.Add(time.Minute))
 		_, ok := a.RefitModel("ns", "m")
 		require.True(t, ok)
-		return a, w, asked
+		return w, asked
 	}
 
-	_, w, asked := observe(map[string]bool{SwitchClassTable: false})
+	w, asked := observe(map[string]bool{SwitchClassTable: false})
 	assert.False(t, w.agg, "off from the constructor")
 	require.NotEmpty(t, w.cycles)
 	assert.Nil(t, w.cycles[0].Mixture.RankDecodes, "off, the window keeps no decode side")
@@ -71,7 +71,7 @@ func TestModelLearners_TheAggregatedChunkedTTFT(t *testing.T) {
 		assert.False(t, sw.Agg, "off, no aggregated fit is asked")
 	}
 
-	_, w, asked = observe(map[string]bool{SwitchClassTable: false, SwitchV2AggChunked: true})
+	w, asked = observe(map[string]bool{SwitchClassTable: false, SwitchV2AggChunked: true})
 	assert.True(t, w.agg)
 	assert.Equal(t, "agg", w.ttftVariant(), "priced on the aggregated pods")
 	require.NotEmpty(t, w.cycles)
@@ -86,7 +86,7 @@ func TestModelLearners_TheAggregatedChunkedTTFT(t *testing.T) {
 		assert.Equal(t, whatif.QueueRankMixtureAgg, sw.Model())
 	}
 
-	_, w, asked = observe(map[string]bool{SwitchClassTable: true, SwitchV2AggChunked: true})
+	w, asked = observe(map[string]bool{SwitchClassTable: true, SwitchV2AggChunked: true})
 	assert.True(t, w.agg)
 	for _, sw := range *asked {
 		assert.False(t, sw.Agg, "the class table's aggregated cell holds no TTFT model")
