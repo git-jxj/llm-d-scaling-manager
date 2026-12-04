@@ -393,6 +393,11 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// The planner's decode fallback line (decode_fallback_line.go). Off
 		// from the constructor; the analyzer does not read it.
 		SwitchDecodeFallbackLine: &a.decodeFallbackLine,
+		// The planner's fallback band by class, and the decode class prior
+		// a cold start prices on (decode_class_prior.go). Off from the
+		// constructor; the analyzer reads only the prior.
+		SwitchDecodeFallbackBandByClass: &a.decodeFallbackBandByClass,
+		SwitchDecodeClassPrior:          &a.decodeClassPrior,
 		// The planner's backtest prices each step at its own output spread
 		// (backtest_step_dispersion.go). Off from the constructor; the
 		// analyzer does not read it.

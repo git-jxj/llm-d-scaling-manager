@@ -69,17 +69,31 @@ func figureOf(r whatif.Result, unit string, worseIsHigh bool) Figure {
 // decodeFallbackEstimate is the estimate of a figure priced on the decode
 // fallback line (whatif.DecodeFallbackLine): its own value, from
 // EstimateDecodeFallback, with whatif.DecodeFallbackBand's band either
-// side. nil for any other answer.
+// side, or the band the planner chose by class (whatif.Basis.DecodeBand).
+// A figure priced on the decode class prior (whatif.DecodeClassPrior) is
+// banded the same way, by the prior's band. nil for any other answer.
 func decodeFallbackEstimate(a whatif.Answer, unit string) *Estimate {
-	if !slices.Contains(a.Flags, whatif.DecodeFallbackLine) || !whatif.Finite(a.Value) {
+	prior := slices.Contains(a.Flags, whatif.DecodeClassPrior)
+	if !prior && !slices.Contains(a.Flags, whatif.DecodeFallbackLine) || !whatif.Finite(a.Value) {
 		return nil
 	}
 	b := whatif.DecodeFallbackBand
-	return &Estimate{Value: ptr(a.Value), Unit: unit, Source: string(whatif.EstimateDecodeFallback),
-		Reason: "priced on the decode fallback line: no full ITL line fits the window, so the line runs through the floor " +
-			"read below the band with the readings' slope about it; provisional, " + b.Words(),
+	if a.Basis.DecodeBand != nil {
+		b = *a.Basis.DecodeBand
+	}
+	reason := "priced on the decode fallback line: no full ITL line fits the window, so the line runs through the floor " +
+		"read below the band with the readings' slope about it; provisional, "
+	if prior {
+		reason = "priced on the decode class prior: too few readings for any line of the variant's own, so the line runs " +
+			"through the latest readings at the slope over intercept its model class holds; provisional, "
+	}
+	clusters := b.Recordings
+	if b.Clusters > 0 {
+		clusters = b.Clusters
+	}
+	return &Estimate{Value: ptr(a.Value), Unit: unit, Source: string(b.EstimateSourceOf()), Reason: reason + b.Words(),
 		Band: &EstimateBand{Lo: a.Value / b.Factor, Hi: ptr(a.Value * b.Factor), Factor: b.Factor, Spread: ptr(b.Spread()),
-			Wide: b.Wide(), Coverage: b.Coverage, Calibration: b.Calibration, Clusters: b.Recordings}}
+			Wide: b.Wide(), Coverage: b.Coverage, Calibration: b.Calibration, Clusters: clusters}}
 }
 
 // LoopGainOf is g on the wire.
