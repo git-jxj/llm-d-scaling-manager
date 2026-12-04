@@ -1291,6 +1291,7 @@ Every answer is an `Answer{Value, Band, Basis, Flags}` or an
 | `NoDecodeReplicas` | No decode replica read from the fleet |
 | `MalformedHistogram` | A TPOT histogram whose data cannot be read: a NaN, non-positive or falling edge, a negative or non-finite count, observations with no sum. Counts that dip, as `rate()` leaves them, are made monotone, not refused |
 | `TooManySlots` | More than 1,000,000 slots on one replica (a cap or capacity read wrongly); the chain holds one state per slot |
+| `KVBelowContext` | One engine rank's KV cache holds fewer tokens than its `max_model_len`: vLLM does not start such an engine, so the reading is not of one that serves. The detail names both figures; a model with sliding-window or hybrid layers is not judged |
 | `InvalidInput` | A usage or configuration error, exit `2`, not `3`: a NaN or infinite target, rate or assumed ratio, a percentile outside (0, 1), an assumed `R_q` below 1, a headroom outside (0, 1] (outside (0, 1) for question 2), both `--rate` and a headroom for question 2, an invalid band |
 
 **Flags**, never refusals: extrapolation (with its distance), a borrowed, held

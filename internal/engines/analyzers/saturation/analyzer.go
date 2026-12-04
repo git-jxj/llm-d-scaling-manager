@@ -520,6 +520,10 @@ type SaturationAnalyzer struct {
 	// last logged as withheld for (itl_per_token.go), so the line is logged
 	// once per change rather than every cycle.
 	itlWithheldLogged map[string]itlWithheldReasons
+	// kvContextLogged is, per namespace/variant, whether a replica of it was
+	// last logged as unable to hold one request at max_model_len
+	// (kv_context.go), so the line is logged once per change.
+	kvContextLogged map[string]bool
 	// itlReadsEngines is the ITL window keys whose rows were last read a
 	// group's engines one by one (itl_group_engines.go).
 	itlReadsEngines map[string]bool
@@ -1016,6 +1020,7 @@ func NewSaturationAnalyzer(store *capacity.Store) *SaturationAnalyzer {
 		itlPerToken:            true,
 		k2AtITLTarget:          true,
 		itlWithheldLogged:      make(map[string]itlWithheldReasons),
+		kvContextLogged:        make(map[string]bool),
 		itlReadsEngines:        make(map[string]bool),
 		k2Pending:              make(map[string]*k2PendingReadings),
 		prefillObserve:         true,

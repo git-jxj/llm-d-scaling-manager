@@ -980,6 +980,7 @@ var plainReasons = map[string]string{
 	string(whatif.NoDecodeReplicas):      "no decode replica",
 	string(whatif.MalformedHistogram):    "unreadable histogram",
 	string(whatif.TooManySlots):          "too many slots",
+	string(whatif.KVBelowContext):        "KV under one full context",
 	string(whatif.InvalidInput):          "invalid input",
 }
 
@@ -2452,6 +2453,9 @@ func refusalWords(res whatif.Result) string {
 			"--assume-itl-b (API assume.itlB or assume.itlBFromFloor) states one"
 	case whatif.NoCapacity, whatif.NoBatchCap:
 		return "the decode replicas' capacity is not known"
+	case whatif.KVBelowContext:
+		return "a decode engine's KV cache holds less than one request at its max_model_len, which vLLM does not start; " +
+			"lower --max-model-len or give the engine more KV memory (" + u.Detail + ")"
 	}
 	return "the figure is refused; the checks give the reason"
 }

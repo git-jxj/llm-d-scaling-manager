@@ -862,6 +862,7 @@ func (f *answerFlags) decodeVariants(st *learnreplay.State) ([]pricedVariant, er
 			// controller refuses it on the same reading.
 			FloorError: itl.LineError(vs.Readings.All, vs.Line),
 		}
+		pv.decode.Context = pv.contextFit()
 		if st.DecodeResidencePull && domain.CanonicalRole(vs.Role) == domain.RoleDecode && slices.ContainsFunc(st.Variants, func(v learnreplay.VariantState) bool {
 			return domain.CanonicalRole(v.Role) == domain.RolePrefill
 		}) {

@@ -83,6 +83,12 @@ const (
 	// Until #354 it was raised on every figure of a variant, and only for a
 	// shape under half the rows' KV a request, priced at the band's top.
 	batchBeyondFit whatif.Flag = "BatchBeyondFit"
+	// kvFewFullContexts is an engine rank whose KV holds at least one
+	// request at max_model_len and fewer than whatif.FewContextRequests
+	// (whatif.ContextFit.Few): vLLM starts it, and a second long request
+	// preempts the first. A rank that holds none is refused
+	// (whatif.KVBelowContext), not flagged.
+	kvFewFullContexts whatif.Flag = "KVFewFullContexts"
 )
 
 // batchCapSourceDefault is the analyzer's source for a batch cap that is the
@@ -161,6 +167,9 @@ func (pv pricedVariant) engineNotes() []engineNote {
 	if p.Engine == inferenceengine.EngineSGLang && domain.CanonicalRole(pv.state.Role) == domain.RoleBoth && !p.MixedChunk {
 		add(sglangNoMixedChunk, "prefill steps stall the decode batch")
 	}
+	if fit := pv.decode.Context; fit.Few() {
+		add(kvFewFullContexts, "%s", fit)
+	}
 	if p.ExtensibleKVCacheOn() {
 		add(extensibleKVCache, "vLLM %s: KV capacity can grow past what start-up read", p.VLLMVersion)
 	}
@@ -192,6 +201,25 @@ func lockstepMoE(p *capacity.EngineParams) bool {
 		return true
 	}
 	return false
+}
+
+// contextFit is one engine rank's KV against the engine's context window
+// (whatif.ContextFit, issue #634): the variant's KV capacity, the engine's
+// own reading where it ran, over its engine ranks, against the
+// max_model_len its recorded arguments state. Unknown (the zero value) with
+// no engine parameters, a window the arguments do not state or the parser
+// could not read, or a model whose layers are not all full attention
+// (attentionFamily): vLLM sizes such a model's check by each layer group's
+// own need, not by the context.
+func (pv pricedVariant) contextFit() whatif.ContextFit {
+	vs := pv.state
+	if vs.Params == nil || vs.MaxModelLenUnresolved {
+		return whatif.ContextFit{}
+	}
+	if hybrid, _ := pv.attentionFamily(); hybrid != "" {
+		return whatif.ContextFit{}
+	}
+	return whatif.ContextFitOf(vs.CapacityTokens, vs.Ranks, vs.MaxModelLen)
 }
 
 // attentionFamily is what makes pv's model hybrid-attention or MLA, each ""
