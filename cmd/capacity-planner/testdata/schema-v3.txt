@@ -117,6 +117,7 @@ roles[].results.knee.answer.band.calibration.figures number
 roles[].results.knee.answer.band.calibration.heldOutCoverage number
 roles[].results.knee.answer.band.calibration.logQuantile number
 roles[].results.knee.answer.band.calibration.statistic string
+roles[].results.knee.answer.band.calibration.wide boolean
 roles[].results.knee.answer.band.hi number
 roles[].results.knee.answer.band.lo number
 roles[].results.knee.answer.basis object
@@ -182,6 +183,7 @@ roles[].results.meanTPOT.answer.band.calibration.figures number
 roles[].results.meanTPOT.answer.band.calibration.heldOutCoverage number
 roles[].results.meanTPOT.answer.band.calibration.logQuantile number
 roles[].results.meanTPOT.answer.band.calibration.statistic string
+roles[].results.meanTPOT.answer.band.calibration.wide boolean
 roles[].results.meanTPOT.answer.band.hi number
 roles[].results.meanTPOT.answer.band.lo number
 roles[].results.meanTPOT.answer.basis object
@@ -247,6 +249,7 @@ roles[].results.operatingRate.answer.band.calibration.figures number
 roles[].results.operatingRate.answer.band.calibration.heldOutCoverage number
 roles[].results.operatingRate.answer.band.calibration.logQuantile number
 roles[].results.operatingRate.answer.band.calibration.statistic string
+roles[].results.operatingRate.answer.band.calibration.wide boolean
 roles[].results.operatingRate.answer.band.hi number
 roles[].results.operatingRate.answer.band.lo number
 roles[].results.operatingRate.answer.basis object
@@ -312,6 +315,7 @@ roles[].results.percentileTPOT.answer.band.calibration.figures number
 roles[].results.percentileTPOT.answer.band.calibration.heldOutCoverage number
 roles[].results.percentileTPOT.answer.band.calibration.logQuantile number
 roles[].results.percentileTPOT.answer.band.calibration.statistic string
+roles[].results.percentileTPOT.answer.band.calibration.wide boolean
 roles[].results.percentileTPOT.answer.band.hi number
 roles[].results.percentileTPOT.answer.band.lo number
 roles[].results.percentileTPOT.answer.basis object
@@ -377,6 +381,7 @@ roles[].results.rate.answer.band.calibration.figures number
 roles[].results.rate.answer.band.calibration.heldOutCoverage number
 roles[].results.rate.answer.band.calibration.logQuantile number
 roles[].results.rate.answer.band.calibration.statistic string
+roles[].results.rate.answer.band.calibration.wide boolean
 roles[].results.rate.answer.band.hi number
 roles[].results.rate.answer.band.lo number
 roles[].results.rate.answer.basis object

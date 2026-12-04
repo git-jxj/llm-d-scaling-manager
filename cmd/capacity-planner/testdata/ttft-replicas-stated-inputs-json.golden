@@ -164,17 +164,17 @@
             "value": 0.0035819938587753073,
             "unit": "s",
             "band": {
-              "lo": 0.002344222626959891,
-              "hi": 0.005471312725967441,
+              "lo": 0.0022037354329228665,
+              "hi": 0.0058201065789349705,
               "blocks": 30,
               "calibration": {
-                "cell": "R=pd,L=short",
+                "cell": "M=unknown",
                 "statistic": "mean",
-                "logQuantile": 0.4129,
+                "logQuantile": 0.4747,
                 "coverage": 0.8,
-                "heldOutCoverage": 0.732,
-                "clusters": 6,
-                "figures": 338,
+                "heldOutCoverage": 0.801,
+                "clusters": 16,
+                "figures": 610,
                 "calibration": "class"
               }
             },

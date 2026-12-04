@@ -10,6 +10,7 @@ Figure.band.calibration.figures number
 Figure.band.calibration.heldOutCoverage number
 Figure.band.calibration.logQuantile number
 Figure.band.calibration.statistic string
+Figure.band.calibration.wide boolean
 Figure.band.hi number
 Figure.band.lo number
 Figure.batchBeyondFit object

@@ -1535,50 +1535,6 @@
       "heldOutCoverage": 0.75
     },
     {
-      "source": "model-near-knee",
-      "family": "ttft",
-      "logQuantile": 0.0,
-      "coverage": 0.8,
-      "clusters": 2,
-      "figures": 19,
-      "bound": "atLeast",
-      "wide": true
-    },
-    {
-      "source": "model-near-knee",
-      "family": "ttft",
-      "logQuantile": 0.0,
-      "coverage": 0.8,
-      "clusters": 2,
-      "figures": 16,
-      "bound": "atLeast",
-      "statistic": "mean",
-      "wide": true
-    },
-    {
-      "source": "model-near-knee",
-      "family": "ttft",
-      "logQuantile": 0.0,
-      "coverage": 0.8,
-      "clusters": 2,
-      "figures": 19,
-      "bound": "atLeast",
-      "cell": "M=unknown",
-      "wide": true
-    },
-    {
-      "source": "model-near-knee",
-      "family": "ttft",
-      "logQuantile": 0.0,
-      "coverage": 0.8,
-      "clusters": 2,
-      "figures": 16,
-      "bound": "atLeast",
-      "statistic": "mean",
-      "cell": "M=unknown",
-      "wide": true
-    },
-    {
       "source": "trend",
       "family": "tpot",
       "logQuantile": 0.6979,

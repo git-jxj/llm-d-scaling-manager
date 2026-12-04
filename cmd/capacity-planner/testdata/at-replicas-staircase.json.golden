@@ -357,17 +357,17 @@
             "value": 0.004026461526505682,
             "unit": "s",
             "band": {
-              "lo": 0.0023738071011445406,
-              "hi": 0.007835671960095473,
+              "lo": 0.0022315469356680873,
+              "hi": 0.008335192705926734,
               "blocks": 31,
               "calibration": {
-                "cell": "R=pd,L=short",
+                "cell": "M=unknown",
                 "statistic": "mean",
-                "logQuantile": 0.4129,
+                "logQuantile": 0.4747,
                 "coverage": 0.8,
-                "heldOutCoverage": 0.732,
-                "clusters": 6,
-                "figures": 338,
+                "heldOutCoverage": 0.801,
+                "clusters": 16,
+                "figures": 610,
                 "calibration": "class"
               }
             },
@@ -440,17 +440,17 @@
               "value": 0.004026461526505682,
               "unit": "s",
               "band": {
-                "lo": 0.0023738071011445406,
-                "hi": 0.007835671960095473,
+                "lo": 0.0022315469356680873,
+                "hi": 0.008335192705926734,
                 "blocks": 31,
                 "calibration": {
-                  "cell": "R=pd,L=short",
+                  "cell": "M=unknown",
                   "statistic": "mean",
-                  "logQuantile": 0.4129,
+                  "logQuantile": 0.4747,
                   "coverage": 0.8,
-                  "heldOutCoverage": 0.732,
-                  "clusters": 6,
-                  "figures": 338,
+                  "heldOutCoverage": 0.801,
+                  "clusters": 16,
+                  "figures": 610,
                   "calibration": "class"
                 }
               },
@@ -490,17 +490,17 @@
             "value": 0.00812580910806724,
             "unit": "s",
             "band": {
-              "lo": 0.005055579842632552,
-              "hi": 0.013645902496557548,
+              "lo": 0.004752603402531097,
+              "hi": 0.014515822961239435,
               "blocks": 31,
               "calibration": {
-                "cell": "R=pd,L=short",
+                "cell": "M=unknown",
                 "statistic": "mean",
-                "logQuantile": 0.4129,
+                "logQuantile": 0.4747,
                 "coverage": 0.8,
-                "heldOutCoverage": 0.732,
-                "clusters": 6,
-                "figures": 338,
+                "heldOutCoverage": 0.801,
+                "clusters": 16,
+                "figures": 610,
                 "calibration": "class"
               }
             },
@@ -550,17 +550,17 @@
               "value": 0.00812580910806724,
               "unit": "s",
               "band": {
-                "lo": 0.005055579842632552,
-                "hi": 0.013645902496557548,
+                "lo": 0.004752603402531097,
+                "hi": 0.014515822961239435,
                 "blocks": 31,
                 "calibration": {
-                  "cell": "R=pd,L=short",
+                  "cell": "M=unknown",
                   "statistic": "mean",
-                  "logQuantile": 0.4129,
+                  "logQuantile": 0.4747,
                   "coverage": 0.8,
-                  "heldOutCoverage": 0.732,
-                  "clusters": 6,
-                  "figures": 338,
+                  "heldOutCoverage": 0.801,
+                  "clusters": 16,
+                  "figures": 610,
                   "calibration": "class"
                 }
               },
@@ -670,17 +670,17 @@
             "value": 0.01645996619208179,
             "unit": "s",
             "band": {
-              "lo": 0.009324583865511119,
-              "hi": 0.026951601346094825,
+              "lo": 0.00876576978029455,
+              "hi": 0.028669754438045352,
               "blocks": 31,
               "calibration": {
-                "cell": "R=pd,L=short",
+                "cell": "M=unknown",
                 "statistic": "mean",
-                "logQuantile": 0.4129,
+                "logQuantile": 0.4747,
                 "coverage": 0.8,
-                "heldOutCoverage": 0.732,
-                "clusters": 6,
-                "figures": 338,
+                "heldOutCoverage": 0.801,
+                "clusters": 16,
+                "figures": 610,
                 "calibration": "class"
               }
             },
@@ -730,17 +730,17 @@
               "value": 0.01645996619208179,
               "unit": "s",
               "band": {
-                "lo": 0.009324583865511119,
-                "hi": 0.026951601346094825,
+                "lo": 0.00876576978029455,
+                "hi": 0.028669754438045352,
                 "blocks": 31,
                 "calibration": {
-                  "cell": "R=pd,L=short",
+                  "cell": "M=unknown",
                   "statistic": "mean",
-                  "logQuantile": 0.4129,
+                  "logQuantile": 0.4747,
                   "coverage": 0.8,
-                  "heldOutCoverage": 0.732,
-                  "clusters": 6,
-                  "figures": 338,
+                  "heldOutCoverage": 0.801,
+                  "clusters": 16,
+                  "figures": 610,
                   "calibration": "class"
                 }
               },

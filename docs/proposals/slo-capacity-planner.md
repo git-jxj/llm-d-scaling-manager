@@ -699,9 +699,11 @@ gets no band. A TPOT's band is then calibrated per class (issue
 llm-d-incubation/llm-d-scaling-manager#558; replay switch `itl-band-conformal`,
 saturation.SwitchITLBandConformal, on for the planner and off from the
 controller's constructor): each edge is widened by e^q, where q is a
-recording-weighted split-conformal quantile at 0.8. It is scored by leaving one
-recording out, per cell of the class table, with pooled rows for cells under 5
-recordings. The rows are data in the shared envelope (`estimateBands`, source
+cluster-weighted split-conformal quantile at 0.8 of held-out error, per model
+class (the decode engine's MoE class, `M=moe-ep` or `M=unknown` today), with
+pooled rows for a class with no row. It is scored by leaving one recording
+cluster out (held out 0.79 on `moe-ep`, 0.80 on `unknown`); a class of fewer
+than 5 clusters ships its own row, marked wide. The rows are data in the shared envelope (`estimateBands`, source
 `itl-band`), read by `whatif.Envelope.CalibrateITLBand`, which a controller
 that bands its TPOT reads too. A line the tracker holds (its tier dwell, or a
 window too short to fit) has no readings of its own to resample; it is banded
@@ -1917,6 +1919,7 @@ roles[].results.knee.answer.band.calibration.figures number
 roles[].results.knee.answer.band.calibration.heldOutCoverage number
 roles[].results.knee.answer.band.calibration.logQuantile number
 roles[].results.knee.answer.band.calibration.statistic string
+roles[].results.knee.answer.band.calibration.wide boolean
 roles[].results.knee.answer.band.hi number
 roles[].results.knee.answer.band.lo number
 roles[].results.knee.answer.basis object
@@ -1982,6 +1985,7 @@ roles[].results.meanTPOT.answer.band.calibration.figures number
 roles[].results.meanTPOT.answer.band.calibration.heldOutCoverage number
 roles[].results.meanTPOT.answer.band.calibration.logQuantile number
 roles[].results.meanTPOT.answer.band.calibration.statistic string
+roles[].results.meanTPOT.answer.band.calibration.wide boolean
 roles[].results.meanTPOT.answer.band.hi number
 roles[].results.meanTPOT.answer.band.lo number
 roles[].results.meanTPOT.answer.basis object
@@ -2047,6 +2051,7 @@ roles[].results.operatingRate.answer.band.calibration.figures number
 roles[].results.operatingRate.answer.band.calibration.heldOutCoverage number
 roles[].results.operatingRate.answer.band.calibration.logQuantile number
 roles[].results.operatingRate.answer.band.calibration.statistic string
+roles[].results.operatingRate.answer.band.calibration.wide boolean
 roles[].results.operatingRate.answer.band.hi number
 roles[].results.operatingRate.answer.band.lo number
 roles[].results.operatingRate.answer.basis object
@@ -2112,6 +2117,7 @@ roles[].results.percentileTPOT.answer.band.calibration.figures number
 roles[].results.percentileTPOT.answer.band.calibration.heldOutCoverage number
 roles[].results.percentileTPOT.answer.band.calibration.logQuantile number
 roles[].results.percentileTPOT.answer.band.calibration.statistic string
+roles[].results.percentileTPOT.answer.band.calibration.wide boolean
 roles[].results.percentileTPOT.answer.band.hi number
 roles[].results.percentileTPOT.answer.band.lo number
 roles[].results.percentileTPOT.answer.basis object
@@ -2177,6 +2183,7 @@ roles[].results.rate.answer.band.calibration.figures number
 roles[].results.rate.answer.band.calibration.heldOutCoverage number
 roles[].results.rate.answer.band.calibration.logQuantile number
 roles[].results.rate.answer.band.calibration.statistic string
+roles[].results.rate.answer.band.calibration.wide boolean
 roles[].results.rate.answer.band.hi number
 roles[].results.rate.answer.band.lo number
 roles[].results.rate.answer.basis object

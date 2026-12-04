@@ -359,12 +359,13 @@ so a fill's `hi` can pass 1. A window with no more than one block of cycles
 (a decode fleet with more pods than the ITL window holds readings) has
 nothing to resample, and its figures have no bootstrap band. A TPOT's band is
 then calibrated on held-out recordings: each edge is widened by e^q, where q is
-the conformal quantile for the fleet's class (`R=pd,L=short`, for example), at
-nominal coverage 0.8. A TPOT with no bootstrap band is banded about its value.
+the quantile of held-out error for the decode engine's MoE class (`M=moe-ep`,
+`M=unknown`), at nominal coverage 0.8. A TPOT with no bootstrap band is banded about its value.
 `band.calibration` names the row it rests on: `cell` (absent where pooled over
 every class), `statistic`, `logQuantile`, `coverage` (nominal), `heldOutCoverage`
 (what the class reached on held-out recordings), `clusters` (recordings),
-`figures`, and `calibration`: `class`, `pooled` or `untested`. Its `sensitivity` is the span over
+`figures`, `calibration`: `class`, `pooled` or `untested`, and `wide` where the
+row rests on fewer than 5 recording clusters. Its `sensitivity` is the span over
 V_P and f, ±15%, with `hiRefused` or `loRefused` where a corner is refused.
 The knees, both points, the TPOT's points and the limits carry `validation`:
 whether a measured run covered the figure, and how far off it read there
@@ -386,9 +387,10 @@ request can turn them off with `"estimates": false`.
 
 A TTFT at 0.85 or more of the fleet knee (a plan's rate, a backtest step's
 `kneeShare`, a report row's `shareOfKnee`) is `model-near-knee`. No shipped band is
-calibrated for it, so it is a bound from below: `bound` is `atLeast`, `value`
-is the figure's no-queue floor, there is no `band`, and `reason` starts "near
-an uncertain knee". Show it as "≥ value", never as a point or with a "±".
+calibrated for it (its 2 recording clusters left no held-out fold), so it is a
+bound from below: `bound` is `atLeast`, `value` is the figure's no-queue floor,
+there is no `band`, and `reason` starts "near an uncertain knee". Show it as
+"≥ value", never as a point or with a "±".
 
 | Key | What it is |
 | --- | --- |
@@ -408,16 +410,26 @@ figures. It is a factor `factor` around the value:
 - `atMost`: from 0 (`lo`) up to `hi`. It reaches above the bound only.
 
 `spread` is present for a point only: a bound's band is one-sided, so a "±"
-would misstate it. `wide` is true when `factor` is over 3. Such a band is too
-wide to plan on, and the page says so instead of printing the number.
+would misstate it. `wide` is true when `factor` is over 3, or when the band's
+row rests on fewer than 5 recording clusters of its class. Such a band is too
+wide or too thinly calibrated to plan on, and the page says so instead of
+printing the number.
+
+The bands are calibrated per model class, the decode engine's MoE class (the
+class table's `M`: `moe-ep`, `moe-tp`, `dense`, or `unknown` where the engine's
+configuration was not read), on held-out error: each recording cluster left out
+in turn, the quantile of the others' log error at 0.80. On the development
+recordings the held-out coverage was 0.76 to 0.80 for the `model` TTFT and TPOT
+bands of both classes read, and 0.79 to 0.80 for the TPOT ITL band. The bias is
+not taken out: a band is centred on its figure.
 
 `calibration` says what the band was calibrated on:
 
 | Value | Meaning |
 | --- | --- |
-| `class` | Held-out figures of the figure's own statistic and class (P/D or aggregated, how V_P was learned, one or more prefill pods). |
-| `pooled` | A wider pool: the figure's class had fewer than 5 recording clusters. Every shipped band was calibrated on P/D recordings only, so an aggregated figure's band is a P/D pool, and its `reason` says so. |
-| `untested` | A cell of exactly 5 recording clusters: it meets the rule, but no held-out test ever scored it. Today: every TTFT `model` band, and the `atMost` bands of TPOT and of the TTFT p90 and p95. |
+| `class` | Held-out figures of the figure's own statistic and model class. |
+| `pooled` | A wider pool: every class, or every statistic of the figure's class, where no row of its own statistic and class was calibrated. |
+| `untested` | A row no held-out fold scored. No shipped band is untested today. |
 | `own-fit` | The trend's own steps, each left out in turn: no calibration covers it, and it may hold less than it says. |
 | `span` | A limit the model priced, on a fleet limit's estimate: its span over V_P and f (`sensitivity`). It is never tested on held-out figures. |
 

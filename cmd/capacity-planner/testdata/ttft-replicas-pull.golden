@@ -1,6 +1,6 @@
 knee            27.36 r/s   decode, batch cap binds at fill 0.680; OUTSIDE VALIDATED REGION (--assume-vp stated, which the run did not price)
 operating rate  23.26 r/s   0.85 x knee (scaleUpThreshold)
-mean TPOT       3.34 ms     [2.19 .. 5.10]   line ols, observed fill up to 0.58; OUTSIDE VALIDATED REGION (arrivals not measured (Poisson assumed), measured at Ca^2 0.8 to 1.25)
+mean TPOT       3.34 ms     [2.06 .. 5.43]   line ols, observed fill up to 0.58; OUTSIDE VALIDATED REGION (arrivals not measured (Poisson assumed), measured at Ca^2 0.8 to 1.25)
 prefill knee    39.98 r/s   [29.55 .. 54.10] N_p 2 x V_P 30000 / (f 1.5 x 1000 tokens); OUTSIDE VALIDATED REGION (arrivals not measured (Poisson assumed), measured at Ca^2 0.8 to 1.25); V_P ASSUMED; a ASSUMED
 TTFT p90        247.8 ms    [168.0 .. 560.5] end to end; OUTSIDE VALIDATED REGION (arrivals not measured (Poisson assumed), measured at Ca^2 0.8 to 1.25); V_P ASSUMED; a ASSUMED
                 (bands: V_P and f +-15%, a sweep, not a confidence interval)

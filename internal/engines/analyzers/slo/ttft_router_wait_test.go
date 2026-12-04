@@ -121,6 +121,7 @@ var notOnTheTTFTPath = map[string]string{
 	"AssumedTPOTRatio":              "TPOT",
 	"BorrowedLine":                  "decode line",
 	"CoarseTPOTBucket":              "TPOT",
+	"DecodeClassPrior":              "decode line: the class prior a cold start is priced on",
 	"DecodeFallbackLine":            "planner only: decode-fallback-line is off from the analyzer's constructor; decode line",
 	"DecodeLoopGain":                "TPOT: the decode loop's gain",
 	"EngineTPOTHistogram":           "TPOT",
