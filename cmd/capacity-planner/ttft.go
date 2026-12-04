@@ -642,7 +642,7 @@ func (f *answerFlags) readFleet(st *learnreplay.State, ps *learnreplay.PrefillSt
 	// Off by default, as in the SLO analyzer (whatif.DefaultPSOnsets,
 	// whatif.DefaultChargeDecodeGate).
 	pf.fleet.PSOnsets, pf.fleet.ChargeDecodeGate = f.psOnsets, f.chargeDecodeGate
-	pf.fleet.E2E = f.e2eTarget
+	pf.fleet.E2E, pf.fleet.E2ESizing = f.e2eTarget, f.e2eSizing
 	pf.fleet.Prefill.RunningCap = f.prefillRunningCap
 	// The prefill engines' context window bounds the prompt spread's top
 	// bucket (whatif.ReadPromptSpreadWithin); unknown, it is left open.

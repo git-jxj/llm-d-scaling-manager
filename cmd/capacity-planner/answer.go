@@ -118,8 +118,10 @@ type answerFlags struct {
 	ttft, ttftPercentile, prefillVariant, inputBucket string
 	// e2e is --e2e, the end-to-end target of the requests sent with no
 	// stream, and e2eTarget it parsed (checkTTFT), or set by the server.
-	e2e                                  string
-	e2eTarget                            whatif.E2ETarget
+	e2e       string
+	e2eTarget whatif.E2ETarget
+	// e2eSizing is --e2e-sizing (whatif.TTFTFleet.E2ESizing).
+	e2eSizing                            bool
 	assumeVP, assumePromptCV, arrivalCV2 float64
 	// statedPromptMaxRatio is the bound of the histogram a stated cv was
 	// read from (whatifapi.Knobs.PromptMaxRatio): a backtest's step. No
@@ -289,7 +291,9 @@ func (f *answerFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&f.ttft, "ttft", "", "the TTFT target of slo-to-rate, end to end: a mean (200ms) or a percentile (200ms@p95)")
 	fs.StringVar(&f.ttftPercentile, "ttft-percentile", "", "the TTFT percentile, in percent (90); on replicas-to-slo, default the policy's, else 90")
 	fs.StringVar(&f.e2e, "e2e", "", "the end-to-end target of the requests sent with no stream, a mean (20s) or a percentile (20s@p90): "+
-		"they are not in the TTFT, and only this target adds replicas for them; read with the TTFT priced")
+		"they are not in the TTFT; judged and reported, and sized on only with --e2e-sizing; read with the TTFT priced")
+	fs.BoolVar(&f.e2eSizing, "e2e-sizing", whatif.DefaultE2ESizing, "experimental, not scored: let --e2e hold the TTFT rate down "+
+		"(bound non-streamed end-to-end); off, the end-to-end target is judged and reported only")
 	fs.Float64Var(&f.assumeVP, "assume-vp", 0, "V_P, a prefill pod's prompt tokens per second, in place of the learned one (flagged)")
 	fs.Float64Var(&f.assumePromptCV, "assume-prompt-cv", 0, "the prompt's coefficient of variation, 0 to 3, in place of the measured one or the default 2 (flagged)")
 	fs.StringVar(&f.flowControl, "flow-control", "", "the router's flow control, on or off, in place of its inference from the queue series (flagged as stated)")

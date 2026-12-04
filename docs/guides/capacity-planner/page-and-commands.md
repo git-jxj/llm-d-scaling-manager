@@ -992,11 +992,13 @@ end (the streamed TTFT plus their output at the decode TPOT). The planner
 learns the share and the length from the router's `streaming="false"` TTFT
 series, or behind a coordinator from its TTFT and TPOT counts.
 
-They add no replica unless you give them a target of their own:
+They add no replica. Give them a target of their own and it is judged:
 `--e2e 30s@p90` on `slo-to-rate`, `replicas-to-slo`, `at-replicas` and
 `day-plan`, `slo.e2e` in a plan request ([API](api.md)), or `#e2e=30@p90` in
-the page's link. With a target, the fleet's limit stops where they miss it,
-and the binding target reads `non-streamed end-to-end`.
+the page's link. The figure says whether they meet it. Sizing on it is
+experimental and not scored: only with `--e2e-sizing` does the fleet's
+limit stop where they miss it, the binding target then reading
+`non-streamed end-to-end`.
 
 ## Find the fleet a rate needs
 

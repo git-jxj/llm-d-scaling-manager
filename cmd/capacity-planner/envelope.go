@@ -99,7 +99,7 @@ var (
 		// line's slope is flagged DecodeLoopGain, which no envelope row
 		// allows, so it, and it alone, reads outside.
 		decodeLoopGainFlag}
-	flagsOutside = []string{"batch-cap", "assume-tpot-ratio", "assume-vp", "assume-a", "assume-router-hop", "price-router-wait",
+	flagsOutside = []string{"e2e-sizing", "batch-cap", "assume-tpot-ratio", "assume-vp", "assume-a", "assume-router-hop", "price-router-wait",
 		"ps-onsets", "prefill-running-cap", "charge-decode-gate", "input-bucket", "engine", "engine-args", "prefill-engine-args", "gpus-per-replica",
 		"accelerator", "policy", "engine-image", "vllm-version", "imbalance-across-counts", "assume-transfer-base",
 		"load-aware-router",

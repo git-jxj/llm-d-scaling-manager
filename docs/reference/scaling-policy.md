@@ -2185,7 +2185,9 @@ slo:
   e2e: {target: 30s, percentile: 90}   # requests sent with no stream only
 ```
 
-Without `slo.e2e` no replica is added for their latency. It is read with a
+The target is judged and reported; no replica is added for their latency
+yet, with or without it: sizing on it waits for its prediction to be scored.
+It is read with a
 `slo.ttft` target, and only where the non-streamed requests are priced apart
 (`slo-ttft-stream-split`): the capacity planner does that by default (its
 `--e2e` flag sets the same target); the controller does not yet, and its

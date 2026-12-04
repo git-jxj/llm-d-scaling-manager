@@ -599,9 +599,13 @@ type TTFTFleet struct {
 	// E2E is an end-to-end target for the requests sent with no stream,
 	// zero for none (ttft_nonstreamed.go). Read only with
 	// DecodeTerm.StreamSplit and a mix learned: TTFTAt judges it
-	// (TTFT.NonStreamed) and RateForTTFT caps the rate where it holds
-	// (BoundE2E). Never set, no replica is added for them.
+	// (TTFT.NonStreamed), and with E2ESizing RateForTTFT caps the rate where
+	// it holds (BoundE2E). Never set, no replica is added for them.
 	E2E E2ETarget
+	// E2ESizing lets the end-to-end target hold the TTFT rate down, opt-in
+	// and off by default (DefaultE2ESizing): the end-to-end prediction is
+	// not scored yet. Off, the target is judged and reported only.
+	E2ESizing bool
 }
 
 // DecodeTTFT is the decode engine's mean TTFT, measured: on P/D, the time from
@@ -2483,9 +2487,10 @@ func RateForTTFT(fl TTFTFleet, t TTFTTarget) Result {
 			flags = append(flags, HeldByDecodeAdmission)
 		}
 	}
-	if fl.E2E.Set() {
-		// The non-streamed requests' end-to-end target, set by the caller:
-		// the only way their latency holds the rate down.
+	if fl.E2E.Set() && fl.E2ESizing {
+		// The non-streamed requests' end-to-end target, set by the caller
+		// and sized on with E2ESizing: the only way their latency holds the
+		// rate down.
 		e2e, priced, u := pl.e2eRate(fl.E2E, limit)
 		switch {
 		case u != nil:

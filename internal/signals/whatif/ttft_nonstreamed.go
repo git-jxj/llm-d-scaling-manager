@@ -36,6 +36,11 @@ func (t E2ETarget) Set() bool { return t.Seconds > 0 }
 // (TTFTFleet.E2E), where it holds a TTFT rate below the TTFT target's own.
 const BoundE2E Bound = "non-streamed end-to-end"
 
+// DefaultE2ESizing is TTFTFleet.E2ESizing's default: off until the
+// end-to-end prediction is scored against the measured streaming="false"
+// histograms. The CLI's --e2e-sizing turns it on for one answer.
+const DefaultE2ESizing = false
+
 // NonStreamed is the requests sent with no stream, priced at one rate beside
 // the TTFT (the file's comment).
 type NonStreamed struct {

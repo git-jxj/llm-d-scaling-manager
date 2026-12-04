@@ -325,8 +325,11 @@ fill (`whatif.TTFT.NonStreamed`). The share and the output length are mix
 inputs, learned in the decode term's window (`prefill.StreamMixFit`): off the
 EPPs' `streaming="false"` TTFT series (`domain.RouterLatency.NonStreamedTTFT*`)
 where the router exports it, otherwise off a coordinator's client TTFT, as
-the rest's share was. They are judged, and hold the TTFT rate down
-(`whatif.BoundE2E`), only against `slo.e2e`. Off, a coordinator's share is
+the rest's share was. They are judged only against `slo.e2e`, and that
+target holds the TTFT rate down (`whatif.BoundE2E`) only with
+`whatif.TTFTFleet.E2ESizing`, off by default (`DefaultE2ESizing`, the
+planner's `--e2e-sizing`; the controller never sets it) until the
+prediction is scored. Off, a coordinator's share is
 mixed into the TTFT as before; on, the controller logs
 `slo-ttft-nonstreamed` beside `slo-ttft-variant`. On a fleet with neither
 series nor coordinator it moves no figure.

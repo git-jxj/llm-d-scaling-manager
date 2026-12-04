@@ -2,6 +2,7 @@ package whatif
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -127,7 +128,7 @@ func TestStreamSplit_NoTargetAddsNoReplica(t *testing.T) {
 		t.Errorf("the rate moved: off %+v, on %+v", a, b)
 	}
 	// A target every rate meets does not move it either.
-	on.E2E = E2ETarget{Seconds: 1e4, Percentile: 0.9}
+	on.E2E, on.E2ESizing = E2ETarget{Seconds: 1e4, Percentile: 0.9}, true
 	if c := rateForTTFT(t, on, tg); !reflect.DeepEqual(a, c) {
 		t.Errorf("a lenient end-to-end target moved the rate: %+v, %+v", a, c)
 	}
@@ -143,6 +144,14 @@ func TestStreamSplit_AnE2ETargetHoldsTheRate(t *testing.T) {
 	floor := mustTTFT(t, ttftAt(t, on, 0, 0.9)).Seconds + generationAt(t, on, 0, 400)
 	// Half-way between the floor and the end-to-end time at the free rate.
 	on.E2E = E2ETarget{Seconds: (floor + at.Seconds + generationAt(t, on, free.Value, 400)) / 2, Percentile: 0.9}
+	// Without E2ESizing (the default) the target is judged, never sized on.
+	if got := mustAnswer(t, rateForTTFT(t, on, tg)); got.Value != free.Value || slices.Contains(got.Basis.BoundBy, BoundE2E) {
+		t.Fatalf("sized on with E2ESizing off: %+v, free %g", got, free.Value)
+	}
+	if ns := mustTTFT(t, ttftAt(t, on, free.Value, 0.9)).NonStreamed; ns == nil || ns.Met {
+		t.Fatalf("not judged with E2ESizing off: %+v", ns)
+	}
+	on.E2ESizing = true
 	held := mustAnswer(t, rateForTTFT(t, on, tg))
 	if !(held.Value < free.Value) {
 		t.Fatalf("held %g, free %g", held.Value, free.Value)
@@ -164,7 +173,7 @@ func TestStreamSplit_AnE2ETargetHoldsTheRate(t *testing.T) {
 // replica count meets it.
 func TestStreamSplit_AnE2ETargetUnderTheFloorIsRefused(t *testing.T) {
 	_, on := splitFleets(0.05, 0)
-	on.E2E = E2ETarget{Seconds: 0.5, Percentile: 0.9}
+	on.E2E, on.E2ESizing = E2ETarget{Seconds: 0.5, Percentile: 0.9}, true
 	u, ok := rateForTTFT(t, on, TTFTTarget{Seconds: 2, Percentile: 0.9}).(Unanswerable)
 	if !ok || u.Reason != TargetBelowFloor || !strings.Contains(u.Detail, "at or below their floor") {
 		t.Fatalf("got %+v", u)
