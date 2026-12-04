@@ -602,6 +602,16 @@ type TTFTFleet struct {
 	// DecodeTTFTUnmeasured, which no caller acts on.
 	DecodeTTFT  DecodeTTFT
 	FlowControl FlowControl
+	// E2E is an end-to-end target for the requests sent with no stream,
+	// zero for none (ttft_nonstreamed.go). Read only with
+	// DecodeTerm.StreamSplit and a mix learned: TTFTAt judges it
+	// (TTFT.NonStreamed), and with E2ESizing RateForTTFT caps the rate where
+	// it holds (BoundE2E). Never set, no replica is added for them.
+	E2E E2ETarget
+	// E2ESizing lets the end-to-end target hold the TTFT rate down, opt-in
+	// and off by default (DefaultE2ESizing): the end-to-end prediction is
+	// not scored yet. Off, the target is judged and reported only.
+	E2ESizing bool
 }
 
 // DecodeTTFT is the decode engine's mean TTFT, measured: on P/D, the time from
@@ -2393,6 +2403,9 @@ func TTFTAt(fl TTFTFleet, rate, q float64) Result {
 	if u := checkPercentile(q); u != nil {
 		return *u
 	}
+	if u := checkE2E(fl.E2E); u != nil {
+		return *u
+	}
 	pl, u := fl.plan()
 	if u != nil {
 		return *u
@@ -2401,6 +2414,7 @@ func TTFTAt(fl TTFTFleet, rate, q float64) Result {
 	if p.u != nil {
 		return *p.u
 	}
+	p.out.NonStreamed = pl.nonStreamedAt(rate, fl.E2E)
 	return p.out
 }
 
@@ -2455,6 +2469,9 @@ func RateForTTFT(fl TTFTFleet, t TTFTTarget) Result {
 		return refuse(InvalidInput, fmt.Sprintf("TTFT target %g s", t.Seconds))
 	}
 	if u := checkPercentile(t.Percentile); u != nil {
+		return *u
+	}
+	if u := checkE2E(fl.E2E); u != nil {
 		return *u
 	}
 	pl, u := fl.plan()
@@ -2518,6 +2535,20 @@ func RateForTTFT(fl TTFTFleet, t TTFTTarget) Result {
 			// prefill side alone allows.
 			by = append(by, BoundDecodeAdmission)
 			flags = append(flags, HeldByDecodeAdmission)
+		}
+	}
+	if fl.E2E.Set() && fl.E2ESizing {
+		// The non-streamed requests' end-to-end target, set by the caller
+		// and sized on with E2ESizing: the only way their latency holds the
+		// rate down.
+		e2e, priced, u := pl.e2eRate(fl.E2E, limit)
+		switch {
+		case u != nil:
+			return *u
+		case priced && !(e2e > 0):
+			return refuse(TargetBelowFloor, fmt.Sprintf("end-to-end target %.4g s: no positive rate meets it", fl.E2E.Seconds))
+		case priced && e2e < full*(1-1e-6):
+			full, by = e2e, []Bound{BoundE2E}
 		}
 	}
 	// The answer is the rate priced, under the cap: at an onset itself the

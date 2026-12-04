@@ -69,6 +69,7 @@ func figureOf(r whatif.Result, unit string, worseIsHigh bool) Figure {
 			f.Streamed = ptr(v.Streamed)
 		}
 		f.Steps = TTFTStepsOf(v.Steps)
+		f.NonStreamed = NonStreamedOf(v.NonStreamed)
 		return f
 	case whatif.Unanswerable:
 		return Figure{Refused: refusalOf(v)}

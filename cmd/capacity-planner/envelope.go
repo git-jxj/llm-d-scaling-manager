@@ -43,7 +43,7 @@ func resultFlags(r whatif.Result) []whatif.Flag {
 var (
 	flagsInside = []string{"recording", "cycle", "model", "namespace", "variant", "decode", "prefill", "prefill-variant",
 		"assume-input-tokens", "assume-output-tokens", "assume-prompt-cv", "arrival-cv2", "flow-control", "headroom", "rate",
-		"seed", "o", "output", "ttft", "ttft-percentile", "tpot", "tpot-percentile",
+		"seed", "o", "output", "ttft", "ttft-percentile", "tpot", "tpot-percentile", "e2e",
 		"prometheus", "bearer-token-file", "ca-file", "insecure-skip-verify", "timeout", "kube-state-metrics", "role-of",
 		"from", "to", "step", "force", "no-self-check",
 		// It moves no figure's value, and it can move a figure's verdict. The
@@ -100,7 +100,7 @@ var (
 		// carries the recording's saturation events by resource
 		// (saturation_events.go).
 		saturationEventsFlag}
-	flagsOutside = []string{"batch-cap", "assume-tpot-ratio", "assume-vp", "assume-a", "assume-router-hop", "price-router-wait",
+	flagsOutside = []string{"e2e-sizing", "batch-cap", "assume-tpot-ratio", "assume-vp", "assume-a", "assume-router-hop", "price-router-wait",
 		"ps-onsets", "prefill-running-cap", "charge-decode-gate", "input-bucket", "engine", "engine-args", "prefill-engine-args", "gpus-per-replica",
 		"accelerator", "policy", "engine-image", "vllm-version", "imbalance-across-counts", "assume-transfer-base",
 		"load-aware-router",

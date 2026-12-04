@@ -229,6 +229,13 @@ func (f *answerFlags) checkTTFT() error {
 	case f.ttftFlagged() && f.set["headroom"] && !(f.headroom > 0 && f.headroom <= 1):
 		return usagef("--headroom %g, want a fraction of the knee in (0, 1]", f.headroom)
 	}
+	if f.e2e != "" {
+		t, err := parseE2E(f.e2e)
+		if err != nil {
+			return err
+		}
+		f.e2eTarget = t
+	}
 	return nil
 }
 
@@ -302,6 +309,29 @@ func (f *answerFlags) rateTTFT() (*ttftQuestion, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	return t, nil
+}
+
+// parseE2E reads --e2e as --ttft is read: a duration, and optionally "@p"
+// and a percentile in percent; no percentile is the mean.
+func parseE2E(s string) (whatif.E2ETarget, error) {
+	value, pct, hasPct := strings.Cut(s, "@")
+	d, err := time.ParseDuration(value)
+	if err != nil {
+		return whatif.E2ETarget{}, usagef("--e2e %q: %v", s, err)
+	}
+	if d <= 0 {
+		return whatif.E2ETarget{}, usagef("--e2e %q: want a target above 0", s)
+	}
+	t := whatif.E2ETarget{Seconds: d.Seconds()}
+	switch {
+	case hasPct && !strings.HasPrefix(pct, "p"):
+		return whatif.E2ETarget{}, usagef("--e2e %q: a percentile is written @p90", s)
+	case hasPct:
+		if t.Percentile, err = parseTTFTPercent("--e2e", pct); err != nil {
+			return whatif.E2ETarget{}, err
+		}
 	}
 	return t, nil
 }
@@ -613,6 +643,7 @@ func (f *answerFlags) readFleet(st *learnreplay.State, ps *learnreplay.PrefillSt
 	// Off by default, as in the SLO analyzer (whatif.DefaultPSOnsets,
 	// whatif.DefaultChargeDecodeGate).
 	pf.fleet.PSOnsets, pf.fleet.ChargeDecodeGate = f.psOnsets, f.chargeDecodeGate
+	pf.fleet.E2E, pf.fleet.E2ESizing = f.e2eTarget, f.e2eSizing
 	pf.fleet.Prefill.RunningCap = f.prefillRunningCap
 	// The prefill engines' context window bounds the prompt spread's top
 	// bucket (whatif.ReadPromptSpreadWithin); unknown, it is left open.
@@ -1932,6 +1963,9 @@ func (o operatingTTFT) writeRows(b *strings.Builder) {
 			fmt.Fprintf(b, "%-16s(%s if prefill and decode waits were independent)\n", "", msText(v.Independent))
 		}
 		fmt.Fprintf(b, "%-16s(floor %s, pooled %s, worst pod utilization %.3f)\n", "", msText(v.Floor), msText(v.Pooled), v.PrefillUtilization)
+		if ns := v.NonStreamed; ns != nil {
+			row(b, "non-streamed", nonStreamedValue(*ns), "", nonStreamedBasis(*ns))
+		}
 	case whatif.Unanswerable:
 		fmt.Fprintf(b, "%-16s%s\n", o.q.label(), refusedText(v))
 	}

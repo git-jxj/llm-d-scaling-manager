@@ -832,6 +832,12 @@ func ReportQueryOf(req ReportRequest) (ReportQuery, error) {
 		q.Headroom = *req.Headroom
 	}
 	if o := req.SLO; o != nil {
+		if o.E2E != nil {
+			// The report judges the streamed TTFT and the TPOT against what
+			// was measured; nothing measured is judged on the non-streamed
+			// requests' end-to-end time.
+			return q, InputErrorf("slo.e2e: the report reads no end-to-end target; plan, size and day plan price it")
+		}
 		var err error
 		if q.TTFT, err = reportTarget("slo.ttft", o.TTFT); err != nil {
 			return q, err

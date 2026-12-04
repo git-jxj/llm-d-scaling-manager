@@ -682,6 +682,7 @@ func (s *servedState) fleetAtImbalance(k whatifapi.Knobs, fixedF float64) (*serv
 		f.assumeITLB = seconds(*a.ITLB).String()
 		set("assume-itl-b")
 	}
+	f.e2eTarget = k.E2E
 	if k.ArrivalCV2 != nil {
 		f.arrivalCV2 = *k.ArrivalCV2
 		set("arrival-cv2")

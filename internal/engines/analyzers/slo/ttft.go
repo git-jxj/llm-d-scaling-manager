@@ -176,6 +176,21 @@ const SwitchTTFTDecodeSpeculatingHeld = "slo-ttft-decode-speculating-held"
 // off from the constructor, so the controller never runs it.
 const SwitchTTFTHopWindowMeans = "slo-ttft-hop-window-means"
 
+// SwitchTTFTStreamSplit is the replay switch for whatif.DecodeTerm.StreamSplit:
+// on, the requests sent with no stream never enter the TTFT, which is the
+// streamed requests' alone and sized against the TTFT target, and their
+// end-to-end time is priced beside it from the share and output length the
+// decode term's window learns (prefill.StreamMixFit): read off the EPPs'
+// streaming="false" TTFT series where the router exports them, else off a
+// coordinator's client TTFT. It is judged, and holds the rate down, only
+// against an end-to-end target the policy sets (config.SLOPolicy.E2E). Off,
+// as before: behind a coordinator its share is mixed into the TTFT. On a
+// fleet with no non-streamed series and no coordinator it moves no figure.
+// Planner-only: off from the constructor, so the controller prices as
+// before until it is validated (issue llm-d-incubation/llm-d-scaling-manager#169
+// tracks the backport).
+const SwitchTTFTStreamSplit = "slo-ttft-stream-split"
+
 // SwitchTTFTDecodeGateCharge is the replay switch for
 // whatif.TTFTFleet.ChargeDecodeGate: on, the published rate is charged the
 // share of time the decode flow-control gate is closed below its onset, in
@@ -705,6 +720,7 @@ func (a *Analyzer) priceTTFTVariants(logger logr.Logger, input domain.AnalyzerIn
 			RestLevel: a.ttftPrefillQueueTail,
 		})
 		t := whatif.TermFromEstimate(est)
+		t.StreamSplit = a.ttftStreamSplit
 		term = &t
 	}
 	arrival := modelArrival(input, fleet)
@@ -745,6 +761,7 @@ func (a *Analyzer) priceTTFTVariants(logger logr.Logger, input domain.AnalyzerIn
 		}
 		in.tier = a.tierHit(ttftWindowKey(input.Namespace, input.ModelID, v), pods)
 		in.outputSpreadUnread = a.outputSpreadUnread(fleet)
+		in.e2e = e2eTarget(cfg.SLO)
 		p := gateOrPrice(&in, fresh, arrival, target)
 		if onTTFTPriced != nil {
 			onTTFTPriced(in, arrival, target)
@@ -1013,4 +1030,38 @@ func logTTFT(logger logr.Logger, input domain.AnalyzerInput, variant string, in 
 		"hopHeldPrompt", term.Hop.HeldPromptTokens, "hopRefused", string(term.HopRefused),
 		// Both calls' refusals.
 		"rateRefused", refusal(p.rateRefused), "ttftRefused", refusal(p.atRefused))
+	if p.at != nil && p.at.NonStreamed != nil {
+		logNonStreamed(log, input, variant, *p.at.NonStreamed)
+	}
+}
+
+// e2eTarget is the policy's end-to-end target for the requests sent with no
+// stream, zero with none (config.SLOPolicy.E2E).
+func e2eTarget(s *config.SLOPolicy) whatif.E2ETarget {
+	if s == nil || s.E2E == nil {
+		return whatif.E2ETarget{}
+	}
+	return whatif.E2ETarget{Seconds: s.E2E.Target.Seconds(), Percentile: float64(s.E2EPercentile()) / 100}
+}
+
+// logNonStreamed is the variant's non-streamed requests beside its TTFT line
+// (whatif.TTFT.NonStreamed): their share and output length as learned,
+// their end-to-end time at the current rate, and the end-to-end target's
+// verdict where the policy sets one. Its own line, so the TTFT line keeps
+// its fields.
+func logNonStreamed(log logr.Logger, input domain.AnalyzerInput, variant string, ns whatif.NonStreamed) {
+	nan := math.NaN()
+	target, percentile, at := nan, nan, nan
+	var unmet bool
+	if ns.Target.Set() {
+		target, percentile = ns.Target.Seconds, ns.Target.Percentile
+		if ns.Refused == "" {
+			at, unmet = ns.AtTarget, !ns.Met
+		}
+	}
+	log.Info("slo-ttft-nonstreamed",
+		"modelID", input.ModelID, "namespace", input.Namespace, "variant", variant,
+		"share", ns.Share, "outputTokens", ns.OutputTokens, "source", ns.Source, "measured", ns.MeasuredSeconds,
+		"generation", ns.Generation, "mean", ns.Mean, "p50", ns.P50, "p90", ns.P90, "p95", ns.P95,
+		"e2eTarget", target, "e2ePercentile", percentile, "e2eAtTarget", at, "e2eUnmet", unmet, "refused", ns.Refused)
 }

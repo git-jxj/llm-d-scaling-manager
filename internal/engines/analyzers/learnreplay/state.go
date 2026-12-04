@@ -931,6 +931,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchDecodeClassPrior:          true,
 	}, PackageSLO: {
 		slo.SwitchTTFTHopUnqueued:           true,
+		slo.SwitchTTFTStreamSplit:           true,
 		slo.SwitchTTFTDecodeSpeculatingHeld: true,
 		slo.SwitchSpecAcceptedAtMostK:       true,
 		slo.SwitchCapAtStepBudget:           true,
@@ -1117,6 +1118,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	ttft.chunkedTail = opts.Switches[PackageSLO][slo.SwitchTTFTChunkedTailPS]
 	ttft.queueTail = opts.Switches[PackageSLO][slo.SwitchTTFTPrefillQueueTail]
 	ttft.hopWindowMeans = opts.Switches[PackageSLO][slo.SwitchTTFTHopWindowMeans]
+	ttft.streamSplit = opts.Switches[PackageSLO][slo.SwitchTTFTStreamSplit]
 	// Read once: the switches are set before the replay starts.
 	lineAtFloor := opts.Switches[PackageSaturation][saturation.SwitchITLLineAtFloor]
 	bandIntercept := opts.Switches[PackageSaturation][saturation.SwitchITLBandIntercept]
