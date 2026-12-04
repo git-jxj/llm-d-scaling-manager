@@ -387,8 +387,8 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	slo.SwitchTTFTPullWork: nil,
 
 	// llm-d-incubation/llm-d-scaling-manager#302 on the slo price: off from
-	// the constructor, so every controller golden replay runs it off, and on
-	// in the planner (shared knee, step 2). On, it moves
+	// the constructor since v0.14.1, and on in the planner (shared knee,
+	// step 2). On, it moves
 	// nothing: no committed recording runs a step budget under its
 	// cap times 1 + k. Its unit test holds it (heldBy).
 	slo.SwitchCapAtStepBudget: nil,
@@ -1546,8 +1546,8 @@ var earlierSeams = withMoves(k2DerivedWindowSeamMoves, withMoves(kvAboveContextS
 	saturation.SwitchDecodeFillMeanKV: nil,
 	// llm-d-incubation/llm-d-scaling-manager#302 holds the derived mu, and
 	// the planner's batch cap, to the batch the step budget runs: both off
-	// from the constructor, so every controller golden replay runs them off,
-	// and both on in the planner (the mu since shared knee, step 2); off
+	// from the constructor (the mu on since v0.14.1, after its held-out lab
+	// arm), and both on in the planner; off
 	// alone from all on moves nothing. On, they move nothing either: no
 	// committed recording runs a budget under its cap times 1 + k. Their unit
 	// tests hold them (heldBy).

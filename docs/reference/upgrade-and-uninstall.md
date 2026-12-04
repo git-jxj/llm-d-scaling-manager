@@ -173,6 +173,21 @@ the alerts and the ScaledObjects carry over.
   off in it. `backtest --rank-mixture-share-load-curve=false` prices as
   v0.14.0 did.
 
+#### A replica is priced at the batch its step budget runs
+
+- **What changed:** the switches `mu-at-step-budget` (saturation) and
+  `slo-cap-at-step-budget` (slo) are on. A vLLM replica is priced at no more
+  sequences than its step token budget runs: budget / ((1 + k) + d + P (1 + a) / O),
+  read from its flags, its traffic and its live speculative acceptance.
+- **What you see:** nothing on an engine whose budget holds its batch cap, which
+  is every engine at the default budget. A wide-EP decode with a small budget
+  and speculative decoding, or an aggregated engine whose long prompts take the
+  budget, is priced at the smaller batch, and the controller asks more replicas
+  for it. The held-out lab check read the batch within 3%.
+- **What you do:** nothing. To run as before, set
+  `mu-at-step-budget=false,slo-cap-at-step-budget=false` in
+  `LLMSM_ANALYZER_SWITCHES` ([advanced configuration](configuration-advanced.md)).
+
 #### The service rate names the resource that sets it
 
 - **What changed:** the controller reads each pod's CPU and memory against

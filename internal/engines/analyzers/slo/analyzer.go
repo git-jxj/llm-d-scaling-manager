@@ -382,8 +382,8 @@ const SwitchBatchCapPerRank = "slo-batch-cap-per-rank"
 // saturation analyzer's derived mu (issue
 // llm-d-incubation/llm-d-scaling-manager#302). vLLM's scheduler takes 1 + k
 // tokens of max_num_batched_tokens per running request and runs no more once
-// it is spent. Off from the constructor, as before: at the cap alone; on in
-// the planner (learnreplay.PlannerSwitches, shared knee step 2). On, it
+// it is spent. On from the constructor since v0.14.1, after its held-out lab
+// arm (saturation.SwitchMuAtStepBudget), and in the planner. On, it
 // moves nothing on a dense engine at the default budget, and prices a wide-EP
 // decode at the batched all-to-all's budget of 256 with MTP k = 3 at 64
 // sequences a rank where it priced 256. No recording holds such an engine:
@@ -413,6 +413,8 @@ func New(router RouterLatencySource, store *capacity.Store) *Analyzer {
 
 		batchCapAdmission: true,
 		batchCapPerRank:   true,
+		// The step budget's batch (SwitchCapAtStepBudget): on since v0.14.1.
+		capAtStepBudget: true,
 
 		ownSettle:            settle.NewTracker(),
 		ownSettled:           make(map[string]time.Time),
@@ -878,7 +880,10 @@ func (a *Analyzer) pricedBatchCap(params *capacity.EngineParams) (int64, string)
 		source = batchCapNone
 	}
 	if a.capAtStepBudget && params != nil && params.Engine != inferenceengine.EngineSGLang && batchCap > 0 {
-		if held := whatif.StepBudgetCap(batchCap, params.EffectiveMaxBatchedTokens, params.SpeculativeTokens()); held < batchCap {
+		// The draft model's slot from the flags; the prompt's share is the
+		// saturation analyzer's (whatif.StepBudgetCapMix), not priced here.
+		mix := whatif.StepBudgetMix{DraftSlots: whatif.DraftSlotsOf(params.SpeculativeConfig)}
+		if held := whatif.StepBudgetCapMix(batchCap, params.EffectiveMaxBatchedTokens, params.SpeculativeTokens(), mix); held < batchCap {
 			batchCap, source = held, batchCapStepBudget
 		}
 	}

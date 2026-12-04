@@ -310,7 +310,9 @@ func (c *cycle) decodePlannerCapacity(rm domain.ReplicaMetrics, kvReq, outputTok
 	variant := rm.VariantName
 	batchCap := c.a.pricingBatchCapFor(c.input.Namespace, c.input.ModelID, variant, params,
 		c.cfg.EnableBatchCapLearning, false)
-	batchCap = atStepBudget(batchCap, params, true)
+	// The computed prompt is not priced here: a decode pod computes none,
+	// and an aggregated pod's reads its prompt's share at the derived mu.
+	batchCap = atStepBudget(batchCap, params, true, stepMixOf(c.rolesByVariant[variant], 0, outputTokens, rm))
 	if batchCap.perRank <= 0 {
 		return 0
 	}

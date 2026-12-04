@@ -946,6 +946,7 @@ func NewSaturationAnalyzer(store *capacity.Store) *SaturationAnalyzer {
 		measuredK2:             make(map[string]measuredK2),
 		resourceWindows:        make(map[string]*resourceWindow),
 		capAtMemory:            true,
+		muAtStepBudget:         true,
 		hotRankHeld:            make(map[string]hotRankMemo),
 		decodeOwing:            make(map[string]*decodeOwingMemo),
 		decodeFillReads:        make(map[string]*decodeFillMemo),

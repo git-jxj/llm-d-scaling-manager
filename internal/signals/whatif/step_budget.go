@@ -1,6 +1,9 @@
 package whatif
 
-import "math"
+import (
+	"math"
+	"strings"
+)
 
 // StepBudgetCap is the most sequences one engine rank runs in a decode step:
 // its batch cap, perRank, never more than its step token budget holds.
@@ -78,4 +81,15 @@ func StepBudgetCapMix(perRank, budget int64, specTokens int, mix StepBudgetMix) 
 		return min(perRank, (budget+step-1)/step)
 	}
 	return min(perRank, int64(math.Ceil(float64(budget)/(float64(step)+prefill))))
+}
+
+// DraftSlotsOf is StepBudgetMix.DraftSlots for a vLLM speculative config,
+// --speculative-config's JSON as the flags state it: 1 where its method is
+// a draft model (vLLM v0.34, max_num_new_slots_for_drafting), 0 for any
+// other method or none.
+func DraftSlotsOf(speculativeConfig string) int {
+	if strings.Contains(speculativeConfig, `"draft_model"`) {
+		return 1
+	}
+	return 0
 }

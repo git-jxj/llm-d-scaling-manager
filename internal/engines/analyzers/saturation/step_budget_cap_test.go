@@ -27,10 +27,12 @@ func wideEPMTP() *capacity.EngineParams {
 	return p
 }
 
-// Both switches are off in a new analyzer: the controller's mu is as before.
+// The controller's mu is held to the budget from the constructor since
+// v0.14.1, after its held-out lab arm; the planner's own cap switch stays off
+// there (the planner turns it on).
 func TestStepBudgetCap_OffFromTheConstructor(t *testing.T) {
 	a := NewSaturationAnalyzer(capacity.NewStore())
-	assert.False(t, a.muAtStepBudget)
+	assert.True(t, a.muAtStepBudget)
 	assert.False(t, a.plannerCapAtStepBudget)
 	require.Contains(t, ReplaySwitchNames(), SwitchMuAtStepBudget)
 	require.Contains(t, ReplaySwitchNames(), SwitchPlannerCapAtStepBudget)
@@ -40,7 +42,7 @@ func TestStepBudgetCap_OffFromTheConstructor(t *testing.T) {
 // quarter of the mu off; at k = 1, 128.
 func TestStepBudgetCap_DerivedMuAtSpeculativeTokens(t *testing.T) {
 	on := func(a *SaturationAnalyzer) { a.muAtStepBudget = true }
-	off := stepDerivedMu(t, wideEPMTP(), nil)
+	off := stepDerivedMu(t, wideEPMTP(), func(a *SaturationAnalyzer) { a.muAtStepBudget = false })
 	assert.InDelta(t, 256, off["seqs"], 1e-9)
 	got := stepDerivedMu(t, wideEPMTP(), on)
 	assert.InDelta(t, 64, got["seqs"], 1e-9)
@@ -85,7 +87,7 @@ func stepDerivedMu(t *testing.T, params *capacity.EngineParams, edit func(*Satur
 func TestStepBudgetCap_DenseEngineUnmoved(t *testing.T) {
 	dense := deploymentParams()
 	on := stepDerivedMu(t, dense, func(a *SaturationAnalyzer) { a.muAtStepBudget = true })
-	off := stepDerivedMu(t, dense, nil)
+	off := stepDerivedMu(t, dense, func(a *SaturationAnalyzer) { a.muAtStepBudget = false })
 	assert.Equal(t, off["seqs"], on["seqs"])
 	assert.Equal(t, off["batchCapSource"], on["batchCapSource"])
 }

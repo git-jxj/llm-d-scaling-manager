@@ -817,8 +817,8 @@ type shapeSample struct {
 // calibrates on recordings where the full line is known. The planner always
 // answers; the band says how far off. The analyzer does not read it.
 //
-// The controller's two step-budget switches are on here and off from their
-// constructors (docs/proposals/shared-knee.md, step 2, "Batch and step
+// The controller's two step-budget switches are on here and, since their
+// held-out lab arm, on from their constructors too (docs/proposals/shared-knee.md, step 2, "Batch and step
 // budget"): saturation.SwitchMuAtStepBudget holds the derived mu's batch, and
 // slo.SwitchCapAtStepBudget the slo analyzer's, to ceil(budget / (1 + k)),
 // the batch the planner's knee is already held to
@@ -826,8 +826,8 @@ type shapeSample struct {
 // whatif.StepBudgetCap on the same engine flags, so the planner's replay of
 // the controller prices the batch its knee prices. They only lower a cap,
 // and no committed recording runs a budget under its cap times 1 + k, so no
-// golden moves. The controller turns them on after the lab check that a
-// rank's running count plateaus at the budget's batch.
+// golden moves. Both now read the corrected cap with the live acceptance
+// (whatif.StepBudgetCapMix).
 //
 // saturation.SwitchPlannerKVAtSaturation is planner-only and on here
 // (docs/proposals/shared-knee.md, step 3): the decode knee's slots held to
@@ -1658,13 +1658,37 @@ func (r *replayer) stateOf(in domain.AnalyzerInput, cycle int, now time.Time, sh
 			vs.MaxModelLenUnresolved = slices.Contains(params.Unresolved, "max_model_len") || slices.Contains(params.Unresolved, "context_length")
 		}
 		vs.BusiestRankFill = r.sat.BusiestRankFillFor(params)
-		vs.BatchCap, vs.BatchCapSource = r.sat.PricingBatchCap(in.Namespace, in.ModelID, vc.VariantName, params, learning)
+		vs.BatchCap, vs.BatchCapSource = r.sat.PricingBatchCapAt(in.Namespace, in.ModelID, vc.VariantName, params, learning,
+			stepMixOf(vs, in.ReplicaMetrics))
 		vs.SaturatedKV, _ = r.sat.MeasuredK2(in.Namespace, in.ModelID, vc.VariantName)
 		vs.Resources = r.sat.ResourceModels(in.Namespace, in.ModelID, vc.VariantName)
 		st.Variants = append(st.Variants, vs)
 	}
 	slices.SortFunc(st.Variants, func(a, b VariantState) int { return strings.Compare(a.Variant, b.Variant) })
 	return st
+}
+
+// stepMixOf is the step-budget mix a variant is priced at
+// (whatif.StepBudgetCapMix): the computed prompt a request (none on a P/D
+// decode), the output, and the accepted drafts a step its rows read live
+// this cycle, their mean; 0 where none read it, the lenient side.
+func stepMixOf(vs VariantState, rows []domain.ReplicaMetrics) whatif.StepBudgetMix {
+	mix := whatif.StepBudgetMix{OutputTokens: vs.Shape.OutputTokens}
+	if domain.CanonicalRole(vs.Role) != domain.RoleDecode {
+		mix.ComputedPrompt = vs.Shape.InputTokens * (1 - vs.Shape.PrefixHitRate)
+	}
+	var sum float64
+	var n int
+	for _, rm := range rows {
+		if rm.VariantName == vs.Variant && rm.SpecAcceptedPerStepKnown {
+			sum += rm.SpecAcceptedPerStep
+			n++
+		}
+	}
+	if n > 0 {
+		mix.Accepted = sum / float64(n)
+	}
+	return mix
 }
 
 // heldBandFor is v's HeldBand (VariantState.HeldBand): with the switch on,

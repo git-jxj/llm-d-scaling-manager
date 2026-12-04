@@ -1,6 +1,7 @@
 package saturation
 
 import (
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/inferenceengine"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/capacity"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
@@ -16,9 +17,14 @@ import (
 // priced at its max_num_seqs above that batch is priced at a
 // throughput it cannot run. Off, as before, at the batch cap alone.
 //
-// Off from the constructor, on in the planner (learnreplay.PlannerSwitches),
-// so the planner's replay of the controller prices the batch its knee does
-// (docs/proposals/shared-knee.md, step 2). The expected effect on: nothing on a dense engine
+// On from the constructor and in the planner (learnreplay.PlannerSwitches),
+// since v0.14.1: the planner's replay of the controller prices the batch its
+// knee does (docs/proposals/shared-knee.md, step 2), at the corrected cap
+// B / ((1 + k) + d + P (1 + a) / O) with the live accepted drafts a
+// (whatif.StepBudgetCapMix). On a lab staircase that cap read three arms
+// within 2% and a held-out arm, predicted before its data, at +2.9% (43.6
+// running against 42.4 at the measured a = 0.892); ceil(B / (1 + k)) read
+// 17% to 50% high. The expected effect on: nothing on a dense engine
 // with the default budget (8192 tokens against a cap of 256 or 1024, k up to
 // 7); a wide-EP decode with the batched all-to-all's budget of 256 and MTP
 // k = 3 is priced at 64 sequences a rank where it was priced at 256, so its
@@ -27,6 +33,21 @@ import (
 // direction, but no recording holds an MTP or a wide-EP engine to check it
 // on: the evidence is synthetic (the unit tests, from the scheduler's rule).
 const SwitchMuAtStepBudget = "mu-at-step-budget"
+
+// stepMixOf is a replica's step-budget mix (atStepBudget): the computed
+// prompt a request on its role (none on a P/D decode, whose prompt prefill
+// computed), the output, and the accepted drafts a step the replica read
+// live; an unread acceptance reads 0, the lenient side (a higher cap).
+func stepMixOf(role string, computedPrompt, outputTokens float64, rm domain.ReplicaMetrics) whatif.StepBudgetMix {
+	mix := whatif.StepBudgetMix{ComputedPrompt: computedPrompt, OutputTokens: outputTokens}
+	if domain.CanonicalRole(role) == domain.RoleDecode {
+		mix.ComputedPrompt = 0
+	}
+	if rm.SpecAcceptedPerStepKnown {
+		mix.Accepted = rm.SpecAcceptedPerStep
+	}
+	return mix
+}
 
 // SwitchPlannerCapAtStepBudget is SwitchMuAtStepBudget for the capacity
 // planner: the batch cap per rank the planner reads (PricingBatchCap), and so
@@ -73,13 +94,19 @@ const SwitchStepBudgetPromptReading = "step-budget-prompt-reading"
 // k is num_speculative_tokens as the flags state it; an MTP engine that
 // leaves it to the model's default reads k = 0 and is held to the budget
 // alone, the lenient side.
-func atStepBudget(p pricedBatchCap, params *capacity.EngineParams, on bool) pricedBatchCap {
+//
+// mix is what else a running request spends of the budget a step
+// (whatif.StepBudgetCapMix): its computed prompt over its output, at the
+// accepted drafts a step the engine reads live. The draft model's slot is
+// read here from the flags. The zero mix is ceil(budget / (1 + k)).
+func atStepBudget(p pricedBatchCap, params *capacity.EngineParams, on bool, mix whatif.StepBudgetMix) pricedBatchCap {
 	if !on || params == nil || params.Engine == inferenceengine.EngineSGLang {
 		return p
 	}
+	mix.DraftSlots = whatif.DraftSlotsOf(params.SpeculativeConfig)
 	// The resolved budget, as every other reader of it (steadyBatch, the
 	// k2 ITL bound): 0, unknown, caps nothing.
-	capped := whatif.StepBudgetCap(p.perRank, params.EffectiveMaxBatchedTokens, params.SpeculativeTokens())
+	capped := whatif.StepBudgetCapMix(p.perRank, params.EffectiveMaxBatchedTokens, params.SpeculativeTokens(), mix)
 	if p.perRank > 0 && capped < p.perRank {
 		p.perRank, p.source = capped, batchCapStepBudget
 	}
