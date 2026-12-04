@@ -3,6 +3,8 @@ package whatif
 import (
 	"math"
 	"slices"
+
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
 )
 
 // The per-resource table of the shared knee (docs/proposals/shared-knee.md,
@@ -32,17 +34,22 @@ const (
 	BoundCPU Bound = "cpu"
 	// BoundMemory is the knee set by a pod's memory against its limit.
 	BoundMemory Bound = "memory"
+	// BoundCompute is the rate the engine's compute and latency set: the
+	// service rate mu the controller prices a replica at, where no other
+	// resource caps it.
+	BoundCompute Bound = "compute"
 )
 
 // The components a resource row belongs to: the engine and the pods on the
-// request path.
+// request path (domain.ContainerComponent), the keys the TTFT breakdown
+// shares.
 const (
-	ComponentEngine       = "engine"
-	ComponentEPP          = "epp"
-	ComponentGateway      = "gateway"
-	ComponentCoordinator  = "coordinator"
-	ComponentTokenizer    = "tokenizer"
-	ComponentRoutingProxy = "routing-proxy"
+	ComponentEngine       = domain.ComponentEngine
+	ComponentEPP          = domain.ComponentEPP
+	ComponentGateway      = domain.ComponentGateway
+	ComponentCoordinator  = domain.ComponentCoordinator
+	ComponentTokenizer    = domain.ComponentTokenizer
+	ComponentRoutingProxy = domain.ComponentRoutingProxy
 )
 
 // UsePoint is one reading of a resource: its use, in the resource's unit,
@@ -155,21 +162,28 @@ func OnsetOf(points []UsePoint) Onset {
 // UseFit is a resource's use against the request rate a pod carries:
 // Use = Base + PerRate x rate, least squares over the points. OK is false
 // with fewer than OnsetMinPoints points, rates that do not vary, or a slope
-// that is not positive (a use that does not grow with load has no rate at
-// which it fills).
+// that is not positive and at least UseFitMinT standard errors (a use that
+// does not grow with load, or noise about a flat one, has no rate at which
+// it fills).
 type UseFit struct {
 	Base, PerRate float64
 	Points        int
 	OK            bool
 }
 
+// UseFitMinT is the least slope a use fit takes, in its standard errors.
+// Stated, not measured: two.
+const UseFitMinT = 2
+
 // FitUse fits use against rate over points with a finite use and rate.
 func FitUse(points []UsePoint) UseFit {
+	var ps []UsePoint
 	var n, sx, sy, sxx, sxy float64
 	for _, p := range points {
 		if !Finite(p.Use) || !Finite(p.Rate) || p.Rate < 0 {
 			continue
 		}
+		ps = append(ps, p)
 		n++
 		sx += p.Rate
 		sy += p.Use
@@ -183,12 +197,121 @@ func FitUse(points []UsePoint) UseFit {
 	}
 	out.PerRate = (n*sxy - sx*sy) / den
 	out.Base = (sy - out.PerRate*sx) / n
-	out.OK = out.PerRate > 0 && Finite(out.PerRate) && Finite(out.Base)
+	var sse float64
+	for _, p := range ps {
+		r := p.Use - out.At(p.Rate)
+		sse += r * r
+	}
+	se := math.Sqrt(sse / (n - 2) / (den / n))
+	out.OK = out.PerRate > 0 && Finite(out.PerRate) && Finite(out.Base) && out.PerRate >= UseFitMinT*se
 	return out
 }
 
 // At is the use the fit projects at rate.
 func (f UseFit) At(rate float64) float64 { return f.Base + f.PerRate*rate }
+
+// ResourceModel is what a resource's rows are read from, at any rate: its
+// stated or learned capacity and onset, and its use against the load
+// (docs/proposals/shared-knee.md, step 6). The controller reads it at the
+// cycle's rate, the planner at a what-if's; both call RowAt.
+type ResourceModel struct {
+	Component string
+	Resource  Bound
+	Unit      string
+	// Full and Onset are the capacity and the degradation onset, in Unit.
+	Full, Onset Limit
+	// Fit is the use against a pod's request rate; Now the use read last,
+	// at NowRate.
+	Fit          UseFit
+	Now, NowRate float64
+	// Pods is, for a request-path component, the pods that carried its load
+	// at the last reading (an engine row's is 0: one pod a replica).
+	Pods int
+	// Basis says what the figures rest on.
+	Basis string
+}
+
+// perPodRate is the rate one pod of m's component carries when the fleet
+// carries fleetRate over replicas replicas: an engine pod's share of the
+// replicas, a request-path pod's share of its component's pods.
+func (m ResourceModel) perPodRate(fleetRate float64, replicas int) float64 {
+	if m.Component != ComponentEngine {
+		return fleetRate / float64(max(m.Pods, 1))
+	}
+	return fleetRate / float64(max(replicas, 1))
+}
+
+// fleetPods is the pods of m's component that carry the fleet's rate at
+// replicas replicas.
+func (m ResourceModel) fleetPods(replicas int) int {
+	if m.Component != ComponentEngine {
+		return max(m.Pods, 1)
+	}
+	return max(replicas, 1)
+}
+
+// RowsAt is every model's row when the fleet carries fleetRate requests a
+// second over replicas replicas of the variant: the planner's what-if at any
+// replica count, and the controller's at its own. A row's use and knee are
+// one pod's.
+func RowsAt(models []ResourceModel, fleetRate float64, replicas int) []ResourceRow {
+	rows := make([]ResourceRow, len(models))
+	for i, m := range models {
+		rows[i] = m.RowAt(m.perPodRate(fleetRate, replicas))
+	}
+	return rows
+}
+
+// FleetKneeOf is the shared knee of the models' rows (RowsAt) in requests a
+// second over the fleet at replicas replicas: each row's knee times the pods
+// that carry it, an engine row's over the replicas, a request-path row's
+// over its own pods, which do not scale with the replicas. FloorOf: a lower
+// bound never sets it (KneeOfResources). Divide by replicas for a replica's.
+func FleetKneeOf(models []ResourceModel, rows []ResourceRow, replicas int) Least {
+	limits := make([]Limit, len(rows))
+	for i, r := range rows {
+		l := r.Knee
+		if l.seen() {
+			l.Value *= float64(models[i].fleetPods(replicas))
+		}
+		limits[i] = l
+	}
+	return FloorOf(limits...)
+}
+
+// RowAt is the model's row at rate per pod: the use the fit projects there
+// (the last reading, at its own rate, where the fit is not OK), and the
+// knee at the onset (NewResourceRow).
+func (m ResourceModel) RowAt(rate float64) ResourceRow {
+	use := m.Now
+	if m.Fit.OK && Finite(rate) && rate >= 0 && rate != m.NowRate {
+		use = m.Fit.At(rate)
+	}
+	return NewResourceRow(m.Component, m.Resource, m.Unit, use, m.Full, m.Onset, m.Fit, m.Basis)
+}
+
+// MemoryCliffMargin is the share of a container's memory limit a memory
+// row keeps free: its onset is the limit less this, a hard cap, since past
+// the limit the pod is killed rather than slowed. Stated, not measured: 5%.
+// MemoryWarnHeadroom is the headroom under which a memory row is flagged
+// (MemoryNearLimit): 15%.
+const (
+	MemoryCliffMargin  = 0.05
+	MemoryWarnHeadroom = 0.15
+)
+
+// MemoryNearLimit flags a memory row whose headroom to its cliff is under
+// MemoryWarnHeadroom.
+const MemoryNearLimit Flag = "MemoryNearLimit"
+
+// MemoryOnset is the memory row's onset for a stated limit: the limit less
+// MemoryCliffMargin, stated; not seen without a limit.
+func MemoryOnset(limit float64, known bool) Limit {
+	if !known || !(limit > 0) || !Finite(limit) {
+		return NotSeen(BoundMemory)
+	}
+	return Limit{By: BoundMemory, Value: limit * (1 - MemoryCliffMargin), Source: LimitStated}
+}
 
 // RateAt is the rate at which the fit's use reaches use, NaN where the fit
 // is not OK; 0 where the base alone is at or past it.
@@ -222,8 +345,10 @@ type ResourceRow struct {
 	// the limit this row hands the shared minimum, with the onset's source;
 	// not seen where no fit converts the use to a rate.
 	Knee Limit
-	// Basis says, in words, what the figures rest on.
+	// Basis says, in words, what the figures rest on, and Flags what the
+	// row warns of (MemoryNearLimit).
 	Basis string
+	Flags []Flag
 }
 
 // NewResourceRow fills Utilization and Headroom from use, full and onset,
@@ -240,8 +365,18 @@ func NewResourceRow(component string, by Bound, unit string, use float64, full, 
 	}
 	if onset.seen() {
 		if k := fit.RateAt(onset.Value); Finite(k) {
-			r.Knee = Limit{By: by, Value: k, Source: onset.Source}
+			// A stated onset (a limit less a margin) reaches a rate only
+			// through the fit: the knee is derived. A measured or
+			// lower-bound onset keeps its source.
+			src := onset.Source
+			if src == LimitStated {
+				src = LimitDerived
+			}
+			r.Knee = Limit{By: by, Value: k, Source: src}
 		}
+	}
+	if by == BoundMemory && r.Headroom < MemoryWarnHeadroom {
+		r.Flags = append(r.Flags, MemoryNearLimit)
 	}
 	return r
 }

@@ -568,6 +568,11 @@ type SaturationAnalyzer struct {
 	// whatever the switch (noteMeasuredK2), under mu.
 	plannerKVAtSaturation bool
 	measuredK2            map[string]measuredK2
+	// resourceKnees is SwitchResourceKnees (resource_knees.go): off from
+	// the constructor, on in the planner. resourceWindows is each pod
+	// resource row's readings, kept only while it is on, under mu.
+	resourceKnees   bool
+	resourceWindows map[string]*resourceWindow
 	// stepBudgetPromptReading is SwitchStepBudgetPromptReading: off from the
 	// constructor, on in the planner (learnreplay.PlannerSwitches), and never
 	// read here (the planner reads the step-budget class).
@@ -930,6 +935,8 @@ func NewSaturationAnalyzer(store *capacity.Store) *SaturationAnalyzer {
 		decodeFillSaturatedAt:  make(map[string]time.Time),
 		k2DerivedWindow:        make(map[string]*k2DerivedReadings),
 		k2DerivedWindowMedian:  true,
+		measuredK2:             make(map[string]measuredK2),
+		resourceWindows:        make(map[string]*resourceWindow),
 		hotRankHeld:            make(map[string]hotRankMemo),
 		decodeOwing:            make(map[string]*decodeOwingMemo),
 		decodeFillReads:        make(map[string]*decodeFillMemo),

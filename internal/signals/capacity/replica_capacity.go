@@ -135,4 +135,10 @@ type ReplicaCapacity struct {
 	// MinThroughputSamplesToOrder readings; an own window always wins.
 	// SaturatedThroughputSamples counts the bound's readings when this is set.
 	SaturatedThroughputLowerBound bool
+	// BoundBy is the resource whose knee capped SaturatedThroughput below
+	// the rate compute and latency gave it (the shared knee,
+	// docs/proposals/shared-knee.md; saturation.SwitchResourceKnees), ""
+	// where none did. RateBeforeBound is the rate before the cap.
+	BoundBy         string
+	RateBeforeBound float64
 }

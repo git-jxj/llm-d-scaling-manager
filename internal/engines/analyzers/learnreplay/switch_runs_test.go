@@ -1552,6 +1552,11 @@ var earlierSeams = withMoves(k2DerivedWindowSeamMoves, withMoves(kvAboveContextS
 	// SwitchDecodeAtPlannerFill), so no learner golden moves. The planner's
 	// goldens move with it. Its unit tests hold it (heldBy).
 	saturation.SwitchPlannerKVAtSaturation: nil,
+	// Shared knee, step 6: the pods' CPU and memory rows. Off from the
+	// constructor; no committed recording carries the container series
+	// (domain.ContainerResource), so nothing reads a row and no golden
+	// moves, on or off. Its unit tests hold it (heldBy).
+	saturation.SwitchResourceKnees: nil,
 	// llm-d-incubation/llm-d-scaling-manager#533: the step-budget class read
 	// from the computed prompts too. Planner-only, off from the constructor and on in the
 	// planner; a report the replay reads, no figure, and no committed
@@ -1967,6 +1972,13 @@ var heldBy = map[string][]heldTest{
 		{"../saturation", "TestPlannerKVAtSaturation_MedianOfTheMeasured"},
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
 		{"../../../signals/whatif", "TestSlotLimits_MeasuredK2"},
+	},
+	// Shared knee, step 6: the pods' CPU and memory rows.
+	saturation.SwitchResourceKnees: {
+		{"../saturation", "TestResourceKnees_OffFromTheConstructor"},
+		{"../saturation", "TestResourceKnees_CPUOnsetCapsTheRate"},
+		{"../saturation", "TestResourceKnees_NeverReachedNeverCaps"},
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
 	},
 	// llm-d-incubation/llm-d-scaling-manager#533: the replay runs it on and
 	// off and asserts both; the reading's own cases are capacity's.

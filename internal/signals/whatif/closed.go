@@ -32,6 +32,12 @@ type Decode struct {
 	// batch cap and the band top (slotLimits, BoundKVAtSaturation), so a
 	// fleet that saturated before is priced at the fill where it did.
 	SaturatedKV float64
+	// Resources is the pod resource rows' models the knee is also held to
+	// (ResourceModel; saturation.SwitchResourceKnees): the fleet rate at
+	// which a row with a measured, stated or derived knee reaches its onset
+	// (FleetKneeOf), where that is under the knee the slots give. Nil prices
+	// the knee as before.
+	Resources []ResourceModel
 	// KVPerRequest is KVreq, the KV tokens one in-flight request holds on
 	// average (shape.Shape.KVreq).
 	KVPerRequest float64
@@ -485,7 +491,36 @@ func (d Decode) chainMu(m float64) float64 {
 // kneeRate is the fleet's knee, N_d * chainMu(c): N_d * c / residence(ITL(k_full)),
 // N_d * c / (OL * ITL(k_full)) with no HeldBefore.
 func (d Decode) kneeRate() float64 {
-	return float64(d.Replicas) * d.chainMu(d.full().slots)
+	k, _ := d.kneeBound()
+	return k
+}
+
+// boundWords is ", bound by <resource>" where the knee is set by a
+// resource past the batch cap and the band top (a measured k2, or a pod
+// resource row), for a refusal's detail (the day plan's DayRefusal.Detail);
+// "" where the slots' own bound set it, so those details read as before.
+func (d Decode) boundWords() string {
+	_, by := d.kneeBound()
+	if len(by) == 0 || by[0] == BoundBatchCap || by[0] == BoundBandTop {
+		return ""
+	}
+	return ", bound by " + string(by[0])
+}
+
+// kneeBound is the knee and what set it: the slots' bound (full), or the
+// resource whose row's fleet knee is under it (Resources, FleetKneeOf), the
+// resource then named alone.
+func (d Decode) kneeBound() (float64, []Bound) {
+	p := d.full()
+	k := float64(d.Replicas) * d.chainMu(p.slots)
+	if len(d.Resources) == 0 {
+		return k, []Bound{p.by}
+	}
+	n := max(d.Replicas, 1)
+	if r := FleetKneeOf(d.Resources, RowsAt(d.Resources, k, n), n); r.OK && r.Value < k {
+		return r.Value, []Bound{r.By}
+	}
+	return k, []Bound{p.by}
 }
 
 // fillAtReplicaRate is the closed-form fill one replica runs at while it
@@ -551,8 +586,8 @@ func KneeRate(d Decode) Result {
 
 func (d Decode) kneeAnswer() Answer {
 	p := d.full()
-	knee := d.kneeRate()
-	return Answer{Value: knee, Flags: p.flags(), Basis: Basis{Fill: p.fill, KneeRate: knee, BoundBy: []Bound{p.by}, Tier: d.Tier, Kappa: d.kappaAt(knee)}}
+	knee, by := d.kneeBound()
+	return Answer{Value: knee, Flags: p.flags(), Basis: Basis{Fill: p.fill, KneeRate: knee, BoundBy: by, Tier: d.Tier, Kappa: d.kappaAt(knee)}}
 }
 
 // checkRate refuses a rate that is not a finite, non-negative number of
@@ -584,7 +619,7 @@ func (d Decode) fillAtRate(rate float64) Result {
 	}
 	knee := d.kneeRate()
 	if rate >= knee {
-		return refuse(Saturated, fmt.Sprintf("rate %.4g r/s at or above the knee %.4g r/s", rate, knee))
+		return refuse(Saturated, fmt.Sprintf("rate %.4g r/s at or above the knee %.4g r/s%s", rate, knee, d.boundWords()))
 	}
 	k, ok := d.fillAtReplicaRate(rate / float64(d.Replicas))
 	if !ok {

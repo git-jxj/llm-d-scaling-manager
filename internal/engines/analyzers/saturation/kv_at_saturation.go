@@ -57,7 +57,7 @@ func (a *SaturationAnalyzer) noteMeasuredK2(namespace, modelID string, rcs []cap
 		a.measuredK2 = map[string]measuredK2{}
 	}
 	for variant := range seen {
-		key := namespace + "/" + modelID + "/" + variant
+		key := namespace + "|" + modelID + "|" + variant + "|"
 		k2s := byVariant[variant]
 		if len(k2s) == 0 {
 			delete(a.measuredK2, key)
@@ -82,6 +82,6 @@ func (a *SaturationAnalyzer) MeasuredK2(namespace, modelID, variant string) (tok
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	m, ok := a.measuredK2[namespace+"/"+modelID+"/"+variant]
+	m, ok := a.measuredK2[namespace+"|"+modelID+"|"+variant+"|"]
 	return m.tokens, ok
 }

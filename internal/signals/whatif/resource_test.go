@@ -2,6 +2,7 @@ package whatif
 
 import (
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -104,5 +105,35 @@ func TestKneeOfResources_LowerBoundNeverSetsTheKnee(t *testing.T) {
 	cpu.Knee.Source = LimitMeasured
 	if k := KneeOfResources([]ResourceRow{cpu}, compute); k.By != BoundCPU || k.Value != 5 {
 		t.Errorf("a measured onset under compute sets the knee: %+v", k)
+	}
+}
+
+// A pod resource whose firm knee is under the slots' knee sets the decode
+// knee and names it, in the answer and in a refusal past it; a lower bound
+// under it moves nothing.
+func TestDecodeKnee_HeldToAResourceRow(t *testing.T) {
+	d := olsSweep()
+	base := KneeRate(d).(Answer)
+	n := float64(d.Replicas)
+	cpu := ResourceModel{Component: ComponentEngine, Resource: BoundCPU, Unit: "cores",
+		Full:  Limit{By: BoundCPU, Value: 32, Source: LimitStated},
+		Onset: Limit{By: BoundCPU, Value: 0.5 * base.Value / n, Source: LimitMeasured},
+		Fit:   UseFit{Base: 0, PerRate: 1, OK: true, Points: 20}}
+	d.Resources = []ResourceModel{cpu}
+	got, ok := KneeRate(d).(Answer)
+	if !ok {
+		t.Fatal("refused")
+	}
+	if math.Abs(got.Value-0.5*base.Value) > 1e-9*base.Value || len(got.Basis.BoundBy) != 1 || got.Basis.BoundBy[0] != BoundCPU {
+		t.Errorf("knee %g by %v, want %g by cpu", got.Value, got.Basis.BoundBy, 0.5*base.Value)
+	}
+	u, ok := FillAtRate(d, 0.75*base.Value).(Unanswerable)
+	if !ok || u.Reason != Saturated || !strings.Contains(u.Detail, "bound by cpu") {
+		t.Errorf("past the cpu knee: %+v, want Saturated naming cpu", u)
+	}
+	cpu.Onset.Source = LimitLowerBound
+	d.Resources = []ResourceModel{cpu}
+	if got := KneeRate(d).(Answer); got.Value != base.Value {
+		t.Errorf("a lower-bound row moved the knee to %g from %g", got.Value, base.Value)
 	}
 }

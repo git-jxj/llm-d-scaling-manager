@@ -94,6 +94,13 @@ type AnalyzerInput struct {
 	// when no pool is joined to the model: flow control off, no series yet,
 	// or a pool shared with another model. Read by nothing yet.
 	FlowControlPools []FlowControlPool
+
+	// ContainerResources is the CPU and memory of every container in the
+	// model's namespace against its limits (domain.ContainerResource), for
+	// the shared knee's per-resource rows. Nil when the series are absent,
+	// and unless a learner recording is on or the saturation analyzer's
+	// resource-knees switch is.
+	ContainerResources []ContainerResource
 }
 
 // FlowControlSeries reports whether the router's flow-control queue series

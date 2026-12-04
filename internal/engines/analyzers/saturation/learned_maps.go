@@ -120,6 +120,8 @@ func (a *SaturationAnalyzer) learnedMapsLocked() []learnedMap {
 		registered("itlReadsEngines", scopeITLKey, a.itlReadsEngines).working(),
 		registered("itlAggregated", scopeITLKey, a.itlAggregated),
 		registered("itlOneSidedLast", scopeITLKey, a.itlOneSidedLast).working(),
+		registered("measuredK2", scopeITLKey, a.measuredK2).working(),
+		registered("resourceWindows", scopeITLKey, a.resourceWindows),
 		registered("lastAccelerator", scopeVariantName, a.lastAccelerator),
 		registered("pendingRestore", scopeVariantName, a.pendingRestore),
 		registered("itlLines", scopeOwnRule, a.itlLines),
