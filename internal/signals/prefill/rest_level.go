@@ -11,8 +11,8 @@ import (
 // The router's rest (DecodeTermCycle.RestLevel): what the router's TTFT
 // holds outside both engines' TTFTs, the router's mean less the prefill and
 // decode engines' means over its window. On a P/D fleet it is the router's
-// own request processing (about linear in the prompt), the hops and the
-// decode pod's front, and it is not load-driven: a level that is constant
+// own request processing (about linear in the prompt), the API servers, the
+// hops and the sidecar, and it is not load-driven: a level that is constant
 // within a minute and moves across minutes. It is learned as
 //
 //	rest(I) = Level + PerToken*I
@@ -27,16 +27,32 @@ import (
 // difference is the rest whatever the load. A window with the router holding
 // requests is left out: that wait is priced apart.
 //
-// The rest holds a mix effect besides (knee/front): a request sent with no
-// stream gets its first byte only at the end of its generation. A share s of
-// non-streamed requests adds s times their generation time to the mean, and
-// a hump at it to the tail. s is the router's TTFT observations with no
-// streaming-TPOT one, 1 - TPOTCountRate/TTFTCountRate (0 where the TPOT
-// count is not read), and the generation time the decode rows' mean output
-// tokens times their mean ITL: both are mix inputs, read each window and
-// carried at the forgetting weights (Share, OutputTokens), and the level is
-// what is left, rest - PerToken*I - s*O*ITL, the streamed requests' fixed
-// part (the router's render, the API servers and the network).
+// The rest is also read step by step (RestSteps), at the same forgetting
+// weights: the router's request processing, each API server's time outside
+// its engine (domain.ReplicaMetrics.AvgFrontendTime), and behind a
+// coordinator that combines its phases, the coordinator's own time and each
+// phase's time outside its engine. What no series places is Left: the
+// network, the sidecar and the response path. The steps sum to the rest;
+// they move nothing that is priced.
+//
+// Non-streamed requests. The EPPs' TTFT the collector reads is their
+// streaming="true" series (registration routerTTFT): a request sent with no
+// stream is not in it, so on the router's own figure there is no
+// non-streamed share to price, and 1 - TPOT count / TTFT count there counts
+// the streamed requests that never emitted a second token. Read off a
+// fleet's exported series, the rest with both streams summed is several
+// times the streamed-only one, and the difference tracks the non-streamed
+// requests' share minute by minute: that is the non-streamed mixture, which
+// the scored series leaves out. Behind a coordinator its client TTFT
+// (domain.TTFTSourceCoordinator) is end to end and carries no stream label:
+// a non-streamed request gets its first byte only at the end of its
+// generation, so a share s of them adds s times their generation time to
+// the mean, and a hump at it to the tail. There s is the TTFT observations
+// with no streaming-TPOT one, 1 - TPOTCountRate/TTFTCountRate (0 where the
+// TPOT count is not read), and the generation time the decode rows' mean
+// output tokens times their mean ITL: both are mix inputs, read each window
+// and carried at the forgetting weights (Share, OutputTokens), and the level
+// is what is left, rest - PerToken*I - s*O*ITL.
 //
 // Behind a coordinator the router's figure is the end-to-end one the
 // collector reads (domain.RouterLatency.TTFTSource: the coordinator's client
@@ -74,13 +90,48 @@ type RestFit struct {
 	PromptTokens, Low, High float64
 	// Share is the non-streamed share s and OutputTokens their mean output
 	// tokens (the decode rows'), at the forgetting weights; Generation the
-	// mean of s*O*ITL the level was taken net of, seconds, reported.
+	// mean of s*O*ITL the level was taken net of, seconds, reported. All
+	// three are 0 off a coordinator's client TTFT (the file's comment).
 	Share, OutputTokens, Generation float64
+	// Steps is the rest step by step at the windows' mean prompt.
+	Steps RestSteps
+	// Source is the last window's TTFT source
+	// (domain.RouterLatency.TTFTSource): "" the router's own.
+	Source string
 	// Windows is the windows read; HalfLife the forgetting's.
 	Windows  int
 	HalfLife time.Duration
 	// Refused says why no level stands; "" with one.
 	Refused Refusal
+}
+
+// RestSteps is the rest step by step, seconds, each the forgetting mean of
+// its windows' readings at the windows' mean prompt (RestFit.PromptTokens),
+// a window that does not read a step counting it 0 there, so its time
+// stays in Left; each N is the windows that read it. The steps and Left sum
+// to the rest net of the non-streamed generation: Level +
+// PerToken*PromptTokens.
+type RestSteps struct {
+	// Processing is the router's request processing (the EPP's render and
+	// scheduling; behind a coordinator the decode-phase EPPs').
+	Processing float64
+	// PrefillAPI and DecodeAPI are the prefill and decode pods' API server
+	// time outside their engines (AvgFrontendTime): HTTP intake, render
+	// and tokenize, and for a decode pod the stream's tail as well, so
+	// DecodeAPI reads high by it.
+	PrefillAPI, DecodeAPI float64
+	// Coordinator is the coordinator's own time outside the routers
+	// (domain.RouterLatency.CoordinatorOverhead); PrefillRouting the
+	// prefill phase's router duration less the prefill engine's TTFT and
+	// PrefillAPI; DecodeRouting the decode phase's router TTFT less the
+	// decode engine's, Processing and DecodeAPI. All three only behind a
+	// coordinator that combines its phases (TTFTSourceCombinedPhases).
+	Coordinator, PrefillRouting, DecodeRouting float64
+	// Left is the rest no series places: the network, the sidecar and the
+	// response path.
+	Left float64
+	// The windows that read each step.
+	ProcessingN, PrefillAPIN, DecodeAPIN, CoordinatorN int
 }
 
 // Set says r holds a level.
@@ -94,6 +145,14 @@ type restSample struct {
 	// share is s, out the decode rows' mean output tokens and itl their
 	// mean ITL over the window.
 	share, out, itl float64
+	// papi and dapi are the API servers' time outside the engines, read
+	// where apiRead says; coord, preturn and drouting the coordinator's own
+	// time and each phase's mean less its engine's, read where coordRead.
+	papi, dapi               float64
+	papiRead, dapiRead       bool
+	coord, preturn, drouting float64
+	coordRead                bool
+	source                   string
 }
 
 // observeRest takes the router window's rest once a SampleSpacing: the
@@ -122,23 +181,48 @@ func (w *DecodeTermWindow) observeRest(c DecodeTermCycle, router float64, r *dom
 	if !isFinite(rest) || !(m.prompt > 0) {
 		return
 	}
-	s := restSample{at: c.Now, rest: rest, prompt: m.prompt}
-	if r.TPOTCountRate > 0 && r.TTFTCountRate > 0 {
+	s := restSample{at: c.Now, rest: rest, prompt: m.prompt, source: r.TTFTSource}
+	if r.TTFTSource == domain.TTFTSourceCoordinator && r.TPOTCountRate > 0 && r.TTFTCountRate > 0 {
+		// Only the coordinator's client TTFT holds non-streamed requests:
+		// the EPPs' is their streamed series (the file's comment).
 		s.share = min(max(1-r.TPOTCountRate/r.TTFTCountRate, 0), 1)
 	}
-	var wo, wi, rw float64
+	var wo, wi, rw, pa, pw, da, dw float64
 	for _, e := range cycles {
 		if e.out > 0 && e.itl > 0 {
 			wo += e.rate * e.out
 			wi += e.rate * e.itl
 			rw += e.rate
 		}
+		if e.papiOK {
+			pa += e.rate * e.papi
+			pw += e.rate
+		}
+		if e.dapiOK {
+			da += e.rate * e.dapi
+			dw += e.rate
+		}
 	}
 	if rw > 0 {
 		s.out, s.itl = wo/rw, wi/rw
 	}
+	if pw > 0 {
+		s.papi, s.papiRead = pa/pw, true
+	}
+	if dw > 0 {
+		s.dapi, s.dapiRead = da/dw, true
+	}
 	if r.ProcessingCountRate > 0 && finitePositive(r.ProcessingSumRate) {
 		s.process, s.processRead = r.ProcessingSumRate/r.ProcessingCountRate, true
+	}
+	if r.TTFTSource == domain.TTFTSourceCombinedPhases && r.PrefillPhaseCountRate > 0 && r.DecodePhaseTTFTCountRate > 0 {
+		pp, dp := r.PrefillPhaseSumRate/r.PrefillPhaseCountRate, r.DecodePhaseTTFTSumRate/r.DecodePhaseTTFTCountRate
+		if isFinite(pp) && isFinite(dp) {
+			s.preturn, s.drouting, s.coordRead = pp-m.prefill, dp-m.decode, true
+			if r.CoordinatorOverheadKnown && isFinite(r.CoordinatorOverhead) {
+				s.coord = r.CoordinatorOverhead
+			}
+		}
 	}
 	w.lastRest = c.Now
 	w.rests = append(w.rests, s)
@@ -147,12 +231,66 @@ func (w *DecodeTermWindow) observeRest(c DecodeTermCycle, router float64, r *dom
 	}
 }
 
+// steps is the sample's rest step by step (RestSteps), its generation g
+// taken out first: what no series places is left.
+func (s restSample) steps(g float64) RestSteps {
+	var out RestSteps
+	if s.processRead {
+		out.Processing, out.ProcessingN = s.process, 1
+	}
+	if s.papiRead {
+		out.PrefillAPI, out.PrefillAPIN = s.papi, 1
+	}
+	if s.dapiRead {
+		out.DecodeAPI, out.DecodeAPIN = s.dapi, 1
+	}
+	if s.coordRead {
+		out.Coordinator, out.CoordinatorN = s.coord, 1
+		out.PrefillRouting = s.preturn - out.PrefillAPI
+		out.DecodeRouting = s.drouting - out.Processing - out.DecodeAPI
+	}
+	out.Left = s.rest - g - out.Processing - out.PrefillAPI - out.DecodeAPI - out.Coordinator - out.PrefillRouting -
+		out.DecodeRouting
+	return out
+}
+
+// add is a plus wt times b, the counts summed.
+func (a RestSteps) add(b RestSteps, wt float64) RestSteps {
+	a.Processing += wt * b.Processing
+	a.PrefillAPI += wt * b.PrefillAPI
+	a.DecodeAPI += wt * b.DecodeAPI
+	a.Coordinator += wt * b.Coordinator
+	a.PrefillRouting += wt * b.PrefillRouting
+	a.DecodeRouting += wt * b.DecodeRouting
+	a.Left += wt * b.Left
+	a.ProcessingN += b.ProcessingN
+	a.PrefillAPIN += b.PrefillAPIN
+	a.DecodeAPIN += b.DecodeAPIN
+	a.CoordinatorN += b.CoordinatorN
+	return a
+}
+
+// scaled is a's seconds times k, its counts kept.
+func (a RestSteps) scaled(k float64) RestSteps {
+	a.Processing *= k
+	a.PrefillAPI *= k
+	a.DecodeAPI *= k
+	a.Coordinator *= k
+	a.PrefillRouting *= k
+	a.DecodeRouting *= k
+	a.Left *= k
+	return a
+}
+
 // fitRest is the rest level of the samples as of now (the file's comment).
 func fitRest(samples []restSample, now time.Time, halfLife time.Duration) RestFit {
 	if halfLife <= 0 {
 		halfLife = DefaultRestHalfLife
 	}
 	out := RestFit{Windows: len(samples), HalfLife: halfLife}
+	if len(samples) > 0 {
+		out.Source = samples[len(samples)-1].source
+	}
 	if len(samples) < MinRestWindows {
 		out.Refused = TooFewRestWindows
 		return out
@@ -171,6 +309,7 @@ func fitRest(samples []restSample, now time.Time, halfLife time.Duration) RestFi
 		}
 	}
 	var sw, level, prompt, share, output, gen float64
+	var steps RestSteps
 	left := make([]float64, 0, len(samples))
 	for _, s := range samples {
 		wt := math.Exp2(-float64(now.Sub(s.at)) / float64(halfLife))
@@ -182,6 +321,7 @@ func fitRest(samples []restSample, now time.Time, halfLife time.Duration) RestFi
 		share += wt * s.share
 		output += wt * s.out
 		gen += wt * g
+		steps = steps.add(s.steps(g), wt)
 		left = append(left, l)
 	}
 	if !(sw > 0) {
@@ -190,6 +330,7 @@ func fitRest(samples []restSample, now time.Time, halfLife time.Duration) RestFi
 	}
 	out.Level, out.PromptTokens = level/sw, prompt/sw
 	out.Share, out.OutputTokens, out.Generation = share/sw, output/sw, gen/sw
+	out.Steps = steps.scaled(1 / sw)
 	slices.Sort(left)
 	out.Low, out.High = percentileSorted(left, 0.1), percentileSorted(left, 0.9)
 	if !(out.Level+out.PerToken*out.PromptTokens > 0) || !isFinite(out.Level) {

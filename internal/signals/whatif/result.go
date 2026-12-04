@@ -110,11 +110,18 @@ func Reasons() []Reason {
 // than its input (a TTFT floor's decode term). AssumedTermDecides says an
 // assumed part of that term alone refused it: the target stands above the floor
 // with it taken out, so the refusal says nothing of the fleet.
+//
+// FixedSteps are, on a TTFT target the fixed steps alone reach
+// (RateForTTFT), those steps (FixedSteps), and Band the TTFT any replica
+// count reaches at the target's percentile: from their sum to the floor.
+// Both are nil on any other refusal.
 type Unanswerable struct {
 	Reason             Reason
 	Detail             string
 	Flags              []Flag
 	AssumedTermDecides bool
+	FixedSteps         []TTFTStep `json:",omitempty"`
+	Band               *Interval  `json:",omitempty"`
 }
 
 func (Unanswerable) result() {}

@@ -269,6 +269,10 @@ type TTFTBasis struct {
 	// admission wait left out; above the answer when decode admission holds
 	// it down (HeldByDecodeAdmission).
 	PrefillOnlyRate float64
+	// FixedSeconds is the sum of the fixed steps at no load that come off
+	// the target first (FixedSteps), seconds: the load-driven steps are
+	// sized against the target less it. 0 where the TTFT carries no steps.
+	FixedSeconds float64 `json:",omitempty"`
 }
 
 // TTFT is an end-to-end TTFT priced at one rate: the answer (Seconds) and
@@ -314,6 +318,12 @@ type TTFT struct {
 	// Parts are the means of the terms, in seconds: their sum is the mean
 	// TTFT.
 	Parts TTFTParts
+	// Steps is the TTFT step by step (ttft_steps.go): each step's driver,
+	// its mean and the role whose replicas move it. Their means sum to the
+	// mean TTFT. Set with the measured queue and front laws
+	// (Prefill.QueueTail and FrontQueue) or a learned rest
+	// (DecodeTerm.HopFromRest), nil otherwise; left out of a freeze.
+	Steps []TTFTStep `json:"-"`
 	// PrefillUtilization is rho_w, the worst prefill pod's utilization,
 	// f * rate * E[I_eff] / (N_p * V_P), at V_P rescaled to the prompt and
 	// less the margin applied; it is also the probability a request waits

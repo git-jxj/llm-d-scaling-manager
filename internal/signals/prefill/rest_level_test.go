@@ -96,23 +96,103 @@ func TestRest_OffAndCold(t *testing.T) {
 	assert.Equal(t, TooFewRestWindows, r.Refused, "%+v", r)
 }
 
-// A non-streamed share s waits for its whole generation: the level is the
-// rest net of s*O*ITL, and s and O are carried as read.
-func TestRest_TheNonStreamedShareIsAMix(t *testing.T) {
-	w := NewDecodeTermWindow()
+// nsRun runs 20 minutes of a fleet whose router reads source, its TPOT
+// count 96% of its TTFT count, the decode rows at 500 output tokens and a
+// 20 ms ITL, and the router's mean router above the engines' sum.
+func nsRun(w *DecodeTermWindow, router float64, source string) {
 	at := termT0
 	for range 20 * 4 {
-		c := hopCycle(at, 0.08+0.15+0.04*500*0.02, 10, 8000)
+		c := hopCycle(at, 0.08+router, 10, 8000)
 		c.RestLevel = true
+		c.Router.TTFTSource = source
 		c.Decode[0].AvgITL, c.Decode[0].AvgITLKnown, c.Decode[0].AvgOutputTokens = 0.02, true, 500
 		c.Router.TPOTCountRate = 0.96 * c.Router.TTFTCountRate
 		w.Observe(c)
 		at = at.Add(15 * time.Second)
 	}
+}
+
+// Behind a coordinator's client TTFT a non-streamed share s waits for its
+// whole generation: the level is the rest net of s*O*ITL, and s and O are
+// carried as read.
+func TestRest_TheNonStreamedShareIsAMix(t *testing.T) {
+	w := NewDecodeTermWindow()
+	nsRun(w, 0.15+0.04*500*0.02, domain.TTFTSourceCoordinator)
 	r := w.Estimate().Rest
 	require.True(t, r.Set(), "%+v", r)
 	assert.InDelta(t, 0.04, r.Share, 1e-9)
 	assert.InDelta(t, 500, r.OutputTokens, 1e-9)
 	assert.InDelta(t, 0.15, r.Level, 1e-9)
 	assert.InDelta(t, 0.04*500*0.02, r.Generation, 1e-9)
+	assert.Equal(t, domain.TTFTSourceCoordinator, r.Source)
+}
+
+// The EPPs' TTFT is their streamed series: a TTFT with no TPOT there is a
+// streamed request with one token, not a non-streamed one, so no share is
+// read and the whole rest is the level.
+func TestRest_TheRoutersOwnTTFTHoldsNoNonStreamedShare(t *testing.T) {
+	for _, source := range []string{"", domain.TTFTSourceCombinedPhases} {
+		w := NewDecodeTermWindow()
+		nsRun(w, 0.55, source)
+		r := w.Estimate().Rest
+		require.True(t, r.Set(), "%q: %+v", source, r)
+		assert.Zero(t, r.Share, source)
+		assert.Zero(t, r.Generation, source)
+		assert.InDelta(t, 0.55, r.Level, 1e-9, source)
+	}
+}
+
+// The rest step by step: the router's processing, each API server's time
+// outside its engine, and what is left; the steps sum to the rest.
+func TestRest_StepByStep(t *testing.T) {
+	w := NewDecodeTermWindow()
+	at := termT0
+	for range 20 * 4 {
+		c := hopCycle(at, 0.08+0.55, 10, 8000)
+		c.RestLevel = true
+		c.Router.ProcessingSumRate, c.Router.ProcessingCountRate = 10*0.3, 10
+		c.Prefill[0].AvgFrontendTime, c.Prefill[0].AvgFrontendTimeKnown = 0.06, true
+		c.Decode[0].AvgFrontendTime, c.Decode[0].AvgFrontendTimeKnown = 0.09, true
+		w.Observe(c)
+		at = at.Add(15 * time.Second)
+	}
+	r := w.Estimate().Rest
+	require.True(t, r.Set(), "%+v", r)
+	s := r.Steps
+	assert.InDelta(t, 0.3, s.Processing, 1e-9)
+	assert.InDelta(t, 0.06, s.PrefillAPI, 1e-9)
+	assert.InDelta(t, 0.09, s.DecodeAPI, 1e-9)
+	assert.InDelta(t, 0.55-0.3-0.06-0.09, s.Left, 1e-9)
+	assert.Equal(t, r.Windows, s.ProcessingN)
+	assert.Equal(t, r.Windows, s.DecodeAPIN)
+	assert.Zero(t, s.CoordinatorN)
+	assert.InDelta(t, r.Level+r.PerToken*r.PromptTokens,
+		s.Processing+s.PrefillAPI+s.DecodeAPI+s.Coordinator+s.PrefillRouting+s.DecodeRouting+s.Left, 1e-9)
+}
+
+// Behind a coordinator that combines its phases, the coordinator's own time
+// and each phase's time outside its engine are steps: none is left where the
+// phases sum to the figure.
+func TestRest_StepsBehindACoordinator(t *testing.T) {
+	w := NewDecodeTermWindow()
+	at := termT0
+	for range 20 * 4 {
+		// The engines read 0.05 and 0.03 s (hopCycle).
+		c := hopCycle(at, 0.08+0.6, 10, 8000)
+		c.RestLevel = true
+		c.Router.TTFTSource = domain.TTFTSourceCombinedPhases
+		c.Router.CoordinatorOverhead, c.Router.CoordinatorOverheadKnown = 0.1, true
+		c.Router.PrefillPhaseSumRate, c.Router.PrefillPhaseCountRate = 10*(0.05+0.2), 10
+		c.Router.DecodePhaseTTFTSumRate, c.Router.DecodePhaseTTFTCountRate = 10*(0.03+0.3), 10
+		c.Router.ProcessingSumRate, c.Router.ProcessingCountRate = 10*0.25, 10
+		c.Prefill[0].AvgFrontendTime, c.Prefill[0].AvgFrontendTimeKnown = 0.06, true
+		w.Observe(c)
+		at = at.Add(15 * time.Second)
+	}
+	s := w.Estimate().Rest.Steps
+	assert.InDelta(t, 0.1, s.Coordinator, 1e-9)
+	assert.InDelta(t, 0.2-0.06, s.PrefillRouting, 1e-9)
+	assert.InDelta(t, 0.3-0.25, s.DecodeRouting, 1e-9)
+	assert.InDelta(t, 0, s.Left, 1e-9)
+	assert.Positive(t, s.CoordinatorN)
 }

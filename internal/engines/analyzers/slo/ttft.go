@@ -929,6 +929,19 @@ func logTTFT(logger logr.Logger, input domain.AnalyzerInput, variant string, in 
 	bound, independent, pooled, floor, beta, rho, theta := nan, nan, nan, nan, nan, nan, nan
 	knee, onsetPrefill, onsetDecode := nan, nan, nan
 	engineWait, kvPullWait := nan, nan
+	// steps is the TTFT step by step (whatif.TTFT.Steps), the planner's
+	// rows, and fixedSeconds the fixed steps' sum that came off the target
+	// first: on the rate, or on its refusal where they alone reach it.
+	var steps string
+	fixedSeconds := nan
+	if t := p.at; t != nil {
+		steps = whatif.StepsWords(t.Steps)
+	}
+	if r := p.rate; r != nil && r.Basis.TTFT != nil && r.Basis.TTFT.FixedSeconds > 0 {
+		fixedSeconds = r.Basis.TTFT.FixedSeconds
+	} else if u := p.rateRefused; u != nil && u.Band != nil {
+		fixedSeconds = u.Band.Lo
+	}
 	if t := p.at; t != nil {
 		bound, independent, pooled, floor, beta = t.Seconds, t.Independent, t.Pooled, t.Floor, t.DecodeShare
 		rho, theta, knee = t.PrefillUtilization, t.WaitScale, t.PrefillKnee
@@ -979,7 +992,7 @@ func logTTFT(logger logr.Logger, input domain.AnalyzerInput, variant string, in 
 		// The model's figures.
 		"bound", bound, "independent", independent, "pooled", pooled, "floor", floor, "beta", beta,
 		"rho", rho, "theta", theta, "processorSharing", in.processorSharing,
-		"engineWait", engineWait, "kvPullWait", kvPullWait,
+		"engineWait", engineWait, "kvPullWait", kvPullWait, "steps", steps, "fixedSeconds", fixedSeconds,
 		"fleetRate", fleetRate, "perReplicaRate", p.perReplica,
 		"prefillOnlyRate", prefillRate, "boundBy", boundBy, "knee", knee,
 		"onsetPrefill", onsetPrefill, "onsetDecode", onsetDecode, "flags", p.flags,
