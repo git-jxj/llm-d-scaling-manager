@@ -77,10 +77,17 @@ const (
 	OnsetRiseAbs = 0.01
 )
 
+// OnsetMaxGap is the most the use may grow from where an onset is read to
+// the first point whose own cost rose, for the onset to be located there:
+// a factor of two, one doubling of the load. Stated, not measured.
+const OnsetMaxGap = 2
+
 // Onset is where a resource's cost per unit starts rising with its use.
 type Onset struct {
-	// Value is the use at the onset; with Reached false, the most use read,
-	// the onset being at least that ("not reached, at least X").
+	// Value is the use at the onset; with Reached false, the most use read
+	// with no rise, the onset being at least that ("not reached, at least
+	// X"): the most use read, or, where the cost rose only past a gap in
+	// the use (OnsetMaxGap), the most read below the gap.
 	Value float64
 	// Reached says a rise was read: Value is measured. Seen says any point
 	// was read at all.
@@ -109,7 +116,10 @@ func (o Onset) Limit(by Bound) Limit {
 // zero baseline). It reads at most OnsetMinPoints/2 points under the first
 // risen one: the safe side. Points with no finite cost or use are
 // left out. Where no rise is read, the onset is not reached and is at least
-// the most use read.
+// the most use read. Where the first point whose own cost rose is more than
+// OnsetMaxGap above the use the window starts at, the rise is not located:
+// the onset is not reached, at least the most use read below that point, so
+// a lower bound is never reported as measured.
 func OnsetOf(points []UsePoint) Onset {
 	var ps []UsePoint
 	for _, p := range points {
@@ -158,9 +168,23 @@ func OnsetOf(points []UsePoint) Onset {
 		}
 		onset = i
 	}
-	if onset >= 0 {
-		out.Value, out.Reached = ps[onset].Use, true
+	if onset < 0 {
+		return out
 	}
+	// The rise is located only where a point whose own cost rose lies
+	// within OnsetMaxGap of the use the onset is read at. Past a gap in the
+	// use (points read at low load and again only far above it), the window
+	// starts at a point that never rose: the onset is somewhere in the gap,
+	// and that point says only how far the cost was read flat.
+	first := onset
+	for first < len(ps)-1 && !(ps[first].Cost > rise) {
+		first++
+	}
+	if first > onset && !(ps[first].Use <= ps[onset].Use*OnsetMaxGap) {
+		out.Value = ps[first-1].Use
+		return out
+	}
+	out.Value, out.Reached = ps[onset].Use, true
 	return out
 }
 
