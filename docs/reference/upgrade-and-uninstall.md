@@ -155,8 +155,18 @@ the alerts and the ScaledObjects carry over.
   decode replica fewer. On the Qwen3-32B staircase's warm-up the
   self-check now reads inconsistent on TTFT: 3 of 7 steps within 20%, where
   it wants half (4 of 7 before); TPOT reads 14 of 14 within.
-- **What you do:** nothing. The controller does not change: the switch is
-  off in it.
+- **It is slower.** The line now reads 30 minutes of readings (1,300 to
+  2,600 on a busy P/D fleet, where it read 20 to 40), and every bootstrap
+  band resamples them. A day plan of a 24-hour P/D recording took about 3.5
+  times as long when the switch was scored (45 minutes, where it took 13).
+  In `capacity-planner serve` a day plan stops at `--plan-budget` (5 minutes
+  by default, at most 9) and answers 503 `PlanBudgetExceeded`, so one that
+  fitted the budget in v0.14.0 may not now.
+- **What you do:** nothing for the controller, which does not change: the
+  switch is off in it. If a day plan in `serve` now runs out of time, start
+  the server with a larger `--plan-budget`, plan a shorter window, or run
+  `capacity-planner day-plan`, which has no budget
+  ([the plan budget](../guides/capacity-planner/api.md#the-plan-budget)).
 
 #### The capacity planner's v2 TTFT reads the busiest rank at the load
 
@@ -173,18 +183,39 @@ the alerts and the ScaledObjects carry over.
   off in it. `backtest --rank-mixture-share-load-curve=false` prices as
   v0.14.0 did.
 
-#### Decode's derived k2 is priced at a 10-minute median (provisional)
+#### Decode's derived k2 is smoothed on the way up (provisional)
 
 - **What changed:** the saturation switch `k2-derived-window-median` is now
-  on in the controller. A replica's derived k2 (P3) is the median of its
-  readings over the last 10 minutes, not the last cycle's.
-- **What you see:** decode's ask moves less from one cycle to the next; a
-  real change in the fleet's shape reaches it after about 5 minutes. It is
-  provisional: on its pre-registered replay of five production days, not
-  yet on a held-out day. The capacity planner is unchanged.
+  on in the controller. A replica's derived k2 (P3) is the lower of this
+  cycle's reading and the median of the variant's readings, all its
+  replicas pooled, over the last 10 minutes.
+- **What you see:** decode's ask moves less from one cycle to the next. A
+  fall in capacity reaches the ask at once; a rise reaches it after about 5
+  minutes, so the ask stays higher for that long. It is provisional: on its
+  pre-registered replay of five production days, not yet on a held-out day.
+  That replay scored the median alone; the lower-of rule takes back the
+  part of it that lowered the ask while capacity fell. The capacity planner
+  is unchanged.
 - **What you do:** nothing. To run as v0.14.0 did, set
   `k2-derived-window-median=false` in `LLMSM_ANALYZER_SWITCHES`
   ([advanced configuration](configuration-advanced.md)).
+
+#### The throughput analyzer reads a speculating engine per token
+
+- **What changed:** on vLLM with speculative decoding or MTP, the throughput
+  analyzer reads the engine's ITL per generated token, as the saturation and
+  slo analyzers already did. vLLM times each engine step, and such a step
+  emits 1 + the accepted draft tokens, so v0.14.0's line priced each replica
+  that many times too slow. A bug fix, with no switch.
+- **What you see:** a policy that runs the throughput analyzer prices each
+  speculating decode replica at about (1 + accepted drafts a step) times the
+  token rate it did, and asks for fewer decode replicas than v0.14.0 did for
+  the same traffic. A speculating replica whose accepted-drafts counter is
+  not read offers no ITL reading to the line; it still counts toward the
+  shape and the supply. Engines that do not speculate do not change.
+- **What you do:** nothing; no switch restores v0.14.0's figures. No learner
+  recording in the tests runs a speculating engine yet, so the move has no
+  replay of its own: check the decode ask on such a fleet after the upgrade.
 
 ### Upgrading from v0.13.1 to v0.14.0
 

@@ -270,10 +270,12 @@ Grafana's own data-proxy timeout (`[dataproxy] timeout`, 30 s by default)
 also limits each request, whatever `--timeout` says. If queries time out,
 read a shorter window, or ask your admin to raise that timeout.
 
-**If the token is refused**, the planner stops with
+**If the token is refused**, the planner reports
 `access to Prometheus refused` and the status: `401` for a token that is
 expired, revoked or mistyped, `403` for an account not allowed to query the
-data source. It never reads a refused query as missing data.
+data source. A command such as `capture` stops there. `serve` keeps
+running, and answers the Live tab's request with HTTP 500 and that
+message. It never reads a refused query as missing data.
 
 **Browser session cookies are not supported.** The planner takes a bearer
 token from a file. It does not accept a Grafana session cookie copied from
