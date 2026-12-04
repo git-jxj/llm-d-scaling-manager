@@ -106,7 +106,14 @@ var reviewed = map[reflect.Type]buckets{
 		readers: []string{"Name", "Horizons", "BorrowTickGap", "PathCounts", "LearnerReports", "TakeLearnerReports",
 			"ITLReadings", "ITLSlopeFittedAt", "ITLWindowKey", "PricingBatchCap", "ITLOneSided", "ITLBandFloor", "PrefillEstimate",
 			"TakeDecodePacking",
-			"BusiestRankFillFor", "StartQuantileSecondsByRole", "RoleWiseScaleDown", "SwitchValues"},
+			"BusiestRankFillFor", "StartQuantileSecondsByRole", "RoleWiseScaleDown", "SwitchValues",
+			// The shared knee's views copy what the cycle priced and change
+			// nothing: the measured k2 (kv_at_saturation.go), the batch cap
+			// at the step-budget mix, the resource rows and whether the
+			// engine asks for their series (resource_knees.go), and the KV
+			// transfer's row and floor (kv_transfer.go).
+			"MeasuredK2", "PricingBatchCapAt", "ResourceModels", "ReadsContainerResources",
+			"KVTransfer", "KVTransferRow", "KVTransferFloor", "ReadsKVTransfer"},
 		// WithSettleView hands k2 the engine's settle tracker; the replay hands
 		// it its own, observed from the settle events (settle.go).
 		builders: []string{"WithHorizons", "WithOptimizationInterval", "WithClock", "WithRecorder", "WithSettleView"},
