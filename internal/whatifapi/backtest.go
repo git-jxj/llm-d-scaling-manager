@@ -1834,6 +1834,9 @@ func (q *backtestQuestion) run(ctx context.Context) (*BacktestResponse, error) {
 	var trends *trendSet
 	if q.estimates {
 		trends = trendsOf(q.fit, q.fitIndices, q.step, q.settle, source, q.pd())
+		// The bands are read by the test fleet's MoE class, the class the
+		// backtest's models are chosen by (ClassOfBacktest).
+		trends.moe = moeClassOf(&q.test.doc)
 	}
 	for k, s := range predicted {
 		if st := steps[k]; st.anchor >= 0 {

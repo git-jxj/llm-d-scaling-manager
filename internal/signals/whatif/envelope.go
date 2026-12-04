@@ -355,8 +355,10 @@ func ParseEnvelope(raw []byte) (Envelope, error) {
 			return Envelope{}, fmt.Errorf("envelope: estimate band %d: a row names an axis or a cell, not both", i)
 		case r.Source == EstimateITLBand && (r.Axis != "" || r.Bound != "" || r.Family != EstimateTPOT):
 			return Envelope{}, fmt.Errorf("envelope: estimate band %d: an ITL band is a TPOT's, of a cell or pooled, with no side", i)
-		case !(r.HeldOutCoverage >= 0 && r.HeldOutCoverage < 1):
-			return Envelope{}, fmt.Errorf("envelope: estimate band %d: held-out coverage %g, want [0, 1)", i, r.HeldOutCoverage)
+		case r.Wide && r.Clusters >= MinCalibrationClusters:
+			return Envelope{}, fmt.Errorf("envelope: estimate band %d: a wide row has fewer than %d clusters", i, MinCalibrationClusters)
+		case !(r.HeldOutCoverage >= 0 && r.HeldOutCoverage <= 1):
+			return Envelope{}, fmt.Errorf("envelope: estimate band %d: held-out coverage %g, want [0, 1]", i, r.HeldOutCoverage)
 		case r.Family != EstimateTTFT && r.Family != EstimateTPOT:
 			return Envelope{}, fmt.Errorf("envelope: estimate band %d: family %q", i, r.Family)
 		case !(r.Q >= 0) || math.IsInf(r.Q, 0) || !(r.Coverage > 0 && r.Coverage < 1) || r.Figures < 1:
