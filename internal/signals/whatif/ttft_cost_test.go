@@ -53,9 +53,12 @@ func describe(r Result) string {
 		// Kappa is the loop's condition number and moves no figure; the
 		// pins predate it too.
 		basis.Kappa = nil
+		// DecodeBand is a decode figure's class band and moves no figure;
+		// the pins predate it too.
+		basis.DecodeBand = nil
 		out := fmt.Sprintf("answer %v flags %v band %s basis %+v ttft %s sensitivity %s",
 			v.Value, v.Flags, followed(v.Band), basis, followed(v.Basis.TTFT), followed(v.Sensitivity))
-		for _, unset := range []string{" Batch:<nil>", " LoopGain:<nil>", " Kappa:<nil>"} {
+		for _, unset := range []string{" Batch:<nil>", " LoopGain:<nil>", " Kappa:<nil>", " DecodeBand:<nil>"} {
 			out = strings.Replace(out, unset, "", 1)
 		}
 		return out

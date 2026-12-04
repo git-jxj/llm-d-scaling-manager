@@ -1514,6 +1514,13 @@ var earlierSeams = withMoves(kvAboveContextSeamMoves, withMoves(queueDrainSeamMo
 	// constructor; read by the planner's answer, not the replay, so no
 	// learner golden moves. Its unit tests hold it.
 	saturation.SwitchDecodeFallbackLine: nil,
+	// Issue llm-d-incubation/llm-d-scaling-manager#638: the fallback band by
+	// class (planner-only) and the cold-start class prior, both off from the
+	// constructor; the prior prices only a decode with no line of its own and
+	// none to borrow, which no golden's controller replay asks. Their unit
+	// tests hold them.
+	saturation.SwitchDecodeFallbackBandByClass: nil,
+	saturation.SwitchDecodeClassPrior:          nil,
 	// llm-d-incubation/llm-d-scaling-manager#302 holds the derived mu, and
 	// the planner's batch cap, to the batch the step budget runs: both off
 	// from the constructor, so every golden replay runs them off, and off
@@ -1924,6 +1931,22 @@ var heldBy = map[string][]heldTest{
 	},
 	// The planner's decode fallback line: off from the constructor, and the
 	// line, its band and the planner's price on it run on and off.
+	saturation.SwitchDecodeFallbackBandByClass: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../../../signals/whatif", "TestDecodeFallbackBandFor_ClassThenPooledThenConstant"},
+		{"../../../signals/whatif", "TestFallbackBand_WideOnFewClusters"},
+		{"../../../whatifapi", "TestFigureOf_AClassBandAndThePrior"},
+		{"../../../../cmd/capacity-planner", "TestDecodeFallback_TheBandIsTheClasses"},
+	},
+	saturation.SwitchDecodeClassPrior: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../saturation", "TestDecodeClassPrior_PricesAColdStartFromItsFirstCycle"},
+		{"../saturation", "TestDecodeClassPrior_MuAtTheBandsSafeEnd"},
+		{"../saturation", "TestDecodeClassPrior_NoRowNoPrior"},
+		{"../../../signals/itl", "TestPriorLine_ThroughTheAnchorAtTheRatio"},
+		{"../../../signals/whatif", "TestDecodeClassPriorFor_ClassThenPooled"},
+		{"../../../../cmd/capacity-planner", "TestDecodeFallback_TheClassPriorWhereTheFallbackRefuses"},
+	},
 	saturation.SwitchDecodeFallbackLine: {
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
 		{"../../../signals/itl", "TestFallbackLine_ThroughTheFloorRecoversTheLine"},

@@ -108,6 +108,16 @@ type State struct {
 	// (saturation.SwitchDecodeFallbackLine, itl.FallbackLine), flagged
 	// whatif.DecodeFallbackLine.
 	DecodeFallbackLine bool
+	// DecodeFallbackBandByClass says a figure on the decode fallback line
+	// carries its class's calibrated band (whatif.DecodeFallbackBandFor,
+	// saturation.SwitchDecodeFallbackBandByClass), not
+	// whatif.DecodeFallbackBand.
+	DecodeFallbackBandByClass bool
+	// DecodeClassPrior says a decode variant that even the fallback line
+	// cannot price is priced on its class's prior
+	// (saturation.SwitchDecodeClassPrior, whatif.DecodeClassPriorLine),
+	// flagged whatif.DecodeClassPrior.
+	DecodeClassPrior bool
 	// StepOutputDispersion says a decode figure priced at a stated output
 	// spread (a backtest step's own, whatifapi.Knobs.OutputDispersion) reads
 	// its KV per request at that spread, not the fit's
@@ -787,6 +797,12 @@ type shapeSample struct {
 // whatif.DecodeFallbackLine with the band whatif.DecodeFallbackBand
 // calibrates on recordings where the full line is known. The planner always
 // answers; the band says how far off. The analyzer does not read it.
+//
+// saturation.SwitchDecodeFallbackBandByClass and SwitchDecodeClassPrior are
+// on here, provisional (issue llm-d-incubation/llm-d-scaling-manager#638):
+// the fallback's band is its class's, and a decode the fallback cannot
+// price is priced on its class's prior, both with calibrated bands. The
+// analyzer reads the prior, off from its constructor (issue #169).
 func PlannerSwitches() map[string]map[string]bool {
 	return map[string]map[string]bool{PackageSaturation: {
 		saturation.SwitchPrefillALowLoadPerRank:       true,
@@ -816,6 +832,8 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchRoleWiseScaleDown:            true,
 		saturation.SwitchDecodeAtPlannerFill:          true,
 		saturation.SwitchDecodeFallbackLine:           true,
+		saturation.SwitchDecodeFallbackBandByClass:    true,
+		saturation.SwitchDecodeClassPrior:             true,
 	}, PackageSLO: {
 		slo.SwitchTTFTHopUnqueued:           true,
 		slo.SwitchTTFTDecodeSpeculatingHeld: true,
@@ -1011,6 +1029,8 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	residence := opts.Switches[PackageSaturation][saturation.SwitchDecodeResidencePull]
 	burst := opts.Switches[PackageSaturation][saturation.SwitchDecodeBurstFill]
 	fallback := opts.Switches[PackageSaturation][saturation.SwitchDecodeFallbackLine]
+	bandByClass := opts.Switches[PackageSaturation][saturation.SwitchDecodeFallbackBandByClass]
+	classPrior := opts.Switches[PackageSaturation][saturation.SwitchDecodeClassPrior]
 	acceptedAtMostK := opts.Switches[PackageSLO][slo.SwitchSpecAcceptedAtMostK]
 	stepSpread := opts.Switches[PackageSaturation][saturation.SwitchBacktestStepOutputDispersion]
 	stepBudgetPrompts := opts.Switches[PackageSaturation][saturation.SwitchStepBudgetPromptReading]
@@ -1176,6 +1196,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	st.ArrivalRates, st.ServingReplicas = arrivals, servingUpTo(serving, len(arrivals))
 	st.CycleTimes, st.TPOTRatioCensored, st.DecodeResidencePull, st.DecodeBurstFill = times, censored, residence, burst
 	st.StepOutputDispersion, st.DecodeFallbackLine = stepSpread, fallback
+	st.DecodeFallbackBandByClass, st.DecodeClassPrior = bandByClass, classPrior
 	st.SequenceAxis, st.AggregatedPrefillShare = seqAxis, prefillShare
 	for i := range st.Variants {
 		st.Variants[i].ReadingsFrom, st.Variants[i].ReadingsTo = cyclesSpanned(st.Variants[i].LineReadings, cycleAt)
@@ -1202,6 +1223,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 		s.ServingReplicas = servingUpTo(serving, sn.arrived)
 		s.TPOTRatioCensored, s.DecodeResidencePull, s.DecodeBurstFill = censored, residence, burst
 		s.StepOutputDispersion, s.DecodeFallbackLine = stepSpread, fallback
+		s.DecodeFallbackBandByClass, s.DecodeClassPrior = bandByClass, classPrior
 		s.SequenceAxis, s.AggregatedPrefillShare = seqAxis, prefillShare
 		s.CycleTimes = slices.Clone(times[:sn.arrived])
 		for i := range s.Variants {
@@ -1508,6 +1530,11 @@ func (r *replayer) stateOf(in domain.AnalyzerInput, cycle int, now time.Time, sh
 	}
 	learning := st.Policy != nil && st.Policy.EnableBatchCapLearning
 	minSettled := st.Policy.ITLSteadiness().MinSettledSamples
+	// A decode the analyzer priced on its class's prior
+	// (saturation.SwitchDecodeClassPrior) has no line of its own: the
+	// state says so, and the planner prices it on the prior itself,
+	// flagged (State.DecodeClassPrior), not as a line it learned.
+	onPrior := r.sat.ClassPriorVariants(in.Namespace, in.ModelID)
 	for _, vc := range res.VariantCapacities {
 		vs := VariantState{Variant: vc.VariantName, Role: vc.Role, Replicas: vc.ReplicaCount, MinSettled: minSettled}
 		for _, rs := range in.VariantStates {
@@ -1515,7 +1542,7 @@ func (r *replayer) stateOf(in domain.AnalyzerInput, cycle int, now time.Time, sh
 				vs.Accelerator, vs.GPUsPerReplica = rs.AcceleratorName, rs.GPUsPerReplica
 			}
 		}
-		if sr := vc.ServiceRate; sr != nil && sr.HasLine {
+		if sr := vc.ServiceRate; sr != nil && sr.HasLine && !slices.Contains(onPrior, vc.VariantName) {
 			vs.Line = itl.Model{A: sr.LineSlope, B: sr.LineIntercept}
 		}
 		for _, b := range vc.Borrowed {

@@ -187,6 +187,7 @@ DataParallelRanks
 Datastore
 Decode
 DecodeChecked
+DecodeClassPrior
 DecodeEngineMeasured
 DecodeFallbackLine
 DecodeLoopGain
@@ -738,6 +739,8 @@ analyzerDefinitions
 analyzerTuning
 analyzerTuning.itlBand
 analyzers
+anchorFill
+anchorITL
 anchored
 and
 annotation
@@ -991,6 +994,7 @@ claimed
 claiming
 clamping
 class
+class-prior-line
 classes
 classic
 clearAfter
@@ -1006,6 +1010,7 @@ cluster-gpu-inventory
 cluster-scoped
 cluster-wide
 clustering
+clusters
 code
 coefficient
 cohort
@@ -1160,6 +1165,8 @@ decode
 decode-at-mu
 decode-at-planner-fill
 decode-burst-fill
+decode-class-prior
+decode-fallback-band-class
 decode-fallback-line
 decode-knee
 decode-landed-queue-needs-a-bound
@@ -1819,6 +1826,7 @@ itl-keeps-the-settle-through-a-missing-row
 itl-line
 itl-line-at-floor
 itl-line-borrowed
+itl-line-class-prior
 itl-line-fits-aggregated
 itl-line-none
 itl-line-row-weighted
@@ -2437,6 +2445,7 @@ muChoice.returnRatio
 muCycles
 muDecModel
 muDivisor
+muFactor
 muForgotten
 muInputTokens
 muKey
@@ -2444,6 +2453,7 @@ muKeyMoved
 muLogged
 muShortWindow
 muSource
+muWide
 muWindows
 multi
 multi-Pod
@@ -4163,6 +4173,7 @@ whole-node
 wholeReplicaCoverage
 whose
 why
+wide
 widely
 will
 window

@@ -427,11 +427,11 @@ func fleetLimitEstimate(fleet Figure, roles []roleLimit) *Estimate {
 }
 
 // fallbackKept is f's own estimate where it was priced on the decode
-// fallback line (decodeFallbackEstimate), which the estimates read off the
-// source's trends do not replace: the figure is the model's own, on a line
-// with a calibrated band. nil otherwise.
+// fallback line or the decode class prior (decodeFallbackEstimate), which
+// the estimates read off the source's trends do not replace: the figure is
+// the model's own, on a line with a calibrated band. nil otherwise.
 func fallbackKept(f Figure) *Estimate {
-	if e := f.Estimate; e != nil && e.Source == string(whatif.EstimateDecodeFallback) {
+	if e := f.Estimate; e != nil && (e.Source == string(whatif.EstimateDecodeFallback) || e.Source == string(whatif.EstimateDecodeClassPrior)) {
 		return e
 	}
 	return nil

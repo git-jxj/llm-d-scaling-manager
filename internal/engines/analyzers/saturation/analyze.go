@@ -292,6 +292,10 @@ type cycle struct {
 	// may not be held at it (k2ITLDistrust): "" for the variant's own line
 	// fitted this cycle with a measured intercept.
 	itlDistrust map[string]string
+	// itlPrior is, per decode variant priced on its class's prior this
+	// cycle (SwitchDecodeClassPrior), that prior: its derived mu is priced
+	// at the prior's band's safe end (classPriorMu).
+	itlPrior map[string]*whatif.DecodePrior
 	// itlLineError is, per variant with a line of its own, that line's
 	// error against the readings of its window (itl.LineError): the error a
 	// TPOT target near its floor is refused within (whatif.TargetNearFloor,
@@ -529,6 +533,8 @@ func (c *cycle) fitLines() {
 	c.itlHeld = make(map[string]bool, len(c.gpusByVariant))
 	c.itlTier = make(map[string]string, len(c.gpusByVariant))
 	c.itlDistrust = make(map[string]string, len(c.gpusByVariant))
+	c.itlPrior = make(map[string]*whatif.DecodePrior)
+	defer c.a.noteClassPrior(c.input.Namespace, c.input.ModelID, c.itlPrior)
 	c.itlLineError = make(map[string]float64, len(c.gpusByVariant))
 	c.itlSamples = make(map[string]int, len(c.gpusByVariant))
 	c.agg = make(map[string]*aggCycle)
@@ -756,6 +762,14 @@ func (c *cycle) fitLines() {
 		// inflated to ~60.
 		borrowed, from, ok := c.a.borrowLine(physicsKey, variantKey, params.SpeculatesPerStep())
 		if !ok {
+			// A cold start's decode, priced from its first cycle with
+			// readings on its class's prior (SwitchDecodeClassPrior).
+			if m, p, ok := c.classPriorLine(variant, role, variantKey, params, itlLogger); ok {
+				c.itlModels[variant] = m
+				c.itlDistrust[variant] = itlBoundClassPrior
+				c.itlPrior[variant] = &p
+				continue
+			}
 			// No line at all: none of its own -- a fresh variant whose
 			// replicas sit below the band offers the window nothing to fit
 			// -- and none to borrow. So no mu is derived, and unless a
@@ -896,7 +910,8 @@ func (c *cycle) priceReplicas(ctx context.Context) ([]capacity.ReplicaCapacity, 
 				// own (capAtMeasured).
 				price = c.priceAggregated(ac, rm, itlModel, engineParams, batchCap.perRank, fleetShape, muShape, kPrice)
 			} else {
-				price.derived = c.deriveMu(itlModel, rm, role, engineParams, batchCap.perRank, muShape, kPrice)
+				price.derived = classPriorMu(c.deriveMu(itlModel, rm, role, engineParams, batchCap.perRank, muShape, kPrice),
+					c.itlPrior[rm.VariantName])
 			}
 			if !price.derived.OK {
 				muMissing[rm.PodName] = price.derived.Why

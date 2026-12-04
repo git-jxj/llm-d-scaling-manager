@@ -54,7 +54,7 @@ measured e1-tuned/model-03/- planner decode ok=3 over=0 under=7 none=9 counts=1,
 measured e1/model-02/- ctl-planner decode ok=3 over=0 under=9 none=5 counts=1,2,3
 measured e1/model-02/- ctl-shipped decode ok=3 over=0 under=5 none=9 counts=1,2,3
 measured e1/model-02/- planner decode ok=3 over=0 under=10 none=6 counts=1,2,3
-measured e1/model-03/- ctl-planner decode ok=1 over=0 under=6 none=9 counts=1,2,3
+measured e1/model-03/- ctl-planner decode ok=1 over=0 under=5 none=10 counts=1,2,3
 measured e1/model-03/- ctl-shipped decode ok=1 over=0 under=3 none=12 counts=1,2,3
 measured e1/model-03/- planner decode ok=1 over=0 under=7 none=11 counts=1,2,3
 measured engine/model-01/variant-01 ctl-planner decode ok=1 over=1 under=0 none=0 counts=9
@@ -84,7 +84,7 @@ measured ols-sweep-slo/-/- planner decode ok=2 over=3 under=0 none=0 counts=1
 measured ols-sweep/-/- ctl-planner decode ok=4 over=3 under=0 none=2 counts=1
 measured ols-sweep/-/- ctl-shipped decode ok=7 over=0 under=0 none=2 counts=1
 measured ols-sweep/-/- planner decode ok=4 over=4 under=0 none=3 counts=1
-measured pd-restart/-/- ctl-planner decode ok=6 over=2 under=0 none=2 counts=1,2,3,4
+measured pd-restart/-/- ctl-planner decode ok=4 over=4 under=0 none=2 counts=1,2,3,4
 measured pd-restart/-/- ctl-shipped decode ok=6 over=2 under=0 none=4 counts=1,2,3,4
 measured pd-restart/-/- planner decode ok=8 over=1 under=0 none=4 counts=1,2,3,4
 measured throughput-sweep-restart/-/- ctl-planner decode ok=10 over=5 under=0 none=0 counts=1
@@ -144,7 +144,7 @@ shares e1-tuned/model-03/- planner decode consistent=0 over=0 under=0 under2=0 m
 shares e1/model-02/- ctl-planner decode consistent=0 over=0 under=0 under2=0 maxOver=0 maxUnder=0 unpriced=TPOT:AggregatedTPOTNotPriced:17 atRefused=1:9,2:2,3:3,4:3 asserted=false
 shares e1/model-02/- ctl-shipped decode consistent=0 over=0 under=0 under2=0 maxOver=0 maxUnder=0 unpriced=TPOT:AggregatedTPOTNotPriced:17 atRefused=1:9,3:1,4:2,8:2,14:3 asserted=false
 shares e1/model-02/- planner decode consistent=0 over=0 under=0 under2=0 maxOver=0 maxUnder=0 unpriced=TPOT:AggregatedTPOTNotPriced:19 atRefused=1:5,2:4,3:6,4:1,5:3 asserted=false
-shares e1/model-03/- ctl-planner decode consistent=0 over=0 under=0 under2=0 maxOver=0 maxUnder=0 unpriced=TPOT:AggregatedTPOTNotPriced:16 atRefused=1:12,2:3,3:1 asserted=false
+shares e1/model-03/- ctl-planner decode consistent=0 over=0 under=0 under2=0 maxOver=0 maxUnder=0 unpriced=TPOT:AggregatedTPOTNotPriced:16 atRefused=1:12,2:2,3:2 asserted=false
 shares e1/model-03/- ctl-shipped decode consistent=0 over=0 under=0 under2=0 maxOver=0 maxUnder=0 unpriced=TPOT:AggregatedTPOTNotPriced:16 atRefused=1:11,2:1,3:1,8:2,14:1 asserted=false
 shares e1/model-03/- planner decode consistent=0 over=0 under=0 under2=0 maxOver=0 maxUnder=0 unpriced=TPOT:AggregatedTPOTNotPriced:19 atRefused=1:10,2:5,3:2,5:2 asserted=false
 shares engine/model-01/variant-01 ctl-planner decode consistent=0 over=0 under=0 under2=0 maxOver=0 maxUnder=0 unpriced=TPOT:AggregatedTPOTNotPriced:2 atRefused=9:1,10:1 asserted=false
@@ -189,7 +189,7 @@ shares ols-sweep/-/- ctl-shipped decode consistent=5 over=1 under=3 under2=1 max
 shares ols-sweep/-/- ctl-shipped prefill consistent=0 over=0 under=0 under2=0 maxOver=0 maxUnder=0 unpriced=PrefillNotPriced:NoPrefillCapacity:9 atRefused=1:9 asserted=true
 shares ols-sweep/-/- planner decode consistent=7 over=4 under=0 under2=0 maxOver=1 maxUnder=0 unpriced=- atRefused=- asserted=true
 shares ols-sweep/-/- planner prefill consistent=0 over=0 under=0 under2=0 maxOver=0 maxUnder=0 unpriced=PrefillNotPriced:NoPrefillCapacity:11 atRefused=1:11 asserted=true
-shares pd-restart/-/- ctl-planner decode consistent=5 over=3 under=2 under2=2 maxOver=1 maxUnder=3 unpriced=- atRefused=- asserted=true
+shares pd-restart/-/- ctl-planner decode consistent=3 over=5 under=2 under2=2 maxOver=4 maxUnder=3 unpriced=- atRefused=- asserted=true
 shares pd-restart/-/- ctl-planner prefill consistent=0 over=0 under=0 under2=0 maxOver=0 maxUnder=0 unpriced=PrefillNotPriced:NoFixedLatency:10 atRefused=1:10 asserted=true
 shares pd-restart/-/- ctl-shipped decode consistent=5 over=5 under=2 under2=2 maxOver=3 maxUnder=3 unpriced=- atRefused=- asserted=true
 shares pd-restart/-/- ctl-shipped prefill consistent=0 over=0 under=0 under2=0 maxOver=0 maxUnder=0 unpriced=PrefillNotPriced:NoFixedLatency:12 atRefused=1:10,2:2 asserted=true

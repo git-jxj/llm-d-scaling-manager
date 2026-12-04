@@ -684,6 +684,16 @@ type pricedVariant struct {
 	// fallback is the decode fallback line the variant is priced on
 	// (applyFallbackLine), nil where it is priced on its own.
 	fallback *itl.FallbackFit
+	// prior is the decode class prior the variant is priced on where even
+	// the fallback line refused (applyFallbackLine), nil otherwise.
+	prior *whatif.DecodePrior
+	// priorAnchor is the readings' latest anchor the prior's line runs
+	// through.
+	priorAnchor itl.Observation
+	// decodeBand is the band a figure on the fallback line or the prior
+	// carries where it was chosen by class (whatif.Basis.DecodeBand), nil
+	// for whatif.DecodeFallbackBand.
+	decodeBand *whatif.FallbackBand
 }
 
 // Where the decode KV per request came from (pricedVariant.residentKV), as
@@ -809,8 +819,8 @@ func (f *answerFlags) decodeVariants(st *learnreplay.State) ([]pricedVariant, er
 		pv := pricedVariant{state: vs, cycle: st.Cycle, cycles: st.Cycles, model: st.ModelID, stated: f.statedOutside(),
 			api: f.hintSource() == hintAPIRecording || f.hintSource() == hintAPIPrometheus}
 		f.assumeIntercept(&pv)
-		if st.DecodeFallbackLine {
-			pv.applyFallbackLine()
+		if st.DecodeFallbackLine || st.DecodeClassPrior {
+			pv.applyFallbackLine(st.DecodeFallbackLine, st.DecodeFallbackBandByClass, st.DecodeClassPrior)
 		}
 		vs = pv.state
 		il, ol := vs.Shape.InputTokens, vs.Shape.OutputTokens
@@ -905,6 +915,9 @@ func (f *answerFlags) decodeVariants(st *learnreplay.State) ([]pricedVariant, er
 		}
 		if pv.fallback != nil {
 			pv.flags = append(pv.flags, whatif.DecodeFallbackLine)
+		}
+		if pv.prior != nil {
+			pv.flags = append(pv.flags, whatif.DecodeClassPrior)
 		}
 		if st.ITLBandFloor > 0 {
 			pv.bandFloor, pv.bandPolicyFloor = st.ITLBandFloor, st.ITLBandPolicyFloor
@@ -1098,6 +1111,10 @@ func (pv pricedVariant) qualify(r whatif.Result) whatif.Result {
 		a.Basis.Batch = &b
 	}
 	a.Flags = flags
+	if pv.decodeBand != nil && (pv.fallback != nil || pv.prior != nil) {
+		b := *pv.decodeBand
+		a.Basis.DecodeBand = &b
+	}
 	return a
 }
 

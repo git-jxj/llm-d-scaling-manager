@@ -103,9 +103,13 @@ var reviewed = map[reflect.Type]buckets{
 		// (rolewise_scale_down.go); the analyzer prices nothing from it.
 		// SwitchValues reads the replay switches as they are set, for the
 		// engine's tests of LLMSM_ANALYZER_SWITCHES; it changes nothing.
+		// ClassPriorVariants copies the variants the last analysis priced on
+		// the class prior (decode_class_prior.go), which every analysis
+		// replaces; the replay reads it so a prior line is not taken for a
+		// learned one.
 		readers: []string{"Name", "Horizons", "BorrowTickGap", "PathCounts", "LearnerReports", "TakeLearnerReports",
 			"ITLReadings", "ITLSlopeFittedAt", "ITLWindowKey", "PricingBatchCap", "ITLOneSided", "ITLBandFloor", "PrefillEstimate",
-			"TakeDecodePacking",
+			"TakeDecodePacking", "ClassPriorVariants",
 			"BusiestRankFillFor", "StartQuantileSecondsByRole", "RoleWiseScaleDown", "SwitchValues"},
 		// WithSettleView hands k2 the engine's settle tracker; the replay hands
 		// it its own, observed from the settle events (settle.go).

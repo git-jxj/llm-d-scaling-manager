@@ -174,6 +174,12 @@ const (
 	// fill range too narrow for the tracker's fit. Its figures carry the
 	// band DecodeFallbackBand calibrates, and are provisional.
 	DecodeFallbackLine Flag = "DecodeFallbackLine"
+	// DecodeClassPrior is an answer priced on the decode class prior
+	// (DecodeClassPriorLine): too few readings for even the fallback line,
+	// so the line runs through the latest readings at the slope over
+	// intercept the variant's model class holds. Its figures carry the
+	// prior's calibrated band (DecodePrior.Rate), and are provisional.
+	DecodeClassPrior Flag = "DecodeClassPrior"
 	// HeldLine is an answer priced on a line the tracker held: a slope from an
 	// earlier fit, the window having too few readings to fit a new one, or a
 	// line the tier dwell kept where this cycle's readings chose another
@@ -305,6 +311,11 @@ type Basis struct {
 	// none of them; nil on an inverse one (RateForTPOT), on a TTFT, and
 	// where the gain is not under 1.
 	Kappa *float64
+	// DecodeBand is the calibrated band of a decode figure priced on the
+	// fallback line or the class prior, where the planner chose it by class
+	// (DecodeFallbackBandFor, DecodePrior.Rate); nil for one banded by
+	// DecodeFallbackBand, and on every other answer.
+	DecodeBand *FallbackBand
 }
 
 // BatchBeyondFit is a decode answer's batch past its line's fit, in

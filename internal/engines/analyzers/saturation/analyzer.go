@@ -37,6 +37,11 @@ type SaturationAnalyzer struct {
 	// (TakeDecodePacking). Apart from mu, which Analyze holds.
 	packingMu sync.Mutex
 	packing   map[string]map[string]domain.DecodePacking
+	// classPriorMu guards classPriorPriced: the decode variants the model's
+	// last analysis priced on the class prior (SwitchDecodeClassPrior),
+	// keyed namespace/model (ClassPriorVariants). Apart from mu.
+	classPriorMu     sync.Mutex
+	classPriorPriced map[string][]string
 	// paths counts how often each learner path ran, for the replay
 	// (PathCounts).
 	paths pathCounters
@@ -619,6 +624,13 @@ type SaturationAnalyzer struct {
 	// constructor, on in the planner (learnreplay.PlannerSwitches), and
 	// never read here (the planner prices decode on the fallback line).
 	decodeFallbackLine bool
+	// decodeFallbackBandByClass is SwitchDecodeFallbackBandByClass: off
+	// from the constructor, on in the planner, and never read here.
+	decodeFallbackBandByClass bool
+	// decodeClassPrior is SwitchDecodeClassPrior: off from the
+	// constructor, on in the planner; with it on, a cold start's decode is
+	// priced on its class's prior (decode_class_prior.go).
+	decodeClassPrior bool
 	// backtestStepOutputDispersion is SwitchBacktestStepOutputDispersion:
 	// off from the constructor, on in the planner
 	// (learnreplay.PlannerSwitches), and never read here (the planner's
