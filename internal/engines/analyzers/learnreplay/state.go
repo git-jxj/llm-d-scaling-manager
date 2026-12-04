@@ -487,6 +487,17 @@ type shapeSample struct {
 //     the row gives no token time and its sequences are the running gauge,
 //     as the ITL line withholds the row; within it, as read. Only a row that
 //     reads over k moves; no committed recording speculates.
+//   - saturation.SwitchKVResidentOwnContext: the resident KV reading scaled
+//     to an asked shape by the context of the rows it was read on
+//     (ResidentKV.Overhead), not the window's shape over every row. The
+//     reading is taken in the ITL band only; on a P/D recording with MTP k 3
+//     on the decode whose shapes alternate, only the long-prompt rows reached
+//     it, and their reading over the window's context priced a factor of 2.97
+//     into every step, so a short-prompt step's fill read 0.35 where its rows
+//     read 0.02. It acts on a speculating decode only (ownContextFor), the
+//     class of llm-d-incubation/llm-d-scaling-manager#555; no committed
+//     recording speculates, so no golden moves. The unscaled price is
+//     unchanged.
 //   - saturation.SwitchBacktestStepOutputDispersion: a backtest step priced
 //     at its own output spread, not the fit's (issue
 //     llm-d-incubation/llm-d-scaling-manager#274). Only a backtest states
@@ -877,6 +888,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchPlannerKVTransfer:            true,
 		saturation.SwitchStepBudgetPromptReading:      true,
 		saturation.SwitchBacktestStepOutputDispersion: true,
+		saturation.SwitchKVResidentOwnContext:         true,
 		saturation.SwitchQueueDrainFluidAfterStart:    true,
 		saturation.SwitchITLBandIntercept:             true,
 		saturation.SwitchITLBandConformal:             true,
@@ -1098,6 +1110,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	fallback := opts.Switches[PackageSaturation][saturation.SwitchDecodeFallbackLine]
 	acceptedAtMostK := opts.Switches[PackageSLO][slo.SwitchSpecAcceptedAtMostK]
 	stepSpread := opts.Switches[PackageSaturation][saturation.SwitchBacktestStepOutputDispersion]
+	ownContext := opts.Switches[PackageSaturation][saturation.SwitchKVResidentOwnContext]
 	stepBudgetPrompts := opts.Switches[PackageSaturation][saturation.SwitchStepBudgetPromptReading]
 	seqAxis := opts.Switches[PackageSaturation][saturation.SwitchITLSequenceAxis]
 	lines.seqAxis = seqAxis
@@ -1209,7 +1222,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 				}
 				v.stepBudgetPrompts = stepBudgetPrompts
 				if domain.CanonicalRole(v.Role) != domain.RolePrefill {
-					v.Resident = residentOf(resident[v.Variant], v.Shape)
+					v.Resident = residentOf(resident[v.Variant], v.Shape, ownContextFor(ownContext, v.Params))
 				}
 				v.HeldBand = heldBandFor(*v, carried, heldTier)
 				v.SaturationEvents = satTally[v.Variant].Counts()

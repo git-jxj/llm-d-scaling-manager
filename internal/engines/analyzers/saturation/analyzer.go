@@ -664,6 +664,11 @@ type SaturationAnalyzer struct {
 	// in the planner (learnreplay.PlannerSwitches), and never read here (the planner
 	// fits and prices the line by sequences, itl_sequence_axis.go).
 	itlSequenceAxis, itlAggregatedPrefillShare bool
+	// kvResidentOwnContext is SwitchKVResidentOwnContext: off from the
+	// constructor, on in the planner (learnreplay.PlannerSwitches), and
+	// never read here (the analyzer prices each cycle's reading against the
+	// same cycle's rows and never scales it to an asked shape).
+	kvResidentOwnContext bool
 	// prefillVPFloorServed is SwitchPrefillVPFloorServed: off from the
 	// constructor, planner-only (learnreplay.PlannerSwitches).
 	prefillVPFloorServed bool

@@ -141,7 +141,7 @@ func (a *SaturationAnalyzer) WithRecorder(rec *learnrec.Recorder) *SaturationAna
 // SwitchITLLineRowWeighted, SwitchITLLineMeanFillSEGate,
 // SwitchITLBatchTerm, SwitchTPOTRatioCensored,
 // SwitchDecodeResidencePull, SwitchDecodeBurstFill,
-// SwitchBacktestStepOutputDispersion, SwitchITLSequenceAxis, SwitchITLAggregatedPrefillShare,
+// SwitchBacktestStepOutputDispersion, SwitchKVResidentOwnContext, SwitchITLSequenceAxis, SwitchITLAggregatedPrefillShare,
 // SwitchK2DecodeBudgetAtComputedPrompt, SwitchDecodeLandedNeedsABound,
 // SwitchK2BatchAtITLTarget,
 // SwitchITLBaselineFromFloor, SwitchITLFloorBaselineHeld,
@@ -402,6 +402,10 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// the constructor; the analyzer does not read them.
 		SwitchITLSequenceAxis:           &a.itlSequenceAxis,
 		SwitchITLAggregatedPrefillShare: &a.itlAggregatedPrefillShare,
+		// The planner scales its resident KV reading by the context of the
+		// rows it was read on (kv_resident_own_context.go). Off from the
+		// constructor; the analyzer does not read it.
+		SwitchKVResidentOwnContext: &a.kvResidentOwnContext,
 		// Issue llm-d-incubation/llm-d-scaling-manager#201: a decode's
 		// derived k2 charges its budget the prompt it computes
 		// (decode_budget.go), and a landed request is a decode's backlog

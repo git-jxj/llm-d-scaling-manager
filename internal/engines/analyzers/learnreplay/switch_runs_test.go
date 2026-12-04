@@ -1433,6 +1433,12 @@ var earlierSeams = withMoves(k2DerivedWindowSeamMoves, withMoves(kvAboveContextS
 	// it reads only the floor SwitchITLBaselineFromFloor keeps. Its unit
 	// tests hold it (heldBy).
 	saturation.SwitchITLFloorCapsLearnedB: nil,
+	// The planner's resident KV scaled by the context of the rows it was
+	// read on, on a speculating decode only. Planner-only, off from the
+	// constructor and on in the planner; read by the planner's answer at a
+	// shape it is asked, not the replay, and no committed recording
+	// speculates, so no golden moves. Its unit tests hold it.
+	saturation.SwitchKVResidentOwnContext: nil,
 	// The planner's V_P on a fleet that never queued (served peak as a
 	// lower bound). Planner-only, off; the controller's replays never run
 	// it, so no learner golden moves. Its unit tests hold it.
@@ -2428,6 +2434,15 @@ var heldBy = map[string][]heldTest{
 		{"../../../signals/itl", "TestSequenceLine_DeflatedRecoversTheDecodeStep"},
 		{"../../../signals/whatif", "TestPrefillShare_StretchesAtTheRateItPrices"},
 		{".", "TestNoteSequences_KeepsThePerTokenITLAndTheAggregatedPrefill"},
+	},
+	saturation.SwitchKVResidentOwnContext: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../../../../cmd/capacity-planner", "TestResidentKV_AStatedShapeScalesByTheReadingsOwnRows"},
+		{"../../../../cmd/capacity-planner", "TestResidentKV_NoOwnContextIsTheParentsPrice"},
+		{".", "TestResidentOf_TheOverheadIsReadOnItsOwnRows"},
+		{".", "TestPlannerSwitches_TheResidentContextIsItsRows"},
+		{".", "TestOwnContextFor_TheSpeculatingClassOnly"},
+		{".", "TestStateFrom_TheResidentFactorReadsTheSpeculatingDecodeOnly"},
 	},
 	saturation.SwitchBacktestStepOutputDispersion: {
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
