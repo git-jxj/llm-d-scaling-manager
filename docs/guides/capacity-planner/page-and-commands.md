@@ -834,8 +834,9 @@ In a cluster, add both to the StatefulSet's `args`
   aggregated fleet (pods in the `both` role) the same way, as if every
   request asked for `ttftModel` `rank-mixture-agg`
   ([how it reads](accuracy.md#the-aggregated-model---experimental-ttftv2agg)).
-  It prices the tables only, and it has no score yet. Two `backtest` flags
-  go with it. `--rank-mixture-agg-structural=on|load|spread|tail|cpu`
+  It prices the tables only, and it has no score yet. Its chunked form is off
+  by default (`backtest --rank-mixture-agg-chunked` turns it on): it failed its
+  pre-registered score. Two more `backtest` flags go with it. `--rank-mixture-agg-structural=on|load|spread|tail|cpu`
   prices each step's mean at the structural level; it is off by default and
   needs `=v2agg`. `--agg-tpot-line=fill|seq|select|off` prices the
   aggregated fleet's mean TPOT where the planner refuses it. Unset, it

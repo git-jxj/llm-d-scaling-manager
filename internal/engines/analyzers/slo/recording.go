@@ -118,7 +118,7 @@ func (a *Analyzer) SlopeHoldFor() time.Duration { return a.slopeHoldFor }
 // SwitchClassTable, SwitchV2WindowEvidence, SwitchTPOTBelowBand,
 // SwitchOnlineLatency, SwitchV2MeasuredShape, SwitchV2FitP90Closure, SwitchV2KVWaitMean,
 // SwitchV2PerRequestSlope, SwitchV2SlowestPod, SwitchV2Structural and
-// SwitchV2StructuralLevel; a name it
+// SwitchV2StructuralLevel and SwitchV2AggChunked; a name it
 // does not know is an error, and sets nothing. Never called on a production
 // path; a test holds that.
 func (a *Analyzer) SetSwitchesForReplay(switches map[string]bool) error {
@@ -295,6 +295,9 @@ func (a *Analyzer) switchFields() map[string]*bool {
 		// v2 at the structural TTFT's level (model_learners.go). Off from
 		// the constructor.
 		SwitchV2StructuralLevel: &a.v2StructuralLevel,
+		// The aggregated chunked TTFT (model_learners.go). Off from the
+		// constructor.
+		SwitchV2AggChunked: &a.v2AggChunked,
 		// v2's share profile at the load asked (model_learners.go). Off
 		// from the constructor.
 		SwitchV2ShareLoadCurve: &a.v2ShareLoadCurve,

@@ -329,6 +329,7 @@ LineNearGate
 LineOnly
 Loaded
 M
+M/G/1
 METRICS_BIND_ADDRESS
 METRICS_CERT_KEY
 METRICS_CERT_NAME
@@ -998,9 +999,12 @@ checking
 checks
 choose
 chunk
+chunk-step
 chunked
+chunked-prefill
 chunked_attention
 chunked_prefill_size
+chunks
 cited
 cites
 claimed
@@ -1219,6 +1223,7 @@ decodeTTFT
 decodeTTFTPrompt
 decodeTermRefused
 decodeVariant
+decodes
 decoding
 deduced
 deepep
@@ -1522,6 +1527,7 @@ finding
 finished_reason
 finite
 first
+first-come
 first-sample
 firstDroppedSeq
 firstWrite
@@ -1617,6 +1623,7 @@ gap
 gaps
 gate
 gates
+gateway
 gb10
 gb200
 gb300
@@ -2174,6 +2181,7 @@ lines
 list
 listed
 lists
+little
 live
 liveness
 llm-d.ai/model-id
@@ -2515,6 +2523,7 @@ nDecGPS
 nDecModel
 nITL
 nSteady
+n_d
 n_eff
 n_routed_experts
 n_shared_experts
@@ -2853,6 +2862,7 @@ planned
 planner
 planner-cap-at-step-budget
 planner-fill
+planner-kv-at-saturation
 plannerRules.recentSaturation
 plannerRules.shedFraction
 planning
@@ -3602,6 +3612,7 @@ slo-ttft-stream-split
 slo-ttft-tier-kv-wait
 slo-ttft-tier-load
 slo-ttft-variant
+slo-v2-agg-chunked
 slo-v2-coordinator-parts
 slo-v2-empty-gate-abstains
 slo-v2-fit-p90-closure
@@ -3908,6 +3919,7 @@ tok/s
 token
 tokenSec
 tokenize
+tokenizer
 tokens
 tokens-per-iteration
 tokens/s

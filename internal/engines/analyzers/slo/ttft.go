@@ -633,7 +633,7 @@ func (a *Analyzer) priceTTFTVariants(logger logr.Logger, input domain.AnalyzerIn
 	if !a.ttftPrice || cfg.SLO == nil || cfg.SLO.TTFT == nil {
 		return nil, nil
 	}
-	var prefills, decodes []string
+	var prefills, decodes, both []string
 	readyPrefill := 0
 	for _, vs := range fleet.variants {
 		switch domain.CanonicalRole(vs.Role) {
@@ -642,13 +642,15 @@ func (a *Analyzer) priceTTFTVariants(logger logr.Logger, input domain.AnalyzerIn
 			readyPrefill += fleet.ready[vs.VariantName]
 		case domain.RoleDecode:
 			decodes = append(decodes, vs.VariantName)
+		case domain.RoleBoth:
+			both = append(both, vs.VariantName)
 		}
 	}
+	statistic := "p" + strconv.Itoa(cfg.SLO.TTFTPercentile())
 	if len(prefills) == 0 {
-		return nil, nil
+		return aggregatedUnsupported(both, statistic), nil
 	}
 	target := whatif.TTFTTarget{Seconds: cfg.SLO.TTFT.Target.Seconds(), Percentile: float64(cfg.SLO.TTFTPercentile()) / 100}
-	statistic := "p" + strconv.Itoa(cfg.SLO.TTFTPercentile())
 	flow, mismatch := flowControlState(cfg.SLO, input.FlowControlSeries())
 	if mismatch {
 		logger.V(logging.VERBOSE).Info("slo.flowControl contradicts the router's flow-control series; priced as declared",
@@ -787,6 +789,22 @@ func (a *Analyzer) priceTTFTVariants(logger logr.Logger, input domain.AnalyzerIn
 		logJoint(logger, input, v, joint)
 	}
 	return out, asks
+}
+
+// aggregatedUnsupported is a TTFT objective's reading on each aggregated
+// variant of a model with no prefill role: no prediction, reason
+// aggregated-unsupported (issue #636), so the objective's TTFT reads as
+// unsupported, not absent. Nil with none.
+func aggregatedUnsupported(variants []string, statistic string) []metrics.SLOTTFTReading {
+	if len(variants) == 0 {
+		return nil
+	}
+	out := make([]metrics.SLOTTFTReading, 0, len(variants))
+	for _, v := range variants {
+		out = append(out, metrics.SLOTTFTReading{Variant: v, Statistic: statistic, Predicted: math.NaN(), PerReplica: math.NaN(),
+			Reason: constants.SLOTTFTReasonAggregatedUnsupported})
+	}
+	return out
 }
 
 // onTTFTPriced, when set, is called with each variant's inputs, rate and

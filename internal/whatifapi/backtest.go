@@ -465,6 +465,13 @@ type BacktestRequest struct {
 	// "load" or "spread"; empty or "off" is off, the default. Only with TTFTModel
 	// rank-mixture-agg; a step is priced at its own rate only.
 	RankMixtureAggStructural string `json:"rankMixtureAggStructural,omitempty"`
+	// RankMixtureAggChunked prices the aggregated model in its
+	// chunked-prefill step form (whatif.RankMixtureSwitches.AggChunked):
+	// queue wait plus ceil(U / (budget - running decodes)) steps, refused
+	// past the aggregated knee, its fit window's minimum in data terms.
+	// Absent is the planner's default (whatif.DefaultRankMixtureAggChunked);
+	// read only with TTFTModel rank-mixture-agg.
+	RankMixtureAggChunked *bool `json:"rankMixtureAggChunked,omitempty"`
 	// AggTPOTLine prices an aggregated fleet's mean TPOT, where the
 	// planner refuses it, from the aggregated TPOT line
 	// (whatif.AggTPOTLine): "fill", "seq" or "select"; "off" none. Empty

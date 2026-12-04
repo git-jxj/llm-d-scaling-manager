@@ -1549,6 +1549,10 @@ The `llmsm_slo_ttft_reason` values:
   **`no-batch-cap`**, **`too-many-slots`**, **`input-invalid`:** a reading the
   model needs is missing or unusable. At verbosity 3, the `slo-ttft-variant`
   log line says which (`rateRefused`).
+- **`aggregated-unsupported`:** the model has no prefill role (its pods serve
+  prefill and decode on one engine), and no aggregated TTFT model is
+  validated: the controller does not predict its TTFT. The reading is there
+  so the objective reads as unsupported, not as missing.
 - **`no-imbalance`**, **`saturated`**, **`above-decode-onset`:** kept for the
   set; the rate at the target stays below both limits, so a current rate past
   them reads `llmsm_slo_ttft_refused`, not one of these.
