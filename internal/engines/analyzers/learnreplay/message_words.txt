@@ -1820,6 +1820,7 @@ itl-line
 itl-line-at-floor
 itl-line-borrowed
 itl-line-fits-aggregated
+itl-line-mean-fill-se-gate
 itl-line-none
 itl-line-row-weighted
 itl-mean
