@@ -169,9 +169,9 @@ flow control and the router's own latency go unread.
 | `llm_d_epp_request_streaming_tpot_seconds_bucket` | histogram buckets | `le` | per-request TPOT spread: a TPOT percentile from the mean | TPOT |
 | `llm_d_epp_request_streaming_tpot_seconds_sum` | histogram sum | | the router's mean TPOT | optional |
 | `llm_d_epp_request_streaming_tpot_seconds_count` | histogram count | | the router's mean TPOT | optional |
-| `llm_d_epp_request_ttft_seconds_bucket` | histogram buckets | `le`, `streaming="true"` | the router's TTFT: the hop between router and engines | optional |
-| `llm_d_epp_request_ttft_seconds_sum` | histogram sum | `streaming="true"` | the router's mean TTFT | optional |
-| `llm_d_epp_request_ttft_seconds_count` | histogram count | `streaming="true"` | the router's mean TTFT | optional |
+| `llm_d_epp_request_ttft_seconds_bucket` | histogram buckets | `le`, `streaming` | `streaming="true"`: the router's TTFT, the hop between router and engines. `streaming="false"`, kept apart: the requests sent with no stream, their whole duration | optional |
+| `llm_d_epp_request_ttft_seconds_sum` | histogram sum | `streaming` | `"true"`: the router's mean TTFT. `"false"`: the non-streamed requests' mean end-to-end time | optional |
+| `llm_d_epp_request_ttft_seconds_count` | histogram count | `streaming` | `"true"`: the router's mean TTFT. `"false"`: the non-streamed share of requests | optional |
 | `llm_d_coordinator_request_total` | counter | `model_name` (no `target_model_name`) | arrival rate behind a coordinator, each request once; which EPPs serve the prefill phase | optional |
 | `llm_d_coordinator_request_ttft_seconds_bucket` | histogram buckets | `le`, `model_name` | the client's TTFT behind a coordinator that exports it | optional |
 | `llm_d_coordinator_request_ttft_seconds_sum` | histogram sum | `model_name` | as above | optional |
