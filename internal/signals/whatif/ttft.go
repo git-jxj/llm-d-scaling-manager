@@ -1371,11 +1371,13 @@ type ttftPlan struct {
 	// decode line.
 	decodeTTFT DecodeTTFT
 	// term is decode's part with a decode line; nil with none, or with
-	// LegacyDecodeSum.
-	term   *termPlan
-	fc     FlowControl
-	onsets Onsets
-	flags  []Flag
+	// LegacyDecodeSum. decodeTerm is the term it was checked from, which
+	// the steps read (TTFT.Steps).
+	term       *termPlan
+	decodeTerm *DecodeTerm
+	fc         FlowControl
+	onsets     Onsets
+	flags      []Flag
 	// ps is TTFTFleet.ProcessorSharing.
 	ps bool
 	// psCapped is ps at a prompt spread past MaxPSPromptCV, with no support
@@ -1434,7 +1436,7 @@ func (fl TTFTFleet) plan() (ttftPlan, *Unanswerable) {
 		if u := t.check(); u != nil {
 			return ttftPlan{}, u
 		}
-		pl.term = termOn(t, &pf)
+		pl.term, pl.decodeTerm = termOn(t, &pf), &t
 	}
 	if fl.Decode == nil {
 		dt := fl.DecodeTTFT
@@ -1869,6 +1871,9 @@ func (pl ttftPlan) priceOne(rate, q float64, withDecodeWait, extras bool) priced
 	out.PrefillUtilization = rho
 	out.Parts.OwnPrefill = a + own.mean
 	out.Parts.PrefillWork = pf.work
+	// si is what the steps read beside the parts (TTFT.Steps).
+	si := stepInputs{a: a, term: pl.decodeTerm, prompt: pl.pf.p.PromptTokens, decodeLine: pl.d != nil,
+		laws: pl.pf.p.QueueTail.Set() && pl.pf.p.FrontQueue.Set()}
 	// side is block 1 for a plan's own time: the worst pod's wait and the own
 	// time, or the PS stages; old at the old sum's transfer; pooled, the pods
 	// pooled with no imbalance. Under processor sharing each of the four is
@@ -1940,6 +1945,7 @@ func (pl ttftPlan) priceOne(rate, q float64, withDecodeWait, extras bool) priced
 		// the pods; the mean beyond the own work is in EngineWait, the time a
 		// prompt waits on its pod.
 		out.Parts.EngineWait = qt.wait + qt.stretch
+		si.front, si.frontPriced = qt.front, pl.pf.p.FrontQueue.Set()
 		if r := qt.pods.minRate(); r > 0 {
 			out.WaitScale = 1 / r
 		}
@@ -2140,6 +2146,7 @@ func (pl ttftPlan) priceOne(rate, q float64, withDecodeWait, extras bool) priced
 				out.Pooled = max(out.Pooled, pooledWait+a+oldOwn.mean+out.Parts.DecodeWait+oldFirst)
 			}
 		}
+		out.Steps = ttftSteps(out.Parts, si)
 		return priced{out: out}
 	}
 	v, beta := split(b1, dec, q)
@@ -2258,6 +2265,7 @@ func (pl ttftPlan) priceOne(rate, q float64, withDecodeWait, extras bool) priced
 			out.Seconds = bucketRead(p.ReadBounds[:p.NReadBounds], exceeds, q, out.Seconds)
 		}
 	}
+	out.Steps = ttftSteps(out.Parts, si)
 	return priced{out: out}
 }
 
@@ -2346,7 +2354,14 @@ func TTFTAt(fl TTFTFleet, rate, q float64) Result {
 // (BoundBy TTFT then BoundDecodeAdmission, flagged HeldByDecodeAdmission);
 // Basis.TTFT.PrefillOnlyRate is the prefill side's own rate. If
 // the TTFT at no load, the floor, already reaches the target, it refuses
-// (TargetBelowFloor). The operating-point cap is not applied: the fleet
+// (TargetBelowFloor). Where the TTFT carries its steps (TTFT.Steps), the
+// fixed ones, which no replica count moves (FixedSteps), come off the
+// target first: where they alone reach it, the refusal names them and
+// carries the band any count reaches, from their sum to the floor
+// (Unanswerable.FixedSteps, Band); else the rate's basis carries their sum
+// (TTFTBasis.FixedSeconds) and the load-driven steps are sized against what
+// is left. The bisection prices the whole figure with the fixed steps in it
+// at their value, which is the same rate. The operating-point cap is not applied: the fleet
 // carries the smaller of the roles' rates, then the cap, as the caller
 // combines them.
 //
@@ -2389,8 +2404,22 @@ func RateForTTFT(fl TTFTFleet, t TTFTTarget) Result {
 		return *zero.u
 	}
 	floor := zero.out.Floor
+	// The fixed steps come off the target first (TTFT.Steps): no replica
+	// count moves them, so where they alone reach it the refusal names
+	// them, with the band any count reaches, from their sum to the floor.
+	fixedSteps, fixed := FixedSteps(zero.out.Steps, t.Percentile)
+	withSteps := func(u Unanswerable) Unanswerable {
+		if len(zero.out.Steps) > 0 {
+			u.FixedSteps, u.Band = fixedSteps, &Interval{Lo: fixed, Hi: max(floor, fixed)}
+		}
+		return u
+	}
+	if len(zero.out.Steps) > 0 && fixed >= t.Seconds {
+		return withSteps(pl.belowFloor(fl, t, fmt.Sprintf("target %.4g s at or below the fixed steps alone, %.4g s (%s), "+
+			"which no replica count changes", t.Seconds, fixed, StepsWords(fixedSteps)), zero.out.Flags))
+	}
 	if floor >= t.Seconds {
-		return pl.belowFloor(fl, t, fmt.Sprintf("target %.4g s at or below the TTFT floor %.4g s", t.Seconds, floor), zero.out.Flags)
+		return withSteps(pl.belowFloor(fl, t, fmt.Sprintf("target %.4g s at or below the TTFT floor %.4g s", t.Seconds, floor), zero.out.Flags))
 	}
 	limit, limitBy := pl.lowestKnee(), Bound("")
 	if pl.fc.State == FlowControlOn && pl.d != nil && pl.onsets.Decode < limit {
@@ -2411,7 +2440,8 @@ func RateForTTFT(fl TTFTFleet, t TTFTTarget) Result {
 	if !(full > 0) {
 		// The floor is under the target, but by less than the bisection
 		// resolves: no positive rate is known to meet it.
-		return pl.belowFloor(fl, t, fmt.Sprintf("target %.4g s: no positive rate meets it (TTFT floor %.4g s)", t.Seconds, floor), zero.out.Flags)
+		return withSteps(pl.belowFloor(fl, t, fmt.Sprintf("target %.4g s: no positive rate meets it (TTFT floor %.4g s)", t.Seconds, floor),
+			zero.out.Flags))
 	}
 	alone := pl.bisect(t, limit, bisectOpts{chargeGate: charge})
 	// uncharged is the rate with the gate's closed share left out, to tell
@@ -2463,7 +2493,7 @@ func RateForTTFT(fl TTFTFleet, t TTFTTarget) Result {
 	}
 	return Answer{Value: full, Flags: flags, Basis: Basis{
 		Fill: fill, BoundBy: by, Tier: tier,
-		TTFT: &TTFTBasis{Floor: floor, KneeRate: pl.lowestKnee(), PrefillOnlyRate: alone},
+		TTFT: &TTFTBasis{Floor: floor, KneeRate: pl.lowestKnee(), PrefillOnlyRate: alone, FixedSeconds: fixed},
 	}}
 }
 

@@ -45,6 +45,9 @@ func figureOf(r whatif.Result, unit string, worseIsHigh bool) Figure {
 			if t.PrefillOnlyRate > 0 {
 				f.PrefillOnlyRate = ptr(t.PrefillOnlyRate)
 			}
+			if t.FixedSeconds > 0 {
+				f.FixedSeconds = ptr(t.FixedSeconds)
+			}
 		}
 		if b := v.Basis.Batch; b != nil {
 			f.BatchBeyondFit = &BatchBeyondFit{Priced: b.Priced, Fitted: b.Fitted, Ranks: b.Ranks}
@@ -65,6 +68,7 @@ func figureOf(r whatif.Result, unit string, worseIsHigh bool) Figure {
 		if v.Streamed > 0 {
 			f.Streamed = ptr(v.Streamed)
 		}
+		f.Steps = TTFTStepsOf(v.Steps)
 		return f
 	case whatif.Unanswerable:
 		return Figure{Refused: refusalOf(v)}
@@ -115,7 +119,12 @@ func lowerBoundVPFigure(f Figure) bool {
 
 // refusalOf is a refusal on the wire.
 func refusalOf(u whatif.Unanswerable) *Refusal {
-	return &Refusal{Reason: string(u.Reason), Detail: u.Detail, Flags: FlagNames(u.Flags), AssumedTermDecides: u.AssumedTermDecides}
+	r := &Refusal{Reason: string(u.Reason), Detail: u.Detail, Flags: FlagNames(u.Flags), AssumedTermDecides: u.AssumedTermDecides,
+		FixedSteps: TTFTStepsOf(u.FixedSteps)}
+	if u.Band != nil {
+		r.Band = &Band{Lo: u.Band.Lo, Hi: u.Band.Hi}
+	}
+	return r
 }
 
 // spanOf is a span on the wire: a refused corner leaves its worse side with no

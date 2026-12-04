@@ -317,6 +317,11 @@ type engineCycle struct {
 	// itl and out are the decode rows' rate-weighted mean ITL and output
 	// tokens, 0 where not read (the rest's generation time).
 	itl, out float64
+	// papi and dapi are the prefill and decode rows' rate-weighted mean API
+	// server time outside the engine (domain.ReplicaMetrics.AvgFrontendTime),
+	// read where papiOK and dapiOK (the rest's steps, RestSteps).
+	papi, dapi     float64
+	papiOK, dapiOK bool
 	// held is the router holding requests; queued a prefill row with
 	// requests waiting (prefillQueued).
 	held, queued bool
@@ -528,6 +533,8 @@ func (w *DecodeTermWindow) observeRouter(c DecodeTermCycle) {
 			held: c.RouterHeld, queued: prefillQueued(c.Prefill)}
 		if c.RestLevel {
 			e.itl, e.out = decodeGeneration(c.Decode)
+			e.papi, e.papiOK = frontendMean(c.Prefill)
+			e.dapi, e.dapiOK = frontendMean(c.Decode)
 		}
 		w.engines = append(w.engines, e)
 	}
@@ -714,6 +721,24 @@ func decodeGeneration(rows []domain.ReplicaMetrics) (itl, out float64) {
 		return 0, 0
 	}
 	return wi / rw, wo / rw
+}
+
+// frontendMean is the serving rows' mean API server time outside the engine
+// (AvgFrontendTime), weighted by request rate; false with no row reading it.
+func frontendMean(rows []domain.ReplicaMetrics) (float64, bool) {
+	var sum, rw float64
+	for _, rm := range rows {
+		rr, known := requestRate(rm)
+		if !Serving(rm) || !known || !finitePositive(rr) || !rm.AvgFrontendTimeKnown || !isFinite(rm.AvgFrontendTime) {
+			continue
+		}
+		sum += rr * rm.AvgFrontendTime
+		rw += rr
+	}
+	if !(rw > 0) {
+		return 0, false
+	}
+	return sum / rw, true
 }
 
 // engineMean is the serving rows' mean AvgTTFT, weighted by request rate, and

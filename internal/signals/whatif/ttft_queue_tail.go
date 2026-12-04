@@ -66,6 +66,9 @@ type queueTailPlan struct {
 	// wait is the mean wait over the pods, and stretch the mean own time
 	// stretched beyond the own work (E[own stretched] - E[own]).
 	wait, stretch float64
+	// front is the front's mean over the pods, the part of wait before the
+	// queue (the measured front law, FrontQueue); 0 without one.
+	front float64
 }
 
 // queueTail is the hybrid's parts at rate on the plan's own rate: each pod
@@ -231,6 +234,7 @@ func (pl prefillPlan) measuredTail(rate float64, pooled bool, ratio, share []flo
 		q.pods.parts = append(q.pods.parts, sizeBlock{own: all})
 		q.pods.w = append(q.pods.w, lp.Share)
 		q.wait += lp.Share * (front.mean() + queue.mean())
+		q.front += lp.Share * front.mean()
 		q.stretch += lp.Share * (stretched - ownMean)
 	}
 	return q, len(q.pods.parts) > 0

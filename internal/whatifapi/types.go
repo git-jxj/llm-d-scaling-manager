@@ -469,7 +469,14 @@ type Figure struct {
 	Continuous *float64 `json:"continuous,omitempty"`
 	// Streamed is a TTFT of the streamed requests alone, where the figure
 	// prices a non-streamed share (whatif.TTFT.Streamed).
-	Streamed        *float64 `json:"streamed,omitempty"`
+	Streamed *float64 `json:"streamed,omitempty"`
+	// Steps is a TTFT step by step (whatif.TTFT.Steps): each step's
+	// driver, its mean and the role whose replicas move it; their means sum
+	// to the mean TTFT. Absent where the TTFT carries none.
+	Steps []TTFTStep `json:"steps,omitempty"`
+	// FixedSeconds is, on a rate for a TTFT target, the fixed steps' sum
+	// that came off the target first (whatif.TTFTBasis.FixedSeconds).
+	FixedSeconds    *float64 `json:"fixedSeconds,omitempty"`
 	Uncapped        *float64 `json:"uncapped,omitempty"`
 	PrefillOnlyRate *float64 `json:"prefillOnlyRate,omitempty"`
 	BoundBy         []string `json:"boundBy,omitempty"`
@@ -661,12 +668,48 @@ type Span struct {
 	HiRefused string   `json:"hiRefused,omitempty"`
 }
 
-// Refusal is whatif.Unanswerable on the wire.
+// Refusal is whatif.Unanswerable on the wire. FixedSteps and Band are, on a
+// TTFT target under the floor, the steps no replica count moves and the
+// TTFT any count reaches, from their sum to the floor
+// (whatif.Unanswerable.FixedSteps, Band).
 type Refusal struct {
-	Reason             string   `json:"reason"`
-	Detail             string   `json:"detail"`
-	Flags              []string `json:"flags,omitempty"`
-	AssumedTermDecides bool     `json:"assumedTermDecides,omitempty"`
+	Reason             string     `json:"reason"`
+	Detail             string     `json:"detail"`
+	Flags              []string   `json:"flags,omitempty"`
+	AssumedTermDecides bool       `json:"assumedTermDecides,omitempty"`
+	FixedSteps         []TTFTStep `json:"fixedSteps,omitempty"`
+	Band               *Band      `json:"band,omitempty"`
+}
+
+// TTFTStep is whatif.TTFTStep on the wire: the step, the component it runs
+// in (the shared knee's keys: engine, epp, coordinator, routing-proxy), its
+// role on an engine, the resource it spends, what drives it, its mean in
+// seconds, the role whose replica count changes it (absent: fixed), whether
+// it is priced as a constant shift, and how its mean was read (measured,
+// learned, priced or assumed).
+type TTFTStep struct {
+	Step      string  `json:"step"`
+	Component string  `json:"component"`
+	Role      string  `json:"role,omitempty"`
+	Resource  string  `json:"resource,omitempty"`
+	Driver    string  `json:"driver"`
+	Seconds   float64 `json:"seconds"`
+	Replicas  string  `json:"replicas,omitempty"`
+	Shift     bool    `json:"shift,omitempty"`
+	Source    string  `json:"source"`
+}
+
+// TTFTStepsOf is steps on the wire, nil for none.
+func TTFTStepsOf(steps []whatif.TTFTStep) []TTFTStep {
+	if len(steps) == 0 {
+		return nil
+	}
+	out := make([]TTFTStep, 0, len(steps))
+	for _, s := range steps {
+		out = append(out, TTFTStep{Step: s.Step, Component: s.Component, Role: s.Role, Resource: string(s.Resource),
+			Driver: s.Driver, Seconds: s.Seconds, Replicas: s.Replicas, Shift: s.Shift, Source: s.Source})
+	}
+	return out
 }
 
 // PlanRequest is POST /v1/plan: a scenario priced against inputsId. Every
