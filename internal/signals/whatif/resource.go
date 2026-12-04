@@ -263,7 +263,7 @@ func (m ResourceModel) fleetPods(replicas int) int {
 }
 
 // RowsAt is every model's row when the fleet carries fleetRate requests a
-// second over replicas replicas of the variant: the planner's what-if at any
+// second over a count of replicas of the variant: the planner's what-if at any
 // replica count, and the controller's at its own. A row's use and knee are
 // one pod's.
 func RowsAt(models []ResourceModel, fleetRate float64, replicas int) []ResourceRow {

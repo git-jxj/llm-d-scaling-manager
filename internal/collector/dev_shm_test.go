@@ -72,7 +72,7 @@ func TestDevShm_OnTheRowBesideATier(t *testing.T) {
 	scheme := runtime.NewScheme()
 	require.NoError(t, corev1.AddToScheme(scheme))
 	pod := shmPod(presencePod, memoryDir("16Gi"), "/dev/shm")
-	pod.Namespace = "test-ns"
+	pod.Namespace = bridgeNS
 	reader := fake.NewClientBuilder().WithScheme(scheme).WithObjects(pod).Build()
 	q := registration.QueryKVOffloadConfigInfo
 

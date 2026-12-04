@@ -18,11 +18,10 @@ import (
 // feedTier files 60 cycles of resourceInput with each engine pod stating
 // tier bytes of KV offload tier and the /dev/shm shm, and, with noWorkingSet,
 // no working set read (the memory limit still read).
-func feedTier(a *SaturationAnalyzer, tier float64, shm whatif.KVTierMemory, noWorkingSet bool) domain.AnalyzerInput {
+func feedTier(a *SaturationAnalyzer, tier float64, shm whatif.KVTierMemory, noWorkingSet bool) {
 	t0 := time.Unix(1_800_000_000, 0)
-	var in domain.AnalyzerInput
 	for i := 1; i <= 60; i++ {
-		in = resourceInput(float64(i), halfCore, throttledFrom20)
+		in := resourceInput(float64(i), halfCore, throttledFrom20)
 		for j := range in.ReplicaMetrics {
 			rm := &in.ReplicaMetrics[j]
 			rm.KVTierBytes, rm.DevShmKnown, rm.DevShmMemory, rm.DevShmSizeLimit = tier, shm.ShmKnown, shm.ShmMemory, shm.ShmLimit
@@ -34,7 +33,6 @@ func feedTier(a *SaturationAnalyzer, tier float64, shm whatif.KVTierMemory, noWo
 		}
 		a.noteResources(in, t0.Add(time.Duration(i)*15*time.Second))
 	}
-	return in
 }
 
 // modelOf is the variant's model of resource by.

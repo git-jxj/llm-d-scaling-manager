@@ -180,8 +180,8 @@ func (a *SaturationAnalyzer) noteResources(input domain.AnalyzerInput, now time.
 		var variant string
 		var rate float64
 		pods := 1
-		switch {
-		case cr.Component == domain.ComponentEngine:
+		switch cr.Component {
+		case domain.ComponentEngine:
 			rm, ok := byPod[cr.Pod]
 			if !ok || !rm.RequestRateKnown || rm.FromWarmPool {
 				continue

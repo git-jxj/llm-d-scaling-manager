@@ -16,10 +16,10 @@ import (
 // flow-control row's onset does, and reflect.DeepEqual never finds a NaN
 // equal to itself, so assert.Equal fails on two identical states with an
 // empty diff.
-func assertSameState(t *testing.T, want, got any, msgAndArgs ...any) bool {
+func assertSameState(t *testing.T, want, got any, msgAndArgs ...any) {
 	t.Helper()
 	d := gocmp.Diff(want, got, cmpopts.EquateNaNs(), gocmp.Exporter(func(reflect.Type) bool { return true }))
-	return assert.Empty(t, d, msgAndArgs...)
+	assert.Empty(t, d, msgAndArgs...)
 }
 
 // The states StatesFrom reads at earlier cycles, in its one replay, are the
