@@ -2,6 +2,7 @@ package whatif
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
@@ -165,7 +166,7 @@ func TestStreamSplit_AnE2ETargetUnderTheFloorIsRefused(t *testing.T) {
 	_, on := splitFleets(0.05, 0)
 	on.E2E = E2ETarget{Seconds: 0.5, Percentile: 0.9}
 	u, ok := rateForTTFT(t, on, TTFTTarget{Seconds: 2, Percentile: 0.9}).(Unanswerable)
-	if !ok || u.Reason != TargetBelowFloor {
+	if !ok || u.Reason != TargetBelowFloor || !strings.Contains(u.Detail, "at or below their floor") {
 		t.Fatalf("got %+v", u)
 	}
 }

@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/config"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/capacity"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 )
 
@@ -21,6 +23,36 @@ func TestTTFT_TheStreamSplitOffFromTheConstructor(t *testing.T) {
 	assert.Contains(t, ReplaySwitchNames(), SwitchTTFTStreamSplit)
 	require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchTTFTStreamSplit: true}))
 	assert.True(t, a.ttftStreamSplit)
+}
+
+// The switch reaches the decode term the controller prices: from the
+// constructor the term carries no split, so the controller prices the TTFT
+// as before; a replay that turns it on prices the split.
+func TestTTFT_TheStreamSplitReachesTheTerm(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		rows := func(i int) []domain.ReplicaMetrics {
+			return append(prefillRows("pre", 4000), cycleRows("dec", i)...)
+		}
+		r := newTTFTRig(ttftEstimate(), rows(0))
+		r.a.store = capacity.NewStore()
+		r.a.store.Update("ns", "m", "dec", capacity.Record{EngineParams: &capacity.EngineParams{MaxNumSeqs: 64}}, ttftNow)
+		r.in.VariantStates = append(r.in.VariantStates, decState)
+		sw := map[string]bool{SwitchTTFTDecodeTerm: true}
+		if on {
+			sw[SwitchTTFTStreamSplit] = true
+		}
+		require.NoError(t, r.a.SetSwitchesForReplay(sw))
+		var last ttftInputs
+		onTTFTPriced = func(in ttftInputs, _ float64, _ whatif.TTFTTarget) { last = in }
+		for i := range 3 {
+			r.now = r.now.Add(time.Minute)
+			r.in.ReplicaMetrics = rows(i)
+			r.one(t)
+		}
+		onTTFTPriced = nil
+		require.NotNil(t, last.term, "switch %v: no term priced", on)
+		assert.Equal(t, on, last.term.StreamSplit, "switch %v", on)
+	}
 }
 
 // The policy's end-to-end target reaches the fleet the controller prices,
