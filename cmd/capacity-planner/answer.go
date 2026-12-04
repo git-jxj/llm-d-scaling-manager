@@ -194,6 +194,10 @@ type answerFlags struct {
 	// loop gain, and one that amplifies its line's slope is flagged
 	// (decode_loop_gain.go); off by default.
 	decodeLoopGain bool
+	// saturationEvents is --saturation-events: the decode answer carries
+	// the recording's saturation events by resource (saturation_events.go);
+	// off by default.
+	saturationEvents bool
 	// experimentalTTFT is --experimental-ttft: the replay turns the TTFT
 	// model's off-by-default switches on (replayOptions); off by default.
 	experimentalTTFT bool
@@ -293,6 +297,7 @@ func (f *answerFlags) register(fs *flag.FlagSet) {
 	fs.BoolVar(&f.vpServiceLine, vpServiceLineFlag, false, vpServiceLineUsage)
 	fs.BoolVar(&f.fLoadCurve, fLoadCurveFlag, false, fLoadCurveUsage)
 	fs.BoolVar(&f.decodeLoopGain, decodeLoopGainFlag, false, decodeLoopGainUsage)
+	fs.BoolVar(&f.saturationEvents, saturationEventsFlag, false, saturationEventsUsage)
 	fs.Var(experimentalTTFTValue{switches: &f.experimentalTTFT, v2: &f.rankMixtureTTFT, nlLine: &f.rankMixtureNLLine, agg: &f.rankMixtureAgg}, experimentalTTFTFlag,
 		experimentalTTFTUsage+". On at-replicas, =v2 instead prices the tables' TTFT with the experimental rank-mixture model, fitted on "+
 			"the --recording, and "+experimentalTTFTNLLineUsage)
@@ -844,7 +849,7 @@ func (f *answerFlags) decodeVariants(st *learnreplay.State) ([]pricedVariant, er
 		}
 		perRank := pv.perRank
 		pv.decode = whatif.Decode{
-			Line: vs.Line, Band: band, CapacityTokens: busiestRankCapacity(vs),
+			Line: vs.Line, Band: band, CapacityTokens: busiestRankCapacity(vs), SaturatedKV: busiestRankSaturatedKV(vs),
 			KVPerRequest: pv.residentKV(), OutputTokens: pv.shape.AvgOutputTokens,
 			ReplicaCap: perRank * int64(max(vs.Ranks, 1)), Replicas: replicas, Tier: vs.Tier,
 			// A typed B is a guess: the line is not read below the band from
@@ -857,6 +862,7 @@ func (f *answerFlags) decodeVariants(st *learnreplay.State) ([]pricedVariant, er
 			// controller refuses it on the same reading.
 			FloorError: itl.LineError(vs.Readings.All, vs.Line),
 		}
+		pv.decode.Context = pv.contextFit()
 		if st.DecodeResidencePull && domain.CanonicalRole(vs.Role) == domain.RoleDecode && slices.ContainsFunc(st.Variants, func(v learnreplay.VariantState) bool {
 			return domain.CanonicalRole(v.Role) == domain.RolePrefill
 		}) {
@@ -990,6 +996,17 @@ func busiestRankCapacity(vs learnreplay.VariantState) float64 {
 		return vs.CapacityTokens / vs.BusiestRankRatio
 	}
 	return vs.CapacityTokens
+}
+
+// busiestRankSaturatedKV is the measured k2 a decode variant's knee is
+// held to (whatif.Decode.SaturatedKV), divided by the same busiest/mean
+// rank ratio as its capacity (busiestRankCapacity), so the two stay in one
+// unit; 0 with none.
+func busiestRankSaturatedKV(vs learnreplay.VariantState) float64 {
+	if vs.BusiestRankFill && vs.BusiestRankRatio > 1 {
+		return vs.SaturatedKV / vs.BusiestRankRatio
+	}
+	return vs.SaturatedKV
 }
 
 // busiestRankAssumed is what a report and a TTFT answer list as assumed for

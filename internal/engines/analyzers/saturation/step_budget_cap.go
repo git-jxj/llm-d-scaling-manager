@@ -16,7 +16,9 @@ import (
 // priced at its max_num_seqs above that batch is priced at a
 // throughput it cannot run. Off, as before, at the batch cap alone.
 //
-// Off from the constructor. The expected effect on: nothing on a dense engine
+// Off from the constructor, on in the planner (learnreplay.PlannerSwitches),
+// so the planner's replay of the controller prices the batch its knee does
+// (docs/proposals/shared-knee.md, step 2). The expected effect on: nothing on a dense engine
 // with the default budget (8192 tokens against a cap of 256 or 1024, k up to
 // 7); a wide-EP decode with the batched all-to-all's budget of 256 and MTP
 // k = 3 is priced at 64 sequences a rank where it was priced at 256, so its
@@ -32,6 +34,21 @@ const SwitchMuAtStepBudget = "mu-at-step-budget"
 // the constructor; the planner's replay turns it on
 // (learnreplay.PlannerSwitches): it only lowers the cap, and moves no
 // committed recording, whose budgets all run their caps.
+//
+// The cap is not gated on the measured step-budget class
+// (capacity.StepBudgetBinding, issue
+// llm-d-incubation/llm-d-scaling-manager#557). The two answer different
+// questions. The cap lowers only where ceil(budget / (1 + k)) is under the
+// batch cap, and there the arithmetic is the proof: a step of that batch
+// asks for more tokens than the scheduler grants, at any load. The class
+// reads whether prompts were chunked at the load recorded, and its
+// iterations cannot show a full decode step at all (a decode pool reads
+// unknown, capacity.StepBudgetDecodeSteps). Its "does not bind" on an
+// aggregated pod says no prompt outran the budget, not that the batch the
+// knee is priced at fits in a step: a pod of budget 2048, k = 3 and cap 1024
+// reads does-not-bind on short prompts, and still runs at most 512
+// sequences a step. Skipping the cap there would price a batch the engine
+// cannot step.
 const SwitchPlannerCapAtStepBudget = "planner-cap-at-step-budget"
 
 // SwitchStepBudgetPromptReading is the replay switch for the reading the

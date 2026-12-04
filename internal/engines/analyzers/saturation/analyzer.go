@@ -520,6 +520,10 @@ type SaturationAnalyzer struct {
 	// last logged as withheld for (itl_per_token.go), so the line is logged
 	// once per change rather than every cycle.
 	itlWithheldLogged map[string]itlWithheldReasons
+	// kvContextLogged is, per namespace/variant, whether a replica of it was
+	// last logged as unable to hold one request at max_model_len
+	// (kv_context.go), so the line is logged once per change.
+	kvContextLogged map[string]bool
 	// itlReadsEngines is the ITL window keys whose rows were last read a
 	// group's engines one by one (itl_group_engines.go).
 	itlReadsEngines map[string]bool
@@ -558,6 +562,12 @@ type SaturationAnalyzer struct {
 	// SwitchPlannerCapAtStepBudget (step_budget_cap.go): both off from the
 	// constructor; the second is planner-only.
 	muAtStepBudget, plannerCapAtStepBudget bool
+	// plannerKVAtSaturation is SwitchPlannerKVAtSaturation
+	// (kv_at_saturation.go): off from the constructor, planner-only.
+	// measuredK2 is each variant's measured k2 at its last cycle, kept
+	// whatever the switch (noteMeasuredK2), under mu.
+	plannerKVAtSaturation bool
+	measuredK2            map[string]measuredK2
 	// stepBudgetPromptReading is SwitchStepBudgetPromptReading: off from the
 	// constructor, on in the planner (learnreplay.PlannerSwitches), and never
 	// read here (the planner reads the step-budget class).
@@ -569,6 +579,15 @@ type SaturationAnalyzer struct {
 	// decodeAtPlannerFill is SwitchDecodeAtPlannerFill (decode_planner_fill.go): off
 	// from the constructor, on in the planner.
 	decodeAtPlannerFill bool
+	// k2DerivedWindowMedian is SwitchK2DerivedWindowMedian
+	// (k2_derived_window.go): on from the constructor (provisional), listed
+	// off in the planner. decodeFillMeanKV is SwitchDecodeFillMeanKV
+	// (decode_planner_fill.go): off from the constructor and in the
+	// planner.
+	k2DerivedWindowMedian, decodeFillMeanKV bool
+	// k2DerivedWindow is each k2 key's P3 readings within K2DerivedWindow,
+	// kept only while SwitchK2DerivedWindowMedian is on.
+	k2DerivedWindow map[string]*k2DerivedReadings
 	// prefillFBusyMinutes is SwitchPrefillFBusyMinutes, and
 	// itlHoldSteadySlope SwitchITLHoldSteadySlope: off from the
 	// constructor, planner-only (learnreplay.PlannerSwitches).
@@ -576,6 +595,10 @@ type SaturationAnalyzer struct {
 	// itlLineRowWeighted is SwitchITLLineRowWeighted: off from the
 	// constructor, planner-only (learnreplay.PlannerSwitches).
 	itlLineRowWeighted bool
+	// itlMeanFillSEGate is SwitchITLLineMeanFillSEGate
+	// (itl_line_mean_fill.go): off from the constructor, so the controller
+	// fits as before.
+	itlMeanFillSEGate bool
 	// prefillFPooledMinutes is SwitchPrefillFPooledMinutes: off from the
 	// constructor, planner-only (learnreplay.PlannerSwitches).
 	prefillFPooledMinutes bool
@@ -905,6 +928,8 @@ func NewSaturationAnalyzer(store *capacity.Store) *SaturationAnalyzer {
 		capacityStore:          store,
 		decodeSaturatedAt:      make(map[string]time.Time),
 		decodeFillSaturatedAt:  make(map[string]time.Time),
+		k2DerivedWindow:        make(map[string]*k2DerivedReadings),
+		k2DerivedWindowMedian:  true,
 		hotRankHeld:            make(map[string]hotRankMemo),
 		decodeOwing:            make(map[string]*decodeOwingMemo),
 		decodeFillReads:        make(map[string]*decodeFillMemo),
@@ -1001,6 +1026,7 @@ func NewSaturationAnalyzer(store *capacity.Store) *SaturationAnalyzer {
 		itlPerToken:            true,
 		k2AtITLTarget:          true,
 		itlWithheldLogged:      make(map[string]itlWithheldReasons),
+		kvContextLogged:        make(map[string]bool),
 		itlReadsEngines:        make(map[string]bool),
 		k2Pending:              make(map[string]*k2PendingReadings),
 		prefillObserve:         true,
@@ -1591,6 +1617,7 @@ func (a *SaturationAnalyzer) evictStaleHistory() Evicted {
 			evicted.DecodeSaturation++
 		}
 	}
+	a.sweepK2DerivedWindowsLocked(now, variantTimeout)
 	fillHorizon := fillSaturationHorizon(variantTimeout)
 	for key, at := range a.decodeFillSaturatedAt {
 		if now.Sub(at) > fillHorizon {

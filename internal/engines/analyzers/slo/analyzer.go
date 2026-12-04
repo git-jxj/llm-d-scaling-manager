@@ -275,6 +275,10 @@ type Analyzer struct {
 	// v2StructuralLevel is SwitchV2StructuralLevel (model_learners.go): off
 	// from the constructor and in the planner's switches.
 	v2StructuralLevel bool
+	// v2ShareLoadCurve is SwitchV2ShareLoadCurve (model_learners.go): off
+	// from the constructor; the planner's replay sets it to the planner's
+	// default (learnreplay.PlannerSwitches).
+	v2ShareLoadCurve bool
 	// latencyEstimates is SwitchLatencyEstimates (latency_estimates.go):
 	// off from the constructor; the planner's replay turns it on
 	// (learnreplay.PlannerSwitches). Analyze reads it only to band the
@@ -375,7 +379,8 @@ const SwitchBatchCapPerRank = "slo-batch-cap-per-rank"
 // saturation analyzer's derived mu (issue
 // llm-d-incubation/llm-d-scaling-manager#302). vLLM's scheduler takes 1 + k
 // tokens of max_num_batched_tokens per running request and runs no more once
-// it is spent. Off from the constructor, as before: at the cap alone. On, it
+// it is spent. Off from the constructor, as before: at the cap alone; on in
+// the planner (learnreplay.PlannerSwitches, shared knee step 2). On, it
 // moves nothing on a dense engine at the default budget, and prices a wide-EP
 // decode at the batched all-to-all's budget of 256 with MTP k = 3 at 64
 // sequences a rank where it priced 256. No recording holds such an engine:

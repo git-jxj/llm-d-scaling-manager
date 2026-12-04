@@ -101,7 +101,7 @@ const (
 func Reasons() []Reason {
 	r := []Reason{NoLine, PinnedDefaultB, NoCapacity, NoBatchCap, NoTraffic, TokenGapPercentile,
 		NoTPOTHistogram, TPOTQuantileUnbounded, TPOTBucketTooWide, TargetBelowFloor, TargetNearFloor, Saturated,
-		NoDecodeReplicas, MalformedHistogram, TooManySlots, InvalidInput}
+		NoDecodeReplicas, MalformedHistogram, TooManySlots, KVBelowContext, InvalidInput}
 	return append(r, ttftReasons()...)
 }
 
@@ -263,6 +263,9 @@ const (
 	// BoundBandTop is the knee set by the band's top, the highest fill the
 	// line is fitted over.
 	BoundBandTop Bound = "band top"
+	// BoundKVAtSaturation is the knee set by the KV a replica held where a
+	// queue stood on it, a measured k2 (Decode.SaturatedKV).
+	BoundKVAtSaturation Bound = "kv at saturation"
 )
 
 // Basis is what an answer rests on, for the operator to check it against.

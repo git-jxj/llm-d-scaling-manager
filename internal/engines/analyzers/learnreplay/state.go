@@ -235,6 +235,12 @@ type VariantState struct {
 	// CapacityTokens is C, the replica's whole KV capacity
 	// (whatif.CapacityTokens).
 	CapacityTokens float64
+	// SaturatedKV is the KV tokens a replica held where a queue stood, the
+	// k2 the controller priced the variant on at the cycle where that k2 was
+	// measured (saturation.SaturationAnalyzer.MeasuredK2), 0 with none or
+	// with saturation.SwitchPlannerKVAtSaturation off
+	// (whatif.Decode.SaturatedKV).
+	SaturatedKV float64
 	// BatchCap is the cap per engine rank the analyzer prices the variant
 	// at, BatchCapSource where it came from (flags, declared, learned,
 	// default, or step-budget with saturation.SwitchPlannerCapAtStepBudget
@@ -269,6 +275,10 @@ type VariantState struct {
 	// Resident is the KV a running request held, measured over the same
 	// window (residentOf); not read for a prefill variant.
 	Resident ResidentKV
+	// SaturationEvents is the variant's rows that were saturation events, in
+	// every cycle up to the one asked, counted by the resource each names
+	// (noteSaturation); nil for none. Reported only: no figure reads it.
+	SaturationEvents []whatif.SaturationCount
 	// ShapeRange is the range of the per-cycle mean lengths over every cycle
 	// with traffic up to the one asked: what the recording saw, and what a
 	// stated shape is extrapolated past.
@@ -521,6 +531,10 @@ type shapeSample struct {
 //   - slo.SwitchV2HeldOutFoldSpread: each v2 TTFT fold fitted, spread
 //     included, as the learner would fit its steps alone, as the planner's
 //     own main view scores them (whatif.DefaultRankMixtureHeldOutFoldSpread).
+//   - slo.SwitchV2ShareLoadCurve: v2's share profile read at the load
+//     asked, off the fit window's busiest share against the load per rank,
+//     as the planner's own fit reads it (whatif.DefaultRankMixtureShareLoadCurve,
+//     provisional: client CV; issue llm-d-incubation/llm-d-scaling-manager#482).
 //   - slo.SwitchLatencyEstimates: every TTFT and TPOT figure the planner is
 //     asked for carries an estimate beside it, with a source, a reason and
 //     a calibrated band: the model's figure, else the source's measured
@@ -706,6 +720,15 @@ type shapeSample struct {
 // 120 per rank, 0.034 ms per sequence) to read it, so a recording of one
 // shape cannot. A replay turns it on by name.
 //
+// saturation.SwitchITLLineMeanFillSEGate is planner-only and on here,
+// provisional: the decode line read per group at its minute-mean fill, its
+// full fit gated on the slope's standard error. On its pre-registered DEV
+// score it formed a line in every 30-minute window of five production
+// days, where the spread gate formed one in 0-89%, predicted each held-out
+// day's decode ITL to |ln| q50 0.026-0.031 and q90 0.066-0.080, and asked
+// no fewer decode replicas than before in any day-plan bucket. The
+// controller's constructor keeps it off (issue #169 tracks the backport).
+//
 // Three planner-only switches are listed off, so that one list names them
 // (issue llm-d-incubation/llm-d-scaling-manager#561):
 //
@@ -787,6 +810,23 @@ type shapeSample struct {
 // whatif.DecodeFallbackLine with the band whatif.DecodeFallbackBand
 // calibrates on recordings where the full line is known. The planner always
 // answers; the band says how far off. The analyzer does not read it.
+//
+// The controller's two step-budget switches are on here and off from their
+// constructors (docs/proposals/shared-knee.md, step 2, "Batch and step
+// budget"): saturation.SwitchMuAtStepBudget holds the derived mu's batch, and
+// slo.SwitchCapAtStepBudget the slo analyzer's, to ceil(budget / (1 + k)),
+// the batch the planner's knee is already held to
+// (saturation.SwitchPlannerCapAtStepBudget). All three read
+// whatif.StepBudgetCap on the same engine flags, so the planner's replay of
+// the controller prices the batch its knee prices. They only lower a cap,
+// and no committed recording runs a budget under its cap times 1 + k, so no
+// golden moves. The controller turns them on after the lab check that a
+// rank's running count plateaus at the budget's batch.
+//
+// saturation.SwitchPlannerKVAtSaturation is planner-only and on here
+// (docs/proposals/shared-knee.md, step 3): the decode knee's slots held to
+// the measured k2 the controller prices on, floor(k2 / KVreq), where one was
+// measured. The controller floors on the same k2 already.
 func PlannerSwitches() map[string]map[string]bool {
 	return map[string]map[string]bool{PackageSaturation: {
 		saturation.SwitchPrefillALowLoadPerRank:       true,
@@ -800,6 +840,8 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchPrefillVPFloorServed:         true,
 		saturation.SwitchPrefillVPServedUnqueued:      true,
 		saturation.SwitchPlannerCapAtStepBudget:       true,
+		saturation.SwitchMuAtStepBudget:               true,
+		saturation.SwitchPlannerKVAtSaturation:        true,
 		saturation.SwitchStepBudgetPromptReading:      true,
 		saturation.SwitchBacktestStepOutputDispersion: true,
 		saturation.SwitchQueueDrainFluidAfterStart:    true,
@@ -809,6 +851,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchITLSequenceAxis:              false,
 		saturation.SwitchITLAggregatedPrefillShare:    false,
 		saturation.SwitchITLLineRowWeighted:           false,
+		saturation.SwitchITLLineMeanFillSEGate:        true,
 		saturation.SwitchFloorTrustOnShrinkingQueue:   true,
 		saturation.SwitchStartKeepsAdmittedStarts:     true,
 		saturation.SwitchITLBaselineFromFloor:         false,
@@ -816,10 +859,16 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchRoleWiseScaleDown:            true,
 		saturation.SwitchDecodeAtPlannerFill:          true,
 		saturation.SwitchDecodeFallbackLine:           true,
+		// The derived k2 at its windowed median: on from the constructor
+		// (provisional), off here. Its pre-registration passed it as shipped
+		// and failed it with this recipe on the reversal bar alone, so the
+		// recipe's controller replay keeps it off.
+		saturation.SwitchK2DerivedWindowMedian: false,
 	}, PackageSLO: {
 		slo.SwitchTTFTHopUnqueued:           true,
 		slo.SwitchTTFTDecodeSpeculatingHeld: true,
 		slo.SwitchSpecAcceptedAtMostK:       true,
+		slo.SwitchCapAtStepBudget:           true,
 		slo.SwitchTTFTRouterWaitInPrefill:   whatif.DefaultRouterWaitInPrefill,
 		slo.SwitchTTFTImbalanceAcrossCounts: whatif.DefaultPlannerImbalanceAcrossCounts,
 		slo.SwitchV2EmptyGateAbstains:       true,
@@ -842,6 +891,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		slo.SwitchV2SlowestPod:       false,
 		slo.SwitchV2Structural:       false,
 		slo.SwitchV2StructuralLevel:  false,
+		slo.SwitchV2ShareLoadCurve:   whatif.DefaultRankMixtureShareLoadCurve,
 		slo.SwitchLatencyEstimates:   true,
 		slo.SwitchV2NLLine:           true,
 		slo.SwitchV2KVHold:           true,
@@ -985,6 +1035,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 		engine   []whatif.TPOTWindow
 		shapes   = map[string][]shapeSample{}
 		resident = map[string][]residentSample{}
+		satTally = map[string]whatif.SaturationTally{}
 		ttft     = newTTFTSamples(opts.Switches[PackageSLO][slo.SwitchTTFTHopUnqueued])
 		lines    = newLineSamples()
 		batch    = newBatchSamples(opts.Switches[PackageSaturation][saturation.SwitchITLBatchTerm])
@@ -1082,6 +1133,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 		}
 		noteStepTokens(steps, in.ReplicaMetrics, since, stepBudgetPrompts)
 		noteResident(resident, in, n)
+		noteSaturation(satTally, in, r.store)
 		ttft.note(in, n, ev.Now)
 		args := func(variant string) string {
 			if rec := r.store.Get(in.Namespace, in.ModelID, variant); rec != nil {
@@ -1125,6 +1177,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 					v.Resident = residentOf(resident[v.Variant], v.Shape)
 				}
 				v.HeldBand = heldBandFor(*v, carried, heldTier)
+				v.SaturationEvents = satTally[v.Variant].Counts()
 			}
 			// The window's first cycle, for the age of a V_P read before the
 			// samples kept (PrefillState.WindowFrom); set again below.
@@ -1571,6 +1624,7 @@ func (r *replayer) stateOf(in domain.AnalyzerInput, cycle int, now time.Time, sh
 		}
 		vs.BusiestRankFill = r.sat.BusiestRankFillFor(params)
 		vs.BatchCap, vs.BatchCapSource = r.sat.PricingBatchCap(in.Namespace, in.ModelID, vc.VariantName, params, learning)
+		vs.SaturatedKV, _ = r.sat.MeasuredK2(in.Namespace, in.ModelID, vc.VariantName)
 		st.Variants = append(st.Variants, vs)
 	}
 	slices.SortFunc(st.Variants, func(a, b VariantState) int { return strings.Compare(a.Variant, b.Variant) })
@@ -1615,6 +1669,9 @@ func (vs *VariantState) refit() {
 		adm = vs.analyzerOneSided
 	}
 	adm.OLSLatched = vs.Tier == whatif.TierOLS && vs.Readings.OLSLatched
+	// The readings are judged by the gate their windows were made under
+	// (saturation.SwitchITLLineMeanFillSEGate).
+	adm.SlopeSEGate = vs.Readings.SlopeSEGate
 	if got := itl.Refit(vs.Readings.All, vs.Readings.Steady, vs.Baseline, vs.MinSettled, adm); got.Tier != "" && sameLine(got.Model, vs.Line) {
 		vs.Tier, vs.LineReadings, vs.Refitted, vs.OneSided = got.Tier, got.Read, true, adm
 		return

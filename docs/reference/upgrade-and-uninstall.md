@@ -132,6 +132,60 @@ changed, and there is no compatibility path. Reinstall.
 3. Install from this tree and re-create what you need. Learned state, tuned
    policy, labels on namespaces and ScaledObject addresses are not carried over.
 
+### Upgrading from v0.14.0 to v0.14.1
+
+[Upgrade](#upgrade) as for any release. The settings, the scaling policy,
+the alerts and the ScaledObjects carry over.
+
+#### The capacity planner's decode line moves
+
+- **What changed:** the capacity planner reads a P/D decode group's ITL as
+  one reading at its minute-mean KV fill, takes the full line once the
+  slope's standard error is under 5% of it, from 30 minutes of readings, with
+  the band's floor at 0.05 where the policy sets none of its own (switch
+  `itl-line-mean-fill-se-gate`, on in the planner, provisional).
+- **What you see:** on a decode fleet whose fill stays low, the planner now
+  learns its own decode line instead of refusing the default intercept
+  (`PinnedDefaultB`). Where the new line is steeper at high fill, the
+  planner's TPOT figures at a high fill and its day plan's decode counts go
+  up, and its decode knee comes down. On the production days it was scored
+  on, no bucket asked for fewer decode replicas than before. Where the new
+  line is shallower it goes the other way: on the lab recordings the tests
+  replay, the decode knee reads 8% to 19% higher and some fleets need one
+  decode replica fewer. On the Qwen3-32B staircase's warm-up the
+  self-check now reads inconsistent on TTFT: 3 of 7 steps within 20%, where
+  it wants half (4 of 7 before); TPOT reads 14 of 14 within.
+- **What you do:** nothing. The controller does not change: the switch is
+  off in it.
+
+#### The capacity planner's v2 TTFT reads the busiest rank at the load
+
+- **What changed:** v2 prices its prefill share profile at the load asked,
+  from the busiest rank's share over the mean against the load per rank on
+  its fit window (switch `slo-v2-share-load-curve`, on in the planner,
+  provisional).
+- **What you see:** on a P/D fleet whose router spreads a light load less
+  evenly than a heavy one, the planner's v2 TTFT figures read a busy step
+  less lopsided and a quiet one more. Where the window's loads span under
+  1.5x, or the share does not fall with the load, v2 keeps one profile and
+  the assumed line says why.
+- **What you do:** nothing. The controller does not change: the switch is
+  off in it. `backtest --rank-mixture-share-load-curve=false` prices as
+  v0.14.0 did.
+
+#### Decode's derived k2 is priced at a 10-minute median (provisional)
+
+- **What changed:** the saturation switch `k2-derived-window-median` is now
+  on in the controller. A replica's derived k2 (P3) is the median of its
+  readings over the last 10 minutes, not the last cycle's.
+- **What you see:** decode's ask moves less from one cycle to the next; a
+  real change in the fleet's shape reaches it after about 5 minutes. It is
+  provisional: on its pre-registered replay of five production days, not
+  yet on a held-out day. The capacity planner is unchanged.
+- **What you do:** nothing. To run as v0.14.0 did, set
+  `k2-derived-window-median=false` in `LLMSM_ANALYZER_SWITCHES`
+  ([advanced configuration](configuration-advanced.md)).
+
 ### Upgrading from v0.13.1 to v0.14.0
 
 [Upgrade](#upgrade) as for any release. The settings, the scaling policy,
