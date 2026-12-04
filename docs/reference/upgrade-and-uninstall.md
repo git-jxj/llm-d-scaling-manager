@@ -152,9 +152,14 @@ the alerts and the ScaledObjects carry over.
   planner's TPOT figures at a high fill and its day plan's decode counts go
   up, and its decode knee comes down. On the production days it was scored
   on, no bucket asked for fewer decode replicas than before. Where the new
-  line is shallower it goes the other way: on the lab recordings the tests
-  replay, the decode knee reads 8% to 19% higher and some fleets need one
-  decode replica fewer. On the Qwen3-32B staircase's warm-up the
+  line is shallower it goes the other way, but the knee is held at the
+  highest fill the line was fitted on (below, "never prices decode emptier
+  than it ran"): on the lab
+  recordings the tests replay, the decode knee moves from 16% lower to 15%
+  higher, and one shape at 1.2x the load seen needs one decode replica fewer
+  (1k-token prompts, 1k out: 3, where v0.14.0 said 4), as does the 16k/200
+  shape (5 and 6, at the load and at 1.2x, where v0.14.0 said 6 and 7). On
+  the Qwen3-32B staircase's warm-up the
   self-check now reads inconsistent on TTFT: 3 of 7 steps within 20%, where
   it wants half (4 of 7 before); TPOT reads 14 of 14 within.
 - **It is slower.** The line now reads 30 minutes of readings (1,300 to
@@ -265,6 +270,45 @@ the alerts and the ScaledObjects carry over.
 - **What you do:** nothing; no switch restores v0.14.0's figures. No learner
   recording in the tests runs a speculating engine yet, so the move has no
   replay of its own: check the decode ask on such a fleet after the upgrade.
+  A reading is refused only where its accepted drafts a step exceed the
+  speculative tokens the engine runs, so a counter that counts proposed
+  drafts in place of accepted ones is not caught.
+
+#### The capacity planner never prices decode emptier than it ran
+
+- **What changed:** two bug fixes in the capacity planner, with no switch.
+  The decode line is not read past the highest KV fill among the readings
+  it was fitted on: a replica's slots stop at the sequences that fill
+  holds, and the decode knee's bound reads `fit top`. And at an observed
+  load, on the fleet that ran, the decode KV fill at the load judged is no
+  lower than the mean fill the fleet measured there (flag
+  `MeasuredFillAbovePriced`), and saturated where that mean is at the
+  band's top.
+- **What you see:** a decode knee at or below the one before, where the
+  line's readings stopped short of the band's top or the batch cap: on the
+  0.6B staircases the knee's error against the measured knee went from
+  +14.4% and +15.3% to -4.9% and -2.3%, and on the `ols-sweep` worked
+  example the knee is 12.97 r/s at fill 0.572 (14.34 r/s at the batch cap's
+  0.732 before). The day plan of the 24-hour P/D recording needs 35.75
+  decode replica-hours (35.00 in v0.14.0). The controller does not change:
+  it never floors its count on a limit it has not seen saturate.
+- **What you do:** nothing. To learn a higher knee, record a window in which
+  decode runs nearer its band's top.
+
+#### The capacity planner refuses a decode rank that cannot hold one context
+
+- **What changed:** where the model config reads full attention or MLA,
+  the planner refuses a decode whose engine rank holds less KV than one
+  request at `--max-model-len` (`KVBelowContext`); vLLM does not start
+  such an engine. The controller logs it once per change as
+  `kv-below-context` and prices as before.
+- **What you see:** a recording of a simulator, or one whose context
+  window or KV capacity was read wrong, answers `KVBelowContext` for
+  decode where v0.14.0 priced it. A model with sliding-window or hybrid
+  layers, and one with no model config read, is not judged.
+- **What you do:** check the `--max-model-len` the engine arguments state
+  against the KV cache the engine reports
+  ([troubleshooting](../guides/capacity-planner/troubleshooting.md)).
 
 ### Upgrading from v0.13.1 to v0.14.0
 

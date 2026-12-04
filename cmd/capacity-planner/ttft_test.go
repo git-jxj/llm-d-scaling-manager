@@ -301,9 +301,11 @@ func TestTTFT_ThePromptSpreadIsHeldUnderTheContextWindow(t *testing.T) {
 // the floor and utilization are the page's, read 0.6 ms higher. The page's
 // tails are of its decode line (A 4.438 ms, B 1.557 ms): p90 160 ms,
 // independent 154 ms, p95 231 ms, 11.10 r/s at 200 ms p95. On the line the
-// planner reads since v0.14.1 (saturation.SwitchITLLineMeanFillSEGate) 11.32
-// r/s is further under the decode knee (14.34 r/s, not 13.31), decode waits
-// less, and they read 142.9 ms, 142.0 ms, 183.3 ms and 11.72 r/s.
+// planner reads since v0.14.1 (saturation.SwitchITLLineMeanFillSEGate), its
+// knee held at the line's top reading (whatif.BoundFitTop: 12.97 r/s at fill
+// 0.572, not 13.31 at the batch cap's 0.732), 11.32 r/s is nearer the decode
+// knee, decode waits more, and they read 503.1 ms, 285.3 ms, 961.5 ms and
+// 10.34 r/s.
 func TestTTFT_TheWorkedExampleFromTheRecording(t *testing.T) {
 	st := workedState(t)
 	f := answerFlags{question: "replicas-to-slo", set: map[string]bool{"assume-vp": true, "prefill": true, "decode": true,
@@ -331,17 +333,17 @@ func TestTTFT_TheWorkedExampleFromTheRecording(t *testing.T) {
 
 	got, ok := whatif.TTFTAt(fl, 11.32, 0.9).(whatif.TTFT)
 	require.True(t, ok)
-	near(t, "TTFT p90", got.Seconds, 0.1429, 0.001)
-	near(t, "independent", got.Independent, 0.1420, 0.001)
+	near(t, "TTFT p90", got.Seconds, 0.5031, 0.001)
+	near(t, "independent", got.Independent, 0.2853, 0.001)
 	near(t, "floor", got.Floor, 0.0916+0.0006, 0.001)
 	near(t, "rho", got.PrefillUtilization, 0.377, 0.001)
 	got95, ok := whatif.TTFTAt(fl, 11.32, 0.95).(whatif.TTFT)
 	require.True(t, ok)
-	near(t, "TTFT p95", got95.Seconds, 0.1833, 0.001)
+	near(t, "TTFT p95", got95.Seconds, 0.9615, 0.001)
 
 	rate, ok := whatif.RateForTTFT(fl, whatif.TTFTTarget{Seconds: 0.2, Percentile: 0.95}).(whatif.Answer)
 	require.True(t, ok)
-	near(t, "the rate at 200 ms p95", rate.Value, 11.72, 0.05)
+	near(t, "the rate at 200 ms p95", rate.Value, 10.34, 0.05)
 }
 
 // --assume-router-hop stands in for the hop, flagged and named, and a refusal

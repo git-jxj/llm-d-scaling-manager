@@ -179,15 +179,15 @@ speed, because this sample has none to learn, and sets targets it can meet:
 # vp=30000 assumes a prefill rate V_P of 30000 tokens/s per prefill replica: the sample has no prefill
 # measurement to learn it from. The address also sets targets the sample can meet. If neither command opens
 # a browser, paste the address into one.
-xdg-open 'http://127.0.0.1:8080/#recording=ols-sweep.jsonl.gz&vp=30000&priceAs=1k&out=1000&ttft=0.5&tpot=0.004' \
-  || open 'http://127.0.0.1:8080/#recording=ols-sweep.jsonl.gz&vp=30000&priceAs=1k&out=1000&ttft=0.5&tpot=0.004'
+xdg-open 'http://127.0.0.1:8080/#recording=ols-sweep.jsonl.gz&vp=30000&priceAs=1k&out=1000&ttft=0.6&tpot=0.004' \
+  || open 'http://127.0.0.1:8080/#recording=ols-sweep.jsonl.gz&vp=30000&priceAs=1k&out=1000&ttft=0.6&tpot=0.004'
 ```
 <!-- guide:sample.open end -->
 
 <!-- guide:sample.openWindows start -->
 ```powershell
 # In a second PowerShell window. The address is the one above.
-Start-Process 'http://127.0.0.1:8080/#recording=ols-sweep.jsonl.gz&vp=30000&priceAs=1k&out=1000&ttft=0.5&tpot=0.004'
+Start-Process 'http://127.0.0.1:8080/#recording=ols-sweep.jsonl.gz&vp=30000&priceAs=1k&out=1000&ttft=0.6&tpot=0.004'
 ```
 <!-- guide:sample.openWindows end -->
 

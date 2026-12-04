@@ -279,6 +279,11 @@ const (
 	// BoundKVAtSaturation is the knee set by the KV a replica held where a
 	// queue stood on it, a measured k2 (Decode.SaturatedKV).
 	BoundKVAtSaturation Bound = "kv at saturation"
+	// BoundFitTop is the knee held at the highest fill the line's readings
+	// reached (Decode.FitTop), under the band's top: the line is not read
+	// past what it was fitted on, so the knee is at least this rate, never
+	// an extrapolation above it.
+	BoundFitTop Bound = "fit top"
 )
 
 // Basis is what an answer rests on, for the operator to check it against.

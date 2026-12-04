@@ -76,54 +76,42 @@
         "atLeast": true
       },
       "limit": {
-        "value": 18.461098308216705,
+        "value": 17.91933742036147,
         "unit": "r/s",
         "band": {
-          "lo": 21.3948663684052,
-          "hi": 22.88184212115969,
+          "lo": 20.837591942197324,
+          "hi": 21.91484181075932,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "held": {
         "decode": 2,
         "atLeast": true
       },
       "hadLimit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "actual": {
         "prefill": 2,
@@ -137,9 +125,7 @@
         "FewCyclesForP95",
         "PrefillNotPriced",
         "LineNearGate",
-        "AssumedShape",
-        "ExtrapolatedFill",
-        "BatchBeyondFit"
+        "AssumedShape"
       ]
     },
     {
@@ -166,54 +152,42 @@
         "atLeast": true
       },
       "limit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "held": {
         "decode": 2,
         "atLeast": true
       },
       "hadLimit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "actual": {
         "prefill": 2,
@@ -225,9 +199,7 @@
       "flags": [
         "PrefillNotPriced",
         "LineNearGate",
-        "AssumedShape",
-        "ExtrapolatedFill",
-        "BatchBeyondFit"
+        "AssumedShape"
       ]
     },
     {
@@ -254,54 +226,42 @@
         "atLeast": true
       },
       "limit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "held": {
         "decode": 2,
         "atLeast": true
       },
       "hadLimit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "actual": {
         "prefill": 2,
@@ -313,9 +273,7 @@
       "flags": [
         "PrefillNotPriced",
         "LineNearGate",
-        "AssumedShape",
-        "ExtrapolatedFill",
-        "BatchBeyondFit"
+        "AssumedShape"
       ]
     },
     {
@@ -342,54 +300,42 @@
         "atLeast": true
       },
       "limit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "held": {
         "decode": 2,
         "atLeast": true
       },
       "hadLimit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "actual": {
         "prefill": 2,
@@ -401,9 +347,7 @@
       "flags": [
         "PrefillNotPriced",
         "LineNearGate",
-        "AssumedShape",
-        "ExtrapolatedFill",
-        "BatchBeyondFit"
+        "AssumedShape"
       ]
     },
     {
@@ -430,54 +374,42 @@
         "atLeast": true
       },
       "limit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "held": {
         "decode": 2,
         "atLeast": true
       },
       "hadLimit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "actual": {
         "prefill": 2,
@@ -489,9 +421,7 @@
       "flags": [
         "PrefillNotPriced",
         "LineNearGate",
-        "AssumedShape",
-        "ExtrapolatedFill",
-        "BatchBeyondFit"
+        "AssumedShape"
       ]
     },
     {
@@ -518,54 +448,42 @@
         "atLeast": true
       },
       "limit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "held": {
         "decode": 2,
         "atLeast": true
       },
       "hadLimit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "actual": {
         "prefill": 2,
@@ -577,9 +495,7 @@
       "flags": [
         "PrefillNotPriced",
         "LineNearGate",
-        "AssumedShape",
-        "ExtrapolatedFill",
-        "BatchBeyondFit"
+        "AssumedShape"
       ]
     },
     {
@@ -606,54 +522,42 @@
         "atLeast": true
       },
       "limit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "held": {
         "decode": 2,
         "atLeast": true
       },
       "hadLimit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "actual": {
         "prefill": 2,
@@ -665,9 +569,7 @@
       "flags": [
         "PrefillNotPriced",
         "LineNearGate",
-        "AssumedShape",
-        "ExtrapolatedFill",
-        "BatchBeyondFit"
+        "AssumedShape"
       ]
     },
     {
@@ -694,54 +596,42 @@
         "atLeast": true
       },
       "limit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "held": {
         "decode": 2,
         "atLeast": true
       },
       "hadLimit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "actual": {
         "prefill": 2,
@@ -753,9 +643,7 @@
       "flags": [
         "PrefillNotPriced",
         "LineNearGate",
-        "AssumedShape",
-        "ExtrapolatedFill",
-        "BatchBeyondFit"
+        "AssumedShape"
       ]
     },
     {
@@ -782,54 +670,42 @@
         "atLeast": true
       },
       "limit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "held": {
         "decode": 2,
         "atLeast": true
       },
       "hadLimit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "actual": {
         "prefill": 2,
@@ -841,9 +717,7 @@
       "flags": [
         "PrefillNotPriced",
         "LineNearGate",
-        "AssumedShape",
-        "ExtrapolatedFill",
-        "BatchBeyondFit"
+        "AssumedShape"
       ]
     },
     {
@@ -870,54 +744,42 @@
         "atLeast": true
       },
       "limit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "held": {
         "decode": 3,
         "atLeast": true
       },
       "hadLimit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "actual": {
         "prefill": 2,
@@ -929,9 +791,7 @@
       "flags": [
         "PrefillNotPriced",
         "LineNearGate",
-        "AssumedShape",
-        "ExtrapolatedFill",
-        "BatchBeyondFit"
+        "AssumedShape"
       ]
     },
     {
@@ -958,54 +818,42 @@
         "atLeast": true
       },
       "limit": {
-        "value": 55.383294924650116,
+        "value": 53.7580122610844,
         "unit": "r/s",
         "band": {
-          "lo": 64.18459910521561,
-          "hi": 68.64552636347908,
+          "lo": 62.51277582659198,
+          "hi": 65.74452543227797,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "held": {
         "decode": 3,
         "atLeast": true
       },
       "hadLimit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "actual": {
         "prefill": 2,
@@ -1017,9 +865,7 @@
       "flags": [
         "PrefillNotPriced",
         "LineNearGate",
-        "AssumedShape",
-        "ExtrapolatedFill",
-        "BatchBeyondFit"
+        "AssumedShape"
       ]
     },
     {
@@ -1046,54 +892,42 @@
         "atLeast": true
       },
       "limit": {
-        "value": 55.383294924650116,
+        "value": 53.7580122610844,
         "unit": "r/s",
         "band": {
-          "lo": 64.18459910521561,
-          "hi": 68.64552636347908,
+          "lo": 62.51277582659198,
+          "hi": 65.74452543227797,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "held": {
         "decode": 3,
         "atLeast": true
       },
       "hadLimit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "actual": {
         "prefill": 2,
@@ -1105,9 +939,7 @@
       "flags": [
         "PrefillNotPriced",
         "LineNearGate",
-        "AssumedShape",
-        "ExtrapolatedFill",
-        "BatchBeyondFit"
+        "AssumedShape"
       ]
     },
     {
@@ -1134,54 +966,42 @@
         "atLeast": true
       },
       "limit": {
-        "value": 55.383294924650116,
+        "value": 53.7580122610844,
         "unit": "r/s",
         "band": {
-          "lo": 64.18459910521561,
-          "hi": 68.64552636347908,
+          "lo": 62.51277582659198,
+          "hi": 65.74452543227797,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "held": {
         "decode": 3,
         "atLeast": true
       },
       "hadLimit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "actual": {
         "prefill": 2,
@@ -1193,9 +1013,7 @@
       "flags": [
         "PrefillNotPriced",
         "LineNearGate",
-        "AssumedShape",
-        "ExtrapolatedFill",
-        "BatchBeyondFit"
+        "AssumedShape"
       ]
     },
     {
@@ -1222,54 +1040,42 @@
         "atLeast": true
       },
       "limit": {
-        "value": 55.383294924650116,
+        "value": 53.7580122610844,
         "unit": "r/s",
         "band": {
-          "lo": 64.18459910521561,
-          "hi": 68.64552636347908,
+          "lo": 62.51277582659198,
+          "hi": 65.74452543227797,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "held": {
         "decode": 3,
         "atLeast": true
       },
       "hadLimit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "actual": {
         "prefill": 2,
@@ -1281,9 +1087,7 @@
       "flags": [
         "PrefillNotPriced",
         "LineNearGate",
-        "AssumedShape",
-        "ExtrapolatedFill",
-        "BatchBeyondFit"
+        "AssumedShape"
       ]
     },
     {
@@ -1309,54 +1113,42 @@
         "atLeast": true
       },
       "limit": {
-        "value": 55.383294924650116,
+        "value": 53.7580122610844,
         "unit": "r/s",
         "band": {
-          "lo": 64.18459910521561,
-          "hi": 68.64552636347908,
+          "lo": 62.51277582659198,
+          "hi": 65.74452543227797,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "held": {
         "decode": 3,
         "atLeast": true
       },
       "hadLimit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "actual": {
         "prefill": 2,
@@ -1369,9 +1161,7 @@
         "FewCyclesForP95",
         "PrefillNotPriced",
         "LineNearGate",
-        "AssumedShape",
-        "ExtrapolatedFill",
-        "BatchBeyondFit"
+        "AssumedShape"
       ]
     },
     {
@@ -1397,54 +1187,42 @@
         "atLeast": true
       },
       "limit": {
-        "value": 18.461098308216705,
+        "value": 17.91933742036147,
         "unit": "r/s",
         "band": {
-          "lo": 21.3948663684052,
-          "hi": 22.88184212115969,
+          "lo": 20.837591942197324,
+          "hi": 21.91484181075932,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "held": {
         "decode": 1,
         "atLeast": true
       },
       "hadLimit": {
-        "value": 36.92219661643341,
+        "value": 35.83867484072294,
         "unit": "r/s",
         "band": {
-          "lo": 42.7897327368104,
-          "hi": 45.76368424231938,
+          "lo": 41.67518388439465,
+          "hi": 43.82968362151864,
           "blocks": 31
         },
-        "kappa": 10.556709714380478,
+        "kappa": 7.823275949049784,
         "boundBy": [
-          "band top"
+          "fit top"
         ],
         "flags": [
           "LineNearGate",
-          "AssumedShape",
-          "ExtrapolatedFill",
-          "BatchBeyondFit"
-        ],
-        "batchBeyondFit": {
-          "priced": 111,
-          "fitted": 85
-        }
+          "AssumedShape"
+        ]
       },
       "actual": {
         "prefill": 2,
@@ -1458,9 +1236,7 @@
         "FewCyclesForP95",
         "PrefillNotPriced",
         "LineNearGate",
-        "AssumedShape",
-        "ExtrapolatedFill",
-        "BatchBeyondFit"
+        "AssumedShape"
       ]
     }
   ],

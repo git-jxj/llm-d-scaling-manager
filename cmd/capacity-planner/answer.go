@@ -927,6 +927,12 @@ func (f *answerFlags) decodeVariants(st *learnreplay.State) ([]pricedVariant, er
 		}
 		if pv.applySequenceAxis(st) {
 			vs = pv.state
+		} else if top, ok := pv.observedFillMax(); ok {
+			// The line is not read past the fill its readings reached
+			// (whatif.Decode.FitTop): the knee is held there. A line on
+			// the sequence axis is fitted on other readings, and keeps
+			// none.
+			pv.decode.FitTop = top
 		}
 		if t := batchTerm(vs, pv.itlB.Applied); !t.IsZero() {
 			pv.decode.Batch = t
@@ -1110,10 +1116,9 @@ func (pv pricedVariant) observedFill() (lo, hi float64, ok bool) {
 	return lo, hi, true
 }
 
-// observedFillMax is the top of observedFill.
+// observedFillMax is the top of observedFill (VariantState.LineFillTop).
 func (pv pricedVariant) observedFillMax() (float64, bool) {
-	_, hi, ok := pv.observedFill()
-	return hi, ok
+	return pv.state.LineFillTop()
 }
 
 // qualify adds the variant's own flags to an answer, ExtrapolatedFill when

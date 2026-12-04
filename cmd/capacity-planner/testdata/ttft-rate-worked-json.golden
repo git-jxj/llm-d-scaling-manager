@@ -95,24 +95,24 @@
       "results": {
         "rate": {
           "answer": {
-            "value": 12.189377340561341,
+            "value": 11.02033766865955,
             "unit": "r/s",
             "band": {
-              "lo": 11.933564058740808,
-              "hi": 12.434861940003934,
+              "lo": 10.828002943675237,
+              "hi": 11.212561279899042,
               "blocks": 30
             },
             "basis": {
-              "fill": 0.499675080599048,
-              "kneeRate": 14.340443930072167,
+              "fill": 0.4079871837862161,
+              "kneeRate": 12.965103139599472,
               "floor": 0.00225853105389641,
-              "uncapped": 13.328218459295,
+              "uncapped": 12.965103139599472,
               "boundBy": [
                 "operating-point cap"
               ],
               "tier": "ols",
               "batchBeyondFit": {
-                "priced": 43,
+                "priced": 35,
                 "fitted": 11
               }
             },
@@ -188,18 +188,18 @@
       "results": {
         "rate": {
           "answer": {
-            "value": 0.14630487635649003,
+            "value": 0.14630487635645562,
             "unit": "r/s",
             "basis": {
-              "fill": 0.002849014976544218,
-              "kneeRate": 14.340443930072167,
+              "fill": 0.0028490149765435435,
+              "kneeRate": 12.965103139599472,
               "floor": 0.19685177889786526,
               "uncapped": 0,
               "boundBy": [
                 "TTFT"
               ],
               "tier": "ols",
-              "prefillOnlyRate": 0.14630487635649003
+              "prefillOnlyRate": 0.14630487635645562
             },
             "flags": [
               "UnvalidatedTTFT",
@@ -216,8 +216,8 @@
               "AssumedPoissonArrivals"
             ],
             "sensitivity": {
-              "lo": 0.14630487635649003,
-              "hi": 1.4981188724928867,
+              "lo": 0.14630487635645562,
+              "hi": 1.4981188724920629,
               "refused": "TargetBelowFloor"
             },
             "validation": {
@@ -235,7 +235,7 @@
       "results": {
         "rate": {
           "answer": {
-            "value": 0.14630487635649003,
+            "value": 0.14630487635645562,
             "unit": "r/s",
             "basis": {
               "fill": 0,
@@ -264,8 +264,8 @@
               "BatchBeyondFit"
             ],
             "sensitivity": {
-              "lo": 0.14630487635649003,
-              "hi": 1.4981188724928867,
+              "lo": 0.14630487635645562,
+              "hi": 1.4981188724920629,
               "refused": "TargetBelowFloor"
             },
             "validation": {
