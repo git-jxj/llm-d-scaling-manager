@@ -20,8 +20,8 @@ import (
 
 // specDecodeBudgetRecording is six cycles of a P/D decode variant "v" on two
 // pods, MTP with num_speculative_tokens 3 and a step budget of 8192, each pod
-// running 100 steps a second of requests requests that accept one draft a
-// step: 100 x requests x 2 tokens generated a second, every iteration in
+// running 100 steps a second, each of the given count of requests, that
+// accept one draft a step: 100 x requests x 2 tokens generated a second, every iteration in
 // (4096, 8192]. accepted < 0 leaves the acceptance counter unread.
 func specDecodeBudgetRecording(t *testing.T, requests, accepted float64) []byte {
 	t.Helper()

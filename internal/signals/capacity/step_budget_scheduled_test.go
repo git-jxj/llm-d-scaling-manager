@@ -9,7 +9,7 @@ import (
 )
 
 // decodeRow is one second of a decode pod: steps iterations a second, each
-// running requests requests that accepted accepted drafts a step, so it
+// running the given requests, each of which accepted the given drafts a step, so it
 // generated steps x requests x (1 + accepted) tokens; accepted < 0 reads no
 // acceptance counter. Its iterations are all in (4096, 8192] of
 // stepHistogram's bounds.
