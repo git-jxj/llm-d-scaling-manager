@@ -22,14 +22,17 @@ import (
 func TestKVContext_ASmallerMemoryFractionUnderTheSameWindowIsRefused(t *testing.T) {
 	const window = 131072
 	full := 1.16e6
-	priced := func(fraction float64, hybridName bool) pricedVariant {
+	hybridConfig := fixtureConfig(t, "hybrid-linear.json")
+	priced := func(fraction float64, hybrid bool) pricedVariant {
 		st := residenceState(false, false, 0)
 		vs := &st.Variants[0]
 		vs.CapacityTokens = full * fraction / 0.9
 		vs.MaxModelLen = window
 		vs.Params = &capacity.EngineParams{Engine: inferenceengine.EngineVLLM, MaxModelLen: window, ModelPath: "Qwen/Qwen3-32B"}
-		if hybridName {
-			vs.Params.ModelPath = "openai/gpt-oss-120b"
+		if hybrid {
+			// The attention kind is read from the model config alone, never
+			// from the model's name.
+			vs.Params.ModelConfig = hybridConfig
 		}
 		f := answerFlags{set: map[string]bool{}}
 		pvs, err := f.decodeVariants(st)
@@ -54,8 +57,8 @@ func TestKVContext_ASmallerMemoryFractionUnderTheSameWindowIsRefused(t *testing.
 	require.True(t, ok, "a rank holding 1.97 full contexts is refused")
 	require.True(t, slices.Contains(few.flags, whatif.Flag("KVFewFullContexts")), "flags %v", few.flags)
 
-	// A hybrid-attention model is not judged on its context: vLLM sizes its
-	// check by each layer group's own need.
+	// A hybrid-attention model, by its config, is not judged on its context:
+	// vLLM sizes its check by each layer group's own need.
 	_, ok = knee(priced(0.05, true)).(whatif.Answer)
 	require.True(t, ok, "a hybrid model was judged on its context")
 

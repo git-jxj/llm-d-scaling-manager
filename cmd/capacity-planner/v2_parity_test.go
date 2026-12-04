@@ -83,13 +83,14 @@ func controllerV2With(t *testing.T, recording string, cycle int, switches map[st
 // planner's default reads it (slo.SwitchV2ShareLoadCurve at
 // whatif.DefaultRankMixtureShareLoadCurve): off from the controller's
 // constructor, it is adopted there by an explicit flip (#169), and the two
-// agree once it is.
+// agree once it is. The class table is off, as controllerV2At sets it.
 //
 // Negative control: dropping the router's TPOT histogram on the controller
 // side alone moves the TPOT fit, so the comparison reads the inputs and not
 // only the code.
 func TestV2Parity_ControllerAndPlannerAgreeOnTheRecording(t *testing.T) {
-	asPlanner := map[string]bool{slo.SwitchV2ShareLoadCurve: whatif.DefaultRankMixtureShareLoadCurve}
+	asPlanner := tableOffSwitches()
+	asPlanner[slo.SwitchV2ShareLoadCurve] = whatif.DefaultRankMixtureShareLoadCurve
 	for _, cycle := range []int{0, 400} {
 		ttft, tpot := plannerV2At(t, q32Recording, cycle)
 		got := controllerV2With(t, q32Recording, cycle, asPlanner, nil)
