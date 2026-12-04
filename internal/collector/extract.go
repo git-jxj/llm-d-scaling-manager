@@ -141,6 +141,13 @@ type podMetricData struct {
 	externalQueryRate      float64
 	externalQueryRateKnown bool
 	cachedBySource         map[string]float64
+	// externalKVTransferRate and kvFetchInProgress are the tokens taken over
+	// the KV connector a second and the loads in flight
+	// (registration/kv_transfers.go), each with its presence bit.
+	externalKVTransferRate      float64
+	externalKVTransferRateKnown bool
+	kvFetchInProgress           float64
+	kvFetchInProgressKnown      bool
 	// iterationTokensBuckets is the tokens-per-iteration histogram
 	// (registration.QueryIterationTokensBuckets) by bucket bound, nil when
 	// no bucket was read.

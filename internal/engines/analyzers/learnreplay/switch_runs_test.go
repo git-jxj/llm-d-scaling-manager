@@ -1552,6 +1552,11 @@ var earlierSeams = withMoves(k2DerivedWindowSeamMoves, withMoves(kvAboveContextS
 	// SwitchDecodeAtPlannerFill), so no learner golden moves. The planner's
 	// goldens move with it. Its unit tests hold it (heldBy).
 	saturation.SwitchPlannerKVAtSaturation: nil,
+	// Shared knee, step 5: the KV transfer bandwidth read per variant.
+	// Planner-only, off from the constructor; it records points and a
+	// window no figure of the analyzer reads, so no learner golden moves.
+	// Its unit tests hold it (heldBy).
+	saturation.SwitchPlannerKVTransfer: nil,
 	// llm-d-incubation/llm-d-scaling-manager#533: the step-budget class read
 	// from the computed prompts too. Planner-only, off from the constructor and on in the
 	// planner; a report the replay reads, no figure, and no committed
@@ -1967,6 +1972,16 @@ var heldBy = map[string][]heldTest{
 		{"../saturation", "TestPlannerKVAtSaturation_MedianOfTheMeasured"},
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
 		{"../../../signals/whatif", "TestSlotLimits_MeasuredK2"},
+	},
+	// Shared knee, step 5: the KV transfer bandwidth.
+	saturation.SwitchPlannerKVTransfer: {
+		{"../saturation", "TestPlannerKVTransfer_OffFromTheConstructor"},
+		{"../saturation", "TestPlannerKVTransfer_SaturatingLinkReadsAMeasuredKnee"},
+		{"../saturation", "TestPlannerKVTransfer_WindowRestoresAndOldSnapshotsDoNot"},
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../../../signals/whatif", "TestKVTransfer_SaturatingLinkSetsTheKnee"},
+		{"../../../signals/whatif", "TestKVTransfer_FastLinkMovesNothing"},
+		{"../../../signals/whatif", "TestKVTransfer_RisingRateNeverRatchetsTheFloor"},
 	},
 	// llm-d-incubation/llm-d-scaling-manager#533: the replay runs it on and
 	// off and asserts both; the reading's own cases are capacity's.

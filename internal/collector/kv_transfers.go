@@ -53,6 +53,12 @@ func (c *ReplicaMetricsCollector) extractKVTransfers(ctx context.Context, modelI
 			return &r.seconds, &r.secondsKnown
 		})
 	}
+	c.extractNonNegative(ctx, modelID, namespace, results[registration.QueryExternalKVTransferTokenRate], podData,
+		func(d *podMetricData) (*float64, *bool) {
+			return &d.externalKVTransferRate, &d.externalKVTransferRateKnown
+		})
+	c.extractNonNegative(ctx, modelID, namespace, results[registration.QueryKVFetchInProgress], podData,
+		func(d *podMetricData) (*float64, *bool) { return &d.kvFetchInProgress, &d.kvFetchInProgressKnown })
 }
 
 // sortedTransfers is a row's KV transfers, the kinds with both rates read,

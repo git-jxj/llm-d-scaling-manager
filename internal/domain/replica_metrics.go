@@ -676,6 +676,22 @@ type ReplicaMetrics struct {
 	// pod having a kind only when every rank had it. Nil when none. Read by
 	// the capacity planner alone (slo.SwitchTTFTTierLoad).
 	KVTransferRates []KVTransferRate `learnrec:"omitzero"`
+	// ExternalKVTransferTokenRate is the prompt tokens a second the pod took
+	// over its KV connector, over [1m], its ranks summed
+	// (vllm:prompt_tokens_by_source{source="external_kv_transfer"}): on a
+	// P/D decode pod, the tokens it pulled from prefill. The NIXL bytes over
+	// it are the bytes a pulled token takes (whatif.KVTransferOf). Known
+	// only when every rank read it.
+	ExternalKVTransferTokenRate      float64 `learnrec:"omitzero"`
+	ExternalKVTransferTokenRateKnown bool    `learnrec:"omitzero"`
+	// KVFetchInProgress is the KV loads the pod had in flight, the mean over
+	// [1m] summed over its ranks
+	// (vllm:num_requests_kv_fetch_by_stage{stage="in_progress"}, v0.32.0 and
+	// later, KV consumers only): the stage that waits on the link, where
+	// completed_waiting (LandedQueueLength) waits on this replica. Known only
+	// when every rank read it.
+	KVFetchInProgress      float64 `learnrec:"omitzero"`
+	KVFetchInProgressKnown bool    `learnrec:"omitzero"`
 
 	// --- Recorded for the TTFT model's parts, behind an option ---
 	//

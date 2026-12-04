@@ -827,6 +827,14 @@ type shapeSample struct {
 // (docs/proposals/shared-knee.md, step 3): the decode knee's slots held to
 // the measured k2 the controller prices on, floor(k2 / KVreq), where one was
 // measured. The controller floors on the same k2 already.
+//
+// saturation.SwitchPlannerKVTransfer is planner-only and on here
+// (docs/proposals/shared-knee.md, step 5): each decode pod of a variant whose
+// arguments name a KV connector or an offload is read for its transfer, and
+// the transfer's row (saturation.SaturationAnalyzer.KVTransferRow) is read
+// from those points and the transfer-capacity window. Its knee is a lower
+// bound wherever the link never reached its onset, so it never sets knee_r
+// there (whatif.KneeOfResources).
 func PlannerSwitches() map[string]map[string]bool {
 	return map[string]map[string]bool{PackageSaturation: {
 		saturation.SwitchPrefillALowLoadPerRank:       true,
@@ -842,6 +850,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		saturation.SwitchPlannerCapAtStepBudget:       true,
 		saturation.SwitchMuAtStepBudget:               true,
 		saturation.SwitchPlannerKVAtSaturation:        true,
+		saturation.SwitchPlannerKVTransfer:            true,
 		saturation.SwitchStepBudgetPromptReading:      true,
 		saturation.SwitchBacktestStepOutputDispersion: true,
 		saturation.SwitchQueueDrainFluidAfterStart:    true,
