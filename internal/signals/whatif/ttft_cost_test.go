@@ -65,7 +65,14 @@ func describe(r Result) string {
 		// PrefillWork splits OwnPrefill for the planner's concurrency and
 		// moves no figure; the pins predate it, so it is left out of them.
 		v.Parts.PrefillWork = 0
-		return strings.Replace(fmt.Sprintf("ttft %+v sensitivity %s", v, followed(s)), " PrefillWork:0", "", 1)
+		// Continuous, Streamed and NonStreamed are the measured sizes'
+		// (Prefill.QueueTail, ReadBounds, DecodeTerm.RestFit), 0 on every
+		// pinned fleet; the pins predate them.
+		out := fmt.Sprintf("ttft %+v sensitivity %s", v, followed(s))
+		for _, z := range []string{" PrefillWork:0", " Continuous:0 Streamed:0", " NonStreamed:0"} {
+			out = strings.Replace(out, z, "", 1)
+		}
+		return out
 	default:
 		return fmt.Sprintf("%T %+v", r, r)
 	}

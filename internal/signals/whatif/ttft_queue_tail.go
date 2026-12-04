@@ -217,13 +217,7 @@ func (pl prefillPlan) measuredTail(rate float64, pooled bool, ratio, share []flo
 		own, stretched := stretchedAt(min(lam*lp.Rate*pl.work, rhoTop))
 		x := lp.Load * xMean
 		if sh := fq.prefillShapeAt(x); sh.N > 0 {
-			// The measured prefill time's shape at this load: the fixed
-			// part of a is in the measured time, so the shape is read at
-			// the whole prefill time's mean and a taken back off.
-			own = sh.discrete(stretched + aIntercept)
-			for i := range own.t {
-				own.t[i] = max(own.t[i]-aIntercept, 0)
-			}
+			own = shapedOwn(sh, stretched, aIntercept)
 		}
 		queue := sizeOwn{t: []float64{0}, p: []float64{1}}
 		if qm := fq.queueMean(x); qm > 0 {
@@ -240,6 +234,18 @@ func (pl prefillPlan) measuredTail(rate float64, pooled bool, ratio, share []flo
 		q.stretch += lp.Share * (stretched - ownMean)
 	}
 	return q, len(q.pods.parts) > 0
+}
+
+// shapedOwn is the own time in the measured prefill time's shape sh, at a
+// stretched mean of stretched: the fixed part aIntercept of a is in the
+// measured time, so the shape is read at the whole prefill time's mean and
+// aIntercept taken back off (held at 0).
+func shapedOwn(sh PromptSizes, stretched, aIntercept float64) sizeOwn {
+	own := sh.discrete(stretched + aIntercept)
+	for i := range own.t {
+		own.t[i] = max(own.t[i]-aIntercept, 0)
+	}
+	return own
 }
 
 // frontQueuePoints is the most points the front and queue's convolution

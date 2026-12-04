@@ -75,7 +75,7 @@ func TestBucketRead_IsHistogramQuantile(t *testing.T) {
 	d := sizeOwn{t: []float64{0.7, 1.3, 2.2, 3.1, 5.5}, p: []float64{0.2, 0.3, 0.3, 0.15, 0.05}}
 	exceeds := func(x float64) float64 { return 1 - d.atOrUnder(x) }
 	bounds := []float64{0.5, 1, 2, 2.5, 4, 6}
-	var bs []domain.LatencyBucket
+	bs := make([]domain.LatencyBucket, 0, len(bounds)+1)
 	for _, b := range bounds {
 		bs = append(bs, domain.LatencyBucket{UpperBound: b, Rate: 10 * d.atOrUnder(b)})
 	}
@@ -213,4 +213,29 @@ func TestTerm_TheNonStreamedShareAddsItsGeneration(t *testing.T) {
 	gen := 400 * d.itlAt(d.seenFill(k))
 	relNear(t, "non-streamed part", v.Parts.NonStreamed, 0.05*gen, 1e-9)
 	relNear(t, "streamed", v.Seconds-v.Streamed, 0.05*gen, 1e-9)
+}
+
+// The prefill time takes the measured shape of its load quarter: the whole
+// prefill time (a's intercept + the own time) is the shape at its mean, and
+// a priced percentile moves with it while the mean does not.
+func TestQueueTailV2_ThePrefillShapeWidensTheTail(t *testing.T) {
+	shaped, rate := v2Fleet(t, 0, false)
+	wide, ok := ReadPromptSizes(map[float64]float64{0.1: 0.6, 0.5: 0.8, 10: 1, math.Inf(1): 1}, 0.6, 0)
+	if !ok {
+		t.Fatal("no shape")
+	}
+	for b := range shaped.Prefill.FrontQueue.PrefillShapes {
+		shaped.Prefill.FrontQueue.PrefillShapes[b] = wide
+	}
+	plain := shaped
+	plain.Prefill.FrontQueue.PrefillShapes = [frontQueueBins]PromptSizes{}
+	nearRel(t, "mean", mustTTFT(t, TTFTAt(shaped, rate, 0)).Seconds, mustTTFT(t, TTFTAt(plain, rate, 0)).Seconds, 1e-9)
+	if s, p := mustTTFT(t, TTFTAt(shaped, rate, 0.95)).Seconds, mustTTFT(t, TTFTAt(plain, rate, 0.95)).Seconds; math.Abs(s-p) < 1e-6*p {
+		t.Errorf("p95 shaped %g, sizes %g: the shape moved nothing", s, p)
+	}
+	o := shapedOwn(wide, 0.5, 0.1)
+	want := wide.discrete(0.6)
+	for i := range o.t {
+		nearRel(t, "point", o.t[i]+0.1, max(want.t[i], 0.1), 1e-12)
+	}
 }
