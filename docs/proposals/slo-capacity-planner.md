@@ -690,8 +690,10 @@ holds its own figure. This is the replay switch `itl-band-intercept`
 (saturation.SwitchITLBandIntercept), on for the planner and off from the
 controller's constructor; the controller prices no band today. Each band carries its effective sample size, `blocks` (the
 distinct blocks of cycles drawn from), and is widened for it by
-sqrt(G/(G-1)) t(0.90, G-1)/z(0.90): 3.4 at 2 blocks, 1.34 at 5, toward 1; the
-text names the blocks under 5. A window whose strata hold no more than one
+sqrt(G/(G-1)) t(0.90, G-1)/z(0.90): 1.34 at 5, toward 1. Under 5 blocks
+(`whatif.FewBlocks`) no bootstrap band is published: a percentile of 2 to 4
+blocks is no sampling distribution, and the widening there (3.4 at 2) makes a
+band no reading supports. A window whose strata hold no more than one
 block of cycles has nothing to resample (every draw would be the same) and
 gets no band. A TPOT's band is then calibrated per class (issue
 llm-d-incubation/llm-d-scaling-manager#558; replay switch `itl-band-conformal`,
