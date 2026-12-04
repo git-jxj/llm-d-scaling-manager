@@ -1431,6 +1431,7 @@ experts
 experts_int8
 explain
 explains
+exponent
 export
 exported
 exported_namespace
@@ -2228,6 +2229,7 @@ loadImbalance
 loadImbalance.idleKvUsage
 loadLight
 loaded
+loads
 localQueueDemand
 locator.New
 lockstep
@@ -3550,6 +3552,7 @@ slo-v2-measured-shape
 slo-v2-nl-line
 slo-v2-per-request-slope
 slo-v2-remainder-spread
+slo-v2-share-load-curve
 slo-v2-slowest-pod
 slo-v2-structural
 slo-v2-structural-level
@@ -3580,6 +3583,7 @@ smoothed
 snapshot
 snapshotAge
 so
+solve
 some
 something
 sorted
@@ -3907,6 +3911,7 @@ twice
 two
 type
 types
+u
 uid
 unaffected
 unassigned

@@ -473,6 +473,12 @@ type BacktestRequest struct {
 	// none. It reads the aggregated model's fit steps and classes, fitted
 	// for it where the TTFT is another model's (backtest_agg_tpot.go).
 	AggTPOTLine string `json:"aggTPOTLine,omitempty"`
+	// RankMixtureShareLoadCurve prices v2's share profile at the load
+	// asked, off the fit window's busiest share against the load per rank
+	// (whatif.RankMixtureSwitches.ShareLoadCurve). Absent, the planner's
+	// default (whatif.DefaultRankMixtureShareLoadCurve). Read only where v2
+	// (rank-mixture) is fitted, asked or chosen by class.
+	RankMixtureShareLoadCurve *bool `json:"rankMixtureShareLoadCurve,omitempty"`
 	// PrefillSlots is the prefill engine's max-num-seqs, read by
 	// TTFTModel's limited-PS check; 0 not known.
 	PrefillSlots int `json:"prefillSlots,omitempty"`

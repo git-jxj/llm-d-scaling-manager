@@ -232,6 +232,11 @@ var replaySwitches = withMoves(staircaseSwitchMoves, map[string][]string{
 	slo.SwitchV2Structural: nil,
 	// v2 at the structural TTFT's level: as above. No golden moves.
 	slo.SwitchV2StructuralLevel: nil,
+	// Issue llm-d-incubation/llm-d-scaling-manager#482: v2's share profile
+	// at the load asked. Only a refit of the v2 TTFT learner reads it, and
+	// no golden replay refits one. No golden moves; its unit tests hold it
+	// (heldBy).
+	slo.SwitchV2ShareLoadCurve: nil,
 	// The capacity planner's latency estimates beside its figures, and the
 	// band on the controller's report-only v2 figures. Analyze reads it only
 	// to band an SLOPrediction, which only a model observed on the
@@ -2637,6 +2642,14 @@ var heldBy = map[string][]heldTest{
 		{"../slo", "TestModelWindowEvidence_ARestartAtEveryCycleRefitsTheSame"},
 		{".", "TestModelWindowEvidence_ARestartAtEveryCycleOfARecording"},
 		{"../../steadystate", "TestModelWindowStore_SurvivesARestart"},
+	},
+	// The first runs the switch off from the constructor and on and asserts
+	// the fit is asked for it; the others fit it on a window whose
+	// imbalance falls with the load, off and on, and hold it to v2.
+	slo.SwitchV2ShareLoadCurve: {
+		{"../slo", "TestModelLearners_TheShareLoadCurveSwitchReachesTheFit"},
+		{"../../../signals/whatif", "TestShareLoadCurve_ALightLoadPricesTheLightRatio"},
+		{"../../../signals/whatif", "TestShareLoadCurve_V2Only"},
 	},
 	slo.SwitchV2HeldOutFoldSpread: {
 		{"../slo", "TestModelLearners_TheFoldSpreadSwitchReachesTheFit"},

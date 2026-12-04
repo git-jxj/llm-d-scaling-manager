@@ -117,6 +117,11 @@ type backtestFlags struct {
 	// aggTPOTLine is --agg-tpot-line, the experimental aggregated TPOT
 	// line (whatifapi.BacktestRequest.AggTPOTLine).
 	aggTPOTLine string
+	// rankMixtureShareLoadCurve is --rank-mixture-share-load-curve, v2's
+	// share profile at the load asked
+	// (whatifapi.BacktestRequest.RankMixtureShareLoadCurve): nil is the
+	// default (whatif.DefaultRankMixtureShareLoadCurve).
+	rankMixtureShareLoadCurve *bool
 	// fitWindow is --rank-mixture-min-fit-window and tpotFit
 	// --tpot-dist-min-fit-steps (rank_mixture_fit.go).
 	fitWindow rankMixtureFit
@@ -200,6 +205,8 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 	fs.BoolVar(&f.rankMixtureIdentSpread, rankMixtureIdentSpreadFlag, false, rankMixtureIdentSpreadUsage)
 	fs.StringVar(&f.rankMixtureAggStructural, rankMixtureAggStructuralFlag, "", rankMixtureAggStructuralUsage)
 	fs.StringVar(&f.aggTPOTLine, aggTPOTLineFlag, "", aggTPOTLineUsage)
+	fs.Var(optionalBool{&f.rankMixtureShareLoadCurve, whatif.DefaultRankMixtureShareLoadCurve}, rankMixtureShareLoadCurveFlag,
+		rankMixtureShareLoadCurveUsage)
 	f.fitWindow.registerWindow(fs)
 	f.tpotFit.register(fs)
 	fs.StringVar(&f.experimentalTPOT, experimentalTPOTFlag, "", experimentalTPOTUsage)
@@ -411,6 +418,7 @@ func (f *backtestFlags) rankMixtureRequest(req *whatifapi.BacktestRequest, fit *
 	req.RankMixtureIdentSpread = f.rankMixtureIdentSpread
 	req.RankMixtureAggStructural = f.rankMixtureAggStructural
 	req.AggTPOTLine = f.aggTPOTLine
+	req.RankMixtureShareLoadCurve = f.rankMixtureShareLoadCurve
 	req.TTFTFallback = f.ttftFallback
 }
 

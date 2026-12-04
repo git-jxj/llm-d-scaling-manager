@@ -525,6 +525,10 @@ type shapeSample struct {
 //   - slo.SwitchV2HeldOutFoldSpread: each v2 TTFT fold fitted, spread
 //     included, as the learner would fit its steps alone, as the planner's
 //     own main view scores them (whatif.DefaultRankMixtureHeldOutFoldSpread).
+//   - slo.SwitchV2ShareLoadCurve: v2's share profile read at the load
+//     asked, off the fit window's busiest share against the load per rank,
+//     as the planner's own fit reads it (whatif.DefaultRankMixtureShareLoadCurve,
+//     provisional: client CV; issue llm-d-incubation/llm-d-scaling-manager#482).
 //   - slo.SwitchLatencyEstimates: every TTFT and TPOT figure the planner is
 //     asked for carries an estimate beside it, with a source, a reason and
 //     a calibrated band: the model's figure, else the source's measured
@@ -861,6 +865,7 @@ func PlannerSwitches() map[string]map[string]bool {
 		slo.SwitchV2SlowestPod:       false,
 		slo.SwitchV2Structural:       false,
 		slo.SwitchV2StructuralLevel:  false,
+		slo.SwitchV2ShareLoadCurve:   whatif.DefaultRankMixtureShareLoadCurve,
 		slo.SwitchLatencyEstimates:   true,
 		slo.SwitchV2NLLine:           true,
 		slo.SwitchV2KVHold:           true,
