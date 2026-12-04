@@ -96,22 +96,28 @@ var DecodeFallbackBand = FallbackBand{Factor: 2.57, Coverage: 0.9, Figures: 562,
 // coverage. A class of fewer than MinCalibrationClusters clusters ships its
 // own factor, marked wide (FallbackBand.Wide).
 //
-// Scored once, 2026-12-04, over 62 recordings in 31 clusters: P/D MoE decode
-// with expert parallelism (moe-ep), lab dense and small models whose engine
-// config was not read (unknown), and an aggregated day, which the fallback
-// never prices. A recording counted with at least 10 sampled cycles of
-// figures. Only two recordings, two clusters, of one class did: every lab
-// recording held too few fallback cycles, so the unknown class has no row
-// and reads the pooled one, which is the moe-ep data. The factor is e to the
-// cluster-weighted 90th percentile of |ln(fallback / full)|; each cluster
-// left out in turn held 0.66 and 0.99 (mean 0.83). The fallback reads low,
-// a median of 0.62 of the full line's rate (it sizes more decode replicas,
-// not fewer), and the band is not re-centred on that. Wide: two clusters.
+// Scored once, 2026-12-04, on the line the planner prices decode on: the
+// ITL mean-fill line with its slope-error gate
+// (saturation.SwitchITLLineMeanFillSEGate). 62 recordings in 31 clusters
+// were run: P/D MoE decode with expert parallelism (moe-ep), lab engines
+// whose config was not read (unknown), and an aggregated day, which the
+// fallback never prices. A recording counted with at least 10 sampled
+// cycles of figures: 5 recordings in 5 clusters of moe-ep, 27 in 19 of
+// unknown. The factor is e to the cluster-weighted 90th percentile of
+// |ln(fallback / full)|; each cluster left out in turn held 0.79-0.96 on
+// moe-ep (mean 0.89), 0.42-1.00 on unknown (mean 0.89). On that line the
+// fallback is all but unbiased (0.97 and 1.00 of the full line's rate).
+//
+// On the line before the gate the same rules gave a factor of 2.50 on two
+// moe-ep clusters, held out 0.66 and 0.99, the fallback reading 0.62 of
+// the full line's rate: those are the figures for that line.
 var DecodeFallbackBands = []FallbackBand{
-	{Cell: "moe-ep", Factor: 2.497, Coverage: 0.901, Figures: 562, Recordings: 2, Clusters: 2, HeldOutCoverage: 0.83,
-		Bias: -0.473, Calibration: EstimateCalibratedClass},
-	{Cell: "", Factor: 2.497, Coverage: 0.901, Figures: 562, Recordings: 2, Clusters: 2, HeldOutCoverage: 0.83,
-		Bias: -0.473, Calibration: EstimateCalibratedPooled},
+	{Cell: "moe-ep", Factor: 1.39, Coverage: 0.9, Figures: 4009, Recordings: 5, Clusters: 5, HeldOutCoverage: 0.894,
+		Bias: -0.029, Calibration: EstimateCalibratedClass},
+	{Cell: ClassUnknown, Factor: 1.437, Coverage: 0.901, Figures: 1307, Recordings: 27, Clusters: 19, HeldOutCoverage: 0.888,
+		Bias: -0.004, Calibration: EstimateCalibratedClass},
+	{Cell: "", Factor: 1.418, Coverage: 0.901, Figures: 5316, Recordings: 32, Clusters: 24, HeldOutCoverage: 0.891,
+		Bias: -0.008, Calibration: EstimateCalibratedPooled},
 }
 
 // DecodeFallbackBandFor is the fallback band of a decode engine of MoE

@@ -48,39 +48,45 @@ type DecodePrior struct {
 // MinCalibrationClusters clusters ships its own figures, its bands marked
 // wide (FallbackBand.Wide).
 //
-// Scored once, 2026-12-04, on 12 recordings in 11 clusters with at least
-// 10 sampled cycles of a full decode line (of 62 recordings in 31 clusters
-// run). Each band is e to the cluster-weighted 90th percentile of the
-// absolute log error; held out, each cluster's figures scored against the
-// ratio and factor of the others. The bias, the median log ratio of the
-// prior's figure to the full line's, is reported and not re-centred on.
+// Scored once, 2026-12-04, on the line the planner prices decode on, the
+// ITL mean-fill line with its slope-error gate
+// (saturation.SwitchITLLineMeanFillSEGate): 38 recordings in 25 clusters
+// with at least 10 sampled cycles of a full decode line (of 62 recordings
+// in 31 clusters run). Each band is e to the cluster-weighted 90th
+// percentile of the absolute log error; held out, each cluster's figures
+// scored against the ratio and factor of the others. The bias, the median
+// log ratio of the prior's figure to the full line's, is reported and not
+// re-centred on.
 //
-//   - moe-ep, 3 clusters (P/D MoE decode with expert parallelism): the
-//     clusters' ratios 0.38, 0.65 and 1.69. Held out, the rate band held
-//     0.72 and the mu band 0.59: the days differ more than the band
-//     says. Wide: three clusters.
-//   - unknown, 8 clusters (lab engines whose config was not read, small
-//     and 32B dense): ratios 1.1 to 27.7. The rate band, a factor of 5.4,
-//     is too wide to plan on; the mu band 1.84 held 0.89 held out.
-//   - pooled, 11 clusters: the row a class with none of its own reads
+//   - moe-ep, 5 clusters (P/D MoE decode with expert parallelism): the
+//     clusters' ratios 3.0 to 3.6. Held out, the rate band held 0.90 and
+//     the mu band 0.90.
+//   - unknown, 20 clusters (lab engines whose config was not read, small
+//     and 32B dense): ratios 1.1 to 22.3; held out 0.88 either band.
+//   - pooled, 25 clusters: the row a class with none of its own reads
 //     (dense and moe-tp: no development recording read its config as
-//     either). Rate factor 4.6, wide; mu 1.56, held out 0.88.
+//     either).
+//
+// On the line before the gate the same rules gave moe-ep 0.65 on three
+// clusters (rate 1.95, mu 1.41, held out 0.72 and 0.59), unknown 3.09
+// (rate 5.39, mu 1.84) and pooled 1.69 (rate 4.55, mu 1.56): those are the
+// figures for that line.
 var DecodeClassPriors = []DecodePrior{
-	{Cell: "moe-ep", Ratio: 0.6478,
-		Rate: FallbackBand{Cell: "moe-ep", Factor: 1.95, Coverage: 0.9, Figures: 2971, Recordings: 3, Clusters: 3,
-			HeldOutCoverage: 0.717, Bias: 0.059, Calibration: EstimateCalibratedClass, Source: EstimateDecodeClassPrior},
-		Mu: FallbackBand{Cell: "moe-ep", Factor: 1.41, Coverage: 0.901, Figures: 1200, Recordings: 3, Clusters: 3,
-			HeldOutCoverage: 0.587, Bias: 0.05, Calibration: EstimateCalibratedClass, Source: EstimateDecodeClassPrior}},
-	{Cell: ClassUnknown, Ratio: 3.086,
-		Rate: FallbackBand{Cell: ClassUnknown, Factor: 5.394, Coverage: 0.903, Figures: 287, Recordings: 9, Clusters: 8,
-			HeldOutCoverage: 0.882, Bias: -0.167, Calibration: EstimateCalibratedClass, Source: EstimateDecodeClassPrior},
-		Mu: FallbackBand{Cell: ClassUnknown, Factor: 1.838, Coverage: 1.0, Figures: 110, Recordings: 9, Clusters: 8,
-			HeldOutCoverage: 0.887, Bias: -0.133, Calibration: EstimateCalibratedClass, Source: EstimateDecodeClassPrior}},
-	{Cell: "", Ratio: 1.688,
-		Rate: FallbackBand{Factor: 4.553, Coverage: 0.903, Figures: 3258, Recordings: 12, Clusters: 11,
-			HeldOutCoverage: 0.835, Bias: -0.117, Calibration: EstimateCalibratedPooled, Source: EstimateDecodeClassPrior},
-		Mu: FallbackBand{Factor: 1.562, Coverage: 0.97, Figures: 1310, Recordings: 12, Clusters: 11,
-			HeldOutCoverage: 0.881, Bias: -0.056, Calibration: EstimateCalibratedPooled, Source: EstimateDecodeClassPrior}},
+	{Cell: "moe-ep", Ratio: 3.295,
+		Rate: FallbackBand{Cell: "moe-ep", Factor: 1.152, Coverage: 0.9, Figures: 7537, Recordings: 5, Clusters: 5,
+			HeldOutCoverage: 0.895, Bias: 0.008, Calibration: EstimateCalibratedClass, Source: EstimateDecodeClassPrior},
+		Mu: FallbackBand{Cell: "moe-ep", Factor: 1.129, Coverage: 0.9, Figures: 2537, Recordings: 5, Clusters: 5,
+			HeldOutCoverage: 0.897, Bias: 0.006, Calibration: EstimateCalibratedClass, Source: EstimateDecodeClassPrior}},
+	{Cell: ClassUnknown, Ratio: 2.8006,
+		Rate: FallbackBand{Cell: ClassUnknown, Factor: 1.917, Coverage: 0.9, Figures: 2460, Recordings: 33, Clusters: 20,
+			HeldOutCoverage: 0.879, Bias: -0.031, Calibration: EstimateCalibratedClass, Source: EstimateDecodeClassPrior},
+		Mu: FallbackBand{Cell: ClassUnknown, Factor: 1.711, Coverage: 0.9, Figures: 838, Recordings: 33, Clusters: 20,
+			HeldOutCoverage: 0.883, Bias: -0.013, Calibration: EstimateCalibratedClass, Source: EstimateDecodeClassPrior}},
+	{Cell: "", Ratio: 3.0829,
+		Rate: FallbackBand{Factor: 1.91, Coverage: 0.9, Figures: 9997, Recordings: 38, Clusters: 25,
+			HeldOutCoverage: 0.891, Bias: -0.015, Calibration: EstimateCalibratedPooled, Source: EstimateDecodeClassPrior},
+		Mu: FallbackBand{Factor: 1.623, Coverage: 0.901, Figures: 3375, Recordings: 38, Clusters: 25,
+			HeldOutCoverage: 0.883, Bias: -0.013, Calibration: EstimateCalibratedPooled, Source: EstimateDecodeClassPrior}},
 }
 
 // MoEClassName is an engine's MoE class as the class table names it (M:
