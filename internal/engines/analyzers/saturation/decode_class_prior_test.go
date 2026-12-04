@@ -39,7 +39,7 @@ func coldDecode(t *testing.T, prior bool) (*SaturationAnalyzer, []capacity.Repli
 	a.decodeClassPrior = prior
 	states := []domain.VariantReplicaState{{VariantName: variant, Role: domain.RoleDecode, AcceleratorName: accel,
 		CurrentReplicas: 4, GPUsPerReplica: 1}}
-	var rows []domain.ReplicaMetrics
+	rows := make([]domain.ReplicaMetrics, 0, 4)
 	for i := range 4 {
 		rm := makeReplicaMetrics(fmt.Sprintf("decode-%d", i), variant, 5000, 16000, 0, 6000, 1000)
 		rm.Ready = true

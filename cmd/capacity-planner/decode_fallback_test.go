@@ -126,7 +126,7 @@ func TestDecodeFallback_TheBandIsTheClasses(t *testing.T) {
 		require.NoError(t, err)
 		pv := vs[0]
 		require.NotNil(t, pv.fallback)
-		a, ok := pv.qualify(rateAt(pv, 20)).(whatif.Answer)
+		a, ok := pv.qualify(rateAt(pv, 30)).(whatif.Answer)
 		require.True(t, ok)
 		if !byClass {
 			assert.Nil(t, a.Basis.DecodeBand, "off, the basis names no class band")
