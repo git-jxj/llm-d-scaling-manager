@@ -593,8 +593,10 @@ type FigureBand struct {
 // ("" pooled over every class) and the statistic ("" over every one), its
 // log quantile, its nominal coverage and the coverage its class reached on
 // held-out recordings (0 where none was scored), the recording clusters and
-// figures it rests on, and Calibration, EstimateCalibratedClass,
-// EstimateCalibratedPooled or EstimateCalibratedUntested.
+// figures it rests on, Calibration, EstimateCalibratedClass,
+// EstimateCalibratedPooled or EstimateCalibratedUntested, and Wide where the
+// row rests on fewer than whatif.MinCalibrationClusters clusters
+// (whatif.EstimateBandRow.Wide).
 type BandCalibration struct {
 	Cell            string  `json:"cell,omitempty"`
 	Statistic       string  `json:"statistic,omitempty"`
@@ -604,6 +606,7 @@ type BandCalibration struct {
 	Clusters        int     `json:"clusters"`
 	Figures         int     `json:"figures"`
 	Calibration     string  `json:"calibration"`
+	Wide            bool    `json:"wide,omitempty"`
 }
 
 // BandCalibrationOf is r on the wire, nil for no row: a row of a class cell
@@ -622,7 +625,7 @@ func BandCalibrationOf(r *whatif.EstimateBandRow) *BandCalibration {
 		c = EstimateCalibratedClass
 	}
 	return &BandCalibration{Cell: r.Cell, Statistic: r.Statistic, LogQuantile: r.Q, Coverage: r.Coverage,
-		HeldOutCoverage: r.HeldOutCoverage, Clusters: r.Clusters, Figures: r.Figures, Calibration: c}
+		HeldOutCoverage: r.HeldOutCoverage, Clusters: r.Clusters, Figures: r.Figures, Calibration: c, Wide: r.Wide}
 }
 
 // Span is a figure's span over V_P and f. A corner the model refused leaves
