@@ -24,7 +24,7 @@ func TestModelLearners_TheShareLoadCurveSwitchReachesTheFit(t *testing.T) {
 	t0 := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
 	for _, on := range []bool{false, true} {
 		clk := clocktesting.NewFakePassiveClock(t0)
-		a := New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false)
+		a := tableOff(t, New(nil, nil).WithClock(clk).WithModelRefits(ModelRefitEvery, false))
 		asked := emptyGateFits(a)
 		require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchV2ShareLoadCurve: on}))
 		refitWithAFitInUse(t, a, clk, t0)
