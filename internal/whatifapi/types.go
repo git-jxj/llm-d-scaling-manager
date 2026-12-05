@@ -1352,6 +1352,11 @@ type SizeAnswer struct {
 	// enough. Absent at one replica.
 	FewerPrefill *SizeStep `json:"fewerPrefill,omitempty"`
 	FewerDecode  *SizeStep `json:"fewerDecode,omitempty"`
+	// Flags is FlagSLOUnmetAtMax where no fleet within the bound meets the
+	// targets and the answer is the largest searched (AlwaysAnswerer); Short
+	// then says why it falls short and which role. Absent otherwise.
+	Flags []string   `json:"flags,omitempty"`
+	Short *SizeUnmet `json:"short,omitempty"`
 	// Plan is absent on a fleet with no prefill role (SizeResponse
 	// Aggregated): POST /v1/plan prices a P/D fleet.
 	Plan PlanResponse `json:"plan,omitzero"`

@@ -592,6 +592,11 @@ type ReportNeeded struct {
 	Alternatives []FleetCounts `json:"alternatives,omitempty"`
 	Unmet        string        `json:"unmet,omitempty"`
 	MaxReplicas  int           `json:"maxReplicas"`
+	// Flags is FlagSLOUnmetAtMax where no fleet within MaxReplicas holds and
+	// the planner answers every figure (AlwaysAnswerer): the counts are
+	// then MaxReplicas of each role searched, the need above them, and
+	// Unmet still names the role that fell short.
+	Flags []string `json:"flags,omitempty"`
 	// DecodeAtErrorBound is the decode replicas the load needs when the
 	// decode knee reads as high as its validation allows, DecodeKneeError
 	// (a share: the envelope row's upper error, or the 0.6B goldens' upper

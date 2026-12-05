@@ -24,3 +24,13 @@ func TestTTFT_TheFallbackBelowFloorOffFromTheConstructor(t *testing.T) {
 		assert.Equal(t, on, fl.Fallback.BelowFloor)
 	}
 }
+
+// SwitchAlwaysAnswer is off from the constructor, a replay switch the
+// analyzer holds for its name: the planner alone reads it.
+func TestAlwaysAnswer_OffFromTheConstructor(t *testing.T) {
+	assert.False(t, New(nil, nil).alwaysAnswer)
+	assert.Contains(t, ReplaySwitchNames(), SwitchAlwaysAnswer)
+	a := New(nil, nil)
+	require.NoError(t, a.SetSwitchesForReplay(map[string]bool{SwitchAlwaysAnswer: true}))
+	assert.True(t, a.alwaysAnswer)
+}

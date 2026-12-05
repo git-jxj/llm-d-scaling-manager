@@ -22,6 +22,7 @@ func TestExtrapFlags_SetTheirSwitchesOnlyWhereGiven(t *testing.T) {
 		"ttft-fallback-below-floor":  {learnreplay.PackageSLO, slo.SwitchTTFTFallbackBelowFloor},
 		"prefill-law-short-gate":     {learnreplay.PackageSaturation, saturation.SwitchPrefillLawShortGate},
 		"decode-class-prior-stacked": {learnreplay.PackageSaturation, saturation.SwitchDecodeClassPriorStacked},
+		"always-answer":              {learnreplay.PackageSLO, slo.SwitchAlwaysAnswer},
 	}
 	require.Len(t, extrapSwitches, len(want))
 	for _, s := range extrapSwitches {

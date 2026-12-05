@@ -115,6 +115,9 @@ const (
 	onlineReasonModel      = string(whatif.EstimateModel)
 	onlineReasonSlopePrior = "slope-prior"
 	onlineReasonBound      = "bound"
+	// onlineReasonUnmetAtMax is an ask over the target at every count
+	// searched, answered at the largest (SwitchAlwaysAnswer).
+	onlineReasonUnmetAtMax = string(whatif.SLOUnmetAtMax)
 )
 
 // reasonOnlineSized is the Reason of a variant sized by the online learner.
@@ -122,6 +125,9 @@ const reasonOnlineSized = "slo-online"
 
 // onlineModel is one model's online latency state, keyed namespace|model.
 type onlineModel struct {
+	// always is SwitchAlwaysAnswer as the analyzer holds it this cycle: an
+	// ask over the target at every count searched answers the largest.
+	always bool
 	// anchors is each measured figure's anchor, by objective|statistic.
 	anchors map[string]*whatif.OnlineAnchor
 	// itl is the decode batch's ITL line, x the batch per pod; work the
@@ -400,6 +406,7 @@ func (a *Analyzer) observeOnline(input domain.AnalyzerInput, fleet fleetReading,
 		m.seen = now
 	}
 	m.source = out.source
+	m.always = a.alwaysAnswer
 	// A role whose engines changed forgets its parameters and its operating
 	// point; the measured latencies (the anchors) stand.
 	if retag(&m.tpotTag, tpotTag) {
@@ -750,6 +757,11 @@ func (m *onlineModel) ask(objective string, s onlineStat, target float64, n0 int
 			if f, ok := m.at(objective, s, n, n0, now); ok && f.hi <= target {
 				return n, f.reason
 			}
+		}
+		if m.always {
+			// Over the target at every count searched: the largest, never
+			// fewer than running, so the fleet only grows.
+			return onlineMaxAskFactor * n0, onlineReasonUnmetAtMax
 		}
 		return 0, ""
 	}

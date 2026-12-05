@@ -24,6 +24,8 @@ import (
 
 // backtestFlags are backtest's flags.
 type backtestFlags struct {
+	// alwaysAnswer is --always-answer (serve_replay.go).
+	alwaysAnswer                          bool
 	fit, test, recording, split, fitUntil string
 	// fitBelow and testAbove split by load (whatifapi.BacktestRequest's
 	// FitBelow and TestAbove).
@@ -229,6 +231,7 @@ func runBacktest(ctx context.Context, args []string, out, warn io.Writer) error 
 	f.tpotFit.register(fs)
 	fs.StringVar(&f.experimentalTPOT, experimentalTPOTFlag, "", experimentalTPOTUsage)
 	fs.BoolVar(&f.allowMismatch, "allow-config-mismatch", false, "price a test whose configuration differs from the fit's, with the difference as a caveat")
+	fs.BoolVar(&f.alwaysAnswer, alwaysAnswerFlag, false, alwaysAnswerUsage)
 	fs.StringVar(&f.output, "o", outputText, "output: text or json")
 	if ok, err := parse(fs, args); !ok {
 		return err
@@ -545,7 +548,7 @@ var resolveBacktest = func(ctx context.Context, f *backtestFlags, path string, c
 // resolveCycles is resolveBacktest, of only the cycles the set holds where it
 // is not nil: a load split's fit (whatifapi.LoadFitCycles).
 func resolveCycles(ctx context.Context, f *backtestFlags, path string, cycle int, cycles *whatifapi.CycleSet, warn io.Writer) (*whatifapi.Resolved, error) {
-	src := &servedSources{warn: warn, recordings: filepath.Dir(path)}
+	src := &servedSources{warn: warn, recordings: filepath.Dir(path), replay: replayDefaults{alwaysAnswer: f.alwaysAnswer}}
 	in := whatifapi.InputsRequest{Model: f.model, PrefillVariant: f.prefillVariant, DecodeVariant: f.decodeVariant,
 		PrefillVPPlateau: f.vpPlateau, PrefillHitAtCount: f.hitAtCount, PrefillVPServiceLine: f.vpServiceLine, PrefillChunkedTailPS: f.chunkedTailPS, PrefillQueueTail: f.queueTail || f.prefillV3, PrefillV3: f.prefillV3, PrefillFLoadCurve: f.fLoadCurve, ExperimentalTTFT: f.experimentalTTFT,
 		DecodeLoopGain: f.decodeLoopGain, Source: &whatifapi.SourceRequest{Kind: whatifapi.SourceRecording, Name: filepath.Base(path), Cycle: cycle, Cycles: cycles}}

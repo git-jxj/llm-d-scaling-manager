@@ -721,6 +721,10 @@ type pricedVariant struct {
 	// fallback is the decode fallback line the variant is priced on
 	// (applyFallbackLine), nil where it is priced on its own.
 	fallback *itl.FallbackFit
+	// always is slo.SwitchAlwaysAnswer, as the replay read it
+	// (learnreplay.State.AlwaysAnswer): a figure the model refuses is
+	// answered at its band's safe edge (always_answer.go).
+	always bool
 	// prior is the decode class prior the variant is priced on where even
 	// the fallback line refused (applyFallbackLine), nil otherwise.
 	prior *whatif.DecodePrior
@@ -865,7 +869,7 @@ func (f *answerFlags) decodeVariants(st *learnreplay.State) ([]pricedVariant, er
 			continue
 		}
 		pv := pricedVariant{state: vs, cycle: st.Cycle, cycles: st.Cycles, model: st.ModelID, stated: f.statedOutside(),
-			api: f.hintSource() == hintAPIRecording || f.hintSource() == hintAPIPrometheus}
+			api: f.hintSource() == hintAPIRecording || f.hintSource() == hintAPIPrometheus, always: st.AlwaysAnswer}
 		f.assumeIntercept(&pv)
 		if st.DecodeFallbackLine || st.DecodeClassPrior {
 			pv.applyFallbackLine(st.DecodeFallbackLine, st.DecodeFallbackBandByClass, st.DecodeClassPrior, st.DecodeClassPriorStacked)

@@ -123,6 +123,9 @@ type State struct {
 	// the floor below the band where no reading has a fill
 	// (saturation.SwitchDecodeClassPriorStacked).
 	DecodeClassPriorStacked bool
+	// AlwaysAnswer says a rate the model refuses is answered at its band's
+	// safe edge, flagged (slo.SwitchAlwaysAnswer, whatif.AnswerRefused).
+	AlwaysAnswer bool
 	// StepOutputDispersion says a decode figure priced at a stated output
 	// spread (a backtest step's own, whatifapi.Knobs.OutputDispersion) reads
 	// its KV per request at that spread, not the fit's
@@ -1366,6 +1369,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	st.CycleTimes, st.TPOTRatioCensored, st.DecodeResidencePull, st.DecodeBurstFill = times, censored, residence, burst
 	st.StepOutputDispersion, st.DecodeFallbackLine = stepSpread, fallback
 	st.DecodeFallbackBandByClass, st.DecodeClassPrior, st.DecodeClassPriorStacked = bandByClass, classPrior, priorStacked
+	st.AlwaysAnswer = opts.Switches[PackageSLO][slo.SwitchAlwaysAnswer]
 	st.SequenceAxis, st.AggregatedPrefillShare = seqAxis, prefillShare
 	for i := range st.Variants {
 		st.Variants[i].ReadingsFrom, st.Variants[i].ReadingsTo = cyclesSpanned(st.Variants[i].LineReadings, cycleAt)
@@ -1393,6 +1397,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 		s.TPOTRatioCensored, s.DecodeResidencePull, s.DecodeBurstFill = censored, residence, burst
 		s.StepOutputDispersion, s.DecodeFallbackLine = stepSpread, fallback
 		s.DecodeFallbackBandByClass, s.DecodeClassPrior, s.DecodeClassPriorStacked = bandByClass, classPrior, priorStacked
+		s.AlwaysAnswer = st.AlwaysAnswer
 		s.SequenceAxis, s.AggregatedPrefillShare = seqAxis, prefillShare
 		s.CycleTimes = slices.Clone(times[:sn.arrived])
 		for i := range s.Variants {

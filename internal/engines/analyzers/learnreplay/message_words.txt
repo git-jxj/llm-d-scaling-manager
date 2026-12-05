@@ -122,6 +122,7 @@ AggregatedTPOTLine
 An
 Analyze
 Analyzer
+AnsweredRefusal
 Applied
 Applying
 ArgsFingerprint
@@ -131,6 +132,7 @@ AssumedPromptSpread
 AssumedShape
 AssumedTPOTRatio
 AssumedVP
+AtLeastFromKnee
 AvgInputTokens/AvgOutputTokens/PrefixCacheHitRate
 B
 BaseURL
@@ -337,6 +339,8 @@ LLMSM_STICKY_SCALE_DOWN
 LLMSM_WATCH_NS
 LPSHeavyTail
 LWS
+LatencyAtLeast
+LatencyUnbounded
 Leader
 LeaderWorkerSet
 Learned
@@ -413,6 +417,7 @@ NonPositiveSlope
 NonPositiveStepSlope
 NotTriggerScaleUp
 Nothing
+NothingKnown
 Now
 OLS
 OUTSIDE
@@ -509,6 +514,7 @@ Read
 Ready
 RecordedValue
 Recording
+Refused
 RegisterAnalyzer
 RelaxationLong
 Released
@@ -538,6 +544,8 @@ SETTINGS_CONFIG_MAP_NAME
 SGLang
 SGLangNoComputedTokens
 SLO
+SLOBelowFloor
+SLOUnmetAtMax
 STOP
 Safety
 Saturated
@@ -3615,6 +3623,7 @@ sliding_attention
 sliding_window
 slo
 slo-
+slo-always-answer
 slo-batch-cap-admission
 slo-batch-cap-per-rank
 slo-cap-at-step-budget

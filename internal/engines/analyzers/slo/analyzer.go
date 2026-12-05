@@ -207,6 +207,9 @@ type Analyzer struct {
 	// ttftFallbackBelowFloor is SwitchTTFTFallbackBelowFloor (ttft.go): off
 	// from the constructor.
 	ttftFallbackBelowFloor bool
+	// alwaysAnswer is SwitchAlwaysAnswer (ttft.go): off from the
+	// constructor and in the planner until a fit passes the safety gate.
+	alwaysAnswer bool
 	// ttftTierKVWait is SwitchTTFTTierKVWait (ttft.go): off from the
 	// constructor, planner-only; the analyzer holds it for the name.
 	ttftTierKVWait bool

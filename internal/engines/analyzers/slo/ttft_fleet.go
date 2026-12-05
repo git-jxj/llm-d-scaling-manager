@@ -55,6 +55,10 @@ const (
 // ttftInputs is one prefill variant's figures of the cycle: everything
 // ttftFleet prices from, so it is a pure function of the pod count.
 type ttftInputs struct {
+	// always is SwitchAlwaysAnswer: the prefill ask reads a refused TTFT at
+	// its safe edge and answers the largest count it searched where none
+	// meets the target (prefillAsk).
+	always bool
 	// outputSpreadUnread is a fleet whose KV per request read no spread
 	// (Analyzer.outputSpreadUnread).
 	outputSpreadUnread bool
