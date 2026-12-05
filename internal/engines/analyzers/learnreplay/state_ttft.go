@@ -585,7 +585,6 @@ func (t *ttftSamples) noteTerm(in domain.AnalyzerInput, now time.Time, args func
 	}
 }
 
-// rowsOfVariant is rows of the variant.
 // decodeRowsOf is the rows of the decode variants (decode's keys).
 func decodeRowsOf(rows []domain.ReplicaMetrics, decode map[string]*decodeRows) []domain.ReplicaMetrics {
 	var out []domain.ReplicaMetrics
@@ -597,6 +596,7 @@ func decodeRowsOf(rows []domain.ReplicaMetrics, decode map[string]*decodeRows) [
 	return out
 }
 
+// rowsOfVariant is the rows of the variant.
 func rowsOfVariant(rows []domain.ReplicaMetrics, variant string) []domain.ReplicaMetrics {
 	var out []domain.ReplicaMetrics
 	for _, rm := range rows {
