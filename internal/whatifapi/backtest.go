@@ -1190,11 +1190,8 @@ func earlierCycleOf(fit, test *inputsEntry) (int, bool) {
 // cycle's time.
 func refitRequest(e *inputsEntry, cycle int, cutoff time.Time, req BacktestRequest) (InputsRequest, error) {
 	d := e.doc
-	// The v3 parts as the source was read, on or off: absent, a request
-	// takes the planner's default.
-	v3 := d.PrefillV3
 	in := InputsRequest{Model: d.Model, DecodeVariant: d.Fleet.Decode.Variant, PrefillVPPlateau: d.PrefillVPPlateau, PrefillHitAtCount: d.PrefillHitAtCount,
-		PrefillVPServiceLine: d.PrefillVPServiceLine, PrefillChunkedTailPS: d.PrefillChunkedTailPS, PrefillQueueTail: d.PrefillQueueTail, PrefillV3: &v3, PrefillFLoadCurve: d.PrefillFLoadCurve, ExperimentalTTFT: d.ExperimentalTTFT,
+		PrefillVPServiceLine: d.PrefillVPServiceLine, PrefillChunkedTailPS: d.PrefillChunkedTailPS, PrefillQueueTail: d.PrefillQueueTail, PrefillV3: d.PrefillV3, PrefillFLoadCurve: d.PrefillFLoadCurve, ExperimentalTTFT: d.ExperimentalTTFT,
 		DecodeLoopGain: d.DecodeLoopGain}
 	if d.Fleet.Prefill != nil {
 		in.PrefillVariant = d.Fleet.Prefill.Variant

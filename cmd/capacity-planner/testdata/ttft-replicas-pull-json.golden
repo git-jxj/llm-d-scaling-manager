@@ -250,11 +250,14 @@
         "routerHopSource": "assumed",
         "decodePerStep": 10,
         "flowControl": "off, inferred",
+        "fallbackLaw": {
+          "refused": "TooFewTimedMinutes",
+          "minutes": 19
+        },
         "assumed": [
           "V_P 30000 tok/s (--assume-vp)",
           "a 9ms (--assume-a)",
           "f 1.5 on 2 pods (none learned at that count)",
-          "no prompt sizes with a typed prompt cv (--prefill-queue-tail)",
           "prompt cv 0.06 (--assume-prompt-cv)",
           "decode TTFT 29.1 ms held from a quiet row, slope 10 on ITL above 3.34 ms (no fit: NoStepSpread)",
           "router hop 20 ms (no fit: NoRouterMean); --assume-router-hop supplies one",

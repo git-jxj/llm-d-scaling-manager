@@ -1,9 +1,6 @@
 package learnreplay
 
 import (
-	"context"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -105,36 +102,6 @@ func TestPlannerSwitches_TheRouterWaitAndAcrossCountsDefaults(t *testing.T) {
 	on, set = sw[slo.SwitchTTFTImbalanceAcrossCounts]
 	assert.True(t, set)
 	assert.Equal(t, whatif.DefaultPlannerImbalanceAcrossCounts, on)
-}
-
-// The prefill side's v3 parts are on in the planner, provisional, with the
-// measured prompt sizes' queue beneath them as their prerequisite: StateAt's
-// replay turns both on unless the caller sets them, and a caller that sets
-// v3 off sets both off (the capacity planner's --prefill-v3=false). The slo
-// analyzer's constructor keeps both off (slo's
-// TestTTFTPrefillV3_OffFromTheConstructor, issue #169).
-func TestPlannerSwitches_ThePrefillV3IsOnWithTheQueueTailBeneath(t *testing.T) {
-	sw := PlannerSwitches()[PackageSLO]
-	assert.True(t, sw[slo.SwitchTTFTPrefillV3], "v3, provisional")
-	assert.True(t, sw[slo.SwitchTTFTPrefillQueueTail], "its prerequisite")
-
-	gz, err := os.ReadFile(filepath.Join("testdata", "goldens", "ttft-three-pods", RecordingName))
-	require.NoError(t, err)
-	rec, err := gunzip(gz)
-	require.NoError(t, err)
-	st, err := StateAt(context.Background(), rec, Options{}, StateQuery{})
-	require.NoError(t, err)
-	require.NotEmpty(t, st.Prefill, "precondition: a prefill variant")
-	for _, ps := range st.Prefill {
-		assert.True(t, ps.V3 && ps.QueueTail, "%s: on by default", ps.Variant)
-	}
-	off := Options{Switches: map[string]map[string]bool{PackageSLO: {slo.SwitchTTFTPrefillV3: false, slo.SwitchTTFTPrefillQueueTail: false}}}
-	st, err = StateAt(context.Background(), rec, off, StateQuery{})
-	require.NoError(t, err)
-	require.NotEmpty(t, st.Prefill)
-	for _, ps := range st.Prefill {
-		assert.False(t, ps.V3 || ps.QueueTail, "%s: off where the caller sets them off", ps.Variant)
-	}
 }
 
 // The planner prices each backtest step at its own output spread by default

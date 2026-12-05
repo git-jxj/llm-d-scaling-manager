@@ -30,12 +30,11 @@ var selfCheckQ32 = []string{"at-replicas", "--recording", q32Recording, "--ttft"
 // The answer carries its self-check: the line, why, and what to trust,
 // ahead of the answer. The JSON answer carries it too. On the q32 warm-up
 // the mean TPOT reads within 20% in 14 of 14 steps (median ratio 1.02) and
-// the mean TTFT, priced with the prefill v3 parts (on in the planner since
-// v0.14.1, provisional), within 20% in 0 of 7 (median ratio 3.15): outside
-// both the ttft-bias rule's 0.80 to 1.25 and the 50% the ttft-within rule
-// wants. Inconsistent, TTFT is not trusted and an issue is offered. With
-// --prefill-v3=false it reads as before v3: within 20% in 3 of 7 (median
-// ratio 1.21), the ttft-within rule alone failed. Before the decode line was read per group at its minute-mean
+// the mean TTFT within 20% in 3 of 7 (median ratio 1.21), under the 50% the
+// ttft-within rule wants: inconsistent, TTFT is not trusted and an issue is
+// offered. With --prefill-v3 (opt-in) the mean TTFT reads 3.15x the
+// measured mean, within 20% in 0 of 7, so the ttft-bias rule fails too.
+// Before the decode line was read per group at its minute-mean
 // fill (saturation.SwitchITLLineMeanFillSEGate, on in the planner since
 // v0.14.1), 4 of the 7 read within 20% (median ratio 1.20) and the
 // self-check was weak: the new line moves one TTFT step out of the band and
@@ -59,14 +58,14 @@ func TestSelfCheckGolden(t *testing.T) {
 	assert.Equal(t, whatif.ExitRefused, rep.ExitCode)
 	sc := rep.SelfCheck
 	require.NotNil(t, sc)
-	// Inconsistent on TTFT alone: the v3 figure reads 3.15x the measured
-	// mean, so both TTFT rules fail; TPOT holds.
+	// Inconsistent on TTFT alone: one step of 7 short of the ttft-within
+	// rule's 50% (3 of 7 within 20%), since the ITL-line switch.
 	assert.Equal(t, whatifapi.SelfCheckInconsistent, sc.Status, sc.Line)
 	assert.Equal(t, []string{"ttft"}, sc.Untrusted)
 	assert.NotEmpty(t, sc.IssueURL)
 	require.NotNil(t, sc.TTFT)
 	assert.Equal(t, "mean", sc.TTFT.Statistic)
-	assert.Equal(t, []string{"ttft-bias", "ttft-within"}, failedChecks(sc), "%+v", sc.Checks)
+	assert.Equal(t, []string{"ttft-within"}, failedChecks(sc), "%+v", sc.Checks)
 	require.NotEmpty(t, rep.Shapes)
 	assert.Equal(t, whatifapi.VerdictNotJudged, rep.Shapes[0].Verdict.Verdict)
 	assert.Contains(t, rep.Shapes[0].Verdict.Summary, phasesWords)
@@ -91,14 +90,14 @@ func TestSelfCheckGolden(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(out), &off))
 	assert.Nil(t, off.SelfCheck)
 
-	// --prefill-v3=false: the TTFT figure the self-check scored before v3,
-	// one step of 7 short of the ttft-within rule's 50% (3 of 7 within 20%).
-	out, code = runCmd(t, append(selfCheckQ32, "-o", "json", "--prefill-v3=false")...)
+	// --prefill-v3 (opt-in): the v3 figure reads 3.15x the measured mean,
+	// so the ttft-bias rule fails beside ttft-within.
+	out, code = runCmd(t, append(selfCheckQ32, "-o", "json", "--prefill-v3")...)
 	require.Equal(t, whatif.ExitRefused, code, out)
-	var noV3 whatifapi.ReportResponse
-	require.NoError(t, json.Unmarshal([]byte(out), &noV3))
-	require.NotNil(t, noV3.SelfCheck)
-	assert.Equal(t, []string{"ttft-within"}, failedChecks(noV3.SelfCheck), "%+v", noV3.SelfCheck.Checks)
+	var v3 whatifapi.ReportResponse
+	require.NoError(t, json.Unmarshal([]byte(out), &v3))
+	require.NotNil(t, v3.SelfCheck)
+	assert.Equal(t, []string{"ttft-bias", "ttft-within"}, failedChecks(v3.SelfCheck), "%+v", v3.SelfCheck.Checks)
 }
 
 // failedChecks is the names of the self-check's rules that failed, in order.

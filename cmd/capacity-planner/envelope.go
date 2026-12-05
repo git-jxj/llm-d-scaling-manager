@@ -64,12 +64,6 @@ var (
 		// the run was priced (the SLO analyzer's switch for it,
 		// slo-ttft-router-wait-in-prefill, is off by default).
 		"router-wait-in-prefill",
-		// On by default (plannerPrefillV3), provisional, it states nothing
-		// either way: each figure it prices is flagged PrefillV3 and says
-		// it is provisional (whatif.PrefillV3Provisional), and the row the
-		// figure is judged by reads that flag as any other; off is how the
-		// planner priced before it was the default (prefill_v3.go).
-		prefillV3Flag,
 		// Set, it states nothing until the replay reads V_P from the plateau:
 		// each figure priced from it is then flagged VPFromPlateau, which
 		// no envelope row allows, so it, and it alone, reads outside.
@@ -116,12 +110,11 @@ var (
 		// The prompt body at the step budget is not validated
 		// (chunked_tail.go): set, the figures read outside.
 		chunkedTailPSFlag,
-		// The measured prompt sizes' queue alone, without the v3 parts,
-		// is not validated (queue_tail.go): set with --prefill-v3=false,
-		// the figures read outside. The v3 parts are not listed: on by
-		// default and provisional, their figures say so themselves
-		// (prefill_v3.go).
+		// The measured prompt sizes' queue is not validated
+		// (queue_tail.go): set, the figures read outside.
 		queueTailFlag,
+		// The v3 parts are not validated (prefill_v3.go).
+		prefillV3Flag,
 		// f against the load passed one offline test on the lab's own
 		// recordings (f_load_curve.go), and its figures carry no flag of
 		// their own.
@@ -156,10 +149,15 @@ func (f *answerFlags) statedOutside() []string {
 		if name == "load-aware-router" && f.loadAwareRouter == whatif.DefaultPlannerLoadAwareRouter {
 			continue
 		}
-		// Read from the field, which the server sets from its request too;
-		// beneath the v3 parts it states nothing (queueTailAlone).
+		// Read from the field, which the server sets from its request too.
+		if name == prefillV3Flag {
+			if f.prefillV3 {
+				out = append(out, "--"+name)
+			}
+			continue
+		}
 		if name == queueTailFlag {
-			if f.queueTailAlone() {
+			if f.queueTail {
 				out = append(out, "--"+name)
 			}
 			continue

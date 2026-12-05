@@ -1978,7 +1978,6 @@ roles[].results.knee.answer.basis.loopGain.kneeGain number
 roles[].results.knee.answer.basis.loopGain.move number
 roles[].results.knee.answer.basis.loopGain.saturates boolean
 roles[].results.knee.answer.basis.prefillOnlyRate number
-roles[].results.knee.answer.basis.provisional string
 roles[].results.knee.answer.basis.tier string
 roles[].results.knee.answer.basis.uncapped number
 roles[].results.knee.answer.flags array
@@ -2045,7 +2044,6 @@ roles[].results.meanTPOT.answer.basis.loopGain.kneeGain number
 roles[].results.meanTPOT.answer.basis.loopGain.move number
 roles[].results.meanTPOT.answer.basis.loopGain.saturates boolean
 roles[].results.meanTPOT.answer.basis.prefillOnlyRate number
-roles[].results.meanTPOT.answer.basis.provisional string
 roles[].results.meanTPOT.answer.basis.tier string
 roles[].results.meanTPOT.answer.basis.uncapped number
 roles[].results.meanTPOT.answer.flags array
@@ -2112,7 +2110,6 @@ roles[].results.operatingRate.answer.basis.loopGain.kneeGain number
 roles[].results.operatingRate.answer.basis.loopGain.move number
 roles[].results.operatingRate.answer.basis.loopGain.saturates boolean
 roles[].results.operatingRate.answer.basis.prefillOnlyRate number
-roles[].results.operatingRate.answer.basis.provisional string
 roles[].results.operatingRate.answer.basis.tier string
 roles[].results.operatingRate.answer.basis.uncapped number
 roles[].results.operatingRate.answer.flags array
@@ -2179,7 +2176,6 @@ roles[].results.percentileTPOT.answer.basis.loopGain.kneeGain number
 roles[].results.percentileTPOT.answer.basis.loopGain.move number
 roles[].results.percentileTPOT.answer.basis.loopGain.saturates boolean
 roles[].results.percentileTPOT.answer.basis.prefillOnlyRate number
-roles[].results.percentileTPOT.answer.basis.provisional string
 roles[].results.percentileTPOT.answer.basis.tier string
 roles[].results.percentileTPOT.answer.basis.uncapped number
 roles[].results.percentileTPOT.answer.flags array
@@ -2246,7 +2242,6 @@ roles[].results.rate.answer.basis.loopGain.kneeGain number
 roles[].results.rate.answer.basis.loopGain.move number
 roles[].results.rate.answer.basis.loopGain.saturates boolean
 roles[].results.rate.answer.basis.prefillOnlyRate number
-roles[].results.rate.answer.basis.provisional string
 roles[].results.rate.answer.basis.tier string
 roles[].results.rate.answer.basis.uncapped number
 roles[].results.rate.answer.flags array
@@ -2299,7 +2294,6 @@ roles[].results.ttft.answer.basis.loopGain.kneeGain number
 roles[].results.ttft.answer.basis.loopGain.move number
 roles[].results.ttft.answer.basis.loopGain.saturates boolean
 roles[].results.ttft.answer.basis.prefillOnlyRate number
-roles[].results.ttft.answer.basis.provisional string
 roles[].results.ttft.answer.basis.tier string
 roles[].results.ttft.answer.basis.uncapped number
 roles[].results.ttft.answer.flags array

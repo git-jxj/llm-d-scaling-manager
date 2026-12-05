@@ -56,17 +56,13 @@ type InputsRequest struct {
 	PrefillChunkedTailPS bool `json:"prefillChunkedTailPS,omitempty"`
 	// PrefillQueueTail prices the prefill side from the measured
 	// computed-prompt sizes: their own times, the long prompts' slots
-	// and the slot wait as a mixture (the CLI's --prefill-queue-tail).
-	// Alone it is opt-in, off by default, and not validated, so every
-	// figure reads outside the validated region; PrefillV3 prices on it
-	// and turns it on whatever this says.
+	// and the slot wait as a mixture (the CLI's --prefill-queue-tail):
+	// opt-in, off by default, and not validated, so every figure reads
+	// outside the validated region.
 	PrefillQueueTail bool `json:"prefillQueueTail,omitempty"`
-	// PrefillV3 prices the prefill side's v3 parts on top of
-	// PrefillQueueTail (the CLI's --prefill-v3): absent, the planner's
-	// default, on and provisional (whatif.PrefillV3Provisional); false
-	// turns them off, and the queue tail with them unless PrefillQueueTail
-	// asks for it.
-	PrefillV3 *bool `json:"prefillV3,omitempty"`
+	// PrefillV3 prices the prefill side's v3 parts on top of PrefillQueueTail
+	// (the CLI's --prefill-v3): opt-in, off by default, and not validated.
+	PrefillV3 bool `json:"prefillV3,omitempty"`
 	// PrefillFLoadCurve prices f, the prefill imbalance, against the load
 	// per pod at each prefill count whose fit is identified (the CLI's
 	// --prefill-f-load-curve): opt-in, off by default, validated on lab
@@ -197,7 +193,7 @@ type InputsResponse struct {
 	// otherwise.
 	PrefillQueueTail bool `json:"prefillQueueTail,omitempty"`
 	// PrefillV3 says the source was read with the prefill side's v3 parts
-	// priced (InputsRequest.PrefillV3), provisional; absent otherwise.
+	// priced (InputsRequest.PrefillV3); absent otherwise.
 	PrefillV3 bool `json:"prefillV3,omitempty"`
 	// PrefillFLoadCurve says the source was read with f against the load
 	// (InputsRequest.PrefillFLoadCurve); absent otherwise.

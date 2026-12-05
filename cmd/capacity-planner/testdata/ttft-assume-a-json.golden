@@ -138,9 +138,14 @@
         "decodeTTFTSeconds": 0.21115248976082635,
         "decodeTTFTPromptTokens": 36924.74545454545,
         "flowControl": "off, inferred",
+        "fallbackLaw": {
+          "minutes": 40,
+          "s0Clamped": true,
+          "held": true,
+          "heldBecause": "NoPromptSpread"
+        },
         "assumed": [
           "a 11ms (--assume-a)",
-          "no prompt sizes: no computed-prompt histogram read (--prefill-queue-tail)",
           "prompt cv 2 (no computed-prompt histogram)",
           "flow control off (no queue series)",
           "Poisson arrivals"

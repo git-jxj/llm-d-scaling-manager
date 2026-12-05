@@ -53,11 +53,11 @@ type PrefillState struct {
 	ChunkedTailPS bool
 	// QueueTail is slo.SwitchTTFTPrefillQueueTail: the prefill side is
 	// priced from the window's measured prompt sizes
-	// (whatif.Prefill.QueueTail). On in PlannerSwitches beneath V3 only;
-	// alone, off unless the replay's options turn it on.
+	// (whatif.Prefill.QueueTail). Off unless the replay's options turn it
+	// on.
 	QueueTail bool
 	// V3 is slo.SwitchTTFTPrefillV3, with QueueTail: the prefill side's v3
-	// parts (whatif.Prefill.V3). On in PlannerSwitches, provisional.
+	// parts (whatif.Prefill.V3).
 	V3 bool
 	// FrontQueue is the variant's latest cycles of row timing
 	// (whatif.FrontQueueWindow), kept with QueueTail only; nil otherwise.

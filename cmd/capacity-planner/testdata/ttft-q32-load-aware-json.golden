@@ -237,7 +237,6 @@
         "decodePerStep": 8.627566545897512,
         "flowControl": "off, inferred",
         "assumed": [
-          "no prompt sizes with a typed prompt cv (--prefill-queue-tail)",
           "prompt 8000 tokens (--assume-input-tokens)",
           "prompt cv 0.0577 (--assume-prompt-cv)",
           "flow control off (no queue series)",

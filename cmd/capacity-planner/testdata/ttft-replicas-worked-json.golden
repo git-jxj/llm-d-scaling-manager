@@ -248,9 +248,12 @@
         "decodeTermSource": "omitted",
         "routerHopSource": "assumed",
         "flowControl": "off, inferred",
+        "fallbackLaw": {
+          "refused": "TooFewTimedMinutes",
+          "minutes": 0
+        },
         "assumed": [
           "V_P 30000 tok/s (--assume-vp)",
-          "no prompt sizes: no computed-prompt histogram read (--prefill-queue-tail)",
           "prompt 1000 tokens (--assume-input-tokens)",
           "prompt cv 2 (no computed-prompt histogram)",
           "decode term omitted (no fit, TooFewDecodeMinutes, and no quiet decode row): T_xfer + ITL stands for it",

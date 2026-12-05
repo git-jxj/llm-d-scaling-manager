@@ -32,7 +32,7 @@ SLO vs load         r/s   TTFT p50/90 ms           TPOT mean/p90 ms  e2e mean (s
   load seen (193%)  8.00  past a lower-bound knee  11.59/19.70       past a lower-bound knee  not known
 checks
   2 prefill + 2 decode  not judged: 8.00 r/s is 1.9x a prefill knee of at least 4.15 r/s (V_P is a lower bound): whether the fleet saturates is not priced; TTFT p95 not judged (past a lower-bound knee)
-assumed: no prompt sizes: no computed-prompt histogram read (--prefill-queue-tail); prompt cv 2 (no computed-prompt histogram); router hop 20 ms (no fit: NonPositiveHop); --assume-router-hop supplies one; flow control off (no queue series); Poisson arrivals
+assumed: prompt cv 2 (no computed-prompt histogram); router hop 20 ms (no fit: NonPositiveHop); --assume-router-hop supplies one; flow control off (no queue series); Poisson arrivals
 flags: UnvalidatedTTFT; VPLowerBound; VPScaledToPrompt; AssumedPromptSpread; KneeAtServedWork; HeldLine; RouterHopAssumed; KVBoundSlots; SpreadBeyondProcessorSharing; FlowControlInferredOff; BelowFittedBand; AssumedPoissonArrivals; TransferHeld; PromptSpreadAbovePeak; CoarseTPOTBucket; MeanBoundedTPOTPercentile; TTFTFallback; FallbackForPastLowerBoundKnee
 
 not validated:

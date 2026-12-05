@@ -6,7 +6,7 @@ TTFT p90        7422.2 ms   [3659.0 .. Saturated] end to end; validated in-sampl
                 (bands: V_P and f +-15%, a sweep, not a confidence interval)
                 (floor 666.6 ms, pooled 7422.2 ms, worst pod utilization 0.850)
 ttft inputs     V_P 17046 learned (peak-under-queue, at 7984 tokens); a 14.29 ms learned; f 1 (learned); N_p 2 (--prefill); prompt 8000 tokens (assumed); decode by its line, term measured, hop measured
-assumed         no prompt sizes with a typed prompt cv (--prefill-queue-tail); prompt 8000 tokens (--assume-input-tokens); prompt cv 0.0577 (--assume-prompt-cv); flow control off (--flow-control); arrivals Ca^2 1 (--arrival-cv2); Poisson arrivals at decode admission (--arrival-cv2 does not reach it)
+assumed         prompt 8000 tokens (--assume-input-tokens); prompt cv 0.0577 (--assume-prompt-cv); flow control off (--flow-control); arrivals Ca^2 1 (--arrival-cv2); Poisson arrivals at decode admission (--arrival-cv2 does not reach it)
 shape           IL 8000 OL 200 (assumed), output spread D 1.141 (measured)
 engine          vLLM release not recorded
 line check      not run: 0 rows to compare at fill 0.30 to 0.80, want 5 (0 on a ramp, 0 above the band, 65 older than 30m0s)

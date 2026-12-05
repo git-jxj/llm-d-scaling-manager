@@ -816,7 +816,6 @@
       "assumed": [
         "V_P 200000 tok/s (--assume-vp)",
         "a 20ms (--assume-a)",
-        "no prompt sizes: no computed-prompt histogram read (--prefill-queue-tail)",
         "prompt 8001 tokens (--shape)",
         "prompt cv 2 (no computed-prompt histogram)",
         "router hop 20 ms (no fit: NoRouterMean); --assume-router-hop supplies one",

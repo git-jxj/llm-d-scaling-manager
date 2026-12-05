@@ -235,9 +235,9 @@ shares ttft-open-loop-short/-/- ctl-shipped prefill consistent=0 over=0 under=0 
 shares ttft-open-loop-short/-/- planner decode consistent=0 over=0 under=0 under2=0 maxOver=0 maxUnder=0 unpriced=- atRefused=- asserted=false
 shares ttft-open-loop-short/-/- planner prefill consistent=0 over=0 under=0 under2=0 maxOver=0 maxUnder=0 unpriced=- atRefused=- asserted=false
 shares ttft-saturated/-/- ctl-planner decode consistent=0 over=0 under=0 under2=0 maxOver=0 maxUnder=0 unpriced=TPOT:NoLine:10 atRefused=2:10 asserted=false
-shares ttft-saturated/-/- ctl-planner prefill consistent=0 over=0 under=0 under2=0 maxOver=0 maxUnder=0 unpriced=PrefillNotPriced:NoFixedLatency:10 atRefused=1:3,2:7 asserted=false
+shares ttft-saturated/-/- ctl-planner prefill consistent=6 over=0 under=4 under2=0 maxOver=0 maxUnder=1 unpriced=- atRefused=- asserted=false
 shares ttft-saturated/-/- ctl-shipped decode consistent=0 over=0 under=0 under2=0 maxOver=0 maxUnder=0 unpriced=TPOT:NoLine:10 atRefused=2:10 asserted=false
-shares ttft-saturated/-/- ctl-shipped prefill consistent=0 over=0 under=0 under2=0 maxOver=0 maxUnder=0 unpriced=PrefillNotPriced:NoFixedLatency:10 atRefused=1:3,2:7 asserted=false
+shares ttft-saturated/-/- ctl-shipped prefill consistent=6 over=0 under=4 under2=0 maxOver=0 maxUnder=1 unpriced=- atRefused=- asserted=false
 shares ttft-saturated/-/- planner decode consistent=0 over=0 under=0 under2=0 maxOver=0 maxUnder=0 unpriced=- atRefused=- asserted=false
 shares ttft-saturated/-/- planner prefill consistent=0 over=0 under=0 under2=0 maxOver=0 maxUnder=0 unpriced=- atRefused=- asserted=false
 shares ttft-staircase-a-off/-/- ctl-planner decode consistent=0 over=4 under=0 under2=0 maxOver=2 maxUnder=0 unpriced=- atRefused=- asserted=true

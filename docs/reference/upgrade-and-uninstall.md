@@ -205,29 +205,15 @@ the alerts and the ScaledObjects carry over.
   `mu-at-step-budget=false,slo-cap-at-step-budget=false` in
   `LLMSM_ANALYZER_SWITCHES` ([advanced configuration](configuration-advanced.md)).
 
-#### The capacity planner prices the prefill TTFT with v3 (provisional)
+#### The capacity planner's prefill v3 stays opt-in
 
-- **What changed:** the capacity planner's `--prefill-v3` is on by default,
-  on every command that takes it and on the planner page's server. The
-  switch `slo-ttft-prefill-v3` is on in the planner, with
-  `slo-ttft-prefill-queue-tail` on beneath it as its prerequisite (alone,
-  the queue tail stays off). It prices each request's whole prompt through
-  its front and the router's prompt-linear steps, the decode pod's TTFT in
-  its measured shape, and the engine queue as one law on the load and the
-  tier share. The controller is unchanged: it keeps both off.
-- **What you see:** the planner's TTFT figures and the rates and replica
-  counts sized on them move. Each figure priced with v3 is flagged
-  `PrefillV3` and says it is provisional: in its estimate's reason, in the
-  `basis.provisional` key of `-o json`, and on the planner page. It is
-  DEV-validated (pre-registration `56f23e0a`, amendments `1b81e42d` and
-  `26176624`, scored 2026-12-04); the sealed confirmation is pending.
-  Caveats: the prompt term adds about 0 on two folds; every figure carries
-  `QueueRankPrior`, so its band is 1.8x wider; the margins are thin on the
-  top-load fold. The sealed scoring confirms it or reverts it before the
-  v0.14.1 tag. `--prefill-v3` no longer puts a figure outside the
-  validated region.
-- **What you do:** nothing. To price as v0.14.0 did, run the planner with
-  `--prefill-v3=false` ([advanced configuration](configuration-advanced.md)).
+- **What changed:** nothing in the defaults. `slo-ttft-prefill-v3` stays off
+  in the planner and the controller, and the planner's `--prefill-v3` stays
+  off by default. It is opt-in: it failed its DEV score once its
+  prefill-time input was present.
+- **What you do:** nothing. `--prefill-v3` turns it on for one answer, and
+  its figures read outside the validated region
+  ([advanced configuration](configuration-advanced.md)).
 
 #### The service rate names the resource that sets it
 
