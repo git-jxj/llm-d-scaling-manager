@@ -103,16 +103,27 @@ func modelArrival(input domain.AnalyzerInput, fleet fleetReading) float64 {
 // target, searched from one pod to maxPrefillAskFactor times the Ready pods;
 // false when none there does. It prices each count as S2's search does
 // (ttftFleet), so f moves with the count, which a rate read at the current
-// count and divided out would not.
+// count and divided out would not. With in.always (SwitchAlwaysAnswer) a
+// TTFT the model refuses at a count is read at its safe edge
+// (whatif.AnswerRefusedLatency), and where no count meets the target the
+// ask is the largest searched (whatif.SLOUnmetAtMax), never under the
+// running pods.
 func prefillAsk(in ttftInputs, rate float64, target whatif.TTFTTarget) (int, bool) {
 	if in.pods < 1 || !(rate > 0) || !whatif.Finite(rate) {
 		return 0, false
 	}
 	for n := 1; n <= maxPrefillAskFactor*in.pods; n++ {
 		fl, _ := ttftFleet(in, n)
-		if met, known := whatif.TTFTMeets(whatif.TTFTAt(fl, rate, target.Percentile), target); known && met {
+		at := whatif.TTFTAt(fl, rate, target.Percentile)
+		if in.always {
+			at = whatif.AnswerRefusedLatency(at, 0, true)
+		}
+		if met, known := whatif.TTFTMeets(at, target); known && met {
 			return n, true
 		}
+	}
+	if in.always {
+		return maxPrefillAskFactor * in.pods, true
 	}
 	return 0, false
 }

@@ -365,8 +365,18 @@ const SwitchTTFTFallbackBelowFloor = "slo-ttft-fallback-below-floor"
 // answered anyway at its band's safe edge (whatif.AnswerRefused): 0 where
 // the target is below the floor, else the role's at-least rate over
 // whatif.AlwaysAnswerFactor, flagged whatif.AnsweredRefusal and the
-// refusal's reason, its band widened. Planner-only: the controller never
-// reads it. Off from the constructor and in the planner until scored.
+// refusal's reason, its band widened; a latency at its higher safe edge
+// (whatif.AnswerRefusedLatency). Off from the constructor and in the
+// planner: the safe-edge rule failed its pre-registered safety gate (its
+// under-provisioning share rose), so it waits for a better fit. On, in the
+// controller it answers the TTFT asks (prefillAsk,
+// onlineModel.ask) where no count within the search meets the target: the
+// largest count searched, never below the running count, and the
+// composite takes it with saturation's need, the larger (ResolveSO), so it
+// never asks fewer replicas than without it. A cycle with no figure at all
+// is no evidence, not a refusal: it asks nothing, and the composite reads
+// saturation's need (composite_signal_gate.go). The published TTFT readings
+// (priceTTFT) are not changed: their reason names the refusal.
 const SwitchAlwaysAnswer = "slo-always-answer"
 
 // SwitchTTFTTierKVWait is the replay switch for what a request pays for its
@@ -812,7 +822,7 @@ func (a *Analyzer) priceTTFTVariants(logger logr.Logger, input domain.AnalyzerIn
 			decodeTTFT:   measured, term: term, legacyDecodeSum: !a.ttftDecodeTerm, flow: flow, mismatch: mismatch,
 			processorSharing: a.ttftProcessorSharing, routerWait: a.ttftRouterWait, routerWaitInPrefill: a.ttftRouterWaitInPrefill,
 			psOnsets: a.ttftPSOnsets, decodeGateCharge: a.ttftDecodeGateCharge,
-			acrossCounts: a.ttftImbalanceAcrossCounts, aFromJoint: aFromJoint,
+			acrossCounts: a.ttftImbalanceAcrossCounts, aFromJoint: aFromJoint, always: a.alwaysAnswer,
 		}
 		in.tier = a.tierHit(ttftWindowKey(input.Namespace, input.ModelID, v), pods)
 		in.outputSpreadUnread = a.outputSpreadUnread(fleet)

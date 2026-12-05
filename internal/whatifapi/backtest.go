@@ -160,6 +160,11 @@ const (
 	// BacktestTolerance low is a miss, scored as a point like any other, and
 	// counted in BacktestScore.VPLowerBound too.
 	UnscoredVPLowerBound = "vpLowerBound"
+	// UnscoredLatencyUnbounded is a latency the model refused, answered at
+	// whatif.UnboundedLatency (whatif.AnswerRefusedLatency: past capacity,
+	// or nothing known): a safe edge, not an estimate, so it has no ratio
+	// to score. Its refusal is a flag on the figure.
+	UnscoredLatencyUnbounded = "latencyUnbounded"
 )
 
 // MeasuredBucketWidth is the widest bucket, as a share of its own lower
@@ -2828,6 +2833,8 @@ func scoredPoint(p BacktestPoint, meas *float64, requests, top float64, why stri
 	switch {
 	case pred.Value == nil:
 		p.Unscored = UnscoredRefused
+	case slices.Contains(pred.Flags, string(whatif.LatencyUnbounded)):
+		p.Unscored = UnscoredLatencyUnbounded
 	case math.IsInf(*meas, 1) && top > 0 && *pred.Value > 0 && *pred.Value < top:
 		p.Ratio, p.AboveHistogram = ptr(*pred.Value/top), true
 	case math.IsInf(*meas, 1):

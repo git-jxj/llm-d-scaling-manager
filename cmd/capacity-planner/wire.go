@@ -468,8 +468,11 @@ type wireTTFTResult struct {
 // wireTTFTAnswer is whatif.TTFT on the wire: the value, its flags, and in
 // Parts what it is made of.
 type wireTTFTAnswer struct {
-	Value float64       `json:"value"`
-	Unit  string        `json:"unit"`
+	Value float64 `json:"value"`
+	Unit  string  `json:"unit"`
+	// Band is the band of a TTFT answered for a refusal, at its safe edge
+	// (always answer, whatif.AnswerRefusedLatency); absent on any other.
+	Band  *wireBand     `json:"band,omitempty"`
 	Basis wireBasis     `json:"basis"`
 	Flags []string      `json:"flags"`
 	Parts wireTTFTParts `json:"parts"`
@@ -672,6 +675,10 @@ func toWireTTFT(r whatif.Result) *wireTTFTResult {
 			a.Flags = append(a.Flags, string(f))
 		}
 		a.Basis.Provisional = provisionalOf(v.Flags)
+		if fb := v.Fallback; fb != nil && v.HasFlag(whatif.AnsweredRefusal) {
+			// A TTFT answered for a refusal (always answer): its band.
+			a.Band = &wireBand{Lo: fb.Lo, Hi: fb.Hi}
+		}
 		return &wireTTFTResult{Answer: a}
 	case whatif.Unanswerable:
 		return &wireTTFTResult{Refused: toWireRefusal(v)}

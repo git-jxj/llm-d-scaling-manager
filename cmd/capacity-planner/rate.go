@@ -104,7 +104,7 @@ func sloToRate(ctx context.Context, args []string, out, warn io.Writer) error {
 	}
 	none := noDecode(st, variants)
 	if none != nil && asksTPOT {
-		results = append(results, *none)
+		results = append(results, noDecodeResult(st.AlwaysAnswer, *none))
 	} else {
 		none = nil
 	}
@@ -135,7 +135,7 @@ func sloToRate(ctx context.Context, args []string, out, warn io.Writer) error {
 			w.Roles = append(w.Roles, a.wireTTFT()...)
 		}
 		if none != nil {
-			w.Roles = append(w.Roles, wireRole{Role: roleDecodeWord, Results: wireResults{Rate: toWire(*none, unitRate)}})
+			w.Roles = append(w.Roles, wireRole{Role: roleDecodeWord, Results: wireResults{Rate: toWire(noDecodeResult(st.AlwaysAnswer, *none), unitRate)}})
 		}
 		if alone != nil {
 			w.Roles = append(w.Roles, alone.wireTTFT()...)
@@ -356,7 +356,7 @@ func writeRateText(out io.Writer, st *learnreplay.State, variants []pricedVarian
 		flagsLine(&b, a.pv, a.result)
 	}
 	if none != nil {
-		fmt.Fprintf(&b, "%-9s%s\n", "decode", refusedText(*none))
+		fmt.Fprintf(&b, "%-9s%s\n", "decode", noDecodeText(st.AlwaysAnswer, *none))
 	}
 	if alone != nil {
 		writeRateRows(&b, layout, alone.fleet, len(fleets), *ttft, alone.ttft, alone.fleetRate)

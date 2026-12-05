@@ -26,6 +26,8 @@ const defaultDayWindow = 24 * time.Hour
 
 // dayPlanFlags are day-plan's flags.
 type dayPlanFlags struct {
+	// alwaysAnswer is --always-answer (serve_replay.go).
+	alwaysAnswer                             bool
 	window                                   captureFlags
 	recording, model, prefillVariant, output string
 	decodeVariant, ttft, tpot, bucket, e2e   string
@@ -139,6 +141,7 @@ func runDayPlan(ctx context.Context, args []string, out, warn io.Writer) error {
 	fs.BoolVar(&f.prefillV3, prefillV3Flag, plannerPrefillV3, prefillV3Usage)
 	fs.BoolVar(&f.fLoadCurve, fLoadCurveFlag, false, fLoadCurveUsage)
 	fs.BoolVar(&f.decodeLoopGain, decodeLoopGainFlag, false, decodeLoopGainUsage)
+	fs.BoolVar(&f.alwaysAnswer, alwaysAnswerFlag, false, alwaysAnswerUsage)
 	fs.Var(experimentalTTFTValue{switches: &f.experimentalTTFT, v2: &f.rankMixtureTTFT, nlLine: &f.rankMixtureNLLine, agg: &f.rankMixtureAgg}, experimentalTTFTFlag, experimentalTTFTUsage+
 		". =v2 instead sizes with the experimental rank-mixture TTFT model fitted on the recording, as at-replicas and serve price with it, "+
 		"each bucket at its own rate and its own request shape read over at least an hour and 16000 requests around it, or at the window's (WindowShape) where that shape is outside the model's fit (ShapeOutsideFit) or the requests too few (ShapeFewRequests): where it prices TTFT the planner refuses, prefill is sized on it; every figure it sets is flagged RankMixtureTTFT and reads OUTSIDE VALIDATED REGION; "+experimentalTTFTNLLineUsage)
@@ -317,7 +320,7 @@ func (f *dayPlanFlags) fits(in whatifapi.InputsRequest) (ttft whatifapi.TTFTMode
 // file, or a Prometheus window, the last day by default.
 func (f *dayPlanFlags) readSource(ctx context.Context, warn io.Writer) (*whatifapi.Resolved, error) {
 	in := f.inputs()
-	src := &servedSources{warn: warn}
+	src := &servedSources{warn: warn, replay: replayDefaults{alwaysAnswer: f.alwaysAnswer}}
 	switch {
 	case f.recording != "" && f.window.prometheus != "":
 		return nil, usagef("--recording and --prometheus both name the source; give one")

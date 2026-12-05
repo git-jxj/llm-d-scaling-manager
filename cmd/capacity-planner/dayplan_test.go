@@ -53,7 +53,8 @@ func resolveKey(f *dayPlanFlags) string {
 		TPOTSteps int
 		Classes   string
 		Test      map[string]map[string]bool
-	}{f.recording, in, ttft, tpotSteps, fmt.Sprintf("%+v", whatif.ModelByClass), testReplaySwitches})
+		Always    bool
+	}{f.recording, in, ttft, tpotSteps, fmt.Sprintf("%+v", whatif.ModelByClass), testReplaySwitches, f.alwaysAnswer})
 	if err != nil {
 		panic(err)
 	}

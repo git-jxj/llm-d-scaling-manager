@@ -24,8 +24,9 @@ import (
 //   - --decode-class-prior-stacked: the decode class prior where the
 //     fallback line's readings stack at one fill
 //     (saturation.SwitchDecodeClassPriorStacked).
-//   - --always-answer: a rate the model still refuses answered at its
-//     band's safe edge, the refusal a flag (slo.SwitchAlwaysAnswer).
+//   - --always-answer: a figure the model still refuses answered at its
+//     band's safe edge, the refusal a flag (slo.SwitchAlwaysAnswer); a size
+//     past every count searched at the largest, flagged. Off by default.
 
 // extrapSwitch is one of the switches above: its flag, its replay package
 // and name, and its help.
@@ -46,10 +47,18 @@ var extrapSwitches = []extrapSwitch{
 			"(FallbackLawShort), and from one prompt size, its a is a lower bound (FallbackSinglePrompt)"},
 	{"decode-class-prior-stacked", learnreplay.PackageSaturation, saturation.SwitchDecodeClassPriorStacked,
 		"experimental, off by default: price a decode whose fallback line refuses on readings stacked at one fill on its class's prior"},
-	{"always-answer", learnreplay.PackageSLO, slo.SwitchAlwaysAnswer,
-		"experimental, off by default: answer a rate the model refuses at its band's safe edge (0 below the floor, else the role's " +
-			"at-least rate over the widest band), flagged AnsweredRefusal and the refusal's reason"},
+	{alwaysAnswerFlag, learnreplay.PackageSLO, slo.SwitchAlwaysAnswer, alwaysAnswerUsage},
 }
+
+// alwaysAnswerFlag and alwaysAnswerUsage are --always-answer's name and help,
+// on every command and on serve (replayDefaults).
+const (
+	alwaysAnswerFlag  = "always-answer"
+	alwaysAnswerUsage = "experimental, off by default: answer a rate or a latency the model refuses at its band's " +
+		"safe edge (a rate: 0 below the floor, else the role's at-least rate over the widest band; a latency: above the latency " +
+		"a lower rate prices, unbounded past capacity), flagged AnsweredRefusal and the refusal's reason; a size past every " +
+		"count it searched answers the largest, flagged SLOUnmetAtMax"
+)
 
 // extrapValues holds the flags' values, by flag name.
 type extrapValues map[string]*bool

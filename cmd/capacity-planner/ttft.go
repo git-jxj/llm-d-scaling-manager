@@ -354,6 +354,9 @@ func parseTTFTPercent(flagName, s string) (float64, error) {
 type pricedFleet struct {
 	// pv is the decode variant; nil with none in the recording.
 	pv *pricedVariant
+	// always is slo.SwitchAlwaysAnswer, as the replay read it: a figure the
+	// model refuses is answered at its band's safe edge (always_answer.go).
+	always bool
 	// refused is why the fleet cannot be priced before the library is asked:
 	// an input with no source.
 	refused *whatif.Unanswerable
@@ -574,7 +577,7 @@ var processorSharing = true
 // readFleet is fleetFor before a refusal names the stated inputs.
 func (f *answerFlags) readFleet(st *learnreplay.State, ps *learnreplay.PrefillState, q ttftQuestion, pv *pricedVariant) *pricedFleet {
 	pf := &pricedFleet{pv: pv, q: q.q, flags: []whatif.Flag{assumedPoisson}, model: st.ModelID, stated: f.statedOutside(),
-		in: wireTTFT{Percentile: q.q, TargetSeconds: q.seconds, Assumed: []string{}}}
+		in: wireTTFT{Percentile: q.q, TargetSeconds: q.seconds, Assumed: []string{}}, always: st.AlwaysAnswer}
 	if rp := st.RouterPolicy; rp.Cycles > 0 {
 		pf.in.RouterPolicy = &rp
 	}
@@ -1755,6 +1758,12 @@ func withFlags(r whatif.Result, add []whatif.Flag) whatif.Result {
 
 // knee is the prefill knee, or the refusal of its inputs.
 func (pf *pricedFleet) knee() whatif.Result {
+	return pf.answerRate(pf.modelKnee())
+}
+
+// modelKnee is the prefill knee as the model prices it, refused where it
+// refuses; knee answers it with the switch on.
+func (pf *pricedFleet) modelKnee() whatif.Result {
 	if pf.refused != nil {
 		return *pf.refused
 	}
@@ -1855,6 +1864,12 @@ type operatingTTFT struct {
 func (pf *pricedFleet) atOperatingPoint(q ttftQuestion, query whatif.ReplicasQuery, given *float64, headroom float64, decodeKnee whatif.Result) (operatingTTFT, whatif.ReplicasQuery) {
 	o := operatingTTFT{fleet: pf, q: q, knee: pf.knee()}
 	pk, ok := o.knee.(whatif.Answer)
+	if ok && given == nil && !(pk.Value > 0) && pk.HasFlag(whatif.AnsweredRefusal) {
+		// A knee answered at 0 (nothing known) sets no operating rate: the
+		// TTFT there is the model's refusal of the knee, answered too.
+		o.ttft = whatif.AnswerRefusedLatency(pf.modelKnee(), 0, true)
+		return o, query
+	}
 	if !ok && given == nil {
 		o.ttft = o.knee
 		return o, query
@@ -1874,6 +1889,8 @@ func (pf *pricedFleet) atOperatingPoint(q ttftQuestion, query whatif.ReplicasQue
 		o.rate = headroom * lowest
 		if o.prefillBinds {
 			query.Rate, query.Headroom = o.rate, 0
+		}
+		if o.prefillBinds && pk.Sensitivity != nil {
 			o.rateSpan = &whatif.Sensitivity{Lo: headroom * pk.Sensitivity.Lo, Hi: headroom * pk.Sensitivity.Hi}
 			if decoded {
 				// The rate is the headroom on the lower knee: past the decode
@@ -1887,7 +1904,7 @@ func (pf *pricedFleet) atOperatingPoint(q ttftQuestion, query whatif.ReplicasQue
 	o.ttft = withSpan(pf.priced(price), pf.corners(price))
 	pf.noteAssumedTerm(o.ttft, price)
 	o.knee = settled(o.knee, pf.kneeValidation(o.knee))
-	o.ttft = settled(o.ttft, pf.ttftValidation(q.q, o.rate, o.ttft))
+	o.ttft = pf.answerTTFT(settled(o.ttft, pf.ttftValidation(q.q, o.rate, o.ttft)), o.rate, q.q)
 	return o, query
 }
 

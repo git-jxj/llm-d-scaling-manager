@@ -112,7 +112,7 @@ func replicasToSLO(ctx context.Context, args []string, out, warn io.Writer) erro
 	}
 	none := noDecode(st, variants)
 	if none != nil {
-		results = append(results, *none)
+		results = append(results, noDecodeResult(st.AlwaysAnswer, *none))
 	}
 	// With no decode variant the prefill role still answers.
 	var alone *operatingTTFT
@@ -152,7 +152,7 @@ func replicasToSLO(ctx context.Context, args []string, out, warn io.Writer) erro
 			}
 		}
 		if none != nil {
-			w.Roles = append(w.Roles, wireRole{Role: "decode", Results: wireResults{Knee: toWire(*none, unitRate)}})
+			w.Roles = append(w.Roles, wireRole{Role: "decode", Results: wireResults{Knee: toWire(noDecodeResult(st.AlwaysAnswer, *none), unitRate)}})
 		}
 		if alone != nil {
 			w.Roles = append(w.Roles, alone.wire())
@@ -224,6 +224,16 @@ func replicasAt(pv pricedVariant, fleet *pricedFleet, ttft *ttftQuestion, query 
 		slo.PercentileTPOT = pv.withLoopGain(pv.qualify(onRatio(p, r.ratio, pv.tpotFlags(r, true))), rate)
 		if at != nil {
 			slo.PercentileTPOT = at.onDecode(slo.PercentileTPOT)
+		}
+	}
+	if pv.always {
+		// Every figure the model refused, at its safe edge: decode's knee
+		// and rate under its knee (nothing known where the knee itself is
+		// refused), the TPOTs above what a lower rate prices.
+		slo.KneeRate, slo.Rate = pv.answerRate(slo.KneeRate), pv.answerRate(slo.Rate)
+		slo.MeanTPOT = pv.answerTPOT(slo.MeanTPOT, rate, query, 0)
+		if slo.PercentileTPOT != nil {
+			slo.PercentileTPOT = pv.answerTPOT(slo.PercentileTPOT, rate, query, targetPercentile(query))
 		}
 	}
 	a := replicasAnswer{pv: pv, slo: slo, ratio: r.ratio, query: query, ttft: at, headroom: h}
@@ -321,7 +331,7 @@ func writeReplicasText(out io.Writer, f *answerFlags, st *learnreplay.State, var
 		b.WriteString(kappaNote("", kappaAt{"the operating rate", kappaOf(a.slo.Rate)}, kappaAt{"the knee", kappaOf(a.slo.KneeRate)}))
 	}
 	if none != nil {
-		fmt.Fprintf(&b, "%-16s%s\n", "decode", refusedText(*none))
+		fmt.Fprintf(&b, "%-16s%s\n", "decode", noDecodeText(st.AlwaysAnswer, *none))
 	}
 	if alone != nil {
 		alone.writeRows(&b)

@@ -781,7 +781,7 @@ func (r *reporter) evaluateAt(np, nd int, rate float64, words bool) (fleetEval, 
 	if sf.pf.refused == nil && sf.pf.fleet.Prefill.ImbalanceAssumed {
 		e.fAssumed = fmt.Sprintf("prefill f %.3g assumed at %d pods", sf.pf.fleet.Prefill.Imbalance, sf.pf.fleet.Prefill.Replicas)
 	}
-	e.prefillKnee, e.decodeKnee = sf.PrefillKnee(), sf.DecodeKnee()
+	e.prefillKnee, e.decodeKnee = sf.pf.modelKnee(), sf.modelDecodeKnee()
 	pk, pok := e.prefillKnee.(whatif.Answer)
 	dk, dok := e.decodeKnee.(whatif.Answer)
 	e.prefillPriced = pok
@@ -2174,6 +2174,16 @@ func (r *reporter) needed(np, nd int, base fleetEval, v *whatifapi.ReportVerdict
 		switch {
 		case err != nil:
 			return "", nil, err
+		case !ok && r.st.AlwaysAnswer:
+			// No count holds: the largest searched, the need above it.
+			out.Unmet, out.Flags = roleDecodeWord, []string{whatifapi.FlagSLOUnmetAtMax}
+			out.Decode, out.DecodeOnly = bound, true
+			sized()
+			if bound > nd {
+				v.Grow = append(v.Grow, roleDecodeWord)
+			}
+			return fmt.Sprintf("needs more than %d decode (has %d): no count up to %d holds, answered at %d (%s)",
+				bound, nd, bound, bound, whatifapi.FlagSLOUnmetAtMax), nil, nil
 		case !ok:
 			out.Unmet = roleDecodeWord
 			return fmt.Sprintf("no count up to %d decode replicas holds", bound), nil, nil
@@ -2204,6 +2214,19 @@ func (r *reporter) needed(np, nd int, base fleetEval, v *whatifapi.ReportVerdict
 		// The TTFT is priced from a lower bound of V_P, so no fleet is shown
 		// to hold it, nor to miss it: the need is decode's.
 		return decodeOnly()
+	case unmet != "" && r.st.AlwaysAnswer:
+		// No fleet holds: the largest searched, the need above it.
+		out.Unmet, out.Flags = unmet, []string{whatifapi.FlagSLOUnmetAtMax}
+		out.Prefill, out.Decode = bound, bound
+		sized()
+		if bound > np {
+			v.Grow = append(v.Grow, rolePrefill)
+		}
+		if bound > nd {
+			v.Grow = append(v.Grow, roleDecodeWord)
+		}
+		return fmt.Sprintf("needs more than %d prefill + %d decode (has %d + %d): no fleet up to %d of each role holds, answered at %d + %d (%s)",
+			bound, bound, np, nd, bound, bound, bound, whatifapi.FlagSLOUnmetAtMax), nil, nil
 	case unmet != "":
 		out.Unmet = unmet
 		return fmt.Sprintf("no fleet up to %d replicas of each role holds", bound), nil, nil

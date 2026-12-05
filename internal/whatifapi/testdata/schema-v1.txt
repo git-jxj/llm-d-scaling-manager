@@ -3526,6 +3526,8 @@ report.shapes[].growth[].verdict.needed.fSensitivity[].decode number
 report.shapes[].growth[].verdict.needed.fSensitivity[].f number
 report.shapes[].growth[].verdict.needed.fSensitivity[].prefill number
 report.shapes[].growth[].verdict.needed.fSensitivity[].unmet string
+report.shapes[].growth[].verdict.needed.flags array
+report.shapes[].growth[].verdict.needed.flags[] string
 report.shapes[].growth[].verdict.needed.gpus number
 report.shapes[].growth[].verdict.needed.gpusPerReplica object
 report.shapes[].growth[].verdict.needed.gpusPerReplica.decode number
@@ -3660,6 +3662,8 @@ report.shapes[].verdict.needed.fSensitivity[].decode number
 report.shapes[].verdict.needed.fSensitivity[].f number
 report.shapes[].verdict.needed.fSensitivity[].prefill number
 report.shapes[].verdict.needed.fSensitivity[].unmet string
+report.shapes[].verdict.needed.flags array
+report.shapes[].verdict.needed.flags[] string
 report.shapes[].verdict.needed.gpus number
 report.shapes[].verdict.needed.gpusPerReplica object
 report.shapes[].verdict.needed.gpusPerReplica.decode number
@@ -4359,6 +4363,8 @@ size.answer.fewerPrefill.fleet.decode number
 size.answer.fewerPrefill.fleet.prefill number
 size.answer.fewerPrefill.headroom Figure
 size.answer.fewerPrefill.limit Figure
+size.answer.flags array
+size.answer.flags[] string
 size.answer.fleet object
 size.answer.fleet.decode number
 size.answer.fleet.prefill number
@@ -4369,6 +4375,17 @@ size.answer.gpusPerReplica.prefill number
 size.answer.headroom Figure
 size.answer.limit Figure
 size.answer.plan plan
+size.answer.short object
+size.answer.short.atBound object
+size.answer.short.atBound.binding array
+size.answer.short.atBound.binding[] string
+size.answer.short.atBound.fleet object
+size.answer.short.atBound.fleet.decode number
+size.answer.short.atBound.fleet.prefill number
+size.answer.short.atBound.headroom Figure
+size.answer.short.atBound.limit Figure
+size.answer.short.refused Refusal
+size.answer.short.role string
 size.answer.withSpare object
 size.answer.withSpare.fleet object
 size.answer.withSpare.fleet.decode number

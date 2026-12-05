@@ -115,6 +115,26 @@ type Pricer interface {
 	Fleet(k Knobs) (Fleet, error)
 }
 
+// AlwaysAnswerer is implemented by a Pricer whose figures are answered at
+// their band's safe edge where the model refuses them (the planner's
+// slo-always-answer switch, whatif.AnswerRefused): its sizers then answer a
+// count where none within the bound meets the targets, the largest they
+// searched, flagged whatif.SLOUnmetAtMax, in place of an unmet refusal.
+type AlwaysAnswerer interface {
+	// AlwaysAnswer reports whether the switch is on.
+	AlwaysAnswer() bool
+}
+
+// alwaysAnswers reports whether pr answers every figure (AlwaysAnswerer).
+func alwaysAnswers(pr Pricer) bool {
+	a, ok := pr.(AlwaysAnswerer)
+	return ok && a.AlwaysAnswer()
+}
+
+// FlagSLOUnmetAtMax is whatif.SLOUnmetAtMax on the wire: a count no count
+// within the bound bettered, the largest searched, the need above it.
+const FlagSLOUnmetAtMax = string(whatif.SLOUnmetAtMax)
+
 // TimedFleet is a Fleet that can charge the pricing of its figures' bands,
 // at the corners of V_P and f, to a request's Timing (StageCorners).
 type TimedFleet interface {

@@ -10,6 +10,18 @@
 // FLAG_WORDS is every flag the engine raises, in plain words, and what clears
 // it. A flag missing here is shown by its name (TestPageNamesEveryFlag).
 const FLAG_WORDS = {
+  AnsweredRefusal: ["The model refused this figure; it is answered at its band's safe edge (fewer requests a second, more latency, more replicas), and the refusal is named beside it as Refused<reason>.", "the reading the refusal names"],
+  SLOBelowFloor: ["The target is under the floor at this replica count: no rate is known to meet it here, so the rate is 0 and a size moves to more replicas.", "a target above the floor"],
+  AtLeastFromKnee: ["The rate is the role's lowest known capacity divided by 1.57, the widest band a rate carries: the model refused the figure itself.", "the reading the refusal names"],
+  NothingKnown: ["Nothing bounds this figure: a rate is 0 and a latency is unbounded, so no target is met here.", "the reading the refusal names"],
+  SLOUnmetAtMax: ["No replica count within the bound meets the targets: this is the largest count searched, and the need is above it.", "a higher bound, a smaller rate or looser targets"],
+  LatencyAtLeast: ["The latency is 1.57 times what the model prices at a lower rate, a lower bound of this one: the model refused the figure itself.", "the reading the refusal names"],
+  FallbackForTargetBelowFloor: ["The TTFT fallback stands in for a target under a floor that was priced from a lower bound of V_P.", "learn V_P: run at a load that keeps a prefill pod busy for a minute"],
+  FallbackSafeSideUnmet: ["No rate met the target on the fallback band's upper side, so this rate's band runs from 0 to it.", "a looser TTFT target, or learn V_P and a"],
+  FallbackInterceptClamped: ["The fallback's timing law had an intercept below zero, held at 0.", "timed minutes over a spread of prompt sizes"],
+  FallbackLawShort: ["The fallback's timing law rests on fewer timed minutes than its gate, so its band is widened by the shortfall.", "more timed minutes of prefill"],
+  FallbackSinglePrompt: ["The fallback's timing law ran one prompt size, so its a is the pod's overhead alone, a lower bound.", "timed minutes over a spread of prompt sizes"],
+  LatencyUnbounded: ["The latency has no upper bound here (past capacity, or nothing known): it misses every target.", "fewer requests a second or more replicas"],
   MeasuredTTFTOverTarget: ["The model finds a replica to spare, but the router measured the TTFT over its target here: a fleet that missed its TTFT target has nothing to spare, so no verdict is given.", "a TTFT within its target as measured"],
   ShapeLoadMismatch: ["The measured shape (the last cycles') is more than 20% off the shape of the cycles the load was read from: the load is priced at traffic other than the traffic that made it.", "ask the shape load to price the load at its own cycles' shape"],
   UnvalidatedTTFT: ["The TTFT model is not validated, and its figures are not a bound. On the validation recordings (not this fleet) it read high at an assumed prompt spread and up to 33% low at the spread actually sent; the banner gives the figures.", "a fresh frozen staircase run that validates the model"],

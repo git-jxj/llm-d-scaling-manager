@@ -698,11 +698,17 @@ read from a lower bound of V_P on the TTFT fallback. `--prefill-law-short-gate`
 lets the fallback read the engine's timing from 10 minutes instead of 30,
 and from one prompt size. `--decode-class-prior-stacked` prices decode on
 its model class's prior where the readings sit at one fill.
-`--always-answer` answers a rate the model still refuses at the safe edge:
-0 where the target is below the floor at that pod count, else the role's
-lower-bound capacity divided by 1.57. The figure carries `AnsweredRefusal`
-and the reason it stands in for, and its band is wider. The switch
-table is in [advanced configuration](../../reference/configuration-advanced.md).
+`--always-answer` answers what the model still refuses. A rate is
+answered at the safe edge: 0 where the target is below the floor at that pod
+count, else the role's lower-bound capacity divided by 1.57. A refused
+latency is answered high: 1.57 times what a lower rate prices, or 10^6 s
+(`LatencyUnbounded`) past capacity or with nothing known. A size with no
+fleet within the bound meeting the targets answers the largest fleet it
+searched, flagged `SLOUnmetAtMax`: you need more than that. Every such figure
+carries `AnsweredRefusal` and the reason it stands in for, and its band is
+wider. It is not validated: on held-out days it under-provisioned more often
+than the planner without it, so it is off until a better fit replaces it. The
+switch table is in [advanced configuration](../../reference/configuration-advanced.md).
 Where the fallback's own timing law refused, `-o json` says why
 (`fallbackLaw`).
 

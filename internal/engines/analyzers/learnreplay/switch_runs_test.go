@@ -1598,8 +1598,10 @@ var earlierSeams = withMoves(k2DerivedWindowSeamMoves, withMoves(kvAboveContextS
 	saturation.SwitchPrefillLawShortGate:     nil,
 	saturation.SwitchDecodeClassPriorStacked: nil,
 	slo.SwitchTTFTFallbackBelowFloor:         nil,
-	// A refused rate answered at its band's safe edge: planner-only, off
-	// in the planner until scored. Its unit tests hold it.
+	// A refused figure answered at its band's safe edge: off in the
+	// planner and the controller until a fit passes the safety gate. On,
+	// the controller answers only the TTFT asks (prefillAsk, the online
+	// asks) where no count meets the target. Its unit tests hold it.
 	slo.SwitchAlwaysAnswer: nil,
 	// llm-d-incubation/llm-d-scaling-manager#302 holds the derived mu, and
 	// the planner's batch cap, to the batch the step budget runs: both off
@@ -2147,7 +2149,7 @@ var heldBy = map[string][]heldTest{
 	slo.SwitchAlwaysAnswer: {
 		{"../slo", "TestAlwaysAnswer_OffFromTheConstructor"},
 		{"../../../signals/whatif", "TestAnswerRefused_EveryRefusalAtItsSafeEdge"},
-		{"../../../../cmd/capacity-planner", "TestAlwaysAnswer_NoRateQuestionRefusesWithoutAFigureAndABand"},
+		{"../../../../cmd/capacity-planner", "TestAlwaysAnswer_NoQuestionRefusesWithoutAFigureAndABand"},
 		{"../../../../cmd/capacity-planner", "TestExtrapFlags_SetTheirSwitchesOnlyWhereGiven"},
 	},
 	saturation.SwitchDecodeFallbackLine: {
