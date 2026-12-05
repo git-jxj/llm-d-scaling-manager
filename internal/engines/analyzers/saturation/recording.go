@@ -333,6 +333,9 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// planner's V_P from the prefill service line
 		// (prefill.Cycle.VPServiceLine). Off from the constructor.
 		SwitchPrefillVPServiceLine: &a.prefillVPServiceLine,
+		// The TTFT fallback's law from fewer timed minutes
+		// (prefill.Cycle.LawShortGate). Off from the constructor.
+		SwitchPrefillLawShortGate: &a.prefillLawShortGate,
 		// Issue llm-d-incubation/llm-d-scaling-manager#482: the planner's
 		// f against the load per pod (prefill.Cycle.FLoadCurve). Off from
 		// the constructor.
@@ -399,6 +402,10 @@ func (a *SaturationAnalyzer) switchFields() map[string]*bool {
 		// constructor; the analyzer reads only the prior.
 		SwitchDecodeFallbackBandByClass: &a.decodeFallbackBandByClass,
 		SwitchDecodeClassPrior:          &a.decodeClassPrior,
+		// The planner's class prior where the fallback line's readings
+		// stack at one fill. Off from the constructor; the analyzer does
+		// not read it.
+		SwitchDecodeClassPriorStacked: &a.decodeClassPriorStacked,
 		// The planner's backtest prices each step at its own output spread
 		// (backtest_step_dispersion.go). Off from the constructor; the
 		// analyzer does not read it.

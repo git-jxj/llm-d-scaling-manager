@@ -194,6 +194,9 @@ type answerFlags struct {
 	// hitAtCount is --prefill-hit-at-count: the replay turns
 	// saturation.SwitchPrefillHitAtCount on (replayOptions); off by default.
 	hitAtCount bool
+	// extrap is the extrapolation coverage switches' flags
+	// (extrap_coverage.go), applied where set (replayOptions).
+	extrap extrapValues
 	// vpServiceLine is --prefill-vp-service-line: the replay turns
 	// saturation.SwitchPrefillVPServiceLine on (replayOptions); off by default.
 	vpServiceLine bool
@@ -325,6 +328,8 @@ func (f *answerFlags) register(fs *flag.FlagSet) {
 	fs.BoolVar(&f.loadAwareRouter, "load-aware-router", whatif.DefaultPlannerLoadAwareRouter, "state that the router scores each pod's queue (llm-d's EPP queue scorer): f is held to the load it was learned at, then falls to 1 at full load, so the prefill knee is the pooled one less the margin and f prices only the latency below it; off by default, because no recording says what the router scores")
 	fs.BoolVar(&f.vpPlateau, vpPlateauFlag, false, vpPlateauUsage)
 	fs.BoolVar(&f.hitAtCount, hitAtCountFlag, false, hitAtCountUsage)
+	f.extrap = extrapValues{}
+	f.extrap.register(fs)
 	fs.BoolVar(&f.vpServiceLine, vpServiceLineFlag, false, vpServiceLineUsage)
 	fs.BoolVar(&f.chunkedTailPS, chunkedTailPSFlag, false, chunkedTailPSUsage)
 	fs.BoolVar(&f.queueTail, queueTailFlag, false, queueTailUsage)
@@ -729,6 +734,10 @@ type pricedVariant struct {
 	// priorAnchor is the readings' latest anchor the prior's line runs
 	// through.
 	priorAnchor itl.Observation
+	// priorStacked says the prior stands in for a fallback line that
+	// refused on readings stacked at one fill
+	// (saturation.SwitchDecodeClassPriorStacked).
+	priorStacked bool
 	// decodeBand is the band a figure on the fallback line or the prior
 	// carries where it was chosen by class (whatif.Basis.DecodeBand), nil
 	// for whatif.DecodeFallbackBand.
@@ -866,7 +875,7 @@ func (f *answerFlags) decodeVariants(st *learnreplay.State) ([]pricedVariant, er
 			api: f.hintSource() == hintAPIRecording || f.hintSource() == hintAPIPrometheus}
 		f.assumeIntercept(&pv)
 		if st.DecodeFallbackLine || st.DecodeClassPrior {
-			pv.applyFallbackLine(st.DecodeFallbackLine, st.DecodeFallbackBandByClass, st.DecodeClassPrior)
+			pv.applyFallbackLine(st.DecodeFallbackLine, st.DecodeFallbackBandByClass, st.DecodeClassPrior, st.DecodeClassPriorStacked)
 		}
 		vs = pv.state
 		il, ol := vs.Shape.InputTokens, vs.Shape.OutputTokens

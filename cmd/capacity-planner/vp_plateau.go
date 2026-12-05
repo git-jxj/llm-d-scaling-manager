@@ -87,6 +87,7 @@ func (f *answerFlags) replayOptions() learnreplay.Options {
 			on(sw, s.pkg, s.name)
 		}
 	}
+	f.extrap.apply(sw, f.set)
 	return learnreplay.Options{Switches: sw}
 }
 

@@ -1588,6 +1588,16 @@ var earlierSeams = withMoves(k2DerivedWindowSeamMoves, withMoves(kvAboveContextS
 	// tests hold them.
 	saturation.SwitchDecodeFallbackBandByClass: nil,
 	saturation.SwitchDecodeClassPrior:          nil,
+	// The extrapolation coverage switches, off from the constructors and
+	// off in the planner until scored: the fallback's law from fewer timed
+	// minutes and one prompt size (the controller never reads the law), the
+	// class prior where the fallback line's readings stack at one fill
+	// (planner-only), and the TTFT fallback in place of TargetBelowFloor on a
+	// lower bound of V_P, which the controller's replay prices with the
+	// fallback band off. None moves a golden. Their unit tests hold them.
+	saturation.SwitchPrefillLawShortGate:     nil,
+	saturation.SwitchDecodeClassPriorStacked: nil,
+	slo.SwitchTTFTFallbackBelowFloor:         nil,
 	// llm-d-incubation/llm-d-scaling-manager#302 holds the derived mu, and
 	// the planner's batch cap, to the batch the step budget runs: both off
 	// from the constructor (the mu on since v0.14.1, after its held-out lab
@@ -2112,6 +2122,24 @@ var heldBy = map[string][]heldTest{
 		{"../../../signals/itl", "TestPriorLine_ThroughTheAnchorAtTheRatio"},
 		{"../../../signals/whatif", "TestDecodeClassPriorFor_ClassThenPooled"},
 		{"../../../../cmd/capacity-planner", "TestDecodeFallback_TheClassPriorWhereTheFallbackRefuses"},
+	},
+	saturation.SwitchPrefillLawShortGate: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../../../signals/prefill", "TestLaw_ShortGateReadsFewerMinutes"},
+		{"../../../signals/prefill", "TestLaw_ShortGateReadsOnePromptSize"},
+		{"../../../signals/whatif", "TestFallbackFromEstimate_WidensAShortLawsBand"},
+		{"../../../../cmd/capacity-planner", "TestExtrapFlags_SetTheirSwitchesOnlyWhereGiven"},
+	},
+	saturation.SwitchDecodeClassPriorStacked: {
+		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},
+		{"../../../signals/itl", "TestReadingsSpread_SpansTheUsableReadings"},
+		{"../../../../cmd/capacity-planner", "TestDecodeFallback_ThePriorStandsInForStackedReadings"},
+		{"../../../../cmd/capacity-planner", "TestDecodeFallback_TheStackedPriorAnchorsOnTheFloor"},
+	},
+	slo.SwitchTTFTFallbackBelowFloor: {
+		{"../slo", "TestTTFT_TheFallbackBelowFloorOffFromTheConstructor"},
+		{"../../../signals/whatif", "TestRateForTTFT_FallbackStandsInBelowALowerBoundFloor"},
+		{"../../../../cmd/capacity-planner", "TestExtrapFlags_SetTheirSwitchesOnlyWhereGiven"},
 	},
 	saturation.SwitchDecodeFallbackLine: {
 		{"../saturation", "TestPlannerSwitches_OffFromTheConstructor"},

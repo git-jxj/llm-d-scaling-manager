@@ -351,6 +351,16 @@ const SwitchTTFTTierLoad = "slo-ttft-tier-load"
 // not.
 const SwitchTTFTFallbackBand = "slo-ttft-fallback-band"
 
+// SwitchTTFTFallbackBelowFloor is the replay switch for the TTFT fallback
+// standing in for TargetBelowFloor where the fleet's V_P is a lower bound
+// (whatif.FallbackPrefill.BelowFloor): a lower bound of V_P prices the
+// prompt's own work, and so the floor, high, so a floor it refused on is no
+// measurement of the fleet's. On, with SwitchTTFTFallbackBand, the rate is
+// the fallback's, flagged whatif.FallbackForTargetBelowFloor. Off, the
+// refusal stands, as before. Off from the constructor and in the planner
+// until scored.
+const SwitchTTFTFallbackBelowFloor = "slo-ttft-fallback-below-floor"
+
 // SwitchTTFTTierKVWait is the replay switch for what a request pays for its
 // cached KV, with SwitchTTFTTierLoad on: on, the engine's measured wait for
 // it (whatif.TierLoad.WaitPerRequest, the queue time on prefill rows with no
@@ -784,8 +794,8 @@ func (a *Analyzer) priceTTFTVariants(logger logr.Logger, input domain.AnalyzerIn
 		share, shareOK := rawShare(rows, view, now)
 		prompt, _ := prefill.MeanEffectivePrompt(rows, a.sglang(input, []string{v}))
 		in := ttftInputs{
-			fallback: a.ttftFallbackBand,
-			est:      est, estimateAt: estimateAt, pods: pods, otherPods: readyPrefill - pods, percent: cfg.SLO.TTFTPercentile(),
+			fallback: a.ttftFallbackBand, fallbackBelowFloor: a.ttftFallbackBelowFloor,
+			est: est, estimateAt: estimateAt, pods: pods, otherPods: readyPrefill - pods, percent: cfg.SLO.TTFTPercentile(),
 			prompt: prompt, spread: a.promptSpread(ttftWindowKey(input.Namespace, input.ModelID, v), rows, now,
 				contextTokens(a.engineParams(input.Namespace, input.ModelID, v))),
 			shares:   a.noteShare(ttftWindowKey(input.Namespace, input.ModelID, v), pods, share, shareOK, now),

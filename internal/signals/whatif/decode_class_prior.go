@@ -122,3 +122,14 @@ func DecodeClassPriorLine(p DecodePrior, readings []itl.Observation) (itl.Model,
 	m, ok := itl.PriorLine(p.Ratio, anchor)
 	return m, anchor, ok
 }
+
+// DecodeClassPriorLineOr is DecodeClassPriorLine, anchored on floor, the
+// floor read below the band (its ITL at its fill), where readings give no
+// anchor. ok is false with neither.
+func DecodeClassPriorLineOr(p DecodePrior, readings []itl.Observation, floor itl.Observation) (itl.Model, itl.Observation, bool) {
+	if m, anchor, ok := DecodeClassPriorLine(p, readings); ok {
+		return m, anchor, true
+	}
+	m, ok := itl.PriorLine(p.Ratio, floor)
+	return m, floor, ok
+}

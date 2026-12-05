@@ -2549,8 +2549,18 @@ func RateForTTFT(fl TTFTFleet, t TTFTTarget) Result {
 		return withSteps(pl.belowFloor(fl, t, fmt.Sprintf("target %.4g s at or below the fixed steps alone, %.4g s (%s), "+
 			"which no replica count changes", t.Seconds, fixed, StepsWords(fixedSteps)), zero.out.Flags))
 	}
+	// belowFloor is the refusal u, or where the floor was priced from a
+	// lower bound of V_P and the caller asks, the fallback in its place
+	// (FallbackPrefill.BelowFloor): no fixed step decides it.
+	belowFloor := func(u Unanswerable) Result {
+		if f, ok := fl.fallbackReason(u); ok {
+			return fl.rateFallback(t, f)
+		}
+		return u
+	}
 	if floor >= t.Seconds {
-		return withSteps(pl.belowFloor(fl, t, fmt.Sprintf("target %.4g s at or below the TTFT floor %.4g s", t.Seconds, floor), zero.out.Flags))
+		return belowFloor(withSteps(pl.belowFloor(fl, t, fmt.Sprintf("target %.4g s at or below the TTFT floor %.4g s", t.Seconds, floor),
+			zero.out.Flags)))
 	}
 	m := pl.rateLimits(t)
 	limit, limitBy := m.Value, m.By
@@ -2559,8 +2569,8 @@ func RateForTTFT(fl TTFTFleet, t TTFTTarget) Result {
 	if !(full > 0) {
 		// The floor is under the target, but by less than the bisection
 		// resolves: no positive rate is known to meet it.
-		return withSteps(pl.belowFloor(fl, t, fmt.Sprintf("target %.4g s: no positive rate meets it (TTFT floor %.4g s)", t.Seconds, floor),
-			zero.out.Flags))
+		return belowFloor(withSteps(pl.belowFloor(fl, t, fmt.Sprintf("target %.4g s: no positive rate meets it (TTFT floor %.4g s)", t.Seconds, floor),
+			zero.out.Flags)))
 	}
 	alone := pl.bisect(t, limit, bisectOpts{chargeGate: charge})
 	// uncharged is the rate with the gate's closed share left out, to tell

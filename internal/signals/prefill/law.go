@@ -25,11 +25,26 @@ import "time"
 //
 // It is refused with fewer than MinTimingMinutes minutes
 // (TooFewTimedMinutes), prompts that do not spread over MinPromptSpread
-// (NoPromptSpread), or a slope or intercept that is not a line
-// (NonPositiveSlope, NonPositiveIntercept), as the service line is. A slope
-// whose standard error is above MaxVPLineSlopeRelSE of it, which the service
-// line refuses (SlopeUncertain), is kept and marked (Law.SlopeUncertain):
-// the fallback's band is what carries the error, not a refusal.
+// (NoPromptSpread), or a slope that is not above zero (NonPositiveSlope), as
+// the service line is. A slope whose standard error is above
+// MaxVPLineSlopeRelSE of it, which the service line refuses
+// (SlopeUncertain), is kept and marked (Law.SlopeUncertain): the fallback's
+// band is what carries the error, not a refusal. An intercept below zero,
+// which the service line refuses (NonPositiveIntercept), is held at its
+// bound: the law is the least-squares line through the origin, marked
+// (Law.S0Clamped). A request pays no negative time, and on a family whose
+// fixed time is near zero the free fit lands either side of it; refusing
+// the one side left the fallback nothing to stand in with there.
+//
+// With Cycle.LawShortGate (saturation.SwitchPrefillLawShortGate) the law
+// alone, never the service line, is read from MinLawMinutesShort minutes,
+// marked short (Law.ShortOf, the gate it fell short of), and the fallback's
+// band widens by the shortfall (whatif.FallbackEstimate). Minutes whose
+// prompts do not spread are then read too, as the line through the origin
+// and their mean (Law.SinglePrompt): at the one prompt they ran its
+// capacity is what they measured, but s0 is not told apart from the
+// tokens' time, so it is read as 0 and a is the overhead alone, a lower
+// bound.
 //
 // The law is the engine's: it moves with the engine, its arguments and the
 // prompt's shape, not with the load. So where the minutes kept stop
@@ -70,6 +85,15 @@ type Law struct {
 	OverheadKnown bool
 	// Refused says why there is no law; "" is a law.
 	Refused Refusal
+	// S0Clamped says the free fit's intercept was below zero, and S0 is 0
+	// on the line through the origin (the rule above).
+	S0Clamped bool
+	// ShortOf is the gate the minutes fell short of, MinTimingMinutes,
+	// where the short gate read the law from fewer (Cycle.LawShortGate);
+	// 0 otherwise. SinglePrompt says the minutes' prompts did not spread,
+	// so S0 is 0 and the law's a is a lower bound (the rule above).
+	ShortOf      int
+	SinglePrompt bool
 	// Held says the minutes kept read no law (HeldBecause why), and this is
 	// the last one the key read, at HeldAt (the rule above).
 	Held        bool
@@ -86,10 +110,20 @@ func (l Law) FixedLatency() float64 {
 	return l.S0
 }
 
+// MinLawMinutesShort is the fewest timed minutes the law is read from with
+// Cycle.LawShortGate: a third of MinTimingMinutes, ten one-minute rows, the
+// length of one load step of the lab's ladders.
+const MinLawMinutesShort = MinTimingMinutes / 3
+
 // fitLaw reads the key's law at now by the rule above: the law of the
-// minutes kept, or where they read none, the last the key read, held.
-func fitLaw(ks *keyState, now time.Time) Law {
-	ln, n, refused, se := fitLine(ks)
+// minutes kept, or where they read none, the last the key read, held. short
+// is Cycle.LawShortGate.
+func fitLaw(ks *keyState, now time.Time, short bool) Law {
+	g := lineGates{minMinutes: MinTimingMinutes, clampIntercept: true}
+	if short {
+		g.minMinutes, g.singlePrompt = MinLawMinutesShort, true
+	}
+	ln, n, refused, se := fitLine(ks, g)
 	if refused != "" {
 		if !ks.lastLawOK {
 			return Law{Minutes: n, Refused: refused}
@@ -99,7 +133,11 @@ func fitLaw(ks *keyState, now time.Time) Law {
 		return held
 	}
 	l := Law{S0: ln.s0, Slope: ln.slope, SlopeRelSE: se / ln.slope, SlopeUncertain: !(se <= MaxVPLineSlopeRelSE*ln.slope),
-		Prompt: ln.prompt, PromptLow: ln.lo, PromptHigh: ln.hi, VP: ln.vp, Ranks: ln.ranks, Minutes: ln.minutes}
+		Prompt: ln.prompt, PromptLow: ln.lo, PromptHigh: ln.hi, VP: ln.vp, Ranks: ln.ranks, Minutes: ln.minutes,
+		S0Clamped: ln.clamped, SinglePrompt: ln.single}
+	if ln.minutes < MinTimingMinutes {
+		l.ShortOf = MinTimingMinutes
+	}
 	var over []float64
 	for _, name := range ks.podNames() {
 		for _, s := range ks.pods[name].samples {

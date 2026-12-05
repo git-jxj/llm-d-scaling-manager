@@ -46,6 +46,16 @@ const SwitchDecodeFallbackBandByClass = "decode-fallback-band-class"
 // llm-d-incubation/llm-d-scaling-manager#169).
 const SwitchDecodeClassPrior = "decode-class-prior"
 
+// SwitchDecodeClassPriorStacked is the replay switch for the capacity
+// planner's class prior where the decode fallback line refuses on readings
+// stacked at one fill (learnreplay.State.DecodeClassPriorStacked): their
+// fill spread under itl.FallbackStackedSpread, or no reading in the window
+// but the floor read below the band, which then anchors the prior. Such a
+// window says nothing for or against a slope, so the class's slope stands
+// in, as at a cold start. Off from the constructor, planner-only; the
+// analyzer does not read it.
+const SwitchDecodeClassPriorStacked = "decode-class-prior-stacked"
+
 // itlBoundClassPrior is why k2 is not held at the TPOT target on a decode
 // variant priced on the class prior: the line's slope is the class's, not
 // the variant's.

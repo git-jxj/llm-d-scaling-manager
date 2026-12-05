@@ -102,6 +102,7 @@ func (a *Analyzer) SlopeHoldFor() time.Duration { return a.slopeHoldFor }
 // SwitchITLForgetReachesTheLine, SwitchITLOneSidedAtCap, SwitchTTFTPrice,
 // SwitchTTFTMeasuredSpread, SwitchTTFTMeasuredTransfer, SwitchTTFTPullWork,
 // SwitchTTFTPrefixAttention, SwitchTTFTComputedHit, SwitchTTFTTierLoad,
+// SwitchTTFTFallbackBand, SwitchTTFTFallbackBelowFloor,
 // SwitchTTFTTierKVWait, SwitchTTFTPSByEngine, SwitchTTFTCachedTokenCost,
 // SwitchTTFTProcessorSharing,
 // SwitchTTFTRouterWait, SwitchTTFTRouterWaitInPrefill, SwitchTTFTPSOnsets,
@@ -218,6 +219,9 @@ func (a *Analyzer) switchFields() map[string]*bool {
 		// The TTFT fallback with a band where the model refuses for want of
 		// V_P or a (ttft.go).
 		SwitchTTFTFallbackBand: &a.ttftFallbackBand,
+		// The TTFT fallback in place of TargetBelowFloor on a lower bound of
+		// V_P (ttft.go).
+		SwitchTTFTFallbackBelowFloor: &a.ttftFallbackBelowFloor,
 		// The engine's measured wait for a cached KV in place of the
 		// transfer's seconds, planner-only (ttft.go).
 		SwitchTTFTTierKVWait: &a.ttftTierKVWait,

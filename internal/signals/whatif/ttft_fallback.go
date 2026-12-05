@@ -13,7 +13,8 @@ import (
 // in. The rule is to answer every TTFT, with a band, never to refuse it
 // silently: a refusal becomes the reason for a wider band.
 //
-// The TTFT model refuses three ways for want of an input:
+// The TTFT model refuses three ways for want of an input, and a fourth
+// where an input it has is a bound that may read high:
 //
 //   - NoPrefillCapacity: V_P is refused, or it is the served peak of a fleet
 //     that never queued for capacity (Prefill.VPServedOnly), a lower bound
@@ -24,6 +25,11 @@ import (
 //     engine-timing fit refused too.
 //   - PastLowerBoundKnee: the rate is at or past a knee priced from a lower
 //     bound of V_P.
+//   - TargetBelowFloor on a fleet whose V_P is a lower bound, where the
+//     caller asks (FallbackPrefill.BelowFloor,
+//     slo.SwitchTTFTFallbackBelowFloor): a lower bound of V_P prices the
+//     prompt's own work, and so the floor, high, and the floor it refused on
+//     is then no measurement of the fleet's.
 //
 // The fallback prices the same TTFT model, its queue, its own prefill, its
 // decode term and its router hop, with the missing input taken from the
@@ -50,7 +56,17 @@ import (
 // flagged FallbackAboveServed and the band's upper side widened by the
 // ratio of that work to the served peak. A rate answer (RateForTTFT) is
 // sized on the band's safe side: the rate whose figure times the band's
-// upper factor meets the target.
+// upper factor meets the target. Where no rate meets the target on that
+// side (the floor times the factor is above it) but one meets the target
+// itself, that rate is the answer, flagged FallbackSafeSideUnmet with a
+// band from 0 to it: the floor is tested against the target, not against
+// the target over the band's factor, which refused fleets whose floor sat
+// under the target.
+//
+// The law's own pod overhead goes with its a (prefill.Law.Overhead): a is
+// s0 plus that overhead, so the fleet's FixedOverhead is the law's, and the
+// front law, which prices the pod's time outside its prefill and queue
+// itself, takes it out of a once (TTFT.Parts).
 //
 // Where the TTFT model answers, the fallback is not read: its figures are
 // the model's own, unchanged.
@@ -84,6 +100,25 @@ const (
 	// FallbackLawHeld is a fallback on the last law its key read: the
 	// minutes kept read none (prefill.Law.Held).
 	FallbackLawHeld Flag = "FallbackLawHeld"
+	// FallbackForTargetBelowFloor names the refusal the fallback stands in
+	// for where the floor was priced from a lower bound of V_P
+	// (FallbackPrefill.BelowFloor).
+	FallbackForTargetBelowFloor Flag = "FallbackForTargetBelowFloor"
+	// FallbackSafeSideUnmet is a fallback rate answer at the target itself:
+	// no rate met it on the band's upper side, so the answer's band runs
+	// from 0 to it.
+	FallbackSafeSideUnmet Flag = "FallbackSafeSideUnmet"
+	// FallbackInterceptClamped is a fallback whose law's free intercept was
+	// below zero and is held at 0 (prefill.Law.S0Clamped).
+	FallbackInterceptClamped Flag = "FallbackInterceptClamped"
+	// FallbackLawShort is a fallback whose law rests on fewer timed minutes
+	// than the gate (prefill.Law.ShortOf): its band is widened by the
+	// shortfall (shortBand).
+	FallbackLawShort Flag = "FallbackLawShort"
+	// FallbackSinglePrompt is a fallback whose law's minutes ran one
+	// prompt size (prefill.Law.SinglePrompt): its a is the pod's overhead
+	// alone, a lower bound.
+	FallbackSinglePrompt Flag = "FallbackSinglePrompt"
 )
 
 // fallbackFor is the flag of each refusal the fallback stands in for.
@@ -91,6 +126,8 @@ var fallbackFor = map[Reason]Flag{
 	NoPrefillCapacity:  FallbackForNoPrefillCapacity,
 	NoFixedLatency:     FallbackForNoFixedLatency,
 	PastLowerBoundKnee: FallbackForPastLowerBoundKnee,
+	// Only where the caller asks, on a lower bound of V_P (fallbackReason).
+	TargetBelowFloor: FallbackForTargetBelowFloor,
 }
 
 // TTFTFallbackBand is the band of a TTFT figure the fallback priced,
@@ -135,6 +172,9 @@ type FallbackPrefill struct {
 	Flags []Flag
 	// Band is the band; the zero band is TTFTFallbackBand.
 	Band FallbackBand
+	// BelowFloor stands the fallback in for TargetBelowFloor where the
+	// fleet's V_P is a lower bound (slo.SwitchTTFTFallbackBelowFloor).
+	BelowFloor bool
 }
 
 // TTFTFallbackBasis is what a TTFT the fallback priced rests on.
@@ -178,6 +218,15 @@ func FallbackEstimate(est prefill.Estimate) (prefill.Estimate, []Flag, bool) {
 	if law.Held {
 		flags = append(flags, FallbackLawHeld)
 	}
+	if law.S0Clamped {
+		flags = append(flags, FallbackInterceptClamped)
+	}
+	if law.ShortOf > 0 {
+		flags = append(flags, FallbackLawShort)
+	}
+	if law.SinglePrompt {
+		flags = append(flags, FallbackSinglePrompt)
+	}
 	if lowerBound || vpMissing {
 		out.VPRefused, out.VPSource = "", prefill.SourceFallbackLaw
 		if lowerBound && est.VP > law.VP {
@@ -204,8 +253,23 @@ func FallbackEstimate(est prefill.Estimate) (prefill.Estimate, []Flag, bool) {
 	}
 	if aMissing {
 		out.A, out.ARefused, out.AModel, out.ASlope, out.ACurve = law.FixedLatency(), "", prefill.AModelLinear, law.Slope, 0
+		// The law's a holds the pod's overhead: it is the fleet's to take
+		// out of a where the front law prices it (the rule above).
+		out.AOverhead, out.AOverheadKnown = law.Overhead, law.OverheadKnown
 	}
 	return out, flags, true
+}
+
+// shortBand is b widened for a law that rests on minutes timed minutes,
+// short of the gate, the parameter of (prefill.Law.ShortOf): its factor raised to the
+// power sqrt(of/minutes), a log-band that widens as a mean's standard error
+// does with fewer readings. b where the law is not short.
+func shortBand(b FallbackBand, minutes, of int) FallbackBand {
+	if of <= 0 || minutes <= 0 || minutes >= of {
+		return b
+	}
+	b.Factor = math.Pow(b.Factor, math.Sqrt(float64(of)/float64(minutes)))
+	return b
 }
 
 // FallbackFromEstimate is the fleet's fallback from est where it needs one
@@ -221,7 +285,11 @@ func FallbackFromEstimate(est prefill.Estimate, refused *Unanswerable) (Fallback
 	if u != nil {
 		return FallbackPrefill{}, false
 	}
-	return FallbackPrefill{From: p, Refused: refused, ServedVP: est.VPServedPeak, Flags: flags}, true
+	fp := FallbackPrefill{From: p, Refused: refused, ServedVP: est.VPServedPeak, Flags: flags}
+	if l := est.Law; l != nil && l.ShortOf > 0 {
+		fp.Band = shortBand(TTFTFallbackBand, l.Minutes, l.ShortOf)
+	}
+	return fp, true
 }
 
 // withFallback is p with V_P and a, and what goes with them, from the
@@ -230,7 +298,7 @@ func (p Prefill) withFallback(from Prefill) Prefill {
 	out := p
 	out.VP, out.VPLowerBound, out.VPAboveSlopeBound = from.VP, from.VPLowerBound, from.VPAboveSlopeBound
 	out.VPServedOnly, out.VPFromPlateau = false, false
-	out.FixedLatency = from.FixedLatency
+	out.FixedLatency, out.FixedOverhead = from.FixedLatency, from.FixedOverhead
 	out.VPPromptTokens, out.VPWholePromptTokens, out.VPPromptHitRate = from.VPPromptTokens, from.VPWholePromptTokens, from.VPPromptHitRate
 	out.VPPromptLow, out.VPPromptHigh, out.VPRequestSeconds = from.VPPromptLow, from.VPPromptHigh, from.VPRequestSeconds
 	out.CurveSlope, out.CurveCurvature = from.CurveSlope, from.CurveCurvature
@@ -261,6 +329,9 @@ func (fl TTFTFleet) fallbackReason(r Result) (Unanswerable, bool) {
 	}
 	u, ok := r.(Unanswerable)
 	if !ok {
+		return Unanswerable{}, false
+	}
+	if u.Reason == TargetBelowFloor && (!fl.Fallback.BelowFloor || !fl.Prefill.VPLowerBound) {
 		return Unanswerable{}, false
 	}
 	_, stands := fallbackFor[u.Reason]
@@ -323,7 +394,7 @@ func (fl TTFTFleet) rateFallback(t TTFTTarget, u Unanswerable) Result {
 	r := RateForTTFT(fl.fallbackFleet(), safe)
 	a, ok := r.(Answer)
 	if !ok {
-		return fallbackRefused(r, u)
+		return fl.rateFallbackCentral(t, u, r)
 	}
 	// Past the served peak the upper side widens (FallbackAboveServed): the
 	// rate is held where the widened side still meets the target.
@@ -334,13 +405,35 @@ func (fl TTFTFleet) rateFallback(t TTFTTarget, u Unanswerable) Result {
 			return ok && tt.Seconds*b.Factor*fb.aboveServed(fl.Prefill, rate) <= t.Seconds
 		})
 		if !(lo > 0) {
-			return fallbackRefused(refuse(TargetBelowFloor, fmt.Sprintf("target %.4g s: no rate meets it on the fallback's band's upper side", t.Seconds)), u)
+			return fl.rateFallbackCentral(t, u, refuse(TargetBelowFloor,
+				fmt.Sprintf("target %.4g s: no rate meets it on the fallback's band's upper side", t.Seconds)))
 		}
 		a.Value = lo
 		a.Flags = addFlags(slices.Clone(a.Flags), FallbackAboveServed)
 	}
 	a.Flags = fb.fallbackFlags(a.Flags, u)
 	return a
+}
+
+// rateFallbackCentral is the fallback's answer where its band's upper side
+// meets no rate (r, the fallback's TargetBelowFloor): the rate that meets
+// the target itself, flagged FallbackSafeSideUnmet, its band from 0 to it.
+// Any other r, or no rate meeting the target either, is the fallback's
+// refusal (fallbackRefused).
+func (fl TTFTFleet) rateFallbackCentral(t TTFTTarget, u Unanswerable, r Result) Result {
+	if f, ok := r.(Unanswerable); !ok || f.Reason != TargetBelowFloor {
+		return fallbackRefused(r, u)
+	}
+	c, ok := RateForTTFT(fl.fallbackFleet(), t).(Answer)
+	if !ok || !(c.Value > 0) {
+		return fallbackRefused(r, u)
+	}
+	c.Flags = addFlags(fl.Fallback.fallbackFlags(c.Flags, u), FallbackSafeSideUnmet)
+	if fl.Fallback.aboveServed(fl.Prefill, c.Value) > 1 {
+		c.Flags = addFlags(c.Flags, FallbackAboveServed)
+	}
+	c.Band = &Interval{Lo: 0, Hi: c.Value}
+	return c
 }
 
 // Mark is r, a figure priced on a fleet the fallback priced whole (Refused

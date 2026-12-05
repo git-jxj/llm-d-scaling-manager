@@ -81,6 +81,11 @@ type PrefillState struct {
 	// (whatif.TTFTFleet.Fallback). Off unless the replay's options turn it
 	// on.
 	TTFTFallback bool
+	// TTFTFallbackBelowFloor is slo.SwitchTTFTFallbackBelowFloor: with
+	// TTFTFallback, the fallback stands in for TargetBelowFloor where V_P
+	// is a lower bound (whatif.FallbackPrefill.BelowFloor). Off unless the
+	// replay's options turn it on.
+	TTFTFallbackBelowFloor bool
 	// TierKVWait is slo.SwitchTTFTTierKVWait: with TierLoad, the planner
 	// prices the engine's measured wait for a cached KV
 	// (PromptWindow.TierLoad's WaitPerRequest). Off unless the replay's
@@ -226,6 +231,9 @@ type ttftSamples struct {
 	tierLoad bool
 	// fallback is slo.SwitchTTFTFallbackBand (PrefillState.TTFTFallback).
 	fallback bool
+	// fallbackBelowFloor is slo.SwitchTTFTFallbackBelowFloor
+	// (PrefillState.TTFTFallbackBelowFloor).
+	fallbackBelowFloor bool
 	// tierKVWait is slo.SwitchTTFTTierKVWait (PrefillState.TierKVWait).
 	tierKVWait bool
 	// psByEngine is slo.SwitchTTFTPSByEngine (PrefillState.PSByEngine).
@@ -627,7 +635,7 @@ func (r *replayer) fillTTFT(st *State, in domain.AnalyzerInput, t *ttftSamples) 
 		ps.PrefixAttention = t.prefixAttention
 		ps.ComputedHit = t.computedHit
 		ps.TierLoad = t.tierLoad
-		ps.TTFTFallback = t.fallback
+		ps.TTFTFallback, ps.TTFTFallbackBelowFloor = t.fallback, t.fallbackBelowFloor
 		ps.TierKVWait = t.tierKVWait
 		ps.PSByEngine = t.psByEngine
 		ps.VPAtServedWork = t.vpAtServed

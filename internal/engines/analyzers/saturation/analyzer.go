@@ -669,6 +669,9 @@ type SaturationAnalyzer struct {
 	// constructor, on in the planner; with it on, a cold start's decode is
 	// priced on its class's prior (decode_class_prior.go).
 	decodeClassPrior bool
+	// decodeClassPriorStacked is SwitchDecodeClassPriorStacked: off from
+	// the constructor, planner-only, and never read here.
+	decodeClassPriorStacked bool
 	// backtestStepOutputDispersion is SwitchBacktestStepOutputDispersion:
 	// off from the constructor, on in the planner
 	// (learnreplay.PlannerSwitches), and never read here (the planner's
@@ -709,6 +712,9 @@ type SaturationAnalyzer struct {
 	// constructor, so the controller and its slo analyzer never read it;
 	// planner-only (learnreplay.PlannerSwitches).
 	prefillVPServiceLine bool
+	// prefillLawShortGate is SwitchPrefillLawShortGate: off from the
+	// constructor, planner-only.
+	prefillLawShortGate bool
 	// prefillFLoadCurve is SwitchPrefillFLoadCurve: off from the
 	// constructor, planner-only (the capacity planner's
 	// --prefill-f-load-curve).
