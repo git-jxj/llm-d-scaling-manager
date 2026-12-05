@@ -113,6 +113,9 @@ var (
 		// The measured prompt sizes' queue is not validated
 		// (queue_tail.go): set, the figures read outside.
 		queueTailFlag,
+		// The extrapolation switches are not scored (extrap_coverage.go):
+		// set, the figures read outside.
+		"ttft-computed-hit", "ttft-fallback-below-floor", "prefill-law-short-gate", "decode-class-prior-stacked",
 		// The v3 parts are not validated (prefill_v3.go).
 		prefillV3Flag,
 		// f against the load passed one offline test on the lab's own

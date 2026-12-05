@@ -2382,6 +2382,14 @@ roles[].ttft.decodeTTFTSeconds number
 roles[].ttft.decodeTermRefused string
 roles[].ttft.decodeTermSource string
 roles[].ttft.decodeVariant string
+roles[].ttft.fallbackLaw object
+roles[].ttft.fallbackLaw.held boolean
+roles[].ttft.fallbackLaw.heldBecause string
+roles[].ttft.fallbackLaw.minutes number
+roles[].ttft.fallbackLaw.refused string
+roles[].ttft.fallbackLaw.s0Clamped boolean
+roles[].ttft.fallbackLaw.shortOf number
+roles[].ttft.fallbackLaw.singlePrompt boolean
 roles[].ttft.fixedLatencyLearned number
 roles[].ttft.fixedLatencySeconds number
 roles[].ttft.fixedLatencySource string
