@@ -7,10 +7,11 @@ import (
 
 	"github.com/prometheus/common/model"
 	"github.com/stretchr/testify/assert"
+	appsv1 "k8s.io/api/apps/v1"
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/collector/registration"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
-	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/capacity"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/utils/scaletarget"
 )
 
 // tierInfo is one kv_offload_config_info row for the test pod: a tier, its
@@ -56,10 +57,10 @@ func TestMergeTierSizes(t *testing.T) {
 // name a connector or an offload; a recording issues them already, and a
 // model with neither issues nothing new.
 func TestKVTierQueries_OnlyWhereAConnectorOrAnOffloadIsNamed(t *testing.T) {
-	assert.True(t, namesKVTier(capacity.EngineParams{KVConnector: "NixlConnector"}))
-	assert.True(t, namesKVTier(capacity.EngineParams{KVOffloadingSize: 64}))
-	assert.True(t, namesKVTier(capacity.EngineParams{KVOffloadingBackend: "native"}))
-	assert.False(t, namesKVTier(capacity.EngineParams{}))
+	targets := map[string]scaletarget.ScaleTargetAccessor{"a": nil, "b": scaletarget.NewDeploymentAccessor(&appsv1.Deployment{})}
+	assert.False(t, readsKVTier(targets, nil), "no namer: no tier")
+	assert.False(t, readsKVTier(targets, func(scaletarget.ScaleTargetAccessor) bool { return false }))
+	assert.True(t, readsKVTier(targets, func(scaletarget.ScaleTargetAccessor) bool { return true }))
 
 	_, scaling := replicaQueryLists(false, false)
 	assert.Equal(t, scaling, withKVTierQueries(scaling, false, false), "no connector: nothing new")

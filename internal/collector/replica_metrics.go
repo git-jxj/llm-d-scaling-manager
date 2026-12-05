@@ -88,6 +88,10 @@ type ReplicaMetricsCollector struct {
 	// bridges says which Pods are lent bridges this cycle and to whom. Nil
 	// means no warm pool: no Pod is a bridge.
 	bridges BridgeResolver
+
+	// kvTierNamer says which scale targets name a KV tier (SetKVTierNamer).
+	// Nil: no tier's inputs are read on a scaling cycle.
+	kvTierNamer KVTierNamer
 	// apiReader is UNCACHED, and is how Pod serving state is read. The manager's
 	// cache holds no Pods, so reading them through k8sClient would start a Pod
 	// informer -- cluster-wide on a cluster-scoped install. See podStates.

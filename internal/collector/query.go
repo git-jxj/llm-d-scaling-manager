@@ -189,7 +189,7 @@ func (c *ReplicaMetricsCollector) queryReplicaSeries(
 	engineSpecific, agnostic := replicaQueryListsFor(recording, ttftRead, predict)
 	// A model that runs a KV connector or an offload reads its tier's inputs
 	// every cycle (kv_tier_sizes.go).
-	agnostic = withKVTierQueries(agnostic, readsKVTier(scaleTargets), recording)
+	agnostic = withKVTierQueries(agnostic, readsKVTier(scaleTargets, c.kvTierNamer), recording)
 	timings := c.recordsTimings()
 	if timings {
 		// The timing histograms: a recording's only with its timing option.

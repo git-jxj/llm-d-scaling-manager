@@ -7,8 +7,6 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/collector/registration"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/collector/source"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/domain"
-	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/inferenceengine"
-	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/capacity"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/utils/scaletarget"
 )
 
@@ -40,17 +38,27 @@ var kvTierReplicaQueries = map[string]bool{
 // order: none of them is engine-specific.
 var kvTierAgnosticQueries = filterQueries(agnosticReplicaQueries, func(n string) bool { return kvTierReplicaQueries[n] })
 
-// namesKVTier reports whether params name a KV connector or an offload: the
-// arguments under which a tier past the GPU can serve a prompt.
-func namesKVTier(params capacity.EngineParams) bool {
-	return params.KVConnector != "" || params.KVOffloadingSize > 0 || params.KVOffloadingBackend != ""
+// KVTierNamer reports whether a scale target's engine arguments name a KV
+// connector or an offload: the arguments under which a tier past the GPU can
+// serve a prompt. The engine hands it in (SetKVTierNamer,
+// capacity.KVTierNamed): the collector parses no engine arguments itself.
+type KVTierNamer func(scaletarget.ScaleTargetAccessor) bool
+
+// SetKVTierNamer sets what readsKVTier asks of each scale target. A collector
+// without one reads no tier's inputs on a scaling cycle.
+func (c *ReplicaMetricsCollector) SetKVTierNamer(f KVTierNamer) {
+	c.kvTierNamer = f
 }
 
 // readsKVTier reports whether any of the model's scale targets runs an engine
-// whose arguments name a KV connector or an offload (namesKVTier).
-func readsKVTier(scaleTargets map[string]scaletarget.ScaleTargetAccessor) bool {
+// whose arguments name a KV connector or an offload (namer); false without a
+// namer.
+func readsKVTier(scaleTargets map[string]scaletarget.ScaleTargetAccessor, namer KVTierNamer) bool {
+	if namer == nil {
+		return false
+	}
 	for _, st := range scaleTargets {
-		if st != nil && namesKVTier(capacity.ParseEngineArgs(inferenceengine.Detect(st), st)) {
+		if st != nil && namer(st) {
 			return true
 		}
 	}
