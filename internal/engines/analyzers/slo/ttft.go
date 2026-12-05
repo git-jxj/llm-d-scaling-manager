@@ -361,6 +361,14 @@ const SwitchTTFTFallbackBand = "slo-ttft-fallback-band"
 // until scored.
 const SwitchTTFTFallbackBelowFloor = "slo-ttft-fallback-below-floor"
 
+// SwitchAlwaysAnswer is the replay switch for a rate the model refuses
+// answered anyway at its band's safe edge (whatif.AnswerRefused): 0 where
+// the target is below the floor, else the role's at-least rate over
+// whatif.AlwaysAnswerFactor, flagged whatif.AnsweredRefusal and the
+// refusal's reason, its band widened. Planner-only: the controller never
+// reads it. Off from the constructor and in the planner until scored.
+const SwitchAlwaysAnswer = "slo-always-answer"
+
 // SwitchTTFTTierKVWait is the replay switch for what a request pays for its
 // cached KV, with SwitchTTFTTierLoad on: on, the engine's measured wait for
 // it (whatif.TierLoad.WaitPerRequest, the queue time on prefill rows with no

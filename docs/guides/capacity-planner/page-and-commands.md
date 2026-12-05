@@ -688,7 +688,7 @@ OUTSIDE VALIDATED REGION. The same commands take it, and `POST /v1/inputs`
 takes `prefillVPServiceLine` ([API](api.md)).
 
 **Answering where the recording did not run the load (not validated).**
-Four flags, off by default, let the planner answer questions about a load
+Five flags, off by default, let the planner answer questions about a load
 or a pod count its recording did not reach, each with a flag on the figure
 and a wider band. `--ttft-computed-hit` nets a stated whole prompt
 (`--assume-input-tokens`) by the share of the prompt the prefill pods
@@ -697,7 +697,11 @@ actually computed in the recording, not by the GPU prefix-cache hit alone.
 read from a lower bound of V_P on the TTFT fallback. `--prefill-law-short-gate`
 lets the fallback read the engine's timing from 10 minutes instead of 30,
 and from one prompt size. `--decode-class-prior-stacked` prices decode on
-its model class's prior where the readings sit at one fill. The switch
+its model class's prior where the readings sit at one fill.
+`--always-answer` answers a rate the model still refuses at the safe edge:
+0 where the target is below the floor at that pod count, else the role's
+lower-bound capacity divided by 1.57. The figure carries `AnsweredRefusal`
+and the reason it stands in for, and its band is wider. The switch
 table is in [advanced configuration](../../reference/configuration-advanced.md).
 Where the fallback's own timing law refused, `-o json` says why
 (`fallbackLaw`).

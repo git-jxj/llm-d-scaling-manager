@@ -8,7 +8,7 @@ import (
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/slo"
 )
 
-// The extrapolation coverage switches: four model changes that answer TTFT
+// The extrapolation coverage switches: five model changes that answer TTFT
 // and TPOT questions the planner refused when asked about a load or a pod
 // count its recording did not run. Each is a replay switch, off in
 // learnreplay.PlannerSwitches until scored and off in the controller; the
@@ -24,6 +24,8 @@ import (
 //   - --decode-class-prior-stacked: the decode class prior where the
 //     fallback line's readings stack at one fill
 //     (saturation.SwitchDecodeClassPriorStacked).
+//   - --always-answer: a rate the model still refuses answered at its
+//     band's safe edge, the refusal a flag (slo.SwitchAlwaysAnswer).
 
 // extrapSwitch is one of the switches above: its flag, its replay package
 // and name, and its help.
@@ -44,6 +46,9 @@ var extrapSwitches = []extrapSwitch{
 			"(FallbackLawShort), and from one prompt size, its a is a lower bound (FallbackSinglePrompt)"},
 	{"decode-class-prior-stacked", learnreplay.PackageSaturation, saturation.SwitchDecodeClassPriorStacked,
 		"experimental, off by default: price a decode whose fallback line refuses on readings stacked at one fill on its class's prior"},
+	{"always-answer", learnreplay.PackageSLO, slo.SwitchAlwaysAnswer,
+		"experimental, off by default: answer a rate the model refuses at its band's safe edge (0 below the floor, else the role's " +
+			"at-least rate over the widest band), flagged AnsweredRefusal and the refusal's reason"},
 }
 
 // extrapValues holds the flags' values, by flag name.
