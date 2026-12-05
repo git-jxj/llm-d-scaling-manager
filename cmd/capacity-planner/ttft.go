@@ -721,6 +721,7 @@ func (f *answerFlags) fallback(pf *pricedFleet, ps *learnreplay.PrefillState, re
 	if !ok {
 		return
 	}
+	fb.BelowFloor = ps.TTFTFallbackBelowFloor
 	pf.fleet.Fallback = &fb
 	if refused == nil {
 		// Where the model prices, its figures stand and the fleet's words
@@ -849,6 +850,7 @@ func (pf *pricedFleet) assume(format string, args ...any) {
 // default either, and a fleet of one prompt length never gives P1 a fit.
 func (f *answerFlags) prefillInputs(pf *pricedFleet, ps *learnreplay.PrefillState, cycle int) (whatif.Prefill, *whatif.Unanswerable) {
 	est := ps.Estimate
+	pf.in.FallbackLaw = fallbackLawOf(est.Law)
 	learned := ps.EstimateRead && est.VP > 0 && est.VPRefused == ""
 	switch {
 	case f.set["assume-vp"]:

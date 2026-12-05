@@ -8,6 +8,7 @@ import (
 
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/engines/analyzers/learnreplay"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/balance"
+	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/prefill"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/signals/whatif"
 	"github.com/llm-d-incubation/llm-d-scaling-manager/internal/whatifapi"
 )
@@ -204,7 +205,37 @@ type wireTTFT struct {
 	// (learnreplay.State.RouterPolicy); absent where the source holds none
 	// of them. It sets no price: --load-aware-router still does.
 	RouterPolicy *balance.RouterPolicy `json:"routerPolicy,omitempty"`
-	Assumed      []string              `json:"assumed"`
+	// FallbackLaw is the TTFT fallback's law where it refused or was read
+	// off its full gates (fallbackLawOf); absent where the law was read in
+	// full or not read at all.
+	FallbackLaw *wireFallbackLaw `json:"fallbackLaw,omitempty"`
+	Assumed     []string         `json:"assumed"`
+}
+
+// wireFallbackLaw is the TTFT fallback's law (prefill.Law) where it refused,
+// so a refusal the fallback did not stand in for says why, or was read off
+// its full gates: Refused the law's refusal, Minutes the timed minutes it
+// read, S0Clamped an intercept held at 0, ShortOf the minute gate it fell
+// short of, SinglePrompt minutes of one prompt size, Held the last law the
+// key read, held.
+type wireFallbackLaw struct {
+	Refused      string `json:"refused,omitempty"`
+	Minutes      int    `json:"minutes"`
+	S0Clamped    bool   `json:"s0Clamped,omitempty"`
+	ShortOf      int    `json:"shortOf,omitempty"`
+	SinglePrompt bool   `json:"singlePrompt,omitempty"`
+	Held         bool   `json:"held,omitempty"`
+	HeldBecause  string `json:"heldBecause,omitempty"`
+}
+
+// fallbackLawOf is l on the wire where it refused or was read off its full
+// gates, nil otherwise.
+func fallbackLawOf(l *prefill.Law) *wireFallbackLaw {
+	if l == nil || l.Refused == "" && !l.S0Clamped && l.ShortOf == 0 && !l.SinglePrompt {
+		return nil
+	}
+	return &wireFallbackLaw{Refused: string(l.Refused), Minutes: l.Minutes, S0Clamped: l.S0Clamped, ShortOf: l.ShortOf,
+		SinglePrompt: l.SinglePrompt, Held: l.Held, HeldBecause: string(l.HeldBecause)}
 }
 
 // wireInputs is what a variant was priced from.

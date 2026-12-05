@@ -118,6 +118,11 @@ type State struct {
 	// (saturation.SwitchDecodeClassPrior, whatif.DecodeClassPriorLine),
 	// flagged whatif.DecodeClassPrior.
 	DecodeClassPrior bool
+	// DecodeClassPriorStacked says the class prior stands in too where the
+	// fallback line refuses on readings stacked at one fill, anchored on
+	// the floor below the band where no reading has a fill
+	// (saturation.SwitchDecodeClassPriorStacked).
+	DecodeClassPriorStacked bool
 	// StepOutputDispersion says a decode figure priced at a stated output
 	// spread (a backtest step's own, whatifapi.Knobs.OutputDispersion) reads
 	// its KV per request at that spread, not the fit's
@@ -1196,6 +1201,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	fallback := opts.Switches[PackageSaturation][saturation.SwitchDecodeFallbackLine]
 	bandByClass := opts.Switches[PackageSaturation][saturation.SwitchDecodeFallbackBandByClass]
 	classPrior := opts.Switches[PackageSaturation][saturation.SwitchDecodeClassPrior]
+	priorStacked := opts.Switches[PackageSaturation][saturation.SwitchDecodeClassPriorStacked]
 	acceptedAtMostK := opts.Switches[PackageSLO][slo.SwitchSpecAcceptedAtMostK]
 	stepSpread := opts.Switches[PackageSaturation][saturation.SwitchBacktestStepOutputDispersion]
 	ownContext := opts.Switches[PackageSaturation][saturation.SwitchKVResidentOwnContext]
@@ -1209,6 +1215,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	ttft.computedHit = opts.Switches[PackageSLO][slo.SwitchTTFTComputedHit]
 	ttft.tierLoad = opts.Switches[PackageSLO][slo.SwitchTTFTTierLoad]
 	ttft.fallback = opts.Switches[PackageSLO][slo.SwitchTTFTFallbackBand]
+	ttft.fallbackBelowFloor = opts.Switches[PackageSLO][slo.SwitchTTFTFallbackBelowFloor]
 	ttft.tierKVWait = opts.Switches[PackageSLO][slo.SwitchTTFTTierKVWait]
 	ttft.psByEngine = opts.Switches[PackageSLO][slo.SwitchTTFTPSByEngine]
 	ttft.pullWork = opts.Switches[PackageSLO][slo.SwitchTTFTPullWork]
@@ -1368,7 +1375,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 	st.ArrivalRates, st.ServingReplicas = arrivals, servingUpTo(serving, len(arrivals))
 	st.CycleTimes, st.TPOTRatioCensored, st.DecodeResidencePull, st.DecodeBurstFill = times, censored, residence, burst
 	st.StepOutputDispersion, st.DecodeFallbackLine = stepSpread, fallback
-	st.DecodeFallbackBandByClass, st.DecodeClassPrior = bandByClass, classPrior
+	st.DecodeFallbackBandByClass, st.DecodeClassPrior, st.DecodeClassPriorStacked = bandByClass, classPrior, priorStacked
 	st.SequenceAxis, st.AggregatedPrefillShare = seqAxis, prefillShare
 	for i := range st.Variants {
 		st.Variants[i].ReadingsFrom, st.Variants[i].ReadingsTo = cyclesSpanned(st.Variants[i].LineReadings, cycleAt)
@@ -1395,7 +1402,7 @@ func StatesRead(ctx context.Context, src Source, opts Options, q StateQuery, als
 		s.ServingReplicas = servingUpTo(serving, sn.arrived)
 		s.TPOTRatioCensored, s.DecodeResidencePull, s.DecodeBurstFill = censored, residence, burst
 		s.StepOutputDispersion, s.DecodeFallbackLine = stepSpread, fallback
-		s.DecodeFallbackBandByClass, s.DecodeClassPrior = bandByClass, classPrior
+		s.DecodeFallbackBandByClass, s.DecodeClassPrior, s.DecodeClassPriorStacked = bandByClass, classPrior, priorStacked
 		s.SequenceAxis, s.AggregatedPrefillShare = seqAxis, prefillShare
 		s.CycleTimes = slices.Clone(times[:sn.arrived])
 		for i := range s.Variants {

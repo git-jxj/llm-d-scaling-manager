@@ -28,12 +28,17 @@ import (
 // flagged whatif.DecodeClassPrior with the prior's rate band: the
 // controller's cold start prices on the same prior. A window of enough
 // readings that gives no line with a positive slope is evidence against
-// any line, and stays refused: the prior does not overrule it.
+// any line, and stays refused: the prior does not overrule it. With
+// stacked (saturation.SwitchDecodeClassPriorStacked) a window whose readings
+// stack at one fill (itl.ReadingsSpread under itl.FallbackStackedSpread)
+// is not such evidence: their spread says nothing of a slope, so the prior
+// stands in there too, anchored on the floor below the band where no
+// reading gives an anchor (whatif.DecodeClassPriorLineOr).
 //
 // A line the caller stated B for (--assume-itl-b) is priced as stated, an
 // aggregated variant's line carries the prefill it interleaves and is left
 // as it is, and a variant whose window reads no line either stays refused.
-func (pv *pricedVariant) applyFallbackLine(fallback, byClass, classPrior bool) {
+func (pv *pricedVariant) applyFallbackLine(fallback, byClass, classPrior, stacked bool) {
 	vs := &pv.state
 	switch {
 	case domain.CanonicalRole(vs.Role) != domain.RoleDecode, pv.itlB.Applied:
@@ -54,7 +59,8 @@ func (pv *pricedVariant) applyFallbackLine(fallback, byClass, classPrior bool) {
 			return
 		}
 	}
-	if !classPrior || itl.UsableReadings(vs.Readings.All) >= itl.FallbackMinReadings {
+	stacked = stacked && itl.ReadingsSpread(vs.Readings.All) < itl.FallbackStackedSpread
+	if !classPrior || itl.UsableReadings(vs.Readings.All) >= itl.FallbackMinReadings && !stacked {
 		return
 	}
 	p, ok := whatif.DecodeClassPriorFor(moe)
@@ -62,11 +68,14 @@ func (pv *pricedVariant) applyFallbackLine(fallback, byClass, classPrior bool) {
 		return
 	}
 	m, anchor, ok := whatif.DecodeClassPriorLine(p, vs.Readings.All)
+	if !ok && stacked {
+		m, anchor, ok = whatif.DecodeClassPriorLineOr(p, vs.Readings.All, itl.Observation{K: vs.BelowBandFill, ITLSec: vs.BelowBandITL})
+	}
 	if !ok {
 		return
 	}
 	pv.onLine(m)
-	pv.prior, pv.priorAnchor = &p, anchor
+	pv.prior, pv.priorAnchor, pv.priorStacked = &p, anchor, stacked
 	b := p.Rate
 	pv.decodeBand = &b
 }
@@ -94,9 +103,13 @@ func (pv pricedVariant) fallbackWords() string {
 		if p.Cell != "" {
 			cell = "class M=" + p.Cell
 		}
+		why := "too few readings for the fallback line"
+		if pv.priorStacked {
+			why = fmt.Sprintf("the readings stack at one fill (spread under %.2f), so the fallback line reads no slope", itl.FallbackStackedSpread)
+		}
 		return fmt.Sprintf("decode line B %s, slope %s per unit of fill, from the class prior (%s, slope over intercept %.3g) through the latest readings (%s at fill %.2f); "+
-			"too few readings for the fallback line; every decode figure on it is provisional, within %s",
-			ms(pv.state.Line.B), ms(pv.state.Line.A), cell, p.Ratio, ms(pv.priorAnchor.ITLSec), pv.priorAnchor.K, band.Words())
+			"%s; every decode figure on it is provisional, within %s",
+			ms(pv.state.Line.B), ms(pv.state.Line.A), cell, p.Ratio, ms(pv.priorAnchor.ITLSec), pv.priorAnchor.K, why, band.Words())
 	}
 	f := pv.fallback
 	if f == nil {

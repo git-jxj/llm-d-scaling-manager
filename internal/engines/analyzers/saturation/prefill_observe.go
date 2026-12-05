@@ -215,6 +215,17 @@ const SwitchPrefillVPLoneRate = "prefill-vp-lone-rate"
 // Planner-only, as SwitchPrefillAEngineTiming is.
 const SwitchPrefillVPServiceLine = "prefill-vp-service-line"
 
+// SwitchPrefillLawShortGate is the replay switch for the TTFT fallback's
+// law read from fewer timed minutes (prefill.Cycle.LawShortGate,
+// prefill/law.go): prefill.MinLawMinutesShort in place of
+// prefill.MinTimingMinutes, the fallback's band widened by the shortfall,
+// and minutes of one prompt size read as the line through the origin and
+// their mean, a the pod's overhead alone, a lower bound. Only the law: the
+// service line and a from the engine's timing keep their gates. Off from
+// the constructor; the controller never reads the law (the TTFT fallback
+// is the planner's).
+const SwitchPrefillLawShortGate = "prefill-law-short-gate"
+
 // SwitchPrefillFLoadCurve is the replay switch for f against the load per
 // pod (prefill.Cycle.FLoadCurve, prefill.FLoadCurve). On, each pod count's
 // minutes give f(u) = f_inf + delta/u, u the computed tokens a second a pod,
@@ -472,7 +483,8 @@ func (c *cycle) observePrefill() {
 			QueueByCapacity: a.prefillQueueByCapacity, FBusyMinutes: a.prefillFBusyMinutes, FLoadCurve: a.prefillFLoadCurve,
 			FPooledMinutes: a.prefillFPooledMinutes, VPFloorServed: a.prefillVPFloorServed, VPServedUnqueued: a.prefillVPServedUnqueued, VPWindowBest: a.prefillVPWindowBest,
 			VPOccupancyPlateau: a.prefillVPOccupancyPlateau, VPPromptCoverage: a.prefillVPPromptCoverage, VPLoneRate: a.prefillVPLoneRate,
-			VPServiceLine: a.prefillVPServiceLine, ALowLoadByRate: a.prefillALowLoadByRate, AMedianOverhead: a.prefillAMedianOverhead, Now: now,
+			VPServiceLine: a.prefillVPServiceLine, ALowLoadByRate: a.prefillALowLoadByRate, AMedianOverhead: a.prefillAMedianOverhead,
+			LawShortGate: a.prefillLawShortGate, Now: now,
 		})
 		a.stashPrefillEstimate(c.input.Namespace, c.input.ModelID, variant, est, now)
 		logger := c.logger

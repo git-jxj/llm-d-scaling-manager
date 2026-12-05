@@ -204,6 +204,9 @@ type Analyzer struct {
 	// ttftFallbackBand is SwitchTTFTFallbackBand (ttft.go): off from the
 	// constructor.
 	ttftFallbackBand bool
+	// ttftFallbackBelowFloor is SwitchTTFTFallbackBelowFloor (ttft.go): off
+	// from the constructor.
+	ttftFallbackBelowFloor bool
 	// ttftTierKVWait is SwitchTTFTTierKVWait (ttft.go): off from the
 	// constructor, planner-only; the analyzer holds it for the name.
 	ttftTierKVWait bool

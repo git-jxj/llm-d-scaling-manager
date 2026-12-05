@@ -71,6 +71,9 @@ type ttftInputs struct {
 	// fallback's (fallbackBase).
 	fallback        bool
 	fallbackRefused *whatif.Unanswerable
+	// fallbackBelowFloor is SwitchTTFTFallbackBelowFloor
+	// (whatif.FallbackPrefill.BelowFloor).
+	fallbackBelowFloor bool
 	// estimateAt is when the estimate was stashed; zero with none this cycle.
 	estimateAt time.Time
 	// pods is N_p, the variant's Ready replicas (prefill.Serving).
@@ -222,6 +225,7 @@ func ttftFleet(in ttftInputs, pods int) (whatif.TTFTFleet, []whatif.Flag) {
 	}
 	if in.fallback {
 		if fb, ok := whatif.FallbackFromEstimate(in.est, in.fallbackRefused); ok {
+			fb.BelowFloor = in.fallbackBelowFloor
 			fl.Fallback = &fb
 		}
 	}
