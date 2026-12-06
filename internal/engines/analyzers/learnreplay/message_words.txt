@@ -15,6 +15,7 @@
 --optimization-level
 --pipeline-parallel-size
 --role-of
+--speculative-config
 --step
 --tensor-parallel-size
 --v
@@ -710,6 +711,7 @@ accelerator_type
 accelerators
 accel|
 accepted
+accepted-token
 acceptedPerStep
 accepts
 access
@@ -1363,6 +1365,7 @@ doubling
 down
 downstreamSaturated
 dp_size
+draft
 draft_model
 drafts
 drainArrival
@@ -1845,6 +1848,7 @@ included
 incomplete
 inconsistency
 increase
+increased
 independent
 index
 inf
@@ -2381,6 +2385,7 @@ managed
 manager
 manager-config
 manages
+many
 map
 maps
 margin
@@ -2957,6 +2962,7 @@ pooled
 pools
 port
 position
+positions
 positive
 pp_size
 pplx

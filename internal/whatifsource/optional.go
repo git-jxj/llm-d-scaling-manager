@@ -411,23 +411,7 @@ func summarize(s OptionalSeries, byTime map[model.Time]model.Vector) learnreplay
 	if !c.Present || !s.counter() {
 		return c
 	}
-	last := map[string]float64{}
-	by := map[string]float64{}
-	for _, at := range slices.Sorted(maps.Keys(byTime)) {
-		for _, sample := range byTime[at] {
-			key := string(sample.Metric[model.LabelName(s.By)])
-			v := float64(sample.Value)
-			prev, seen := last[key]
-			switch {
-			case !seen:
-			case v >= prev:
-				by[key] += v - prev
-			default:
-				by[key] += v
-			}
-			last[key] = v
-		}
-	}
+	by := increases(byTime, func(m model.Metric) string { return string(m[model.LabelName(s.By)]) })
 	for _, v := range by {
 		c.Increase += v
 	}

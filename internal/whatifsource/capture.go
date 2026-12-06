@@ -71,6 +71,11 @@ const (
 	// other than its parameters from flags, which Generate still files. A
 	// format: the variant, and the fields.
 	FlagEngineConfigDiffers = "variant %s: llmsm_engine_config states other %s than the flags, and Generate files the flags"
+	// FlagCacheConfigDiffers: with Options.RecordEngineDetail, a variant's
+	// vllm:cache_config_info stated a field (cacheConfigCompared) other than
+	// its parameters from flags, which Generate still files. A format: the
+	// variant, and the fields.
+	FlagCacheConfigDiffers = "variant %s: vllm:cache_config_info states other %s than the flags, and Generate files the flags"
 	// FlagGPUsFromFlags and FlagAcceleratorFromFlags: the GPU count or the
 	// accelerator could not be read from kube-state-metrics.
 	FlagGPUsFromFlags        = "GPUs per replica from flags: kube-state-metrics has no GPU request for a variant"
@@ -393,6 +398,9 @@ type windowScan struct {
 	// selector picks that never had one (the router's, say) is not a
 	// replica.
 	engines map[string]bool
+	// pods is each engine Pod's variant, for the series a capture reads per
+	// variant from its Pods (checkSpecTokens).
+	pods map[string]string
 	// inferred and noRoleLabel are the role map's caveats, and ksmGaps the
 	// steps at which kube-state-metrics listed no Pod.
 	inferred, noRoleLabel bool
@@ -542,6 +550,14 @@ func Capture(ctx context.Context, opts Options, w io.Writer) (*Summary, error) {
 		return nil, captureErr(api, err)
 	}
 	optQueries, optSamples = optQueries+ctlQueries, optSamples+ctlSamples
+	// Each variant's speculative decoding, from its own spec-decode
+	// counters: the stand-in its parameters are parsed from states none
+	// unless --engine-args does (spec_tokens.go).
+	spec, specFlags, specQueries, specSamples, err := checkSpecTokens(ctx, opts, scan.pods, api.maxSamples)
+	if err != nil {
+		return nil, captureErr(api, err)
+	}
+	optQueries, optSamples = optQueries+specQueries, optSamples+specSamples
 
 	gz, err := gzip.NewWriterLevel(w, gzip.BestCompression)
 	if err != nil {
@@ -606,6 +622,8 @@ func Capture(ctx context.Context, opts Options, w io.Writer) (*Summary, error) {
 		}
 		flags = append(flags, notes...)
 	}
+	flags = append(flags, specFlags...)
+	flags = append(flags, applySpecTokens(variants, spec)...)
 	var configs []learnreplay.CaptureEngineConfig
 	if scan.configs != nil {
 		configs = scan.configs.runs()
@@ -708,7 +726,7 @@ func scanWindow(ctx context.Context, api *windowAPI, src source.MetricsSource, o
 		return nil, err
 	}
 	scan := &windowScan{variants: map[string]*variantInfo{}, live: map[time.Time]map[string]bool{},
-		engines: map[string]bool{}, unattributed: map[string]*pod{}}
+		engines: map[string]bool{}, pods: map[string]string{}, unattributed: map[string]*pod{}}
 	if opts.RecordEngineDetail {
 		scan.configs = newEngineConfigRuns()
 	}
@@ -743,6 +761,7 @@ func scanWindow(ctx context.Context, api *windowAPI, src source.MetricsSource, o
 			}
 			live[p.variant] = true
 			scan.engines[name] = true
+			scan.pods[name] = p.variant
 			v := scan.variants[p.variant]
 			if v == nil {
 				v = &variantInfo{model: modelID, role: p.role, gpus: map[int]int{}, accels: map[string]int{},

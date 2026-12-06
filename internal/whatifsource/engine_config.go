@@ -222,17 +222,27 @@ func engineConfigsAt(ctx context.Context, api *windowAPI, f *fleet, opts Options
 }
 
 // engineConfigCompared are the llmsm_engine_config labels a TTFT built from
-// its parts reads, which a capture's variants otherwise take from flags
-// (CaptureVariant.Params): each is compared, by FlagEngineConfigDiffers.
+// its parts, or the step budget, reads, which a capture's variants otherwise
+// take from flags (CaptureVariant.Params): each is compared, by
+// FlagEngineConfigDiffers. speculative_config sets the draft slots a step
+// holds and the accepted-count bound on an ITL reading; block_size the KV
+// a block holds.
 var engineConfigCompared = []string{
 	"effective_max_batched_tokens", "max_num_seqs", "tensor_parallel_size", "pipeline_parallel_size",
-	"data_parallel_size", "expert_parallel", "kv_cache_dtype", "kv_connector",
+	"data_parallel_size", "expert_parallel", "kv_cache_dtype", "kv_connector", "speculative_config", "block_size",
 }
+
+// cacheConfigCompared are the vllm:cache_config_info labels compared the same
+// way: what the engine's own cache configuration states, where no controller
+// published llmsm_engine_config.
+var cacheConfigCompared = []string{"block_size"}
 
 // engineConfigFlags is a FlagEngineConfigDiffers line for each variant whose
 // controller entries state an engineConfigCompared field other than its
-// Params do, in variant order. Generate files Params; the line says the
-// recording's own statement disagreed.
+// Params do, and a FlagCacheConfigDiffers line for each whose cache entries
+// state a cacheConfigCompared field other than its Params do, in variant
+// order. Generate files Params; the line says the recording's own statement
+// disagreed.
 func engineConfigFlags(configs []learnreplay.CaptureEngineConfig, variants []learnreplay.CaptureVariant) []string {
 	var flags []string
 	for _, v := range variants {
@@ -241,25 +251,31 @@ func engineConfigFlags(configs []learnreplay.CaptureEngineConfig, variants []lea
 		for i, name := range capacity.FingerprintFields() {
 			fromFlags[name] = values[i]
 		}
-		differs := map[string]bool{}
-		for _, c := range configs {
-			if c.Source != learnreplay.EngineConfigFromController || c.ModelID != v.ModelID || c.Variant != v.Name {
-				continue
-			}
-			for _, name := range engineConfigCompared {
-				if got, ok := c.Labels[name]; ok && got != fromFlags[name] {
-					differs[name] = true
+		differing := func(src string, compared []string) []string {
+			differs := map[string]bool{}
+			for _, c := range configs {
+				if c.Source != src || c.ModelID != v.ModelID || c.Variant != v.Name {
+					continue
+				}
+				for _, name := range compared {
+					if got, ok := c.Labels[name]; ok && got != fromFlags[name] {
+						differs[name] = true
+					}
 				}
 			}
-		}
-		var names []string
-		for _, name := range engineConfigCompared {
-			if differs[name] {
-				names = append(names, name)
+			var names []string
+			for _, name := range compared {
+				if differs[name] {
+					names = append(names, name)
+				}
 			}
+			return names
 		}
-		if len(names) > 0 {
+		if names := differing(learnreplay.EngineConfigFromController, engineConfigCompared); len(names) > 0 {
 			flags = append(flags, fmt.Sprintf(FlagEngineConfigDiffers, v.Name, strings.Join(names, ", ")))
+		}
+		if names := differing(learnreplay.EngineConfigFromCache, cacheConfigCompared); len(names) > 0 {
+			flags = append(flags, fmt.Sprintf(FlagCacheConfigDiffers, v.Name, strings.Join(names, ", ")))
 		}
 	}
 	return flags

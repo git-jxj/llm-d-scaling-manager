@@ -349,3 +349,33 @@ func TestEngineConfigFlags_NameEachDifferingField(t *testing.T) {
 			entry(ctl, labels(map[string]string{"max_num_seqs": "96"})),
 		}, []learnreplay.CaptureVariant{v}))
 }
+
+// A capture whose flags state no speculative configuration and a default block
+// size, of an engine whose controller published speculative_config and
+// block_size, and whose cache series states block_size 128: each statement is
+// compared and named. Before speculative_config and block_size were compared,
+// a speculative engine filed as K = 0 raised no caveat.
+func TestEngineConfigFlags_SpeculationAndBlockSize(t *testing.T) {
+	v := learnreplay.CaptureVariant{ModelID: testModel, Name: "m-dec",
+		Params: capacity.EngineParams{Engine: "vllm", BlockSize: 16, MaxNumSeqs: 256}}
+	entry := func(src string, l map[string]string) learnreplay.CaptureEngineConfig {
+		return learnreplay.CaptureEngineConfig{ModelID: testModel, Variant: "m-dec", Source: src, Labels: l}
+	}
+	got := engineConfigFlags([]learnreplay.CaptureEngineConfig{
+		entry(learnreplay.EngineConfigFromController, map[string]string{"max_num_seqs": "256",
+			"speculative_config": `{"method":"mtp","num_speculative_tokens":3}`, "block_size": "128"}),
+		entry(learnreplay.EngineConfigFromCache, map[string]string{"block_size": "128", "num_gpu_blocks": "1000"}),
+	}, []learnreplay.CaptureVariant{v})
+	assert.Equal(t, []string{
+		fmt.Sprintf(FlagEngineConfigDiffers, "m-dec", "speculative_config, block_size"),
+		fmt.Sprintf(FlagCacheConfigDiffers, "m-dec", "block_size"),
+	}, got)
+
+	// The same statements as the flags: no caveat.
+	v.Params.SpeculativeConfig, v.Params.BlockSize = `{"method":"mtp","num_speculative_tokens":3}`, 128
+	assert.Empty(t, engineConfigFlags([]learnreplay.CaptureEngineConfig{
+		entry(learnreplay.EngineConfigFromController, map[string]string{
+			"speculative_config": `{"method":"mtp","num_speculative_tokens":3}`, "block_size": "128"}),
+		entry(learnreplay.EngineConfigFromCache, map[string]string{"block_size": "128"}),
+	}, []learnreplay.CaptureVariant{v}))
+}
