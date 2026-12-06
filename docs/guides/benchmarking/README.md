@@ -299,8 +299,8 @@ is in its notes on the
 [Releases page](https://github.com/llm-d-incubation/llm-d-scaling-manager/releases):
 
 ```bash
-CONTROLLER_VERSION=v0.14.0
-CONTROLLER_IMAGE=ghcr.io/llm-d-incubation/llm-d-scaling-manager@sha256:cc86be2e4d1aeda61072c4d08671c157d89b914ee6147a1aa0fde31a40e8b2af
+CONTROLLER_VERSION=v0.14.1
+CONTROLLER_IMAGE=ghcr.io/llm-d-incubation/llm-d-scaling-manager:v0.14.1
 git checkout "$CONTROLLER_VERSION"
 export IMG="$CONTROLLER_IMAGE"
 ```
