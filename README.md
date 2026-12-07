@@ -139,7 +139,7 @@ kubeconfig, because the container runs no cloud CLI. For an API server at
 `127.0.0.1` (kind), add `--network host` to the `docker run`.
 
 ```bash
-TOOLS=ghcr.io/llm-d-incubation/llm-d-scaling-manager/tools:v0.14.1
+TOOLS=ghcr.io/llm-d-incubation/llm-d-scaling-manager/tools@sha256:aff8a878a3e0b04f3a9d56d2334f9740e6f7c2ce0077748a77f6ea5b983d01e9
 mkdir -p ~/.smt && chmod 700 ~/.smt
 smt() { docker run --rm --user "$(id -u):$(id -g)" \
   -v "${SMT_KUBECONFIG:-$HOME/.smt/kubeconfig}:/kube/config:ro" -v "$PWD:/work" "$TOOLS" "$@"; }
