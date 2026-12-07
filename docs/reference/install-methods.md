@@ -190,7 +190,7 @@ yourself, or when a GitOps tool owns the manifests. Otherwise use Method 1.
 # Use the manifests of the release you install. A release checkout already
 # names its own image, so the image line below only makes it explicit.
 CONTROLLER_VERSION=v0.14.1
-CONTROLLER_IMAGE=ghcr.io/llm-d-incubation/llm-d-scaling-manager:v0.14.1
+CONTROLLER_IMAGE=ghcr.io/llm-d-incubation/llm-d-scaling-manager@sha256:2d598d1d978139ab7be0b27faf2799b233fbce0269414dda6d251f7f0814448b
 git checkout "$CONTROLLER_VERSION"
 
 # Set the controller image to the release tag or its digest from the release notes.

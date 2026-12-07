@@ -30,7 +30,7 @@ tag could in principle be re-pushed.
 
 ```bash
 CONTROLLER_VERSION=v0.14.1
-CONTROLLER_IMAGE=ghcr.io/llm-d-incubation/llm-d-scaling-manager:v0.14.1
+CONTROLLER_IMAGE=ghcr.io/llm-d-incubation/llm-d-scaling-manager@sha256:2d598d1d978139ab7be0b27faf2799b233fbce0269414dda6d251f7f0814448b
 git checkout "$CONTROLLER_VERSION"
 make deploy-scaling-manager NAMESPACE=<namespace> IMG="$CONTROLLER_IMAGE"
 # out-of-reach shape (the cluster admin runs it): the controller runs in llmsm-<namespace>
